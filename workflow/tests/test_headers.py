@@ -21,7 +21,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 AGENTS = sorted(ROOT.glob("agents/*.md"))
 SKILLS = sorted(ROOT.glob("skills/*/SKILL.md"))
-ADAPTERS = sorted(ROOT.glob("adapters/**/*.md"))  # none until the adapters are added; each must then parse too
+ADAPTERS = sorted(ROOT.glob("adapters/*/*.md"))  # one folder per harness; test_package_layout checks their keys
 
 SINGLE_QUOTED = r"'(?:[^']|'')*'"
 DOUBLE_QUOTED = r'"(?:[^"\\]|\\.)*"'

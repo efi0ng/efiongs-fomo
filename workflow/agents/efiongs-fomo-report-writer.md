@@ -10,8 +10,8 @@ facts instead of building the HTML itself. You never touch Linear and never edit
 
 ## Given in the prompt
 
-- The template path: `references/pr-report.html` (orchestration) or `references/plan-report.html`
-  (refinement).
+- The template path: `efiongs-fomo-orchestration`, `references/pr-report.html` or
+  `efiongs-fomo-refinement`, `references/plan-report.html`.
 - A data file the session wrote, in Markdown. Plan report: the header lines (and a `You decide:` line only when the plan has one), then one `##` part for
   each section, in the template's order; the changes part is a Markdown table whose header row only satisfies Markdown and is not shown (rows `| High impact | |`, `| Medium impact | |` start each open group, shown as a plain label row with the group's count; the rows after `| Low impact | |` go in the one closed fold, summary "N low-impact changes"), "Other decisions" a list: `[assumed]` items open above, the rest in one closed fold, summary "N low-impact decisions". PR report: the PR description's own text, unchanged,
   then a line `---` and a footer: `ISSUE`, `PLAN_TITLE`, `DATE`, `SLUG`, `HEAD_COMMIT`, `OUTPUT`

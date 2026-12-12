@@ -70,7 +70,7 @@ These defaults apply on top, whatever the project says:
 
 A session you start to orchestrate a plan on this computer (never a refinement session, which keeps its question box) gets the format and no question box, in the harness's own form. Use the tab recipe of `herdr-desktop` with these changes:
 
-* Claude Code: `--argv '["claude","--append-system-prompt","<the text of references/needs-you-format.md of efiongs-fomo-linear>","--disallowedTools=AskUserQuestion"]'`. Write `--disallowedTools=AskUserQuestion` with the `=`: the option takes a list and would otherwise swallow the prompt.
+* Claude Code: `--argv '["claude","--append-system-prompt","<the text of efiongs-fomo-linear/references/needs-you-format.md>","--disallowedTools=AskUserQuestion"]'`. Write `--disallowedTools=AskUserQuestion` with the `=`: the option takes a list and would otherwise swallow the prompt.
 * PI: `["pi","--approve","--append-system-prompt","<the same file's path>"]` (it accepts text or a file; it has no question box).
 * OpenCode: its `question` permission set to `deny` (config `permission.question`, or `OPENCODE_CONFIG_CONTENT='{"permission":{"question":"deny"}}'` for this one session), and the file's path in the config's `instructions`.
 
