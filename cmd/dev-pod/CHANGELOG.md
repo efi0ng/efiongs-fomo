@@ -1,5 +1,9 @@
 # dev-pod changelog
 
+## 0.6.2
+
+The dev pod idle guard no longer counts a program that is blocked with no CPU use (such as a background command left behind by a finished session) as work: it counts a program only when it is new, unreadable or its CPU time rose since the previous check. The guard also writes its state each check, which `dev_pod list` now shows. Reinstall the guard on running pods to get both; an older guard keeps the old rule and `list` falls back to its one-shot check.
+
 ## 0.6.1
 
 The Go module path is now github.com/efi0ng/efiongs-fomo and --version reports the suite as (efiongs-fomo <suite>), after the repository rename.
