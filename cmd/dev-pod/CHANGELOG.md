@@ -1,5 +1,9 @@
 # dev-pod changelog
 
+## 0.6.3
+
+No change to the installed guard: its test no longer races the report and sync it starts in the background, which failed `go test` now and then on a busy machine. Nothing to reinstall.
+
 ## 0.6.2
 
 The dev pod idle guard no longer counts a program that is blocked with no CPU use (such as a background command left behind by a finished session) as work: it counts a program only when it is new, unreadable or its CPU time rose since the previous check. The guard also writes its state each check, which `dev_pod list` now shows. Reinstall the guard on running pods to get both; an older guard keeps the old rule and `list` falls back to its one-shot check.
