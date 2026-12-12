@@ -30,6 +30,7 @@ The Go tools. Each is one program in `cmd/<tool>/`, built for Windows, Linux and
 | `needs-you` | Keeps one list of what waits on the owner, and takes the owner's answers back to the agents. |
 | `cistore` | The one program that talks to a project's CI bucket. |
 | `pod-check` | Measures how busy a rented machine's host is. |
+| `fomo-agents` | Places the workflow package's skills and agents for Claude Code, OpenCode and PI, with the models a project chooses. |
 | `soak-check` | Refuses a branch whose counted files changed, unless a record shows they were tested as they are. |
 
 ## What is coming
