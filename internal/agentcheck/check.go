@@ -57,7 +57,7 @@ func Check(entries []Entry, list Lister) []string {
 			known = Listed(models, e.Model)
 		}
 		if !known {
-			warnings = append(warnings, fmt.Sprintf("warning: %s: %s: model %q is not one %s lists; %s's default model will be used", e.Harness, who(e), e.Model, e.Harness, e.Harness))
+			warnings = append(warnings, fmt.Sprintf("warning: %s: %s: model %q is not one %s takes; %s's default model will be used", e.Harness, who(e), e.Model, e.Harness, e.Harness))
 		}
 	}
 	return warnings
@@ -65,7 +65,7 @@ func Check(entries []Entry, list Lister) []string {
 
 func who(e Entry) string {
 	if e.Agent == "" {
-		return "the session's default model"
+		return "session default"
 	}
 	return "agent " + e.Agent
 }
