@@ -1,2 +1,4 @@
 __pycache__/
 *.pyc
+# a `go build` of tools/internal/release in tools/
+/tools/release
