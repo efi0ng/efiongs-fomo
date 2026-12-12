@@ -4,7 +4,7 @@ For a FOMO plan, each rule here replaces the starting checkout's rule on the sam
 
 ## Start
 
-A session starts in a checkout of the private project that carries the `efiongs-fomo-*` skills (the workflow package, installed at a `workflow/vX.Y.Z` tag), the Linear client in `efiongs-fomo-linear` and `tools.github_app`, with this repository's clone beside it. This lasts until VRL-964 (the Factory as an installable package) lands. `tools.github_app` and the Linear client run from the starting checkout's root with that checkout's interpreter (its App and Linear login come from that checkout's settings); `--checkout` takes the worktree's absolute path.
+A session starts in a checkout of the private project that carries the workflow skills, the Linear client and `tools.github_app`, with this repository's clone beside it. Until that checkout installs the workflow package (a later issue, outside this repository), its skills are the older copies under the old names (`linear-factory-*`, the Linear client in `linear-factory-linear`); once it installs the package at a `workflow/vX.Y.Z` tag, they are the `efiongs-fomo-*` skills (the client in `efiongs-fomo-linear`). `tools.github_app` and the Linear client run from the starting checkout's root with that checkout's interpreter (its App and Linear login come from that checkout's settings); `--checkout` takes the worktree's absolute path.
 
 ## Team and slugs
 
