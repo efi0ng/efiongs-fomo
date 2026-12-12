@@ -1,5 +1,7 @@
-# Runs on a dev pod as root. The session is idle while no program the work user started runs, apart from the names in
-# IGNORE (the harness, its servers, shells) and the look that `list` and `drop` run; any other program restarts the clock.
+# Runs on a dev pod as root. The session is idle while no program the work user started is working, apart from the names in
+# IGNORE (the harness, its servers, shells) and the look that `list` and `drop` run. Any other program restarts the clock
+# only while it is working: new since the last step, not readable, or its CPU time has risen. A program blocked for good
+# (a leftover background shell command) counts once, at its first step.
 # Idle for IDLE_S with nothing unpushed (the look), it clears the lease marker, and the pod's watchdog removes the pod.
 # Unpushed work, or a look that fails or runs out of time, leaves the pod.
 #
@@ -55,6 +57,16 @@ children_cpu() {
   echo $((${14} + ${15}))
 }
 
+# program_cpu STAT-FILE: "START TICKS": the process's start time (field 22) and the CPU it and its finished children used
+# (utime + stime + cutime + cstime, fields 14 to 17). The fields left after the name start at the state (field 3), so field
+# N is word N-2. A stat with no start time is unreadable.
+program_cpu() {
+  line=$(cat "$1" 2>/dev/null) || return 1
+  set -- ${line##*) }
+  [ -n "${20}" ] || return 1
+  echo "${20} $((${12} + ${13} + ${14} + ${15}))"
+}
+
 # in_look PID: the process is part of the look that `list` or `drop` runs over ssh, which is dev-pod's own and no work. Each
 # ssh command is a login session of its own (the stat file's fourth field after the name), and the look's starts with its
 # own name on the command line; a session's own git has the session's. Unsure is work.
@@ -64,12 +76,14 @@ in_look() {
   [ -n "$4" ] && grep -q "__LOOK_NAME__" "$PROC_DIR/$4/cmdline" 2>/dev/null
 }
 
-# work_active: a program of the work user runs. The process list is /proc, which every container has; a zombie is not
+# work_active: a program of the work user is working. The process list is /proc, which every container has; a zombie is not
 # running; the names are the kernel's (at most 15 characters). A program on the ignore list is no work by itself, but a
 # command it ran and waited for since the last look is: the CPU its finished children used has risen. A process that is
 # new or gone is not a rise; nor is one of IGNORE_CHILDREN, a server that runs commands of its own with nobody working.
+# Any other program is work when it is new (a PID and start time not seen at the last step), unreadable (unsure is work),
+# or its CPU has risen since; a blocked one with flat CPU is not. Its record is kept apart from the ignored names'.
 work_active() {
-  busy=1 cpu_now= seen=0
+  busy=1 cpu_now= prog_now= seen=0
   for status in "$PROC_DIR"/[0-9]*/status; do
     [ -r "$status" ] || continue
     name= state= uid=
@@ -89,10 +103,18 @@ work_active() {
         before=$(printf '%s' "$cpu_before" | sed -n "s/^$pid //p")
         if [ -n "$before" ] && [ "$ticks" -gt "$before" ]; then busy=0; fi
         ;;
-      *) in_look "$pid" || busy=0 ;;
+      *)
+        in_look "$pid" && continue
+        if ! rec=$(program_cpu "${status%status}stat"); then busy=0; continue; fi
+        start=${rec% *} ticks=${rec#* }
+        prog_now="$prog_now$pid $start $ticks
+"
+        before=$(printf '%s' "$prog_before" | sed -n "s/^$pid $start //p")
+        if [ -z "$before" ] || [ "$ticks" -gt "$before" ]; then busy=0; fi
+        ;;
     esac
   done
-  cpu_before=$cpu_now
+  cpu_before=$cpu_now prog_before=$prog_now
   [ "$seen" = 1 ] || return 0 # no process can be read at all: not "idle"
   return $busy
 }
@@ -192,6 +214,8 @@ guard_step() {
   [ -d "$RDIR" ] || (umask 077; mkdir -p "$RDIR")
   unpushed=${unpushed:-null}
   if work_active; then last_busy=$t working=1 idle_looked=; else working=; fi
+  # What `list` reads (see probe): the state of this step and when it was made.
+  if [ -n "$working" ]; then echo "working $t" >"$RDIR/state"; else echo "idle $t" >"$RDIR/state"; fi
   needs_state
   every=$LOOK_IDLE_EVERY; [ -z "$working" ] || every=$LOOK_WORK_EVERY
   due=
@@ -207,9 +231,21 @@ guard_step() {
   report_step
 }
 
+# probe: what `list` prints: the guard's own state when its last step is at most STATE_S old; nothing ("can't tell") when
+# it is older; with no state file (an older guard) the one-shot check, which counts every program as new.
+probe() {
+  if [ -f "$RDIR/state" ]; then
+    read -r state stamp <"$RDIR/state"
+    case $stamp in '' | *[!0-9]*) return 0 ;; esac
+    [ $(($(now) - stamp)) -le "${STATE_S:-180}" ] && echo "$state"
+    return 0
+  fi
+  if work_active; then echo working; else echo idle; fi
+}
+
 main() {
   last_busy=$(now)
-  cpu_before=
+  cpu_before= prog_before=
   cleared=
   while :; do
     guard_step

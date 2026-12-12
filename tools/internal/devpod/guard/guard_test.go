@@ -270,7 +270,7 @@ last_busy=0
 echo 99999999999 >"$MARKER"
 proc 1 bash S 1000   # the session's own shell: ignored
 proc 2 sleep S 0     # another user's program: not the work user's
-stat() { printf '%s (%s) S 1 1 1 0 -1 0 0 0 0 0 0 0 %s %s 20 0 1 0\n' "$1" "$2" "$3" "$4" >"$PROC_DIR/$1/stat"; }
+stat() { printf '%s (%s) S 1 1 1 0 -1 0 0 0 0 0 0 0 %s %s 20 0 1 0%s\n' "$1" "$2" "$3" "$4" "${5:+ $5}" >"$PROC_DIR/$1/stat"; } # $5: the start time
 stat 1 "(a b) c" 0 0 # the name field holds spaces and brackets
 ` + steps
 	cmd := exec.Command(tool(t, "sh"), "-c", script)
@@ -407,6 +407,114 @@ step 10000`)
 			t.Fatalf("a look that fails: got:\n%s", got)
 		}
 	})
+}
+
+// Claims 5 and 7: a program of the work user that is blocked (its CPU flat) counts at its first step only: the pod is then
+// cleared after the idle time and the report reads idle with a countdown; unpushed work keeps such a pod.
+func TestABlockedProgramStopsCountingAfterItsFirstStep(t *testing.T) {
+	work := clone(t)
+	t.Run("idle clock, report and removal", func(t *testing.T) {
+		out := drive(t, work, `proc 3 cat S 1000; stat 3 cat 0 0 100; step 0; step 60; step 1799; step 1800`, reporting(t, "")...)
+		got := reportsIn(t, out)
+		if len(got) != 3 || got[0].Body.State != "working" || got[1].Body.State != "idle" || got[1].Body.GoesInS == nil || *got[1].Body.GoesInS != 1740 || got[2].Body.GoesInS == nil || *got[2].Body.GoesInS != 1 {
+			t.Fatalf("reports:\n%s", out)
+		}
+		if !strings.Contains(out, "1799 kept") || !strings.Contains(out, "1800 cleared") {
+			t.Fatalf("the marker:\n%s", out)
+		}
+	})
+	t.Run("unpushed work keeps the pod", func(t *testing.T) {
+		os.WriteFile(filepath.Join(work, "scratch.txt"), []byte("x"), 0o600)
+		defer os.Remove(filepath.Join(work, "scratch.txt"))
+		got := drive(t, work, `proc 3 cat S 1000; stat 3 cat 0 0 100; step 0; step 1800; step 5000`)
+		if want := "0 kept\n1800 kept\n5000 kept"; got != want {
+			t.Fatalf("got:\n%s", got)
+		}
+	})
+}
+
+// Claims 1 to 4: a program outside the ignore list counts when it is new (its PID and start time unseen), unreadable (no
+// start time) or its CPU rose, also by one tick in many steps (pr_watch); a reused PID is new; the look stays no work
+// though it is new at every step; an ignored name keeps its own rule, and a program that leaves it counts at once.
+func TestAProgramCountsWhenNewUnreadableOrRisingAndNotWhenBlocked(t *testing.T) {
+	work := clone(t)
+	cleared := func(t *testing.T, steps, want string) {
+		t.Helper()
+		if got := drive(t, work, steps); got != want {
+			t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+		}
+	}
+	t.Run("a program that rises, and a slow rise of one tick, restart the clock", func(t *testing.T) {
+		cleared(t, `proc 3 pr_watch S 1000; stat 3 pr_watch 0 0 100; step 0
+stat 3 pr_watch 1 0 100; step 900; step 1800   # a rise at 900: the clock restarts there
+step 2699; step 2700`, "0 kept\n900 kept\n1800 kept\n2699 kept\n2700 cleared")
+	})
+	t.Run("a new program counts at its first step; a reused PID with a new start time is new", func(t *testing.T) {
+		cleared(t, `step 0
+proc 3 cat S 1000; stat 3 cat 5 5 100; step 1000   # new, though its CPU is flat from here on
+stat 3 cat 5 5 200; step 2000   # the PID went to another program: new
+step 3799; step 3800`, "0 kept\n1000 kept\n2000 kept\n3799 kept\n3800 cleared")
+	})
+	t.Run("a stat with no start time is unreadable, so work", func(t *testing.T) {
+		cleared(t, `proc 3 cat S 1000; stat 3 cat 0 0; step 0; step 1800; step 3600`, "0 kept\n1800 kept\n3600 kept")
+	})
+	t.Run("the look stays no work although it is new at every step", func(t *testing.T) {
+		t.Setenv("LOOK_LINE", guard.LookCommand(time.Minute, []string{"/repo"}))
+		cleared(t, `in_session() { proc "$1" "$2" S 1000; printf '%s (%s) S 9 %s %s 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 %s\n' "$1" "$2" "$1" "$3" "$4" >"$PROC_DIR/$1/stat"; }
+step 0
+in_session 50 timeout 50 1; printf 'bash\0-c\0%s' "$LOOK_LINE" >"$PROC_DIR/50/cmdline"; in_session 51 git 50 2; step 1000
+in_session 51 git 50 3; step 1799   # the look's git again, a new process under a reused PID
+step 1800`,
+			"0 kept\n1000 kept\n1799 kept\n1800 cleared")
+	})
+	t.Run("an ignored name keeps the finished-children rule and a program that leaves it counts at once", func(t *testing.T) {
+		cleared(t, `proc 6 sshd S 1000; stat 6 sshd 5 5 100; step 0
+step 900   # flat
+proc 6 pr_watch S 1000; stat 6 pr_watch 5 5 100; step 1000   # the same process under a name that is no longer ignored
+step 2799; step 2800`, "0 kept\n900 kept\n1000 kept\n2799 kept\n2800 cleared")
+	})
+}
+
+// Claim 6: `list` reads the state the guard wrote in its last step when it is at most 3 minutes old, nothing when it is
+// older, and with no state file the one-shot check (a program unseen before counts: working).
+func TestTheProbeReadsTheGuardsFreshStateAndNothingFromAStaleOne(t *testing.T) {
+	dir := t.TempDir()
+	proc := filepath.Join(dir, "proc", "3")
+	if err := os.MkdirAll(proc, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(proc, "status"), []byte("Name:\tcat\nState:\tS\nUid:\t1000\t1000\t1000\t1000\n"), 0o600)
+	os.WriteFile(filepath.Join(proc, "stat"), []byte("3 (cat) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 100\n"), 0o600)
+	rdir := filepath.Join(dir, "rd")
+	os.Mkdir(rdir, 0o700)
+	for k, v := range map[string]string{"RDIR": rdir, "PROC_DIR": filepath.Join(dir, "proc"), "WORK_UID": "1000"} {
+		t.Setenv(k, v)
+	}
+	probe := func() string {
+		out, err := exec.Command(tool(t, "sh"), "-c", guard.ProbeCommand("agent", []string{"bash"})).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	state := func(s string, age time.Duration) {
+		os.WriteFile(filepath.Join(rdir, "state"), []byte(s+" "+strconv.FormatInt(time.Now().Add(-age).Unix(), 10)+"\n"), 0o600)
+	}
+	if got := probe(); got != "working" {
+		t.Fatalf("no state file: %q, want the one-shot check's working", got)
+	}
+	state("idle", time.Minute)
+	if got := probe(); got != "idle" {
+		t.Fatalf("a fresh state: %q", got)
+	}
+	state("working", 170*time.Second)
+	if got := probe(); got != "working" {
+		t.Fatalf("a state 170 s old: %q", got)
+	}
+	state("idle", 4*time.Minute)
+	if got := probe(); got != "" {
+		t.Fatalf("a stale state: %q, want nothing", got)
+	}
 }
 
 // Claims 3 and 4: each report shows its state (working; idle with when the pod goes; unpushed work with what it is, at
