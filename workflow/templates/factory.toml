@@ -1,0 +1,5 @@
+# The sample project's team key: issues are SMP-<n> and plan branches are wip/smp-<n>-...
+linear_team = "SMP"
+
+# A team that holds several projects' issues also names its project label here, and the sample AGENTS.md repeats it:
+# linear_label = "pebble"

@@ -45,16 +45,16 @@ type Release struct {
 }
 
 // parseChange reads a change file: the first line is the bump, the rest the notes.
-func parseChange(tool string, c Change) (Bump, string, error) {
+func parseChange(where string, c Change) (Bump, string, error) {
 	text := strings.ReplaceAll(c.Content, "\r\n", "\n")
 	first, rest, _ := strings.Cut(text, "\n")
 	bump, ok := bumps[strings.TrimSpace(first)]
 	if !ok {
-		return 0, "", fmt.Errorf("changes/%s/%s: the first line must be MAJOR, MINOR or PATCH, not %q", tool, c.Name, first)
+		return 0, "", fmt.Errorf("%s/%s: the first line must be MAJOR, MINOR or PATCH, not %q", where, c.Name, first)
 	}
 	notes := strings.TrimSpace(rest)
 	if notes == "" {
-		return 0, "", fmt.Errorf("changes/%s/%s: no notes after the first line", tool, c.Name)
+		return 0, "", fmt.Errorf("%s/%s: no notes after the first line", where, c.Name)
 	}
 	return bump, notes, nil
 }
@@ -137,7 +137,7 @@ func Plan(tools map[string]Tool, changes map[string][]Change, date string, tags 
 		sort.Slice(files, func(i, j int) bool { return files[i].Name < files[j].Name })
 		largest, notes := Bump(0), []string{}
 		for _, file := range files {
-			bump, text, err := parseChange(name, file)
+			bump, text, err := parseChange("changes/"+name, file)
 			if err != nil {
 				return nil, err
 			}

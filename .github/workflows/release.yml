@@ -1,8 +1,11 @@
 name: Release
 
-# A push to main with change files under tools/changes/ makes a release: the release commit and tag go straight to main as
-# the release App (the ruleset's only bypass), then the binaries are built from the tag and published. The release
-# commit's own push runs this again and finds no change files. The logic is internal/release; this is the sequence.
+# A push to main with change files under tools/changes/ makes a tool release: the release commit and tag v0.YYYYMMDD.N go
+# straight to main as the release App (the ruleset's only bypass), then the binaries are built from the tag and published.
+# Change files under workflow/changes/ make a package release in the same run: its own commit and an annotated tag
+# workflow/vX.Y.Z, and no GitHub Release (a package Release would become "latest" and break the launcher's `pin latest`).
+# Both commits and tags are scanned, then pushed in one atomic push. The release commits' own push runs this again and
+# finds no change files. The logic is internal/release; this is the sequence.
 # Run by hand with a tag (gh workflow run release.yml -f tag=v0.YYYYMMDD.N), it only publishes that existing tag: the
 # way to finish a release whose publish job failed. It never replaces a published Release.
 
@@ -28,7 +31,8 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     outputs:
-      release: ${{ steps.look.outputs.release }}
+      tools: ${{ steps.look.outputs.tools }}
+      package: ${{ steps.look.outputs.package }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,16 +40,15 @@ jobs:
 
       - id: look
         run: |
-          if ls tools/changes/*/*.md >/dev/null 2>&1; then
-            echo "release=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "release=false" >> "$GITHUB_OUTPUT"
-            echo "No change files: nothing to release."
-          fi
+          if ls tools/changes/*/*.md >/dev/null 2>&1; then tools=true; else tools=false; fi
+          if ls workflow/changes/*.md >/dev/null 2>&1; then package=true; else package=false; fi
+          echo "tools=$tools" >> "$GITHUB_OUTPUT"
+          echo "package=$package" >> "$GITHUB_OUTPUT"
+          [ "$tools$package" != falsefalse ] || echo "No change files: nothing to release."
 
   release:
     needs: pending
-    if: needs.pending.outputs.release == 'true'
+    if: needs.pending.outputs.tools == 'true' || needs.pending.outputs.package == 'true'
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.prepare.outputs.tag }}
@@ -77,8 +80,12 @@ jobs:
           git config user.name "${SLUG}[bot]"
           git config user.email "${id}+${SLUG}[bot]@users.noreply.github.com"
 
+      - name: Remember where main stood, for the scans
+        run: echo "BASE=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
       - name: Raise the versions, write the changelogs, commit and tag
         id: prepare
+        if: needs.pending.outputs.tools == 'true'
         run: |
           tag=$(go -C tools run ./internal/release prepare --date "$(date -u +%Y%m%d)" \
             --message "$RUNNER_TEMP/message" --tag-message "$RUNNER_TEMP/tag-message")
@@ -92,32 +99,54 @@ jobs:
           git show --stat HEAD
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
+      # Like the tool release: an existing tag on origin stops it, so a package tag is never replaced.
+      - name: Raise the package, write its changelog, commit and tag
+        id: package
+        if: needs.pending.outputs.package == 'true'
+        run: |
+          tag=$(go -C tools run ./internal/release prepare-package --workflow ../workflow \
+            --message "$RUNNER_TEMP/package-message" --tag-message "$RUNNER_TEMP/package-tag-message")
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            echo "::error::$tag already exists on origin: a release is never overwritten"
+            exit 1
+          fi
+          git add -A workflow/CHANGELOG.md workflow/changes
+          git commit -q -F "$RUNNER_TEMP/package-message"
+          git tag -a --cleanup=whitespace "$tag" -F "$RUNNER_TEMP/package-tag-message"
+          git show --stat HEAD
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
       - name: Install gitleaks
         run: sh .github/scripts/install-gitleaks.sh
 
-      - name: Secret scan of the release commit
-        run: gitleaks git --log-opts="-1 HEAD" --redact --no-banner --verbose .
+      - name: Secret scan of the release commits
+        run: gitleaks git --log-opts="$BASE..HEAD" --redact --no-banner --verbose .
 
-      - name: Denylist scan of the release commit and tag
+      - name: Denylist scan of the release commits and tags
         env:
           DENYLIST: ${{ secrets.DENYLIST }}
-          TAG: ${{ steps.prepare.outputs.tag }}
+          TAGS: ${{ steps.prepare.outputs.tag }} ${{ steps.package.outputs.tag }}
         run: |
-          git show --format='%an <%ae>%n%cn <%ce>%n%B' HEAD > "$RUNNER_TEMP/commit"
-          git cat-file -p "refs/tags/$TAG" > "$RUNNER_TEMP/tag"
+          git log --format='%an <%ae>%n%cn <%ce>%n%B' "$BASE..HEAD" > "$RUNNER_TEMP/commit"
+          : > "$RUNNER_TEMP/tag"
+          for tag in $TAGS; do git cat-file -p "refs/tags/$tag" >> "$RUNNER_TEMP/tag"; done
           git ls-files > "$RUNNER_TEMP/names"
           sh .github/scripts/denylist-scan.sh --required "$RUNNER_TEMP/commit" "$RUNNER_TEMP/tag" "$RUNNER_TEMP/names"
 
       # One atomic push: if main moved meanwhile both are refused and the change files stay on main for the next run.
-      - name: Push the release commit and tag
+      - name: Push the release commits and tags
         env:
-          TAG: ${{ steps.prepare.outputs.tag }}
-        run: git push --atomic origin HEAD:refs/heads/main "refs/tags/$TAG"
+          TAGS: ${{ steps.prepare.outputs.tag }} ${{ steps.package.outputs.tag }}
+        run: |
+          refs=""
+          for tag in $TAGS; do refs="$refs refs/tags/$tag"; done
+          git push --atomic origin HEAD:refs/heads/main $refs
 
-  # After the release job on a push, or alone when run by hand (release is then skipped, not failed).
+  # After the release job on a push that made a tool tag (a package-only release has none: no GitHub Release), or alone
+  # when run by hand (release is then skipped, not failed). Its tag check below accepts only v0.YYYYMMDD.N, never workflow/v*.
   publish:
     needs: release
-    if: ${{ !cancelled() && (needs.release.result == 'success' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ !cancelled() && ((needs.release.result == 'success' && needs.release.outputs.tag != '') || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     env:
       TAG: ${{ needs.release.outputs.tag || inputs.tag }}

@@ -32,7 +32,7 @@ sees and answers it.
 
 An agent named here is a subagent of the same name. Start it with the harness's own call: in
 Claude Code the Agent tool, `subagent_type` set to the agent's name; in PI the `subagent` tool of
-`pi-subagents` (the project must be trusted), with the agent's name; in OpenCode the task tool,
+`pi-subagents` (the project must be trusted), `agent` set to the agent's name; in OpenCode the task tool,
 `subagent_type` set to the agent's name.
 
 ## Start

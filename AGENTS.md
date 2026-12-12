@@ -4,7 +4,7 @@ For a FOMO plan, each rule here replaces the starting checkout's rule on the sam
 
 ## Start
 
-A session starts in a checkout of the private project that carries the synced `linear-factory-*` skills, the Linear client and `tools.github_app`, with this repository's clone beside it. This lasts until VRL-964 (the Factory as an installable package) lands. `tools.github_app` and the Linear client run from the starting checkout's root with that checkout's interpreter (its App and Linear login come from that checkout's settings); `--checkout` takes the worktree's absolute path.
+A session starts in a checkout of the private project that carries the `efiongs-fomo-*` skills (the workflow package, installed at a `workflow/vX.Y.Z` tag), the Linear client in `efiongs-fomo-linear` and `tools.github_app`, with this repository's clone beside it. This lasts until VRL-964 (the Factory as an installable package) lands. `tools.github_app` and the Linear client run from the starting checkout's root with that checkout's interpreter (its App and Linear login come from that checkout's settings); `--checkout` takes the worktree's absolute path.
 
 ## Team and slugs
 
@@ -42,4 +42,4 @@ One pull request into `main`, opened as a draft with `python -m tools.github_app
 
 When `check` is green, run `python -m tools.github_app ready --repo efi0ng/efiongs-fomo --number <n> --auto-merge`. Where `gh` is installed, wait for `check` first with `gh pr checks <n> --repo efi0ng/efiongs-fomo --watch` in the background; where it is not (a dev pod), do not wait: the ruleset and auto-merge hold the merge until `check` passes. Then the session sets the plan In Review with the client and stops. The owner's approval merges it, and Linear moves the plan to Done. There is no PR watch here.
 
-A merge with change files releases through `release.yml`; a session writes and tags no release, and there is no causes file.
+A merge with change files (`tools/changes/`, `workflow/changes/`) releases through `release.yml`; a session writes and tags no release, and there is no causes file.

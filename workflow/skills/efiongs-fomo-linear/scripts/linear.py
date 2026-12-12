@@ -534,6 +534,27 @@ def cmd_team(transport, args):
     return get_team(transport, args.team), format_team
 
 
+SETUP_STATUSES = ("Backlog", "Todo", "Refined", "In Progress", "In Review", "Done", "Canceled")
+SETUP_LABELS = ("refining", "needs owner", "escaped")
+
+
+def cmd_check_setup(transport, args):
+    """Read only: the team query is the one request, so it shows the login works. Prints names, never a secret."""
+    team = get_team(transport, args.team)
+    have = {
+        "status": {n["name"].lower() for n in team["states"]["nodes"]},
+        "label": {n["name"].lower() for n in team["labels"]["nodes"]},
+    }
+    wanted = [("status", n) for n in SETUP_STATUSES] + [("label", n) for n in SETUP_LABELS + ((args.label,) if args.label else ())]
+    missing = [f"{kind} {name}" for kind, name in wanted if name.lower() not in have[kind]]
+    if missing:
+        raise LinearError(f"team {args.team} is missing: " + ", ".join(missing))
+    result = {"team": args.team, "login": "works", "statuses": list(SETUP_STATUSES),
+              "labels": [name for kind, name in wanted if kind == "label"]}
+    return result, lambda r: (f"Team {r['team']}: login works; statuses present: {', '.join(r['statuses'])}; "
+                              f"labels present: {', '.join(r['labels'])}")
+
+
 def cmd_show(transport, args):
     issue = query(transport, ISSUE_Q, {"id": args.issue})["issue"]
     if issue is None:
@@ -867,6 +888,8 @@ def build_parser():
             s.add_argument("issue", help="issue identifier, e.g. ABC-12")
         return s
 
+    s = add("check-setup", cmd_check_setup, "check the login works and the team has the statuses and labels the workflow needs (read only)", team=True)
+    s.add_argument("--label", help="the project label too, when the project uses one")
     add("team", cmd_team, "show a team's statuses and labels", team=True)
     add("show", cmd_show, "show an issue with its project, relations, attachments, sub-issues and comments", issue=True)
     s = add("list", cmd_list, "list a team's issues", team=True)

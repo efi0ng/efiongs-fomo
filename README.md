@@ -2,7 +2,7 @@
 
 Efiong's Factory Operating Model: an opinionated way to build software with AI agents, and the tools that hold it in place. MIT licensed.
 
-This is one person's working setup, published to learn from. It is not yet packaged for anyone else to install.
+This is one person's working setup, published to learn from. The workflow can be installed as a package: [docs/joining.md](docs/joining.md).
 
 ## The model
 
@@ -16,7 +16,9 @@ A person agrees a plan with an agent. Agents then build it, test it and submit i
 
 A project that uses the model adopts these. What differs between projects is a setting or a command, never a different way of working.
 
-## What is here today
+## What is here
+
+### The tools
 
 The Go tools. Each is one program in `tools/cmd/<tool>/`, built for Windows, Linux and macOS, and reads its names and limits from a config file the project gives it.
 
@@ -32,13 +34,15 @@ The Go tools. Each is one program in `tools/cmd/<tool>/`, built for Windows, Lin
 | `pod-check` | Measures how busy a rented machine's host is. |
 | `soak-check` | Refuses a branch whose counted files changed, unless a record shows they were tested as they are. |
 
-## What is coming
+### The workflow package
 
-The workflow is in `workflow/`: the `efiongs-fomo-*` skills (`workflow/skills/`), the agents (`workflow/agents/`), the Linear and pages clients inside the skills, and the Python tests of all of it (`workflow/tests/`). It is changed only here. The harness adapters, the templates and the package's change files, and the service that tests and lands pull requests, are still to come; until they arrive, this repository holds the tools and the skills and agents, and `AGENTS.md` and `factory.toml`, the rules for agents working on it.
+`workflow/` is the package `efiongs-fomo`: ten skills (`workflow/skills/efiongs-fomo-*`), eight agents (`workflow/agents/`) with one adapter per harness for Claude Code, OpenCode and PI (`workflow/adapters/`), the Linear and pages clients inside their skills, a sample `AGENTS.md` and `factory.toml` (`workflow/templates/`) and the Python tests of all of it (`workflow/tests/`). A project installs it with [Skillshare](https://github.com/runkids/skillshare) at a tag `workflow/vX.Y.Z`; what the project and the machine each supply is in [docs/joining.md](docs/joining.md). The service that tests and lands pull requests is still to come.
 
 ## Releases
 
 Each [release](https://github.com/efi0ng/efiongs-fomo/releases) is tagged `v0.YYYYMMDD.N` and carries, for every tool, `<tool>-windows-amd64.exe`, `<tool>-linux-amd64` and `<tool>-darwin-arm64`, plus `manifest.json`: the suite version, each tool's own version, the hash of its source (`tools/internal/sourcehash`) and each binary's file name and sha256. `<tool> --version` prints both versions, e.g. `map-check v1.0.0 (efiongs-fomo v0.20261128.0)`. How a release is made: CONTRIBUTING.md.
+
+The workflow package is released as the tag `workflow/vX.Y.Z` only: no GitHub Release (it would become the `latest` the tools' launcher pins), so the Releases page lists tool releases alone.
 
 ## Commit checks
 

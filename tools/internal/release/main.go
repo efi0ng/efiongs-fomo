@@ -7,6 +7,12 @@
 // change files, writes the commit and tag messages, and prints the tag: v0.YYYYMMDD.N, N one more than that day's
 // highest existing tag, from 0.
 //
+//	go run ./internal/release prepare-package --workflow ../workflow --message FILE --tag-message FILE
+//
+// the workflow package's release: the change files directly under workflow/changes/ raise the version of the highest
+// workflow/vX.Y.Z tag (0.0.0 before the first) by the largest of them, the notes go into workflow/CHANGELOG.md, the
+// change files are deleted, and the tag workflow/vX.Y.Z is printed. It reads no v0.* tag and makes no GitHub Release.
+//
 //	go run ./internal/release build --suite TAG --dist DIR
 //
 // builds every tool for each platform (CGO_ENABLED=0, -trimpath) into DIR as <tool>-<os>-<arch>[.exe], each stamped
@@ -28,7 +34,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fail(2, "usage: release prepare|build|manifest ...")
+		fail(2, "usage: release prepare|prepare-package|build|manifest ...")
 	}
 	flags := flag.NewFlagSet(os.Args[1], flag.ExitOnError)
 	root := flags.String("root", ".", "the Go module's folder (tools/)")
@@ -44,6 +50,18 @@ func main() {
 		}
 		var tag string
 		if tag, err = prepare(*root, *date, *message, *tagMessage); err == nil {
+			fmt.Println(tag)
+		}
+	case "prepare-package":
+		dir := flags.String("workflow", "../workflow", "the package's folder, workflow/")
+		message := flags.String("message", "", "file to write the commit message to")
+		tagMessage := flags.String("tag-message", "", "file to write the tag message to")
+		flags.Parse(os.Args[2:])
+		if *message == "" || *tagMessage == "" {
+			fail(2, "prepare-package needs --message and --tag-message")
+		}
+		var tag string
+		if tag, err = preparePackage(*dir, *message, *tagMessage); err == nil {
 			fmt.Println(tag)
 		}
 	case "build":

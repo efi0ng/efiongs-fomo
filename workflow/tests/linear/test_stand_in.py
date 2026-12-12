@@ -49,11 +49,12 @@ TEAM = {"id": "t1", "key": "TST", "name": "Test team",
 class Trial:
     """A state file, a served stand-in and the real client pointed at it."""
 
-    def __init__(self, tmp_path, monkeypatch, capsys):
+    def __init__(self, tmp_path, monkeypatch, capsys, team=None):
+        team = team or TEAM
         self.tmp, self.capsys, self.monkeypatch = tmp_path, capsys, monkeypatch
         self.state = tmp_path / "state.json"
         exports = []
-        for name, export in (("plan", PLAN), ("step", STEP), ("team", TEAM)):
+        for name, export in (("plan", PLAN), ("step", STEP), ("team", team)):
             (tmp_path / f"{name}.json").write_text(json.dumps(export), encoding="utf-8")
             exports.append(str(tmp_path / f"{name}.json"))
         stand_in.load(self.state, exports[:2], exports[2])
@@ -211,3 +212,62 @@ def test_everything_else_about_a_project_still_stops_before_writing(trial, argv)
     code, _, err = trial.client(*argv)
     assert code == 1 and "stand-in" in err
     assert trial.written() == before
+
+
+def _full_team(without_status=None, without_label=None):
+    statuses = ("Backlog", "Todo", "Refined", "In Progress", "In Review", "Done", "Canceled")
+    labels = ("refining", "needs owner", "escaped", "app")
+    return {**TEAM, "states": {"nodes": [{"id": f"st{i}", "name": n, "type": "unstarted"}
+                                         for i, n in enumerate(statuses) if n != without_status]},
+            "labels": {"nodes": [{"id": f"lb{i}", "name": n} for i, n in enumerate(labels) if n != without_label]}}
+
+
+def _setup_trial(tmp_path, monkeypatch, capsys, team):
+    t = Trial(tmp_path, monkeypatch, capsys, team)
+    monkeypatch.setenv("LINEAR_API_KEY", "secret-value-1234")
+    return t
+
+
+def test_check_setup_names_what_is_present_prints_no_secret_and_changes_nothing(tmp_path, monkeypatch, capsys):
+    t = _setup_trial(tmp_path, monkeypatch, capsys, _full_team())
+    try:
+        before = t.state.read_bytes()
+        code, out, err = t.client("check-setup", "--team", "TST", "--label", "app")
+        assert code == 0, err
+        assert "login works" in out and "Refined" in out and "escaped" in out and "app" in out
+        assert "secret-value-1234" not in out + err and "stand-in" not in out.lower()
+        assert t.state.read_bytes() == before  # a mutation would have saved the state
+    finally:
+        t.stop()
+
+
+def test_check_setup_exits_1_naming_a_missing_status_or_label(tmp_path, monkeypatch, capsys):
+    t = _setup_trial(tmp_path, monkeypatch, capsys, _full_team(without_status="Refined", without_label="escaped"))
+    try:
+        code, out, err = t.client("check-setup", "--team", "TST")
+        assert code == 1 and out == ""
+        assert "missing: status Refined, label escaped" in err
+        code, _, err = t.client("check-setup", "--team", "TST", "--label", "no-such-label")
+        assert code == 1 and "label no-such-label" in err
+    finally:
+        t.stop()
+
+
+def test_check_setup_exits_1_naming_a_missing_project_label(tmp_path, monkeypatch, capsys):
+    t = _setup_trial(tmp_path, monkeypatch, capsys, _full_team(without_label="app"))
+    try:
+        code, _, err = t.client("check-setup", "--team", "TST", "--label", "app")
+        assert code == 1 and err.strip() == "error: team TST is missing: label app"
+        assert t.client("check-setup", "--team", "TST")[0] == 0  # the project label is only checked when given
+    finally:
+        t.stop()
+
+
+def test_check_setup_without_a_login_exits_1_and_says_which_setting(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    for name in ("LINEAR_API_URL", "LINEAR_API_KEY", "LINEAR_CLIENT_ID", "LINEAR_CLIENT_SECRET"):
+        monkeypatch.delenv(name, raising=False)
+    for name in ("SECRETS_FILES", "SETTINGS_FILE"):
+        monkeypatch.setenv(name, "")
+    code = linear.main(["check-setup", "--team", "TST"])
+    assert code == 1 and "LINEAR_API_KEY is not set" in capsys.readouterr().err

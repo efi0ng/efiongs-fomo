@@ -1,12 +1,40 @@
 # Joining
 
-A project adopts the model by installing the workflow package: ten skills, eight agents and the files each harness needs to run them. This page is the install section; the rest of the joining steps follow it.
+A project adopts the model by installing the workflow package: ten skills, eight agents and the files each harness needs to run them. Read the model and what you supply first, then install.
+
+## The model in five lines
+
+1. A person agrees a plan with an agent; agents build it, test it and submit it as a pull request; the person approves.
+2. Plans, steps and their status live in the issue tracker (Linear), not in the repository.
+3. Each plan has its own branch and worktree; every change lands through a pull request whose tests report as checks.
+4. The skills (`efiongs-fomo-*`) say how a session refines, orchestrates and lands a plan; the agents do one step, scan, review or report.
+5. A project describes itself in its own files; the package names no project.
+
+## What the project supplies
+
+* `AGENTS.md`: the Linear team key (and project label, if the team is shared), the branch and worktree scheme, the commit identity and trailers, the interpreter, the verification rules (tests, test levels, disposable test data, static checks), the system map and its check, and how a plan lands (submit command, approval, cleanup). `workflow/templates/AGENTS.md` is a sample for a made-up project.
+* `factory.toml`: the team key, in the file the tools read. `workflow/templates/factory.toml` is a sample.
+* In Linear: the statuses Backlog, Todo, Refined, In Progress, In Review, Done and Canceled, and the labels `refining`, `needs owner` and `escaped` (and the project label, if any). `check-setup` tells you what is missing:
+
+```
+python .skillshare/skills/efiongs-fomo-linear/scripts/linear.py check-setup --team KEY [--label LABEL]
+```
+
+  It is read only: it checks that the login works, names what is missing and exits 1, and prints no secret.
+* Its check commands (the ones `AGENTS.md` names), run by the project's own pull-request workflow.
+* Its own adapters, if it wants them different: an adapter in `FOLDER/agents/` may name a model, tools or permissions.
+
+## What each machine supplies
+
+* Logins: the Linear login (`LINEAR_API_KEY`, or `LINEAR_CLIENT_ID` and `LINEAR_CLIENT_SECRET`, in the environment or a file `SECRETS_FILES` names) and the GitHub access the project's landing needs. Never in a repository.
+* Models: the harness's own choice, set in its adapters or its settings.
+* Tools: Skillshare, `git`, Python 3 for the clients, and the harness itself.
 
 ## Install the workflow
 
 You need [Skillshare](https://github.com/runkids/skillshare) (the commands below were run on 0.38) and `git`, and the project must be a git clone. Everything runs in the project's root, in project mode (`-p`); never use `-g`, which would install for every project on the machine. The commands use no shell syntax, so they read the same in PowerShell, cmd, bash and zsh. Use double quotes, never single ones.
 
-A package release is a tag `workflow/vX.Y.Z`. Put the one you chose in place of `workflow/vX.Y.Z` below. Skillshare reads a repository subpath at a tag as `--branch`.
+A package release is a tag `workflow/vX.Y.Z` (the first is `workflow/v0.1.0`; the [tags](https://github.com/efi0ng/efiongs-fomo/tags) list the rest). Put the one you chose in place of `workflow/vX.Y.Z` below. Skillshare reads a repository subpath at a tag as `--branch`.
 
 The skills and the agent bodies are the same for every harness:
 
