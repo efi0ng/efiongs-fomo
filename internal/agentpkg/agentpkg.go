@@ -1,0 +1,161 @@
+// Package agentpkg gets the workflow package: it lists the release tags of the package repository, picks one and
+// clones it, anonymously and shallow, into a cache folder. Only a vX.Y.Z tag is a release; a branch is fetched only
+// when the caller asks for it by hand (AllowRef).
+package agentpkg
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
+)
+
+// DefaultRepo is where the workflow package is published.
+const DefaultRepo = "https://github.com/efi0ng/efiongs-fomo-agents"
+
+const gitTimeout = 2 * time.Minute
+
+var refRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
+
+// Package is one fetched copy of the package.
+type Package struct {
+	Dir      string // the clone
+	Ref      string // the tag or ref it is at
+	Released bool   // Ref is a vX.Y.Z release
+	Latest   bool   // the release was picked because no tag was named
+}
+
+// git runs git with no credential helper and no prompt: the clone is anonymous, so a private or missing repository
+// fails instead of asking.
+func git(dir string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	defer cancel()
+	full := append([]string{"-c", "credential.helper="}, args...)
+	cmd := exec.CommandContext(ctx, "git", full...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=true", "SSH_ASKPASS=true")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(string(out)))
+	}
+	return out, nil
+}
+
+// Tags lists the vX.Y.Z release tags of repo, lowest first.
+func Tags(repo string) ([]string, error) {
+	out, err := git("", "ls-remote", "--tags", "--refs", repo)
+	if err != nil {
+		return nil, err
+	}
+	var tags []string
+	for _, line := range strings.Split(string(out), "\n") {
+		if _, ref, ok := strings.Cut(strings.TrimSpace(line), "\t"); ok {
+			if tag := strings.TrimPrefix(ref, "refs/tags/"); agentconf.TagRe.MatchString(tag) {
+				tags = append(tags, tag)
+			}
+		}
+	}
+	sort.Slice(tags, func(i, j int) bool { return slices.Compare(number(tags[i]), number(tags[j])) < 0 })
+	return tags, nil
+}
+
+// number orders tags by their numbers, not as text (v1.10.0 is above v1.9.0).
+func number(tag string) []int {
+	var n []int
+	for _, part := range strings.Split(tag[1:], ".") {
+		v, _ := strconv.Atoi(part)
+		n = append(n, v)
+	}
+	return n
+}
+
+// Resolve names the tag to place: want when given (refused when repo has no such release), else the latest.
+func Resolve(repo, want string) (tag string, latest bool, err error) {
+	tags, err := Tags(repo)
+	if err != nil {
+		return "", false, err
+	}
+	if want == "" {
+		if len(tags) == 0 {
+			return "", false, fmt.Errorf("the package repository has no release tag vX.Y.Z yet")
+		}
+		return tags[len(tags)-1], true, nil
+	}
+	if !agentconf.TagRe.MatchString(want) {
+		return "", false, fmt.Errorf("%q is not a release tag vX.Y.Z", want)
+	}
+	for _, t := range tags {
+		if t == want {
+			return want, false, nil
+		}
+	}
+	return "", false, fmt.Errorf("unknown package tag %s (releases: %s)", want, strings.Join(tags, ", "))
+}
+
+// Fetch clones repo at ref into cache/<ref>. A release tag already cloned is reused (a tag does not move); any other
+// ref is cloned afresh.
+func Fetch(repo, ref, cache string) (Package, error) {
+	released := agentconf.TagRe.MatchString(ref)
+	if !released && !refRe.MatchString(ref) {
+		return Package{}, fmt.Errorf("%q is not a usable ref", ref)
+	}
+	dir := filepath.Join(cache, strings.ReplaceAll(ref, "/", "_"))
+	if released {
+		if _, err := os.Stat(filepath.Join(dir, "package.json")); err == nil {
+			return Package{Dir: dir, Ref: ref, Released: true}, nil
+		}
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		return Package{}, err
+	}
+	if err := os.MkdirAll(cache, 0o755); err != nil {
+		return Package{}, err
+	}
+	if _, err := git("", "clone", "--quiet", "--depth", "1", "--branch="+ref, repo, dir); err != nil {
+		return Package{}, err
+	}
+	return Package{Dir: dir, Ref: ref, Released: released}, nil
+}
+
+// Layout is what package.json (the PI package manifest) says the package holds: the skills to place (the optional
+// ones are left out of it), the agent folders and the PI extension files.
+type Layout struct {
+	Skills     []string // folders, relative to the package
+	AgentDirs  []string
+	Extensions []string
+}
+
+// ReadLayout reads package.json of a fetched package.
+func ReadLayout(dir string) (Layout, error) {
+	data, err := os.ReadFile(filepath.Join(dir, "package.json"))
+	if err != nil {
+		return Layout{}, err
+	}
+	var manifest struct {
+		Pi struct {
+			Skills     []string `json:"skills"`
+			Extensions []string `json:"extensions"`
+			Subagents  struct {
+				Agents []string `json:"agents"`
+			} `json:"subagents"`
+		} `json:"pi"`
+	}
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return Layout{}, fmt.Errorf("package.json: %w", err)
+	}
+	pi := manifest.Pi
+	if len(pi.Skills) == 0 || len(pi.Subagents.Agents) == 0 {
+		return Layout{}, fmt.Errorf("package.json names no skills or no agents")
+	}
+	return Layout{Skills: pi.Skills, AgentDirs: pi.Subagents.Agents, Extensions: pi.Extensions}, nil
+}

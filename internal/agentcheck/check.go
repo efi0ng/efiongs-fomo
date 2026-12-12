@@ -1,0 +1,140 @@
+// Package agentcheck says which chosen models a harness does not take. It only warns: a session that starts on the
+// harness's default model is better than none, so nothing here stops work.
+package agentcheck
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"fmt"
+	"os/exec"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Entry is one model the project chose: Agent is empty for the orchestrator's (the harness's default model).
+type Entry struct {
+	Harness, Agent, Model string
+}
+
+// ListTimeout bounds a harness's model listing.
+const ListTimeout = 20 * time.Second
+
+// Lister returns the models a harness lists. A nil slice with a nil error means the harness cannot list them.
+type Lister func(harness string) ([]string, error)
+
+var (
+	claudeAliases = map[string]bool{"default": true, "best": true, "sonnet": true, "opus": true, "haiku": true, "opusplan": true, "inherit": true}
+	claudeFullRe  = regexp.MustCompile(`^claude-[a-z0-9][a-z0-9.-]*(\[1m\])?$`)
+)
+
+// Check returns one warning for each entry the harness does not take, and one for each harness whose listing failed.
+func Check(entries []Entry, list Lister) []string {
+	var warnings []string
+	listed := map[string][]string{}
+	failed := map[string]bool{}
+	for _, e := range entries {
+		var known bool
+		if e.Harness == "claude" {
+			known = claudeAliases[e.Model] || claudeFullRe.MatchString(e.Model)
+		} else {
+			models, seen := listed[e.Harness]
+			if !seen && !failed[e.Harness] {
+				var err error
+				if models, err = list(e.Harness); err != nil || models == nil {
+					failed[e.Harness] = true
+					if err == nil {
+						err = fmt.Errorf("it lists no models")
+					}
+					warnings = append(warnings, fmt.Sprintf("warning: %s: could not list its models (%v); the chosen models are not checked", e.Harness, err))
+				}
+				listed[e.Harness] = models
+			}
+			if failed[e.Harness] {
+				continue
+			}
+			known = Listed(models, e.Model)
+		}
+		if !known {
+			warnings = append(warnings, fmt.Sprintf("warning: %s: %s: model %q is not one %s takes; %s's default model will be used", e.Harness, who(e), e.Model, e.Harness, e.Harness))
+		}
+	}
+	return warnings
+}
+
+func who(e Entry) string {
+	if e.Agent == "" {
+		return "session default"
+	}
+	return "agent " + e.Agent
+}
+
+// Listed reports whether model is among models, as written or without a ":level" suffix.
+func Listed(models []string, model string) bool {
+	for _, m := range models {
+		if m == model {
+			return true
+		}
+	}
+	if base, _, ok := strings.Cut(model, ":"); ok {
+		return Listed(models, base)
+	}
+	return false
+}
+
+// Exec is the Lister that runs the harness's own listing command, at most timeout each. Claude Code has none.
+func Exec(timeout time.Duration) Lister {
+	return func(harness string) ([]string, error) {
+		switch harness {
+		case "opencode":
+			out, err := run(timeout, "opencode", "models")
+			return parseLines(out), err
+		case "pi":
+			out, err := run(timeout, "pi", "--list-models")
+			return parseTable(out), err
+		}
+		return nil, nil
+	}
+}
+
+func run(timeout time.Duration, name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.WaitDelay = time.Second
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("no answer in %s", timeout)
+		}
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+// parseLines reads one provider/model per line.
+func parseLines(out []byte) []string {
+	var models []string
+	sc := bufio.NewScanner(bytes.NewReader(out))
+	for sc.Scan() {
+		if f := strings.Fields(sc.Text()); len(f) == 1 && strings.Contains(f[0], "/") {
+			models = append(models, f[0])
+		}
+	}
+	return models
+}
+
+// parseTable reads PI's table (provider, model, ...) and lists each model as provider/model and as model.
+func parseTable(out []byte) []string {
+	var models []string
+	sc := bufio.NewScanner(bytes.NewReader(out))
+	sc.Scan() // the header
+	for sc.Scan() {
+		if f := strings.Fields(sc.Text()); len(f) >= 2 {
+			models = append(models, f[0]+"/"+f[1], f[1])
+		}
+	}
+	return models
+}

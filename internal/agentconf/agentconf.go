@@ -1,0 +1,92 @@
+// Package agentconf reads the [agents] table of a project's factory.toml: which workflow package release to place
+// and which model each harness and each of its agents uses. Everything is optional; a name it does not give gets the
+// package's own default. Other tables and keys of the file are not this package's and are ignored.
+package agentconf
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"github.com/BurntSushi/toml"
+)
+
+// Harnesses are the agent programs the package is placed for, in the order the tool reports them.
+var Harnesses = []string{"claude", "opencode", "pi"}
+
+// TagRe is the only form of a package release: vMAJOR.MINOR.PATCH.
+var TagRe = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+
+// Harness is the choice for one harness. Model is the orchestrator's, the harness's default model; Models maps an
+// agent name to its model.
+type Harness struct {
+	Model  string            `toml:"model"`
+	Models map[string]string `toml:"models"`
+}
+
+// Config is the [agents] table. Package is a tag, or empty for the latest release.
+type Config struct {
+	Package string
+	Harness map[string]Harness
+}
+
+type file struct {
+	Agents struct {
+		Package  string  `toml:"package"`
+		Claude   Harness `toml:"claude"`
+		Opencode Harness `toml:"opencode"`
+		Pi       Harness `toml:"pi"`
+	} `toml:"agents"`
+}
+
+// Parse reads the text of a factory.toml. A key inside [agents] it does not know is an error naming the key.
+func Parse(text string) (Config, error) {
+	var f file
+	meta, err := toml.Decode(text, &f)
+	if err != nil {
+		return Config{}, fmt.Errorf("factory.toml: %w", err)
+	}
+	for _, key := range meta.Undecoded() {
+		if len(key) > 0 && key[0] == "agents" {
+			return Config{}, fmt.Errorf("factory.toml: unknown key %q", key.String())
+		}
+	}
+	a := f.Agents
+	if a.Package != "" && !TagRe.MatchString(a.Package) {
+		return Config{}, fmt.Errorf("factory.toml: agents.package %q is not a release tag vX.Y.Z", a.Package)
+	}
+	return Config{Package: a.Package, Harness: map[string]Harness{"claude": a.Claude, "opencode": a.Opencode, "pi": a.Pi}}, nil
+}
+
+// Find returns the path of the factory.toml to read: path when given, else the nearest one from dir upward.
+func Find(path, dir string) (string, error) {
+	if path != "" {
+		return path, nil
+	}
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	for {
+		candidate := filepath.Join(dir, "factory.toml")
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate, nil
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", fmt.Errorf("no factory.toml found from %s upward; give --config", strings.TrimSpace(dir))
+		}
+		dir = parent
+	}
+}
+
+// Load reads and parses the file at path.
+func Load(path string) (Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Config{}, err
+	}
+	return Parse(string(data))
+}
