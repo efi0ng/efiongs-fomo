@@ -1,0 +1,7 @@
+# The team key: issues are FOMO-<n> and plan branches are wip/fomo-<n>-...
+linear_team = "FOMO"
+
+# Absent on purpose:
+# - no label: the team is the filter, so lists and creates use the team alone.
+# - no bot keys: nothing reads this file yet, and the commit identity is in AGENTS.md.
+# A reader that requires the label or the bot keys must accept their absence before it reads this file.

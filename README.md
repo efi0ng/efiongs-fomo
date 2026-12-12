@@ -34,7 +34,7 @@ The Go tools. Each is one program in `cmd/<tool>/`, built for Windows, Linux and
 
 ## What is coming
 
-The skills and agent definitions that drive the workflow, and the service that tests and lands pull requests, are moving here. Until they arrive, this repository holds the tools only.
+The skills and agent definitions that drive the workflow, and the service that tests and lands pull requests, are moving here. Until they arrive, this repository holds the tools, and `AGENTS.md` and `factory.toml`, the rules for agents working on it.
 
 ## Releases
 
