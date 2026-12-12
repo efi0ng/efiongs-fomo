@@ -28,7 +28,7 @@ One branch per plan, `wip/<plan>`, made from the clone with `git worktree add -b
 
 ## Verification
 
-The `check` workflow reports on every pull request. When `tools/` changed (or always on a push to `main`) it runs, in `tools/`, `go vet ./...`, `go test -race ./...`, `govulncheck`, the cross-compile and the change-file check; when `workflow/` changed, `python -m pytest workflow/tests`. Always, it runs `sh tools/test/hooks_test.sh`, `sh tools/test/denylist_scan_test.sh`, a secret scan of the full history and a denylist scan of the full history; the last two are the ones a prose commit can fail. Tool source changes carry a change file, as `CONTRIBUTING.md` says.
+The `check` workflow reports on every pull request. When `tools/` changed (or always on a push to `main`) it runs, in `tools/`, `go vet ./...`, `go test -race ./...`, `govulncheck`, the cross-compile and the change-file check; when `workflow/` changed, `python -m pytest workflow/tests` and the package change-file check (a change to the installed package adds `workflow/changes/<name>.md`). Always, it runs `sh tools/test/hooks_test.sh`, `sh tools/test/denylist_scan_test.sh`, a secret scan of the full history and a denylist scan of the full history; the last two are the ones a prose commit can fail. Tool source changes carry a change file, as `CONTRIBUTING.md` says.
 
 ## Closing
 

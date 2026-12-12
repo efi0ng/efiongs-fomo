@@ -7,6 +7,12 @@
 // their hashes, so each is named.
 //
 //	cd tools && go run ./internal/changecheck --base origin/main
+//
+// With --package DIR it checks the workflow package instead: a pull request that changes a file under DIR other than
+// DIR/tests/, DIR/CHANGELOG.md and DIR/changes/ adds a file DIR/changes/<name>.md whose first line is MAJOR, MINOR or
+// PATCH, followed by notes.
+//
+//	cd tools && go run ./internal/changecheck --base origin/main --package workflow
 package main
 
 import (
@@ -24,12 +30,19 @@ import (
 func main() {
 	root := flag.String("root", ".", "the Go module's folder inside the repository")
 	base := flag.String("base", "", "the ref the pull request is compared with, e.g. origin/main")
+	pkg := flag.String("package", "", "check the workflow package in this repository folder (e.g. workflow) instead of the tools")
 	flag.Parse()
 	if *base == "" {
-		fmt.Fprintln(os.Stderr, "usage: changecheck --base REF [--root DIR]")
+		fmt.Fprintln(os.Stderr, "usage: changecheck --base REF [--root DIR] [--package DIR]")
 		os.Exit(2)
 	}
-	problems, err := run(*root, *base)
+	var problems []string
+	var err error
+	if *pkg != "" {
+		problems, err = runPackage(*root, *pkg, *base)
+	} else {
+		problems, err = run(*root, *base)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "changecheck:", err)
 		os.Exit(2)

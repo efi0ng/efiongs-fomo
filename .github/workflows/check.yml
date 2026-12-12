@@ -27,7 +27,7 @@ jobs:
         run: sh .github/scripts/changed-paths.sh ${BASE_REF:+"$BASE_REF"}
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: steps.paths.outputs.go == 'true'
+        if: steps.paths.outputs.go == 'true' || steps.paths.outputs.python == 'true'
         with:
           go-version-file: tools/go.mod
 
@@ -66,6 +66,13 @@ jobs:
         if: github.event_name == 'pull_request' && steps.paths.outputs.go == 'true'
         working-directory: tools
         run: go run ./internal/changecheck --base "origin/${{ github.base_ref }}"
+
+      # A change under workflow/ other than its tests, changelog and change files needs a new workflow/changes/<name>.md
+      # (first line MAJOR, MINOR or PATCH), or the merge would release nothing.
+      - name: Package change file
+        if: github.event_name == 'pull_request' && steps.paths.outputs.python == 'true'
+        working-directory: tools
+        run: go run ./internal/changecheck --base "origin/${{ github.base_ref }}" --package workflow
 
       # The workflow package's Python: the Linear and pages clients, the map launcher, the header, template and
       # quality-kernel checks. The venv and no bytecode keep the checkout clean.

@@ -6,18 +6,18 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/tools/internal/changefile"
 )
 
 // Bump is how far a change file raises its tool's version.
-type Bump int
+type Bump = changefile.Bump
 
 const (
-	Patch Bump = iota + 1
-	Minor
-	Major
+	Patch = changefile.Patch
+	Minor = changefile.Minor
+	Major = changefile.Major
 )
-
-var bumps = map[string]Bump{"PATCH": Patch, "MINOR": Minor, "MAJOR": Major}
 
 // Tool is a tool as it stands before the release.
 type Tool struct {
@@ -46,17 +46,7 @@ type Release struct {
 
 // parseChange reads a change file: the first line is the bump, the rest the notes.
 func parseChange(where string, c Change) (Bump, string, error) {
-	text := strings.ReplaceAll(c.Content, "\r\n", "\n")
-	first, rest, _ := strings.Cut(text, "\n")
-	bump, ok := bumps[strings.TrimSpace(first)]
-	if !ok {
-		return 0, "", fmt.Errorf("%s/%s: the first line must be MAJOR, MINOR or PATCH, not %q", where, c.Name, first)
-	}
-	notes := strings.TrimSpace(rest)
-	if notes == "" {
-		return 0, "", fmt.Errorf("%s/%s: no notes after the first line", where, c.Name)
-	}
-	return bump, notes, nil
+	return changefile.Parse(where, c.Name, c.Content)
 }
 
 var semver = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)$`)

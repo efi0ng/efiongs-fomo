@@ -106,3 +106,22 @@ func runComparesTheBranchWithItsMergeBase(t *testing.T, folder string) {
 		t.Fatalf("with files: %q, %v", got, err)
 	}
 }
+
+func TestPackageChangeFile(t *testing.T) {
+	file := "workflow/changes/x.md"
+	good := map[string]string{file: "MINOR\nA skill changed.\n"}
+	for name, c := range map[string]struct {
+		changed []string
+		added   map[string]string
+		want    int
+	}{
+		"a skill changed without a file fails": {[]string{"workflow/skills/a/SKILL.md"}, nil, 1},
+		"a skill changed with a file passes":   {[]string{"workflow/skills/a/SKILL.md", file}, good, 0},
+		"tests, changelog and files need none": {[]string{"workflow/tests/t.py", "workflow/CHANGELOG.md", "workflow/changes/old.md", "tools/x.go"}, nil, 0},
+		"a file with no bump line fails":       {[]string{file}, map[string]string{file: "Fixed a thing\n"}, 1},
+	} {
+		if got := decidePackage("workflow", c.changed, c.added); len(got) != c.want {
+			t.Errorf("%s: got %q", name, got)
+		}
+	}
+}
