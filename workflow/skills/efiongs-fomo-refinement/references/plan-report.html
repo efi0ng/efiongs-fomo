@@ -1,0 +1,212 @@
+<!doctype html>
+<!--
+Plan report template. Fill every {{PLACEHOLDER}}; copy a block marked REPEAT once per item and delete
+the marker comments and these instructions. Keep it self-contained: no script, no outside request
+(no http(s) or // in src, url() or @import), no web font. Section order is fixed.
+A section with nothing in it says "None" with a count of 0, except "What you're agreeing to" (a short
+summary, no count). A fold with 0 items is left out. High and medium impact are open, low impact is folded; the only folds are the low-impact changes, the low-impact other decisions and the fixed push-back points.
+A section holds its heading, its count and its content: no sentence that would read the same in every report.
+A reference the data file does not give is left out of the line. An issue is a link (<a href> to the address in the data file) showing its key and its title; with no address, its key and title as text.
+Colour only where the owner must look: assumed decisions (a quiet tint), open
+items and changed rules. Lists inside list items are plain bulleted lists; never style them as rows.
+-->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ISSUE}} plan report</title>
+<style>
+:root {
+  --bg: #f6f7f5; --panel: #ffffff; --fg: #1d211f; --muted: #5d6661; --rule: #d9ddd9;
+  --accent: #b4560f; --accent-bg: #fbeee2; --ok: #2f6b4f; --ok-bg: #e4f0e9; --soft: #eef1ec;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #141716; --panel: #1c201e; --fg: #e5e9e6; --muted: #9aa49f; --rule: #333a36;
+  --accent: #f0a35e; --accent-bg: #3a2a1c; --ok: #8fcfae; --ok-bg: #1d3128; --soft: #222a24; color-scheme: dark; } }
+body { background: var(--bg); color: var(--fg); font: 15px/1.55 var(--sans); margin: 0;
+  padding: 28px max(16px, env(safe-area-inset-right, 0px)) 64px max(16px, env(safe-area-inset-left, 0px)); }
+main { max-width: 860px; margin: 0 auto; display: grid; gap: 30px; }
+h1 { font-size: 1.6rem; margin: 0; }
+h2 { font-size: 1.15rem; margin: 0 0 4px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.count { font-size: .8rem; color: var(--muted); font-weight: 500; }
+.meta { color: var(--muted); margin: 4px 0 0; }
+.note { max-width: 68ch; margin: 8px 0 0; font-weight: 600; } .note.bad { color: var(--accent); }
+p { margin: 0; max-width: 68ch; }
+code { font: .86em var(--mono); background: var(--soft); padding: 0 4px; border-radius: 3px; overflow-wrap: anywhere; }
+section { display: grid; gap: 12px; }
+ul, ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+/* A list inside a list item is a plain bulleted list, so text and code flow as one line.
+   Every row style below names direct children (a > li) and never reaches a nested item. */
+li ul, li ol { display: block; list-style: disc; padding-left: 20px; margin-top: 4px; }
+li li { display: list-item; margin: 4px 0; }
+.svgwrap { overflow-x: auto; } svg { min-width: 640px; width: 100%; height: auto; }
+svg .box { fill: var(--soft); stroke: var(--rule); } svg text { fill: var(--fg); font: 13px var(--sans); }
+svg .num { font-weight: 700; } svg .arrow { stroke: var(--muted); fill: none; stroke-width: 1.5; }
+.steps { list-style: decimal; padding-left: 24px; display: grid; gap: 6px; }
+.steps > li { display: list-item; }
+.plain > li { padding-left: 14px; border-left: 2px solid var(--rule); }
+.open > li { border-left: 3px solid var(--accent); background: var(--accent-bg); padding: 12px 14px; border-radius: 0 6px 6px 0; display: grid; gap: 6px; }
+.dec > li { display: grid; grid-template-columns: minmax(0,1fr); gap: 2px; padding: 0 0 8px; border-bottom: 1px solid var(--rule); }
+.dec > li.assumed { background: var(--accent-bg); border-radius: 4px; padding: 8px 8px 10px; margin: 0 -8px; }
+.sum { padding-left: 20px; list-style: disc; display: block; } .sum > li { margin: 4px 0; }
+.st { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; padding: 1px 6px; border-radius: 3px; align-self: start; justify-self: start; }
+.st.assumed { color: var(--accent); font-weight: 600; }
+.chg { border-collapse: collapse; width: 100%; }
+.chg td { vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--rule); }
+.chg tr.changed td:first-child { border-left: 3px solid var(--accent); }
+.chg tr.assumed td { background: var(--accent-bg); }
+.chg tr.lvl td { background: var(--soft); color: var(--muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; font-weight: 600; padding: 6px 10px; }
+.chg td + td, .chg .small { color: var(--muted); font-size: .84rem; }
+.chg .small { display: block; margin-top: 4px; }
+.dec .small { color: var(--muted); font-size: .84rem; }
+@media (max-width: 600px) {
+  .chg, .chg tbody, .chg tr, .chg td { display: block; }
+  .chg tr { padding: 8px 0; border-bottom: 1px solid var(--rule); }
+  .chg td { border: 0; padding: 0 10px; overflow-wrap: anywhere; }
+  .chg td + td { padding-left: 24px; margin-top: 2px; }
+}
+.tag.assumed { background: var(--accent-bg); color: var(--accent); border-color: var(--accent-bg); }
+.tag { font-size: .72rem; padding: 1px 6px; border-radius: 3px; border: 1px solid var(--rule); color: var(--muted); white-space: nowrap; }
+.src { font-size: .88rem; color: var(--muted); }
+.pill { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; padding: 1px 6px; border-radius: 3px; background: var(--soft); color: var(--muted); border: 1px solid var(--rule); white-space: nowrap; }
+.pill.changed { background: var(--accent-bg); color: var(--accent); border-color: var(--accent-bg); }
+.pb > li { background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 12px 14px; display: grid; gap: 8px; }
+.pb .pt { font-weight: 600; }
+.reply { color: var(--muted); }
+.reply span { font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; font-weight: 600; margin-right: 6px; color: var(--ok); }
+.reply span.notfull { color: var(--accent); }
+details.sec { background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; }
+details.sec > summary { cursor: pointer; padding: 10px 14px; }
+.secbody { display: grid; gap: 12px; padding: 4px 14px 16px; }
+</style>
+</head><body><main>
+<header>
+  <h1>{{ISSUE}} · {{PLAN_TITLE}}</h1>
+  <p class="meta">Plan report, {{DATE}}. Plan slug <code>{{SLUG}}</code>.</p>
+  <p class="meta">Purpose: {{PURPOSE}}</p>
+  <!-- OPTIONAL, only when the data file has a "You decide:" line (a decision beyond agreeing: a spend, a choice, a product change); otherwise leave it out. Never write "Agree the plan". -->
+  <p class="note"><span>You decide:</span> {{THE DECISION}}</p>
+  <!-- END OPTIONAL -->
+</header>
+
+<section>
+  <h2>What you're agreeing to</h2>
+  <!-- No count. At most three short lines, written for this plan and never a default sentence; it summarises and never copies a row of the changes table. 1: what the person using the app (or the system that builds it) will notice, in one sentence, at its true size (small said as small). 2: what it puts at risk or costs, in one sentence (a data write, a spend, slower or faster, a rule the owner relied on that changes); leave the line out when nothing. 3: the size underneath, as counts that point into the table -->
+  <ul class="sum">
+    <li>{{WHAT YOU WILL NOTICE, AT ITS TRUE SIZE}}</li>
+    <li>{{WHAT IT PUTS AT RISK OR COSTS}}</li>
+    <li>Underneath: {{N}} rules on {{N}} cards and {{N}} decisions, in the table and the last section.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Steps <span class="count">{{N}} steps</span></h2>
+  <div class="svgwrap"><svg viewBox="0 0 1000 120" role="img" aria-label="{{STEP FLOW IN WORDS}}">
+    <!-- REPEAT per step: box x = 6 + 206 * (n - 1); the arrow sits at x + 180; more than five steps: widen viewBox and min-width -->
+    <rect class="box" x="6" y="22" width="176" height="78" rx="6"/><text class="num" x="20" y="48">Step {{N}}</text><text x="20" y="70">{{TITLE LINE 1}}</text><text x="20" y="88">{{TITLE LINE 2}}</text>
+    <path class="arrow" d="M186 61 h20 m-6 -5 l6 5 l-6 5"/>
+    <!-- END REPEAT (no arrow after the last step) -->
+  </svg></div>
+  <ol class="steps">
+    <!-- REPEAT per step: one line, with the issue key, its title and its link -->
+    <li><a href="{{ISSUE ADDRESS}}">{{ISSUE KEY}} {{ISSUE TITLE}}</a>: {{WHAT THE STEP DOES, ONE LINE}}</li>
+    <!-- END REPEAT -->
+  </ol>
+</section>
+
+<section>
+  <h2>Open items <span class="count">{{N}} open</span></h2>
+  <ol class="open">
+    <!-- REPEAT per item: the question, the recommendation, the alternative. With none: replace the list with <p>None.</p> -->
+    <li><p><strong>{{QUESTION}}</strong></p><p>{{RECOMMENDED, AND THE ALTERNATIVE}}</p></li>
+    <!-- END REPEAT -->
+  </ol>
+</section>
+
+<section>
+  <h2>Cost and your checks <span class="count">{{N}} items</span></h2>
+  <ul class="plain">
+    <!-- REPEAT per item: spend, rented machines, owner checks still to do, previews, what the PR review shows (nothing already done is listed; nothing left: "Your checks: None further." and "Your setup: None further."; nothing ever needed: "None"); "None" with a count of 0 when empty -->
+    <li><b>{{LABEL}}:</b> {{DETAIL}}</li>
+    <!-- END REPEAT -->
+  </ul>
+</section>
+
+<section>
+  <h2>Left out on purpose <span class="count">{{N}} items</span></h2>
+  <ul class="plain">
+    <!-- REPEAT per item: what the plan does not do, and why when it is not obvious -->
+    <li>{{ITEM}}</li>
+    <!-- END REPEAT -->
+  </ul>
+</section>
+
+<section>
+  <h2>Where to push back <span class="count">{{N}} points · {{N}} not fully answered, shown · {{N}} fixed, folded{{· N without evidence; nothing when there are none}}</span></h2>
+  <!-- OPTIONAL, only a line that is true this time and changes what the owner does (for example "the summaries are the session's: the return had none"); never a line that reads the same in every report -->
+  <p class="meta">{{THE LINE}}</p>
+  <!-- END OPTIONAL -->
+  <ol class="pb">
+    <!-- REPEAT per point not fully answered (Partly fixed, Not fixed, Not checked): the reviewer's `Summary:` copied as written (the session writes one only when the return has none, and the section's line says so), then the reply. Every point of the return gets a line, numbered as in the return. Nothing else of the point: no cost, change, evidence or "not checked" lines, no hover text. The reply starts with its state, then one or two sentences, with the commit where there is one; span class "notfull" for a state other than Fixed -->
+    <li><p class="pt">{{NUMBER}}. {{THE REVIEWER'S SUMMARY, AS WRITTEN}}</p>
+      <p class="reply"><span class="notfull">{{Partly fixed | Not fixed | Not checked}}</span> {{THE PLANNER'S REPLY}}</p></li>
+    <!-- END REPEAT. With none: <p>None.</p> -->
+  </ol>
+  <!-- REPEAT per `Without evidence:` line of the return, after the open points and outside the fold: the line as the reviewer wrote it, one line each, marked Not checked; a reply of one sentence only when the session checked it. Leave the block out when there are none -->
+  <ul class="pb">
+    <li><p class="pt">{{THE `Without evidence:` LINE, AS WRITTEN}}</p><p class="reply"><span class="notfull">Not checked</span> {{ONE SENTENCE, only when the session checked it}}</p></li>
+  </ul>
+  <!-- END REPEAT -->
+  <details class="sec"><summary><b>{{N}} fixed points</b></summary><div class="secbody">
+    <ol class="pb"><li><p class="pt">{{NUMBER}}. {{THE REVIEWER'S SUMMARY, AS WRITTEN}}</p><p class="reply"><span>Fixed</span> {{WHAT CHANGED}}</p></li></ol>
+  </div></details>
+  <!-- the fold is left out when no point is fixed -->
+</section>
+<section>
+  <h2>What changes with this plan <span class="count">{{N}} changes · {{H}} high · {{M}} medium · {{L}} low, folded</span></h2>
+  <!-- Three levels. High, open, first: it can lose or change the owner's data, costs money, changes what the owner or a user must do, or changes a rule the owner relies on. Medium, open, after High: the owner or a user will see or feel it (a page, a log, speed) but need do nothing, or it changes how the build system or infrastructure behaves. Low, folded, last: internals, a rule that only guards later work, a definition, wording, a display detail, a process choice. In doubt between two levels, the higher. Within a level, most effect first. An assumed decision is never folded: in the level its impact gives it. No sentence in the report explains the levels. -->
+  <table class="chg">
+    <tbody>
+    <!-- A plain label row before each open group, with the group's count; a group with no rows has no label -->
+    <tr class="lvl"><td colspan="2">High impact · {{H}}</td></tr>
+    <!-- REPEAT per change of the group, most effect first. Left: what happens and what it means for the owner, at most two sentences; then small tags: exactly one of asked | decided; assumed too for a decided row whose decision is assumed (class "assumed" on its tr, the quiet tint); for a rule also its pill new|changed and the tag rule, then the card's name small under it (the name only). Right, in the smaller, duller text: for a rule, its wording once (25 words or fewer) and, for a changed one, Was: the old wording; for a decided row, one short line Decided: the reason in a few words (what it trades or serves), never a file, function, test or commit; nothing else. An asked row with no rule has an empty right cell. A row that covers two decisions is one row with one Decided line. Placement: a single-rule row puts the pill and the tag rule with the left text and the card's name small under it, and nothing of the rule on the right but the wording and Was:; only a two-rule row puts each pill and card name with its own wording on the right. A changed rule has class "changed" on its tr. A row that one change makes two rules for carries both: the left has the tag rule and no card name or pill; the right lists each rule as a block (pill, card name, wording in a span class "rw", Was: line), as in the example below -->
+    <tr><td>{{WHAT HAPPENS AND WHAT IT MEANS FOR THE OWNER}} <span class="tag">asked</span></td><td></td></tr>
+    <tr class="changed"><td>{{WHAT HAPPENS AND WHAT IT MEANS FOR THE OWNER}} <span class="tag">decided</span> <span class="pill changed">changed</span> <span class="tag">rule</span><span class="small">{{CARD NAME}}</span></td>
+      <td><span class="rw">{{THE WORDING}}</span><span class="small">Was: {{THE OLD WORDING}}</span><span class="small">Decided: {{THE REASON IN A FEW WORDS}}</span></td></tr>
+    <tr><td>{{WHAT HAPPENS AND WHAT IT MEANS FOR THE OWNER}} <span class="tag">asked</span> <span class="tag">rule</span></td>
+      <td><span class="small"><span class="pill new">new</span> {{CARD NAME}}</span><span class="rw">{{THE WORDING}}</span><span class="small">Was: {{THE OLD WORDING, changed rule only}}</span>
+        <span class="small"><span class="pill changed">changed</span> {{CARD NAME}}</span><span class="rw">{{THE WORDING}}</span></td></tr>
+    <tr class="assumed"><td>{{WHAT HAPPENS}} <span class="tag">decided</span> <span class="tag assumed">assumed</span></td><td><span class="small">Decided: {{THE REASON}}</span></td></tr>
+    <!-- END REPEAT -->
+    <tr class="lvl"><td colspan="2">Medium impact · {{M}}</td></tr>
+    <!-- REPEAT per medium-impact change, same row form -->
+    <tr><td>{{WHAT HAPPENS AND WHAT IT MEANS FOR THE OWNER}} <span class="tag">decided</span></td><td><span class="small">Decided: {{THE REASON}}</span></td></tr>
+    <!-- END REPEAT -->
+    </tbody>
+  </table>
+  <!-- The one fold, closed: the low-impact rows in the same table form, each with its effect in one sentence. Left out when there are none. -->
+  <details class="sec"><summary><b>{{L}} low-impact changes</b></summary><div class="secbody">
+    <table class="chg"><tbody>
+    <!-- REPEAT per low-impact change, same row form as above -->
+    <tr><td>{{ITS EFFECT, ONE SENTENCE}} <span class="tag">asked</span></td><td></td></tr>
+    <!-- END REPEAT -->
+    </tbody></table>
+  </div></details>
+</section>
+
+<section>
+  <h2>Other decisions <span class="count">{{N}} decisions · {{N}} assumed</span></h2>
+  <!-- Decisions that change no behaviour or performance are low impact: one closed fold, each decision one line: what was decided and, small, its reference. An assumed one is never folded: it is shown open above the fold, tinted, with what would settle it. The decisions in the table plus these are all the plan's decisions; none is left out. -->
+  <ul class="dec">
+    <!-- REPEAT per assumed decision -->
+    <li class="assumed"><span class="st assumed">assumed</span> {{WHAT WAS DECIDED}} <span class="small">Settled by: {{WHAT WOULD SETTLE IT}}</span></li>
+    <!-- END REPEAT -->
+  </ul>
+  <details class="sec"><summary><b>{{N}} low-impact decisions</b></summary><div class="secbody">
+    <ul class="dec">
+      <!-- REPEAT per other decision -->
+      <li>{{WHAT WAS DECIDED}} <span class="small"><code>{{REFERENCE}}</code></span></li>
+      <!-- END REPEAT -->
+    </ul>
+  </div></details>
+</section>
+
+</main>
+</body></html>

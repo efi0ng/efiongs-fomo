@@ -1,0 +1,160 @@
+<!doctype html>
+<!--
+PR report template. It shows the PR description's Markdown text (the data file) in the same words,
+order and folds. Fill every {{PLACEHOLDER}}; copy a block marked REPEAT once per item and delete the
+marker comments and these instructions. Keep it self-contained: no script, no outside request (no
+http(s) or // in src, url() or @import), no web font; an issue is a link (<a href> to the address in the data file) showing its key
+and its title, or its key and title as text when there is no address; screenshots are embedded as data:image
+URIs. Section order is fixed. A section holds its heading, its count and its content: no sentence that would read the same in every report. A section with nothing in it says "None" with a count of 0; never drop
+a section. A fold with 0 items is left out. Write "not run (<reason>)" for anything that could not
+run. Colour only where the owner must look: assumed decisions (a quiet tint), push-back
+points not fully answered and anything not run or not shown. Lists inside list items are plain
+bulleted lists; never style them as rows.
+-->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ISSUE}} PR report</title>
+<style>
+:root {
+  --bg: #f6f7f5; --panel: #ffffff; --fg: #1d211f; --muted: #5d6661; --rule: #d9ddd9;
+  --accent: #b4560f; --accent-bg: #fbeee2; --ok: #2f6b4f; --ok-bg: #e4f0e9; --soft: #eef1ec;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #141716; --panel: #1c201e; --fg: #e5e9e6; --muted: #9aa49f; --rule: #333a36;
+  --accent: #f0a35e; --accent-bg: #3a2a1c; --ok: #8fcfae; --ok-bg: #1d3128; --soft: #222a24; color-scheme: dark; } }
+body { background: var(--bg); color: var(--fg); font: 15px/1.55 var(--sans); margin: 0;
+  padding: 28px max(16px, env(safe-area-inset-right, 0px)) 64px max(16px, env(safe-area-inset-left, 0px)); }
+main { max-width: 860px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 30px; }
+h1 { font-size: 1.6rem; margin: 0; }
+h2 { font-size: 1.15rem; margin: 0 0 4px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.count { font-size: .8rem; color: var(--muted); font-weight: 500; }
+.meta { color: var(--muted); margin: 4px 0 0; }
+.note { max-width: 68ch; margin: 8px 0 0; font-weight: 600; } .note.bad { color: var(--accent); }
+p { margin: 0; max-width: 68ch; }
+code { font: .86em var(--mono); background: var(--soft); padding: 0 4px; border-radius: 3px; overflow-wrap: anywhere; }
+section { display: grid; gap: 12px; }
+ul, ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+/* A list inside a list item is a plain bulleted list, so text and code flow as one line.
+   Every row style below names direct children (a > li) and never reaches a nested item. */
+li ul, li ol { display: block; list-style: disc; padding-left: 20px; margin-top: 4px; }
+li li { display: list-item; margin: 4px 0; }
+.plain > li { padding-left: 14px; border-left: 2px solid var(--rule); }
+.plain > li.assumed { background: var(--accent-bg); border-left-color: var(--accent); border-radius: 0 6px 6px 0; padding: 8px 14px; }
+.plain > li.off { border-left-color: var(--accent); }
+.plain > li { min-width: 0; }
+.tbl { margin-top: 6px; }
+.tbl table { border-collapse: collapse; width: 100%; font-size: .92rem; }
+.tbl th, .tbl td { text-align: left; vertical-align: top; padding: 6px 10px; border-bottom: 1px solid var(--rule); }
+.tbl th { color: var(--muted); font-weight: 600; background: var(--soft); }
+/* Narrow screens: each row is one block, the claim first and its answer under it */
+@media (max-width: 600px) {
+  .tbl thead { display: none; }
+  .tbl table, .tbl tbody, .tbl tr, .tbl td { display: block; }
+  .tbl tr { padding: 8px 0; border-bottom: 1px solid var(--rule); }
+  .tbl td { border: 0; padding: 0 10px; overflow-wrap: anywhere; }
+  .tbl td + td { color: var(--muted); padding-left: 24px; margin-top: 2px; }
+}
+.tag { font-size: .72rem; padding: 1px 6px; border-radius: 3px; border: 1px solid var(--rule); color: var(--muted); white-space: nowrap; }
+.src { font-size: .88rem; color: var(--muted); }
+.notrun { color: var(--accent); }
+.pb > li { background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 12px 14px; display: grid; gap: 8px; }
+.pb .pt { font-weight: 600; }
+.reply { color: var(--muted); }
+.reply span { font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; font-weight: 600; margin-right: 6px; color: var(--ok); }
+.reply span.notfull { color: var(--accent); }
+details.sec { background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; }
+details.sec > summary { cursor: pointer; padding: 10px 14px; }
+.secbody { display: grid; gap: 12px; padding: 4px 14px 16px; }
+.shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; align-items: start; }
+.shots figure { margin: 0; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 8px; display: grid; gap: 6px; }
+.shots img { width: 100%; height: auto; border-radius: 3px; }
+.shots figcaption { color: var(--muted); font-size: .88rem; }
+</style>
+</head><body><main>
+<header>
+  <h1>{{ISSUE}} · {{PLAN_TITLE}}</h1>
+  <p class="meta">PR report, {{DATE}}. Plan slug <code>{{SLUG}}</code>. Head commit <code>{{HEAD_COMMIT}}</code>.</p>
+  <p class="meta">{{THE BUILT-AT LINE: Built at <code>sha</code>. After it: ...}}</p>
+  <!-- OPTIONAL, each only when the data file has the line; otherwise leave it out. Never write "Approve, or say what to change". -->
+  <p class="note"><span>You decide:</span> {{THE DECISION: a spend, a choice, a product change}}</p>
+  <p class="note bad"><span>Still red:</span> {{WHAT: a red check or a confirmed bug not fixed}}</p>
+  <!-- END OPTIONAL -->
+</header>
+
+<section>
+  <h2>What's new <span class="count">{{N}} changes, {{N}} shown</span></h2>
+  <ul class="plain">
+    <!-- REPEAT per item of the description's "What's new": the change asked for, then every new behaviour that could catch the owner out or changes a fundamental part of how the system works. Keep the tags (invariant), (code) or both -->
+    <li>{{WHAT CHANGED, AND FOR WHOM}} <span class="tag">{{(invariant) | (code) | (invariant, code)}}</span></li>
+    <!-- END REPEAT -->
+  </ul>
+</section>
+
+<section>
+  <h2>Assumed decisions <span class="count">{{N}} assumed</span></h2>
+  <ul class="plain">
+    <!-- REPEAT per assumed decision, each with its effect. With none: replace the list with <p>None.</p> -->
+    <li class="assumed">{{THE EFFECT, THEN WHAT WAS DECIDED, THEN WHAT WOULD SETTLE IT}}</li>
+    <!-- END REPEAT -->
+  </ul>
+</section>
+
+<section>
+  <h2>Cost and your checks <span class="count">{{N}} items, {{N}} shown</span></h2>
+  <ul class="plain">
+    <!-- REPEAT per item of the description's "Cost and your checks": the owner's checks still to do, the preview, the screenshots named (nothing already done is listed; nothing left: "Your checks: None further."); no spend line; "None" with a count of 0 when empty -->
+    <li><b>{{LABEL}}:</b> {{DETAIL}}</li>
+    <!-- END REPEAT -->
+  </ul>
+</section>
+
+<section>
+  <h2>Where to push back <span class="count">{{N}} points · {{N}} not fully answered, shown · {{N}} fixed, folded{{· N without evidence; nothing when there are none}}</span></h2>
+  <!-- OPTIONAL, only a line that is true this time and changes what the owner does (for example "the summaries are the session's: the return had none"; "Review: not run (<reason>)"; "reused from <sha>"); never a line that reads the same in every report, and never where the full text is stored -->
+  <p class="meta">{{THE LINE}}</p>
+  <!-- END OPTIONAL -->
+  <ol class="pb">
+    <!-- REPEAT per point not fully answered (Partly fixed, Not fixed, Not checked): the reviewer's `Summary:` copied as written (the session writes one only when the return has none, and the section's line says so), then the reply. Every point of the return gets a line, numbered as in the return. Nothing else of the point: no cost, change, evidence or "not checked" lines, no hover text. The reply starts with its state. With none: replace the list with <p>None.</p> -->
+    <li><p class="pt">{{NUMBER}}. {{THE REVIEWER'S SUMMARY, AS WRITTEN}}</p>
+      <p class="reply"><span class="notfull">{{Partly fixed | Not fixed | Not checked}}</span> {{THE SESSION'S REPLY}}</p></li>
+    <!-- END REPEAT -->
+  </ol>
+  <!-- REPEAT per `Without evidence:` line of the return, after the open points and outside the fold: the line as the reviewer wrote it, one line each, marked Not checked; a reply of one sentence only when the session checked it. Leave the block out when there are none -->
+  <ul class="pb">
+    <li><p class="pt">{{THE `Without evidence:` LINE, AS WRITTEN}}</p><p class="reply"><span class="notfull">Not checked</span> {{ONE SENTENCE, only when the session checked it}}</p></li>
+  </ul>
+  <!-- END REPEAT -->
+  <details class="sec"><summary><b>{{N}} fixed points</b></summary><div class="secbody">
+    <ol class="pb"><li><p class="pt">{{NUMBER}}. {{THE REVIEWER'S SUMMARY, AS WRITTEN}}</p><p class="reply"><span>Fixed</span> {{WHAT CHANGED}}</p></li></ol>
+  </div></details>
+  <!-- the fold is left out when no point is fixed -->
+</section>
+
+<section>
+  <h2>Quality <span class="count">{{N}} claims · {{N}} shown · {{N}} not shown</span></h2>
+  <ul class="plain">
+    <!-- The description's Quality list, as written: the review's counts and head (or <span class="notrun">not run ({{REASON}})</span>); "Not shown (n)" with its two-column table (class "off"), or "Not shown: None" with no table; the fixes-not-reviewed-again line when it is there; the net tests. A claim that was shown is only counted -->
+    <li>{{REVIEW AT sha: COUNTS}}</li>
+    <li class="off">Not shown ({{N}}):
+      <div class="tbl"><table>
+        <thead><tr><th>Claim</th><th>What was done</th></tr></thead>
+        <tbody>
+          <!-- REPEAT per row of the data file's table, cells as written -->
+          <tr><td>{{THE CLAIM}}</td><td>{{WHAT WAS DONE}}</td></tr>
+          <!-- END REPEAT -->
+        </tbody>
+      </table></div>
+    </li>
+    <li>{{NET TESTS}}</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Screenshots <span class="count">{{N}} screenshots, {{N}} shown</span></h2>
+  <div class="shots">
+    <!-- REPEAT per screenshot the executors saved; embed the image itself as a data URI. No screenshots: delete the figure and write "None" in a paragraph, with a count of 0 -->
+    <figure><img src="data:image/png;base64,{{BASE64}}" alt="{{WHAT IT SHOWS}}"><figcaption>{{WHAT IT SHOWS, AND THE STEP THAT SAVED IT}}</figcaption></figure>
+    <!-- END REPEAT -->
+  </div>
+</section>
+</main>
+</body></html>
