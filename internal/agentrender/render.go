@@ -105,13 +105,8 @@ func Render(text string, o Options) (string, error) {
 	if o.Model != "" {
 		out = append(out, "model: "+Scalar(o.Model))
 	}
-	if readOnly {
-		switch o.Harness {
-		case "claude":
-			out = append(out, "tools: Read, Grep, Glob, Bash")
-		case "opencode":
-			out = withBash(out, o.MapLauncher)
-		}
+	if readOnly && o.Harness == "opencode" {
+		out = withBash(out, o.MapLauncher)
 	}
 	return "---\n" + strings.Join(out, "\n") + "\n" + rest, nil
 }

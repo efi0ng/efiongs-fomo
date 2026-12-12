@@ -20,6 +20,9 @@ type Change struct {
 	Model     string
 	Extension string // a path added once to the "extensions" list
 	Schema    string // written as "$schema" only when the file is created
+
+	DropModel     bool   // remove the model key (the caller has checked it still holds what the tool set)
+	DropExtension string // an entry removed from the "extensions" list
 }
 
 // Read returns the model key's value of the file at path ("" when the file or the key is absent). A file that does
@@ -61,6 +64,23 @@ func Merge(path string, c Change) error {
 	}
 	if c.Model != "" {
 		doc[c.ModelKey] = c.Model
+	}
+	if c.DropModel {
+		delete(doc, c.ModelKey)
+	}
+	if c.DropExtension != "" {
+		list, _ := doc["extensions"].([]any)
+		kept := make([]any, 0, len(list))
+		for _, e := range list {
+			if e != any(c.DropExtension) {
+				kept = append(kept, e)
+			}
+		}
+		if len(kept) > 0 {
+			doc["extensions"] = kept
+		} else {
+			delete(doc, "extensions")
+		}
 	}
 	if c.Extension != "" {
 		list, _ := doc["extensions"].([]any)

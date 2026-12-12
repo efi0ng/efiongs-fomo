@@ -132,7 +132,7 @@ func TestInstallPlacesForEveryHarnessAndLeavesTheProjectAlone(t *testing.T) {
 	if c := s.file(t, ".claude/settings.json"); !strings.Contains(c, `"theme": "dark"`) || !strings.Contains(c, `"model": "opus"`) {
 		t.Errorf("claude settings:\n%s", c)
 	}
-	if !strings.Contains(s.file(t, ".claude/agents/x-reader.md"), "tools: Read, Grep, Glob, Bash") ||
+	if strings.Contains(s.file(t, ".claude/agents/x-reader.md"), "\ntools:") ||
 		!strings.Contains(s.file(t, ".config/opencode/agents/x-reader.md"), `"git *": allow`) ||
 		!strings.Contains(s.file(t, ".pi/agent/agents/x-writer.md"), `model: "openai/good"`) {
 		t.Error("an agent was not rendered for its harness")
@@ -164,6 +164,31 @@ func TestSecondInstallRemovesWhatTheNewPackageLacks(t *testing.T) {
 	}
 	if !s.exists(".claude", "agents", "x-reader.md") || !strings.Contains(out, "removed: ") {
 		t.Errorf("what the package still has was removed, or nothing reported:\n%s", out)
+	}
+}
+
+func TestDroppedModelAndExtensionAreTakenBack(t *testing.T) {
+	s := newSetup(t, "[agents]\npackage = \"v1.0.0\"\n[agents.claude]\nmodel = \"opus\"\n[agents.opencode]\nmodel = \"openai/good\"\n",
+		agentpkgtest.Commit{Tag: "v1.0.0", Files: release(nil)},
+		agentpkgtest.Commit{Tag: "v1.1.0", Files: release(map[string]string{"package.json": strings.Replace(manifest, `"extensions":["./skills/s-linear/pi-extension/deny.ts"],`, "", 1)})})
+	if _, errs, code := s.run("install"); code != 0 {
+		t.Fatal(errs)
+	}
+	// The user changes opencode's model after the install; claude's stays as the tool set it.
+	os.WriteFile(filepath.Join(s.home, ".config", "opencode", "opencode.json"), []byte(`{"model": "mine/own"}`), 0o644)
+	os.WriteFile(filepath.Join(s.project, "factory.toml"), []byte("[agents]\npackage = \"v1.1.0\"\n"), 0o644)
+	out, errs, code := s.run("install")
+	if code != 0 {
+		t.Fatalf("exit %d\n%s%s", code, out, errs)
+	}
+	if c := s.file(t, ".claude/settings.json"); strings.Contains(c, `"model"`) {
+		t.Errorf("claude's default model stayed after factory.toml dropped it:\n%s", c)
+	}
+	if c := s.file(t, ".config/opencode/opencode.json"); !strings.Contains(c, `"model": "mine/own"`) || !strings.Contains(out, "note: opencode: the default model") {
+		t.Errorf("a model the user changed must be left, with a note:\n%s\n%s", c, out)
+	}
+	if p := s.file(t, ".pi/agent/settings.json"); strings.Contains(p, "deny.ts") {
+		t.Errorf("the extension entry stayed after the package dropped it:\n%s", p)
 	}
 }
 
