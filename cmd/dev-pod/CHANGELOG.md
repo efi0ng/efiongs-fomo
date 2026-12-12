@@ -1,5 +1,9 @@
 # dev-pod changelog
 
+## 0.7.0
+
+`up` places the Factory workflow package when the project's `factory.toml` (at the root of the first of `repos`) has an `[agents]` table: after the set-up and the `--latest` update it downloads `fomo-agents` from its own suite's release (checked against the release manifest; a local build or a suite without the tool is refused with a warning and `up` goes on) and runs `fomo-agents install` as the work user. The tag and the tool's warnings are printed (`--json`: `package`, `warnings`); a failing install fails `up` at the set-up stage. A harness that `agents.harnesses` does not list gets a warning and the package defaults. Projects without `[agents]` are unchanged.
+
 ## 0.6.3
 
 No change to the installed guard: its test no longer races the report and sync it starts in the background, which failed `go test` now and then on a busy machine. Nothing to reinstall.
