@@ -18,7 +18,16 @@ jobs:
         with:
           fetch-depth: 0 # the secret scan reads the full history
 
+      # The one required status check reports on every pull request; the Go and Python work runs only when its folder
+      # changed (a push to main runs both), the scans and hook tests below always run.
+      - name: Changed paths
+        id: paths
+        env:
+          BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
+        run: sh .github/scripts/changed-paths.sh ${BASE_REF:+"$BASE_REF"}
+
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.paths.outputs.go == 'true'
         with:
           go-version-file: tools/go.mod
 
@@ -26,20 +35,24 @@ jobs:
         run: sh .github/scripts/install-gitleaks.sh
 
       - name: Vet
+        if: steps.paths.outputs.go == 'true'
         working-directory: tools
         run: go vet ./...
 
       - name: Test
+        if: steps.paths.outputs.go == 'true'
         working-directory: tools
         run: go test -race ./...
 
       # Known vulnerabilities in the modules and the standard library the tools call; the first third-party
       # modules arrived with pod-pool.
       - name: Vulnerability scan
+        if: steps.paths.outputs.go == 'true'
         working-directory: tools
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
       - name: Cross-compile
+        if: steps.paths.outputs.go == 'true'
         working-directory: tools
         env:
           CGO_ENABLED: "0"
@@ -50,9 +63,20 @@ jobs:
 
       # A tool whose source differs from the pull request's merge-base needs a new tools/changes/<tool>/<name>.md.
       - name: Change files
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.paths.outputs.go == 'true'
         working-directory: tools
         run: go run ./internal/changecheck --base "origin/${{ github.base_ref }}"
+
+      # The workflow package's Python: the Linear and pages clients, the map launcher, the header, template and
+      # quality-kernel checks. The venv and no bytecode keep the checkout clean.
+      - name: Workflow tests
+        if: steps.paths.outputs.python == 'true'
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet pytest==9.2.0
+          "$RUNNER_TEMP/venv/bin/python" -m pytest -q -p no:cacheprovider workflow/tests
 
       - name: Hook and scan tests
         run: |

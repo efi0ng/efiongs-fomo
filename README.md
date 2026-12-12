@@ -34,7 +34,7 @@ The Go tools. Each is one program in `tools/cmd/<tool>/`, built for Windows, Lin
 
 ## What is coming
 
-The skills and agent definitions that drive the workflow, and the service that tests and lands pull requests, are moving here. Until they arrive, this repository holds the tools, and `AGENTS.md` and `factory.toml`, the rules for agents working on it.
+The workflow is in `workflow/`: the `efiongs-fomo-*` skills (`workflow/skills/`), the agents (`workflow/agents/`), the Linear and pages clients inside the skills, and the Python tests of all of it (`workflow/tests/`). It is changed only here. The harness adapters, the templates and the package's change files, and the service that tests and lands pull requests, are still to come; until they arrive, this repository holds the tools and the skills and agents, and `AGENTS.md` and `factory.toml`, the rules for agents working on it.
 
 ## Releases
 
