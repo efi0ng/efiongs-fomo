@@ -45,6 +45,15 @@ func TestFetchTagAndRefusedRef(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(pkg.Dir, "unreleased")); err != nil {
 		t.Error("the branch was not cloned")
 	}
+	other := agentpkgtest.NewRepo(t, agentpkgtest.Commit{Tag: "v1.9.0", Files: map[string]string{"package.json": "{}", "fork": "x"}})
+	a, errA := Fetch(repo, "v1.9.0", cache)
+	b, errB := Fetch(other, "v1.9.0", cache)
+	if errA != nil || errB != nil {
+		t.Fatal(errA, errB)
+	}
+	if _, err := os.Stat(filepath.Join(b.Dir, "fork")); err != nil || a.Dir == b.Dir {
+		t.Errorf("the same tag of another repository was served from the first one's cache: %s %s", a.Dir, b.Dir)
+	}
 	if _, err := Fetch(repo, "v9.9.9", cache); err == nil || !strings.Contains(err.Error(), "v9.9.9") {
 		t.Errorf("an unknown tag was fetched: %v", err)
 	}

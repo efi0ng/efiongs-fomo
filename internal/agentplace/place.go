@@ -41,8 +41,17 @@ type Result struct {
 	Entries        []agentcheck.Entry
 }
 
+// stateFile is what the last install placed: the paths, and per harness what it wrote into the settings file, so
+// the next install can take back only that.
 type stateFile struct {
-	Paths []string `json:"paths"`
+	Paths    []string            `json:"paths"`
+	Settings map[string]setState `json:"settings,omitempty"`
+}
+
+// setState is the default model and the PI extension entry an install set in one harness's settings file.
+type setState struct {
+	Model     string `json:"model,omitempty"`
+	Extension string `json:"extension,omitempty"`
 }
 
 func statePath(d Dirs) string { return filepath.Join(d.Home, ".fomo-agents", "placed.json") }
@@ -53,6 +62,8 @@ func Install(r Request) (Result, error) {
 	var res Result
 	var placed []string
 	var settingsErrs []error
+	prev := loadState(r.Dirs)
+	settings := map[string]setState{}
 	agents, err := readAgents(r.PackageDir, r.Layout)
 	if err != nil {
 		return res, err
@@ -93,35 +104,56 @@ func Install(r Request) (Result, error) {
 				res.Notes = append(res.Notes, fmt.Sprintf("%s: models names agent %s, which the package does not have", h.name, name))
 			}
 		}
-		extra, err := settle(r, h, cfg, &res)
+		extra, set, err := settle(r, h, cfg, prev.Settings[h.name], &res)
 		placed = append(placed, extra...)
+		if set != (setState{}) {
+			settings[h.name] = set
+		}
 		if err != nil {
 			settingsErrs = append(settingsErrs, err)
 		}
 	}
-	removed, err := removeStale(r.Dirs, placed)
+	removed, err := removeStale(r.Dirs, prev.Paths, placed)
 	res.Removed = removed
 	if err != nil {
 		return res, err
 	}
-	if err := saveState(r.Dirs, placed); err != nil {
+	if err := saveState(r.Dirs, placed, settings); err != nil {
 		return res, err
 	}
 	return res, errors.Join(settingsErrs...)
 }
 
-// settle sets the harness's default model and, for PI, places and registers the deny-paths extension.
-func settle(r Request, h harness, cfg agentconf.Harness, res *Result) ([]string, error) {
+// settle sets the harness's default model and, for PI, places and registers the deny-paths extension. It first takes
+// back what the last install set and this one does not: the model only while the key still holds the value the tool
+// wrote (a value the user changed since is theirs), the extension entry the tool added. The returned setState is what
+// is now set by the tool; on a failed merge it stays what it was.
+func settle(r Request, h harness, cfg agentconf.Harness, prev setState, res *Result) ([]string, setState, error) {
+	file := filepath.Join(h.root, h.settingsFile)
 	change := agentsettings.Change{ModelKey: h.modelKey, Model: cfg.Model, Schema: h.schema}
 	var placed []string
 	if h.name == "pi" {
 		for _, ext := range r.Layout.Extensions {
 			dst := filepath.Join(h.root, "efiongs-fomo", filepath.Base(ext))
 			if err := copyTree(filepath.Join(r.PackageDir, ext), dst); err != nil {
-				return placed, err
+				return placed, prev, err
 			}
 			placed = append(placed, dst)
 			change.Extension = dst
+		}
+	}
+	if prev.Extension != "" && prev.Extension != change.Extension {
+		change.DropExtension = prev.Extension
+	}
+	if cfg.Model == "" && prev.Model != "" {
+		cur, err := agentsettings.Read(file, h.modelKey)
+		switch {
+		case err != nil:
+			return placed, prev, err
+		case cur == prev.Model:
+			change.DropModel = true
+		case cur != "":
+			res.Notes = append(res.Notes, fmt.Sprintf("%s: the default model in %s is %s, not the %s this tool set, and no model is chosen now; left as it is", h.name, file, cur, prev.Model))
 		}
 	}
 	if cfg.Model != "" {
@@ -130,10 +162,14 @@ func settle(r Request, h harness, cfg agentconf.Harness, res *Result) ([]string,
 			res.Notes = append(res.Notes, fmt.Sprintf("%s: the project's own settings set model %s; the project's wins over the model set for the work user", h.name, m))
 		}
 	}
-	if change.Model == "" && change.Extension == "" {
-		return placed, nil
+	now := setState{Model: cfg.Model, Extension: change.Extension}
+	if change.Model == "" && change.Extension == "" && !change.DropModel && change.DropExtension == "" {
+		return placed, now, nil
 	}
-	return placed, agentsettings.Merge(filepath.Join(h.root, h.settingsFile), change)
+	if err := agentsettings.Merge(file, change); err != nil {
+		return placed, prev, err
+	}
+	return placed, now, nil
 }
 
 type agent struct{ file, name, text string }
@@ -224,33 +260,29 @@ func copyTree(src, dst string) error {
 	})
 }
 
-func loadState(d Dirs) []string {
-	data, err := os.ReadFile(statePath(d))
-	if err != nil {
-		return nil
-	}
+func loadState(d Dirs) stateFile {
 	var s stateFile
-	if json.Unmarshal(data, &s) != nil {
-		return nil
+	if data, err := os.ReadFile(statePath(d)); err == nil && json.Unmarshal(data, &s) != nil {
+		return stateFile{}
 	}
-	return s.Paths
+	return s
 }
 
-func saveState(d Dirs, placed []string) error {
+func saveState(d Dirs, placed []string, settings map[string]setState) error {
 	sort.Strings(placed)
-	data, _ := json.MarshalIndent(stateFile{Paths: placed}, "", "  ")
+	data, _ := json.MarshalIndent(stateFile{Paths: placed, Settings: settings}, "", "  ")
 	return writeFile(statePath(d), append(data, '\n'), 0o644)
 }
 
 // removeStale removes what the last placing left and this one did not place. A recorded path outside the harness
 // folders is never touched.
-func removeStale(d Dirs, placed []string) ([]string, error) {
+func removeStale(d Dirs, last, placed []string) ([]string, error) {
 	now := map[string]bool{}
 	for _, p := range placed {
 		now[p] = true
 	}
 	var removed []string
-	for _, p := range loadState(d) {
+	for _, p := range last {
 		if now[p] || !insideHarness(d, p) {
 			continue
 		}

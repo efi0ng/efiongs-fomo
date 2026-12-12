@@ -18,8 +18,8 @@ func TestRenderPerHarness(t *testing.T) {
 		t.Errorf("model must be quoted, and a writing agent gets no bash limit:\n%s", got)
 	}
 	got, _ = Render(readOnly, Options{Harness: "claude", Model: "sonnet"})
-	if !strings.Contains(got, "model: sonnet\ntools: Read, Grep, Glob, Bash\n---\n\nBody\n") {
-		t.Errorf("claude read-only:\n%s", got)
+	if got != strings.Replace(readOnly, "---\n\nBody", "model: sonnet\n---\n\nBody", 1) || strings.Contains(got, "\ntools:") {
+		t.Errorf("claude read-only adds only the model (a tools line would leave out the Skill tool):\n%s", got)
 	}
 	got, _ = Render(readOnly, Options{Harness: "opencode", Model: "a:b/c", MapLauncher: "/h/skills/m/scripts/tools.py"})
 	for _, want := range []string{"  edit: deny\n  bash:\n    \"*\": deny\n", `"git *": allow`, `"python /h/skills/m/scripts/tools.py run map-check lookup *": allow`, `model: "a:b/c"`, "disallowedTools"} {
@@ -28,7 +28,7 @@ func TestRenderPerHarness(t *testing.T) {
 		}
 	}
 	if strings.Contains(got, "tools: Read") {
-		t.Error("only claude gets a tools line")
+		t.Error("no harness gets a tools line")
 	}
 	got, _ = Render(readOnly, Options{Harness: "pi", Model: "m"})
 	if got != strings.Replace(readOnly, "---\n\nBody", "model: m\n---\n\nBody", 1) {

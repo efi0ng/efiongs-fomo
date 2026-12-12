@@ -44,7 +44,11 @@ It reads the skill list, the agent folders and the PI extension from the package
 | OpenCode | `~/.config/opencode/skills/` | `~/.config/opencode/agents/` | `~/.config/opencode/opencode.json` `model` |
 | PI | `~/.pi/agent/skills/` | `~/.pi/agent/agents/` | `~/.pi/agent/settings.json` `defaultModel` |
 
-(OpenCode's folder follows `$XDG_CONFIG_HOME` when set.) Each agent is the package's file plus that harness's keys: `model:` where one is chosen (quoted when it holds `/` or `:`), and for the agents the package marks read-only (`permission: edit: deny`) Claude Code gets `tools: Read, Grep, Glob, Bash` and OpenCode a bash allowlist (`git`, `rg`, `fd`, `grep`, `ls`, `cat` and the map launcher's `lookup` at its placed path); PI gets nothing more. So only OpenCode limits bash.
+(OpenCode's folder follows `$XDG_CONFIG_HOME` when set.) Each agent is the package's file plus that harness's keys: `model:` where one is chosen (quoted when it holds `/` or `:`), and for the agents the package marks read-only (`permission: edit: deny`) Claude Code gets nothing more (the package's own `disallowedTools: Edit, Write` limits it, and its Skill tool stays) and OpenCode a bash allowlist (`git`, `rg`, `fd`, `grep`, `ls`, `cat` and the map launcher's `lookup` at its placed path); PI gets nothing more. So only OpenCode limits bash.
+
+`~/.fomo-agents/placed.json` records the paths placed and, per harness, the default model and the PI extension entry `install` wrote into the settings file. A later `install` that no longer sets them (the model dropped from `factory.toml`, the harness left `harnesses`, the package without the extension) removes only those: the model key only while it still holds the recorded value (a value changed since stays, with a `note:`), and only the recorded extension entry.
+
+The package is cloned into the cache folder under a short hash of `--repo` and the ref, so a fork with the same tag is never served from another repository's clone.
 
 Settings files are merged: every other key stays, and a file that is not valid JSON is refused and left as it is (the rest is still placed; the exit status is 3). For PI the linear skill's `deny-paths.ts` is placed under `~/.pi/agent/efiongs-fomo/` and added once to the settings' `extensions`.
 

@@ -5,6 +5,8 @@ package agentpkg
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -40,7 +42,7 @@ type Package struct {
 func git(dir string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
-	full := append([]string{"-c", "credential.helper="}, args...)
+	full := append([]string{"-c", "credential.helper=", "-c", "http.extraHeader="}, args...)
 	cmd := exec.CommandContext(ctx, "git", full...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=true", "SSH_ASKPASS=true")
@@ -102,14 +104,15 @@ func Resolve(repo, want string) (tag string, latest bool, err error) {
 	return "", false, fmt.Errorf("unknown package tag %s (releases: %s)", want, strings.Join(tags, ", "))
 }
 
-// Fetch clones repo at ref into cache/<ref>. A release tag already cloned is reused (a tag does not move); any other
+// Fetch clones repo at ref into cache/<short hash of repo>-<ref>, so another repository with the same tag is not mixed up. A release tag already cloned is reused (a tag does not move); any other
 // ref is cloned afresh.
 func Fetch(repo, ref, cache string) (Package, error) {
 	released := agentconf.TagRe.MatchString(ref)
 	if !released && !refRe.MatchString(ref) {
 		return Package{}, fmt.Errorf("%q is not a usable ref", ref)
 	}
-	dir := filepath.Join(cache, strings.ReplaceAll(ref, "/", "_"))
+	sum := sha256.Sum256([]byte(repo))
+	dir := filepath.Join(cache, hex.EncodeToString(sum[:4])+"-"+strings.ReplaceAll(ref, "/", "_"))
 	if released {
 		if _, err := os.Stat(filepath.Join(dir, "package.json")); err == nil {
 			return Package{Dir: dir, Ref: ref, Released: true}, nil
