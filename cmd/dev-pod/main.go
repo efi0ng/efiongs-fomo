@@ -69,12 +69,15 @@ func runMain(args []string, out, errs io.Writer) int {
 }
 
 func versionLine() string {
-	info, ok := debug.ReadBuildInfo()
-	suite := "(devel)"
-	if ok && info.Main.Version != "" {
-		suite = info.Main.Version
+	return fmt.Sprintf("dev-pod v%s (efiongs-fomo %s)", Version, suiteVersion())
+}
+
+// suiteVersion is the release of the suite this binary was built from, "(devel)" for a local build.
+func suiteVersion() string {
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+		return info.Main.Version
 	}
-	return fmt.Sprintf("dev-pod v%s (efiongs-fomo %s)", Version, suite)
+	return "(devel)"
 }
 
 // parse reads a command's flags; every name in required must be given. It returns the arguments that are no flag.

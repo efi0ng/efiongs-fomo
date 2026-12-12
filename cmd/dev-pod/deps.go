@@ -60,7 +60,7 @@ func newDeps(cfg config.Config, c connection, poolKey bool) (devpod.Deps, *podss
 			return devpod.Deps{}, nil, err
 		}
 	}
-	d := devpod.Deps{Clock: realClock{}, State: devpod.FileState{Dir: dir}, Agent: devpod.Unreachable(errNotUsed), Monitor: devpod.Unreachable(errNotUsed)}
+	d := devpod.Deps{Clock: realClock{}, Suite: suiteVersion(), State: devpod.FileState{Dir: dir}, Agent: devpod.Unreachable(errNotUsed), Monitor: devpod.Unreachable(errNotUsed)}
 	if poolKey && cfg.Report != nil {
 		d.Tokens = cistoreTokens{*cfg.Report}
 	}

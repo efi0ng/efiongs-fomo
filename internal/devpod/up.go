@@ -40,6 +40,10 @@ type Up struct {
 	// Reports is whether the pod's guard reports its state; when not, ReportNote says why (the pod is up all the same).
 	Reports    bool   `json:"reports"`
 	ReportNote string `json:"report_note,omitempty"`
+	// Package is the workflow package release placed on the pod ("" when factory.toml has no [agents] or none was placed);
+	// Warnings are the lines of its install that are warnings or notes, and this tool's own when it placed nothing.
+	Package  string   `json:"package,omitempty"`
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // StageError is a failure after the grant: the pod was released with removal.
@@ -73,7 +77,7 @@ func Bring(ctx context.Context, d Deps, c config.Config, q UpRequest) (Up, error
 		return Up{}, b.undo(ctx, err)
 	}
 	return Up{Name: reply.Pod.Name, PricePerH: reply.PricePerH, Address: reply.Pod.Address, Port: reply.Pod.Port, User: c.WorkUser, HostKey: reply.Pod.HostKey,
-		Reports: b.reportNote == "", ReportNote: b.reportNote}, nil
+		Reports: b.reportNote == "", ReportNote: b.reportNote, Package: b.pkg, Warnings: b.warnings}, nil
 }
 
 func precheck(c config.Config, q UpRequest) error {
@@ -102,6 +106,8 @@ type bringing struct {
 	stage string
 	// reportNote is why the pod will not report; "" when it will.
 	reportNote string
+	pkg        string
+	warnings   []string
 }
 
 func (b *bringing) access() Access {
@@ -122,7 +128,7 @@ func (b *bringing) prepare(ctx context.Context) error {
 	steps := []struct {
 		name string
 		run  func(context.Context) error
-	}{{"login", b.login}, {"keys", b.keysStage}, {"secrets", b.secrets}, {"set-up", b.setup}, {"update", b.update}, {"report", b.report}, {"guard", b.guard}, {"confirm", b.confirm}, {"record", b.record}}
+	}{{"login", b.login}, {"keys", b.keysStage}, {"secrets", b.secrets}, {"set-up", b.setup}, {"update", b.update}, {"set-up", b.agents}, {"report", b.report}, {"guard", b.guard}, {"confirm", b.confirm}, {"record", b.record}}
 	for _, s := range steps {
 		b.stage = s.name
 		if err := s.run(ctx); err != nil {
@@ -216,29 +222,31 @@ func (b *bringing) asWork(script string, seconds int) string {
 }
 
 func (b *bringing) setup(ctx context.Context) error {
-	return b.command(ctx, "the set-up", b.c.Commands.Setup, b.c.SetupSeconds)
+	_, err := b.command(ctx, "the set-up", b.c.Commands.Setup, b.c.SetupSeconds)
+	return err
 }
 
 func (b *bringing) update(ctx context.Context) error {
 	if !b.q.Latest {
 		return nil
 	}
-	return b.command(ctx, "the update", b.c.Commands.Update[b.q.Harness], b.c.UpdateSeconds)
+	_, err := b.command(ctx, "the update", b.c.Commands.Update[b.q.Harness], b.c.UpdateSeconds)
+	return err
 }
 
 // command runs one of the project's commands as the work user; a failure shows its output, scrubbed.
-func (b *bringing) command(ctx context.Context, what, script string, seconds int) error {
+func (b *bringing) command(ctx context.Context, what, script string, seconds int) (string, error) {
 	var out bytes.Buffer
 	rc, err := b.d.Dial(AsPool, b.access()).Exec(ctx, b.asWork(script, seconds), nil, &out)
 	switch {
 	case err != nil:
-		return b.fail("the pod could not be used for %s (%v)", what, err)
+		return "", b.fail("the pod could not be used for %s (%v)", what, err)
 	case rc == 124:
-		return b.fail("%s ran past %d s:\n%s", what, seconds, tailLines(out.String(), 20))
+		return "", b.fail("%s ran past %d s:\n%s", what, seconds, tailLines(out.String(), 20))
 	case rc != 0:
-		return b.fail("%s failed (exit %d):\n%s", what, rc, tailLines(out.String(), 20))
+		return "", b.fail("%s failed (exit %d):\n%s", what, rc, tailLines(out.String(), 20))
 	}
-	return nil
+	return out.String(), nil
 }
 
 // secrets uploads each secret file, before the set-up, which may need one (to clone a private repository): the text travels as the upload's input, and the file is the work user's alone.

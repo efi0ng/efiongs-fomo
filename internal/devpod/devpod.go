@@ -74,6 +74,9 @@ type Deps struct {
 	Clock   rounds.Clock
 	State   State
 	Tokens  Tokens // nil: the project asks for none
+	// Suite is the release of the suite this tool was built from ("" or "(devel)" for a local build); ReleasesURL is where
+	// its releases are downloaded ("" is the public repository's).
+	Suite, ReleasesURL string
 }
 
 // Refused is a drop stopped for the caller to decide: the exit status 1.
