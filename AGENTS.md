@@ -4,7 +4,7 @@ For a FOMO plan, each rule here replaces the starting checkout's rule on the sam
 
 ## Start
 
-A session starts in a checkout of the private project that carries the synced `linear-factory-*` skills, the Linear client and `tools.github_app`, with this repository's clone beside it. This lasts until VRL-964 (the Factory as an installable package) lands. `tools.github_app` and the Linear client run from the starting checkout's root with that checkout's interpreter (its App and Linear login come from that checkout's settings); `--checkout` takes the worktree's absolute path.
+A session starts in a checkout of the private project that carries the synced `linear-factory-*` skills, the Linear client and `tools.github_app`, with this repository's clone beside it. This lasts until the Factory is installable as a package. `tools.github_app` and the Linear client run from the starting checkout's root with that checkout's interpreter (its App and Linear login come from that checkout's settings); `--checkout` takes the worktree's absolute path.
 
 ## Team and slugs
 
@@ -28,7 +28,7 @@ One branch per plan, `wip/<plan>`, made from the clone with `git worktree add -b
 
 ## Verification
 
-The `check` workflow runs `go vet ./...`, `go test -race ./...`, `govulncheck`, the cross-compile, the change-file check, `sh test/hooks_test.sh`, `sh test/denylist_scan_test.sh`, a secret scan of the full history and a denylist scan of the full history; the last two are the ones a prose commit can fail. Tool source changes carry a change file, as `CONTRIBUTING.md` says.
+The `check` workflow runs `go vet ./...`, `go test -race ./...`, `govulncheck`, the cross-compile, the change-file check, `sh .github/scripts/hooks-test.sh`, `sh .github/scripts/denylist-scan-test.sh`, a secret scan of the full history and a denylist scan of the full history; the last two are the ones a prose commit can fail. Tool source changes carry a change file, as `CONTRIBUTING.md` says.
 
 ## Closing
 

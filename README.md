@@ -33,9 +33,23 @@ The Go tools. Each is one program in `cmd/<tool>/`, built for Windows, Linux and
 | `fomo-agents` | Places the workflow package's skills and agents for Claude Code, OpenCode and PI, with the models a project chooses. |
 | `soak-check` | Refuses a branch whose counted files changed, unless a record shows they were tested as they are. |
 
-## What is coming
+## The workflow package
 
-The skills and agent definitions that drive the workflow, and the service that tests and lands pull requests, are moving here. Until they arrive, this repository holds the tools, and `AGENTS.md` and `factory.toml`, the rules for agents working on it.
+The skills and agent definitions that drive the workflow live in [efiongs-fomo-agents](https://github.com/efi0ng/efiongs-fomo-agents). `fomo-agents` places them for a project; this repository holds only the tools.
+
+## Layout
+
+| Entry | What it holds |
+| --- | --- |
+| `cmd/` | One folder per tool: its `main` package, `README.md`, `CHANGELOG.md` and `version.go`. |
+| `internal/` | The packages the tools share. |
+| `changes/` | Change files waiting for the next release (CONTRIBUTING.md). |
+| `images/agent/` | A Dockerfile for a pod image that holds the coding agents (its README). |
+| `.githooks/` | The commit hooks (below). |
+| `.github/` | The workflows (`check`, `release`) and the scripts they run, with those scripts' tests. |
+| `factory.toml`, `AGENTS.md` | This repository's own project settings and the rules for agents working on it. |
+| `go.mod`, `go.sum` | The Go module. |
+| `LICENSE`, `CONTRIBUTING.md`, `.gitattributes`, `.gitignore` | The licence, how to contribute, line-ending rules, files Git leaves out. |
 
 ## Releases
 
@@ -63,4 +77,4 @@ Do not bypass the hooks with `--no-verify`.
 
 ## Tests
 
-`sh test/hooks_test.sh` makes a throwaway repository, turns the hooks on with a made-up denylist, and tries five commits: four that must be refused and one clean one that must pass. `sh test/denylist_scan_test.sh` checks the workflows' denylist scan (`.github/scripts/denylist-scan.sh`) with a made-up term.
+`sh .github/scripts/hooks-test.sh` makes a throwaway repository, turns the hooks on with a made-up denylist, and tries five commits: four that must be refused and one clean one that must pass. `sh .github/scripts/denylist-scan-test.sh` checks the workflows' denylist scan (`.github/scripts/denylist-scan.sh`) with a made-up term. The Go tests run with `go test ./...`.

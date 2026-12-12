@@ -51,8 +51,8 @@ jobs:
 
       - name: Hook and scan tests
         run: |
-          sh test/hooks_test.sh
-          sh test/denylist_scan_test.sh
+          sh .github/scripts/hooks-test.sh
+          sh .github/scripts/denylist-scan-test.sh
 
       # Finds what the local hooks should have refused; it cannot prevent anything.
       - name: Secret scan of the full history
