@@ -2,7 +2,7 @@
 # The denylist scan (.github/scripts/denylist-scan.sh) with a made-up term: a clean file passes, a hit fails naming the
 # file, an unreadable file fails, a missing secret is skipped unless --required.
 set -u
-root=$(cd "$(dirname "$0")/.." && pwd)
+root=$(cd "$(dirname "$0")/../.." && pwd)
 base=${TEMP:-${TMPDIR:-/tmp}}/opencode
 mkdir -p "$base"
 work=$(mktemp -d "$base/aft-denylist-test.XXXXXX") || exit 1

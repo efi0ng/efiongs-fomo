@@ -139,6 +139,9 @@ func install(o options, out io.Writer, e env) error {
 		return err
 	}
 	fmt.Fprintln(out, describe(ref, latest))
+	for _, h := range cfg.Unlisted {
+		fmt.Fprintf(out, "note: agents.%s sets models but %s is not in agents.harnesses; its defaults are placed\n", h, h)
+	}
 	res, err := agentplace.Install(agentplace.Request{
 		PackageDir: pkg.Dir, Layout: layout, Config: cfg,
 		Dirs: agentplace.DefaultDirs(e.home, e.xdgConfig), Project: filepath.Dir(path),

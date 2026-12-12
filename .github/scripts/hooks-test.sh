@@ -5,7 +5,7 @@
 # branch (it needs PATH tricks).
 set -u
 unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL AFT_DENYLIST
-root=$(cd "$(dirname "$0")/.." && pwd)
+root=$(cd "$(dirname "$0")/../.." && pwd)
 base=${TEMP:-${TMPDIR:-/tmp}}/opencode
 mkdir -p "$base"
 work=$(mktemp -d "$base/aft-hooks-test.XXXXXX") || exit 1

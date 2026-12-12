@@ -16,6 +16,7 @@ Only the `[agents]` table is read; every other key and table of the file is igno
 ```toml
 [agents]
 package = "v1.2.0"            # a release tag vX.Y.Z; absent: the latest release, and the output says which
+harnesses = ["claude", "pi"]  # the harnesses the project supports; absent: all. `dev-pod up --harness H` warns for any other H
 
 [agents.claude]
 model = "opus"                # the orchestrator's model: the harness's default model
@@ -27,7 +28,7 @@ model = "openai/gpt-6"
 [agents.pi]                   # likewise for pi
 ```
 
-An agent the table does not name is placed exactly as the package ships it, on the harness's default model; a harness it does not configure gets the package's defaults.
+An agent the table does not name is placed exactly as the package ships it, on the harness's default model; a harness it does not configure gets the package's defaults. A harness outside `harnesses` (when given) gets the defaults too: its `[agents.<harness>]` choices are not applied, and `install` prints a note saying so. `install` still places for all three harnesses.
 
 ## Package
 

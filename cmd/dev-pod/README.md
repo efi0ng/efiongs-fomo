@@ -17,6 +17,21 @@ dev-pod list --config F [--json]
 
 The look needs each repository to be a full clone: in a single-branch clone, a branch pushed under another name leaves no remote-tracking branch, and its commits count as unpushed.
 
+## The workflow package
+
+When the file at the root of the first of `repos` (`factory.toml`, the project's own) has an `[agents]` table, `up` places the Factory's workflow package on the pod. The file is read on the pod after the set-up and parsed as TOML: a comment or a string holding `[agents]` does not count, and a file without the table (or none) leaves the set-up as it was. After the set-up (and the `--latest` update, so the harness is current first) `up` downloads `fomo-agents` from the release of the suite this `dev-pod` was built from, checks its sha256 against that release's `manifest.json` and puts it on the pod as `/usr/local/bin/fomo-agents` (the pod needs no image change; it must report `x86_64` or `aarch64` Linux). It then runs `fomo-agents install --config <repo>/factory.toml` as the work user.
+
+The keys are the tool's (see its README): `[agents] package` (a release tag; absent: the latest), `harnesses` (the harnesses the project supports; absent: all), `[agents.<harness>] model` and `[agents.<harness>.models]` (agent name to model). What the table leaves out gets the package's defaults.
+
+The tag and the tool's warnings are in `up`'s output (`workflow package <tag>`, then each `warning:` and `note:` line; `--json`: `package` and `warnings`). A warning never fails `up`:
+
+* `--harness H` with `harnesses` given and H not in it: a warning, and H gets the package defaults.
+* A model the harness does not take (named with the harness and agent): the harness's default model is used.
+* A `dev-pod` that is a local build (`(devel)`), a suite release without `fomo-agents` or without a binary for the pod, a failed download or a sha256 that is not the manifest's: the package is not placed, a warning says why, and `up` goes on.
+* A `factory.toml` that is not valid TOML: not placed, with a warning.
+
+A non-zero exit of `fomo-agents` (a bad `[agents]`, an unknown tag, a failed clone or write) fails `up` at the set-up stage, its output in the reason with every secret removed.
+
 ## Exit codes and output
 
 `0` done. `1` `drop` refused for unpushed work, a failed look or a pod that does not answer. `2` wrong command line. `3` anything else (no pod, a failed stage, a pool that gave no answer). Results go to stdout; stderr holds only `dev-pod: <reason>`. Nothing prints while `up` works.

@@ -71,6 +71,14 @@ func upCommand(args []string, out io.Writer) error {
 		return json.NewEncoder(out).Encode(upOut{Up: up, KeyFile: key, SSH: line})
 	}
 	_, err = fmt.Fprintf(out, "%s $%.2f an hour\n%s\n", up.Name, up.PricePerH, line)
+	if err == nil && up.Package != "" {
+		_, err = fmt.Fprintf(out, "workflow package %s\n", up.Package)
+	}
+	for _, w := range up.Warnings {
+		if err == nil {
+			_, err = fmt.Fprintln(out, w)
+		}
+	}
 	if err == nil && !up.Reports {
 		_, err = fmt.Fprintf(out, "the pod will not report (%s)\n", up.ReportNote)
 	}

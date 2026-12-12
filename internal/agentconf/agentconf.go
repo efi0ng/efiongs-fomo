@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -29,15 +30,20 @@ type Harness struct {
 // Config is the [agents] table. Package is a tag, or empty for the latest release.
 type Config struct {
 	Package string
-	Harness map[string]Harness
+	// Harnesses are the harnesses the project supports; empty means all of them. A harness outside the list is placed with
+	// the package's defaults: its [agents.<harness>] choices are dropped and named in Unlisted.
+	Harnesses []string
+	Unlisted  []string
+	Harness   map[string]Harness
 }
 
 type file struct {
 	Agents struct {
-		Package  string  `toml:"package"`
-		Claude   Harness `toml:"claude"`
-		Opencode Harness `toml:"opencode"`
-		Pi       Harness `toml:"pi"`
+		Package   string   `toml:"package"`
+		Harnesses []string `toml:"harnesses"`
+		Claude    Harness  `toml:"claude"`
+		Opencode  Harness  `toml:"opencode"`
+		Pi        Harness  `toml:"pi"`
 	} `toml:"agents"`
 }
 
@@ -57,7 +63,22 @@ func Parse(text string) (Config, error) {
 	if a.Package != "" && !TagRe.MatchString(a.Package) {
 		return Config{}, fmt.Errorf("factory.toml: agents.package %q is not a release tag vX.Y.Z", a.Package)
 	}
-	return Config{Package: a.Package, Harness: map[string]Harness{"claude": a.Claude, "opencode": a.Opencode, "pi": a.Pi}}, nil
+	for _, h := range a.Harnesses {
+		if !slices.Contains(Harnesses, h) {
+			return Config{}, fmt.Errorf("factory.toml: agents.harnesses names %q, which is not one of %s", h, strings.Join(Harnesses, ", "))
+		}
+	}
+	cfg := Config{Package: a.Package, Harnesses: a.Harnesses, Harness: map[string]Harness{"claude": a.Claude, "opencode": a.Opencode, "pi": a.Pi}}
+	if len(a.Harnesses) > 0 {
+		for _, h := range Harnesses {
+			c := cfg.Harness[h]
+			if !slices.Contains(a.Harnesses, h) && (c.Model != "" || len(c.Models) > 0) {
+				cfg.Unlisted = append(cfg.Unlisted, h)
+				cfg.Harness[h] = Harness{}
+			}
+		}
+	}
+	return cfg, nil
 }
 
 // Find returns the path of the factory.toml to read: path when given, else the nearest one from dir upward.

@@ -21,6 +21,8 @@ model = "opus"
 [agents.claude.models]
 efiongs-fomo-step-executor = "sonnet"
 `, Config{Package: "v1.2.3", Harness: map[string]Harness{"claude": {Model: "opus", Models: map[string]string{"efiongs-fomo-step-executor": "sonnet"}}}}},
+		"harness list": {"[agents]\nharnesses = [\"claude\"]\n[agents.claude]\nmodel = \"opus\"\n[agents.pi]\nmodel = \"openai/m\"\n",
+			Config{Harnesses: []string{"claude"}, Unlisted: []string{"pi"}, Harness: map[string]Harness{"claude": {Model: "opus"}}}},
 	}
 	for name, c := range cases {
 		got, err := Parse(c.text)
@@ -32,6 +34,9 @@ efiongs-fomo-step-executor = "sonnet"
 				t.Errorf("%s: %s = %+v, want %+v", name, h, got.Harness[h], c.want.Harness[h])
 			}
 		}
+		if !reflect.DeepEqual(got.Unlisted, c.want.Unlisted) || !reflect.DeepEqual(got.Harnesses, c.want.Harnesses) {
+			t.Errorf("%s: harnesses %v, unlisted %v", name, got.Harnesses, got.Unlisted)
+		}
 		if got.Package != c.want.Package {
 			t.Errorf("%s: package %q", name, got.Package)
 		}
@@ -40,11 +45,12 @@ efiongs-fomo-step-executor = "sonnet"
 
 func TestParseRefusesWhatItDoesNotKnow(t *testing.T) {
 	for text, named := range map[string]string{
-		"[agents]\nmodel = \"x\"\n":        "agents.model",
-		"[agents.claude]\nmodle = \"x\"\n": "agents.claude.modle",
-		"[agents.codex]\nmodel = \"x\"\n":  "agents.codex",
-		"[agents]\npackage = \"main\"\n":   "main",
-		"[agents]\npackage = \"v1.2\"\n":   "v1.2",
+		"[agents]\nmodel = \"x\"\n":           "agents.model",
+		"[agents.claude]\nmodle = \"x\"\n":    "agents.claude.modle",
+		"[agents.codex]\nmodel = \"x\"\n":     "agents.codex",
+		"[agents]\npackage = \"main\"\n":      "main",
+		"[agents]\npackage = \"v1.2\"\n":      "v1.2",
+		"[agents]\nharnesses = [\"codex\"]\n": "codex",
 	} {
 		if _, err := Parse(text); err == nil || !strings.Contains(err.Error(), named) {
 			t.Errorf("%q: error %v does not name %q", text, err, named)

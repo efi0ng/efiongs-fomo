@@ -1,0 +1,192 @@
+package devpod_test
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/efi0ng/efiongs-fomo/internal/devpod"
+)
+
+const (
+	factoryFile = "/home/agent/project/factory.toml"
+	suiteTag    = "v0.20261212.9"
+)
+
+// agentsPod answers the pod's side of the package step: factory.toml's text, the machine type and the tool's install.
+func agentsPod(toml string, installRC int, installOut string) func(call) (int, string, error) {
+	return func(c call) (int, string, error) {
+		switch {
+		case isInstall(c):
+			return installRC, installOut, nil
+		case strings.Contains(c.command, "cat ") && strings.Contains(c.command, factoryFile):
+			return 0, toml, nil
+		case c.command == "uname -m":
+			return 0, "x86_64\n", nil
+		}
+		return 0, "", nil
+	}
+}
+
+// releases is a stand-in for the suite's release downloads on 127.0.0.1: a manifest and a binary. It counts requests.
+func releases(t *testing.T, binary []byte, manifestSHA string, tool string) (url string, requests *atomic.Int32) {
+	requests = new(atomic.Int32)
+	manifest := fmt.Sprintf(`{"suite":%q,"tools":{%q:{"version":"1.0.0","files":{"linux-amd64":{"name":"fomo-agents-linux-amd64","sha256":%q}}}}}`, suiteTag, tool, manifestSHA)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/download/"+suiteTag+"/manifest.json", func(w http.ResponseWriter, _ *http.Request) { requests.Add(1); w.Write([]byte(manifest)) })
+	mux.HandleFunc("/download/"+suiteTag+"/fomo-agents-linux-amd64", func(w http.ResponseWriter, _ *http.Request) { requests.Add(1); w.Write(binary) })
+	s := httptest.NewServer(mux)
+	t.Cleanup(s.Close)
+	return s.URL, requests
+}
+
+func sum(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+
+// isInstall is the work user's run of the tool: `fomo-agents install --config <factory.toml>`, quoted twice by the shell wrapper.
+func isInstall(c call) bool {
+	return strings.Contains(c.command, "/usr/local/bin/fomo-agents") && strings.Contains(c.command, "install --config") && strings.Contains(c.command, factoryFile)
+}
+
+func installs(r *rig) []call { return r.pod.with(isInstall) }
+
+func bringWith(r *rig, harness string, latest bool, d devpod.Deps) (devpod.Up, error) {
+	return devpod.Bring(context.Background(), d, r.cfg, devpod.UpRequest{Plan: "p1", Harness: harness, Latest: latest, PublicKey: callerKey})
+}
+
+// Claims 1 and 4: with [agents] the tool runs after the set-up and the update, as the work user, in the project's
+// checkout; its tag and its warnings reach the result, a warning never fails `up`, and a harness the file does not list
+// gets a warning of the tool's own.
+func TestAgentsToolRunsAfterSetupAndUpdateAndItsWarningsReachTheResult(t *testing.T) {
+	binary := []byte("fake-binary")
+	url, _ := releases(t, binary, sum(binary), "fomo-agents")
+	r := newRig()
+	r.cfg.Commands.Update["pi"] = "update-pi"
+	r.pod.on = agentsPod("linear_team = \"X\"\n[agents]\nharnesses = [\"claude\"]\n", 0, "package: v1.2.0\nwarning: claude agent step-executor: model \"nope\" is not taken\nnote: x\nplaced 9 skills\n")
+	d := r.deps()
+	d.Suite, d.ReleasesURL = suiteTag, url
+	up, err := bringWith(r, "pi", true, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := map[string]int{}
+	for i, c := range r.pod.calls {
+		for k, m := range map[string]string{"setup": "setup-cmd", "update": "update-pi", "install": "install --config", "guard": "setsid nohup"} {
+			if _, seen := order[k]; !seen && strings.Contains(c.command, m) {
+				order[k] = i
+			}
+		}
+	}
+	if !(order["setup"] < order["update"] && order["update"] < order["install"] && order["install"] < order["guard"]) {
+		t.Errorf("the order of commands is %v", order)
+	}
+	if got := installs(r); len(got) != 1 || !strings.Contains(got[0].command, "setpriv --reuid=agent") {
+		t.Errorf("the tool did not run once as the work user: %+v", got)
+	}
+	var uploaded []byte
+	for _, c := range r.pod.with(func(c call) bool { return c.command == "upload /usr/local/bin/fomo-agents" }) {
+		uploaded = c.stdin
+	}
+	if string(uploaded) != "fake-binary" || !has(r.pod.calls, devpod.AsPool, "chmod 755 '/usr/local/bin/fomo-agents'") {
+		t.Error("the downloaded tool was not put on the pod and made runnable")
+	}
+	joined := strings.Join(up.Warnings, "\n")
+	if up.Package != "v1.2.0" || !strings.Contains(joined, `claude agent step-executor: model "nope"`) || !strings.Contains(joined, "note: x") ||
+		!strings.Contains(joined, "pi is not one of the harnesses in agents.harnesses") || !strings.Contains(joined, "claude") || len(r.pool.releases) != 0 {
+		t.Errorf("up is %+v, releases %v", up, r.pool.releases)
+	}
+}
+
+// Claim 3 (must catch): only a real [agents] table starts the tool. A comment, a string, a table with a similar name and
+// a missing file leave the pod's set-up as it was today: nothing is downloaded, put on the pod or run.
+func TestAgentsToolIsOnlyForARealAgentsTable(t *testing.T) {
+	for name, c := range map[string]struct {
+		toml string
+		runs bool
+	}{
+		"no file":             {"", false},
+		"a comment":           {"# the [agents] table comes later\nx = 1\n", false},
+		"a string":            {"note = \"[agents]\"\n", false},
+		"a multi-line string": {"note = '''\n[agents]\nmodel = \"x\"\n'''\n", false},
+		"a similar table":     {"[agentsx]\nmodel = \"x\"\n", false},
+		"the table":           {"[agents]\n", true},
+		"only a sub-table":    {"[agents.claude]\nmodel = \"opus\"\n", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			binary := []byte("b")
+			url, requests := releases(t, binary, sum(binary), "fomo-agents")
+			r := newRig()
+			r.pod.on = agentsPod(c.toml, 0, "package: v1.0.0\n")
+			d := r.deps()
+			d.Suite, d.ReleasesURL = suiteTag, url
+			up, err := bringWith(r, "claude", false, d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ran := len(installs(r)) == 1; ran != c.runs || (!c.runs && (requests.Load() != 0 || up.Package != "" || len(up.Warnings) != 0 || has(r.pod.calls, devpod.AsPool, "uname"))) {
+				t.Errorf("the tool ran %v (want %v), %d downloads, up %+v", ran, c.runs, requests.Load(), up)
+			}
+		})
+	}
+}
+
+// Claim 2: a non-zero exit of the tool fails `up` at the set-up stage and removes the pod, with its output scrubbed.
+func TestAgentsToolFailureFailsUpAtTheSetUpStageScrubbed(t *testing.T) {
+	binary := []byte("b")
+	url, _ := releases(t, binary, sum(binary), "fomo-agents")
+	r := newRig()
+	r.pod.on = agentsPod("[agents]\n", 3, "fomo-agents: unknown tag v9 with "+guardedText+"\n")
+	d := r.deps()
+	d.Suite, d.ReleasesURL = suiteTag, url
+	_, err := devpod.Bring(context.Background(), d, r.cfg, devpod.UpRequest{Plan: "p1", Harness: "claude", PublicKey: callerKey, Secrets: []devpod.Secret{{File: guardedFile, Value: guardedText}}})
+	var stage devpod.StageError
+	if err == nil || !errorsAs(err, &stage) || stage.Stage != "set-up" || !strings.Contains(err.Error(), "unknown tag v9") || strings.Contains(err.Error(), guardedText) || len(r.pool.releases) != 1 {
+		t.Errorf("error %v, releases %v", err, r.pool.releases)
+	}
+}
+
+// Claim 5 (download): the binary is checked against the release's manifest; a sha256 mismatch is refused, and so is a
+// manifest without the tool, and `up` goes on without the package and says so.
+func TestAgentsToolDownloadIsRefusedOnAMismatchOrAMissingTool(t *testing.T) {
+	binary := []byte("real")
+	for name, c := range map[string]struct{ sha, tool, want string }{
+		"sha256 mismatch":  {sum([]byte("other")), "fomo-agents", "its sha256 is " + sum(binary)},
+		"no tool in suite": {sum(binary), "other-tool", "has no fomo-agents"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			url, _ := releases(t, binary, c.sha, c.tool)
+			r := newRig()
+			r.pod.on = agentsPod("[agents]\n", 0, "")
+			d := r.deps()
+			d.Suite, d.ReleasesURL = suiteTag, url
+			up, err := bringWith(r, "claude", false, d)
+			if err != nil || len(installs(r)) != 0 || len(r.pod.with(func(c call) bool { return c.command == "upload /usr/local/bin/fomo-agents" })) != 0 ||
+				len(up.Warnings) != 1 || !strings.Contains(up.Warnings[0], "not placed") || !strings.Contains(up.Warnings[0], c.want) {
+				t.Errorf("up %+v, err %v", up, err)
+			}
+		})
+	}
+}
+
+// Claim 5 (devel): a local build has no release to download from: refused with a clear message, nothing is requested,
+// and `up` goes on.
+func TestAgentsToolIsRefusedForALocalBuild(t *testing.T) {
+	binary := []byte("b")
+	url, requests := releases(t, binary, sum(binary), "fomo-agents")
+	r := newRig()
+	r.pod.on = agentsPod("[agents]\n", 0, "")
+	d := r.deps()
+	d.Suite, d.ReleasesURL = "(devel)", url
+	up, err := bringWith(r, "claude", false, d)
+	if err != nil || requests.Load() != 0 || len(installs(r)) != 0 || len(up.Warnings) != 1 || !strings.Contains(up.Warnings[0], "local build (devel)") {
+		t.Errorf("up %+v, err %v, %d downloads", up, err, requests.Load())
+	}
+}
+
+func errorsAs(err error, target *devpod.StageError) bool { return errors.As(err, target) }
