@@ -28,7 +28,7 @@ One branch per plan, `wip/<plan>`, made from the clone with `git worktree add -b
 
 ## Verification
 
-The `check` workflow runs `go vet ./...`, `go test -race ./...`, `govulncheck`, the cross-compile, the change-file check, `sh test/hooks_test.sh`, `sh test/denylist_scan_test.sh`, a secret scan of the full history and a denylist scan of the full history; the last two are the ones a prose commit can fail. Tool source changes carry a change file, as `CONTRIBUTING.md` says.
+The `check` workflow runs, in `tools/`, `go vet ./...`, `go test -race ./...`, `govulncheck`, the cross-compile, the change-file check, `sh tools/test/hooks_test.sh`, `sh tools/test/denylist_scan_test.sh`, a secret scan of the full history and a denylist scan of the full history; the last two are the ones a prose commit can fail. Tool source changes carry a change file, as `CONTRIBUTING.md` says.
 
 ## Closing
 

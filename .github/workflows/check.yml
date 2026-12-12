@@ -20,23 +20,27 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version-file: tools/go.mod
 
       - name: Install gitleaks
         run: sh .github/scripts/install-gitleaks.sh
 
       - name: Vet
+        working-directory: tools
         run: go vet ./...
 
       - name: Test
+        working-directory: tools
         run: go test -race ./...
 
       # Known vulnerabilities in the modules and the standard library the tools call; the first third-party
       # modules arrived with pod-pool.
       - name: Vulnerability scan
+        working-directory: tools
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
       - name: Cross-compile
+        working-directory: tools
         env:
           CGO_ENABLED: "0"
         run: |
@@ -44,15 +48,16 @@ jobs:
             GOOS=${target%/*} GOARCH=${target#*/} go build -trimpath ./...
           done
 
-      # A tool whose source differs from the pull request's merge-base needs a new changes/<tool>/<name>.md.
+      # A tool whose source differs from the pull request's merge-base needs a new tools/changes/<tool>/<name>.md.
       - name: Change files
         if: github.event_name == 'pull_request'
+        working-directory: tools
         run: go run ./internal/changecheck --base "origin/${{ github.base_ref }}"
 
       - name: Hook and scan tests
         run: |
-          sh test/hooks_test.sh
-          sh test/denylist_scan_test.sh
+          sh tools/test/hooks_test.sh
+          sh tools/test/denylist_scan_test.sh
 
       # Finds what the local hooks should have refused; it cannot prevent anything.
       - name: Secret scan of the full history
