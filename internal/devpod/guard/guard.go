@@ -100,9 +100,9 @@ func LookCommand(limit time.Duration, repos []string) string {
 	return fmt.Sprintf("timeout %d sh -c %s %s %s", int(limit.Seconds()), podssh.Quote(lookScript), lookName, strings.Join(words, " "))
 }
 
-// ProbeCommand, run as root, prints "working" when the work user runs a program that is no work to ignore, else "idle":
-// the guard's own test of it.
+// ProbeCommand, run as root, prints the guard's own state, "working" or "idle", when its last step is at most 3 minutes
+// old; nothing when it is older; with no state file (an older guard) the one-shot check of the work user's programs.
 func ProbeCommand(workUser string, ignore []string) string {
 	return fmt.Sprintf("GUARD_SOURCED=1 WORK_USER=%s IGNORE=%s sh -c %s", podssh.Quote(workUser), podssh.Quote(strings.Join(ignore, " ")),
-		podssh.Quote(GuardScript()+"\nif work_active; then echo working; else echo idle; fi\n"))
+		podssh.Quote(GuardScript()+"\nprobe\n"))
 }
