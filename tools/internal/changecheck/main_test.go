@@ -28,7 +28,7 @@ func TestDecide(t *testing.T) {
 		"a new tool with its file passes":  {map[string]string{"alpha": "a1", "gamma": "g1"}, before, map[string]bool{"gamma": true}, []string{}},
 		"a removed tool needs nothing":     {map[string]string{"alpha": "a1"}, before, nil, []string{}},
 	} {
-		if got := decide(c.head, c.before, c.added); !reflect.DeepEqual(got, c.want) {
+		if got := decide(c.head, c.before, c.added, "changes"); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: got %q, want %q", name, got, c.want)
 		}
 	}
@@ -91,9 +91,10 @@ func runComparesTheBranchWithItsMergeBase(t *testing.T, folder string) {
 	write(t, root, "changes/c/new.md", "MINOR\n")
 	commit(t, repo, "change")
 	got, err := run(root, "main")
+	changes := filepath.ToSlash(filepath.Join(folder, "changes"))
 	want := []string{
-		"a: its source changed in this pull request, so changes/a/<name>.md must be added",
-		"b: its source changed in this pull request, so changes/b/<name>.md must be added",
+		"a: its source changed in this pull request, so " + changes + "/a/<name>.md must be added",
+		"b: its source changed in this pull request, so " + changes + "/b/<name>.md must be added",
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %q, %v", got, err)

@@ -108,7 +108,7 @@ func run(root, base string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return decide(head, before, addedChangeFiles(strings.Split(added, "\n"))), nil
+	return decide(head, before, addedChangeFiles(strings.Split(added, "\n")), inside+"changes"), nil
 }
 
 // addedChangeFiles are the tools that have a new file changes/<tool>/<name>.md among the added files.
@@ -124,8 +124,8 @@ func addedChangeFiles(added []string) map[string]bool {
 }
 
 // decide names each tool that needs a change file and has none. head and before are source hashes by tool; a tool
-// missing from before is new.
-func decide(head, before map[string]string, added map[string]bool) []string {
+// missing from before is new. changes is the repository path of the change files' folder, as the messages name it.
+func decide(head, before map[string]string, added map[string]bool, changes string) []string {
 	tools := make([]string, 0, len(head))
 	for tool := range head {
 		tools = append(tools, tool)
@@ -139,9 +139,9 @@ func decide(head, before map[string]string, added map[string]bool) []string {
 		old, existed := before[tool]
 		switch {
 		case !existed:
-			problems = append(problems, fmt.Sprintf("%s: it is new, so changes/%s/<name>.md must be added", tool, tool))
+			problems = append(problems, fmt.Sprintf("%s: it is new, so %s/%s/<name>.md must be added", tool, changes, tool))
 		case old != head[tool]:
-			problems = append(problems, fmt.Sprintf("%s: its source changed in this pull request, so changes/%s/<name>.md must be added", tool, tool))
+			problems = append(problems, fmt.Sprintf("%s: its source changed in this pull request, so %s/%s/<name>.md must be added", tool, changes, tool))
 		}
 	}
 	return problems
