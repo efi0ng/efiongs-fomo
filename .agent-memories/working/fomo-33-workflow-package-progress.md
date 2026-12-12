@@ -43,3 +43,15 @@ Mode: continue-and-record. Path: light, no spend. Steps: 4.
 * Tests: +2 -0 = net 2 (budget 2); `workflow/tests` 284 passed.
 * Deviations: the subagent section went to refinement and orchestration only (quick-fix and PM start no subagents); adapters delivered by a Skillshare extra; adapter installs need `--force`; two commits carry `Completes FOMO-36`.
 * For Step 4: Skillshare audit shows 1 HIGH in `efiongs-fomo-pages` (unexamined); PI's `pi-subagents` tool name unverified; `docs/joining.md` placeholder `workflow/vX.Y.Z`.
+
+### Step 4 (FOMO-37): check-setup, joining guide, package release line — 7c9ec8e
+
+* Effect: `check-setup --team KEY [--label LABEL]` in the Linear client (read only, names only, exit 1 naming what is missing); `docs/joining.md` finished; `workflow/templates/` sample `AGENTS.md` and `factory.toml`; `release.yml` and `internal/release` gain the package line (`prepare-package`: `workflow/changes/*.md` raise the highest `workflow/v*` tag, write `workflow/CHANGELOG.md`, annotated tag `workflow/vX.Y.Z`, no GitHub Release) in the same release job as the tools, scanned together, one atomic push; `workflow/changes/fomo-33-workflow-package.md` MINOR (first tag `workflow/v0.1.0`); README, AGENTS, CONTRIBUTING updated.
+* Verified: go vet, cross-compile, govulncheck clean, changecheck 0 problems, `go test ./...` exit 0 (32 ok, run by the orchestrator at 7c9ec8e), shell tests pass, pytest `workflow/tests` 288 passed, gitleaks full history clean, YAML parses. Trial install (claude, pi) at 7c9ec8e with the documented commands; the installed client's `check-setup --team FOMO` exit 0 (all statuses and the three labels present); with a missing label exit 1. Stand-in missing-label exit 1.
+* Tests: +6 -0 = net 6 (budget 6).
+* Deviations: the package line runs in the existing release job (two jobs would race on the release commit's own push).
+* Skillshare audit: HIGH in pages (`subprocess.run` with a list, no shell) and brief-to-issue (names Claude Design) are false positives; nothing changed. `pi-subagents` 0.90.0 confirms the `subagent` tool with `agent`.
+
+### Small fix outside the steps — 7a86b93
+
+* `tools/test/hooks_test.sh` isolates the machine's global and system git config; before: 2 trials failed on this pod; after: 15 ok.
