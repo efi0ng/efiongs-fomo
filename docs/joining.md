@@ -75,9 +75,34 @@ Where the files land, for Claude Code (OpenCode and PI the same under their own 
 | `.skillshare/agents/` | the eight bodies |
 | `.skillshare/agents/claude/` | the eight adapters (copied to `.claude/agents/`) |
 
-PI needs the `pi-subagents` extension and the project trusted (`/trust`). Skillshare's first `install -p` adds `.skillshare/.gitignore` and a lock file; commit what you want shared. Skillshare may exit with code 107 in PowerShell: judge the install by the files above, not the exit code. The Linear skill's optional PI extension, `.skillshare/skills/efiongs-fomo-linear/pi-extension/deny-paths.ts`, is not wired in by the install; PI loads it only if you register it.
+PI needs the `pi-subagents` extension and the project trusted (`/trust`). Skillshare's first `install -p` adds `.skillshare/.gitignore` and a lock file; see "Share the install and restore it" for what to commit. Skillshare may exit with code 107 in PowerShell: judge the install by the files above, not the exit code. The Linear skill's optional PI extension, `.skillshare/skills/efiongs-fomo-linear/pi-extension/deny-paths.ts`, is not wired in by the install; PI loads it only if you register it.
 
 Models are yours: the adapters name none. Add a `model` line to an adapter in `FOLDER/agents/` to choose one. `skillshare sync extras -p` leaves a file you changed alone; only `--force` replaces it.
+
+## Share the install and restore it
+
+Skillshare's `.skillshare/.gitignore` leaves the ten installed skills out of git, and the harness folders hold only links and copies, so a fresh clone or a new `git worktree` starts without them. Commit the rest and restore the skills with commands that read the committed config.
+
+Commit `.skillshare/` as it stands after the install: `config.yaml` (the targets with their agent exclusion, the ten skills with their source and tag, the adapter extras), `skills.lock.json`, `.skillshare/.gitignore`, the eight bodies in `.skillshare/agents/` and the adapters in `.skillshare/agents/HARNESS/`. Add the generated folders to the project's own `.gitignore`, one pair per harness (`FOLDER` as above):
+
+```
+FOLDER/skills/
+FOLDER/agents/
+```
+
+In a fresh clone or a new worktree, run in its root (no `HARNESS` or tag is needed; the config holds them):
+
+```
+skillshare install -p
+skillshare sync -p
+skillshare sync extras -p
+```
+
+* `install -p` with no source reinstalls every skill the config lists, from its source and tag, into `.skillshare/skills/`.
+* `sync -p` links them into each harness's `FOLDER/skills/`.
+* `sync extras -p` copies the adapters into each harness's `FOLDER/agents/`.
+
+The bodies, the adapters, the targets and the agent exclusion come back with the clone, so the three adapter commands (`install ... --into`, `target ... --add-agent-exclude`, `extras init`) are not run again. Skillshare restores the skills from its config; the bodies and adapters are plain committed files, so there is nothing for it to restore. A project that does not commit them runs the install commands above again in the clone instead. Tried on Skillshare 0.38.2 with the claude and pi harnesses, in a clone and in a worktree: each harness folder held the ten skills and eight adapters, and every adapter pointed at an existing body.
 
 ## Update to a newer release
 
