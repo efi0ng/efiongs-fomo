@@ -263,6 +263,18 @@ def test_check_setup_exits_1_naming_a_missing_project_label(tmp_path, monkeypatc
         t.stop()
 
 
+def test_check_setup_counts_a_workspace_label_by_name(tmp_path, monkeypatch, capsys):
+    t = _setup_trial(tmp_path, monkeypatch, capsys, _full_team(without_label="app"))
+    try:
+        assert t.client("check-setup", "--team", "TST", "--label", "app")[0] == 1
+        state = json.loads(t.state.read_text(encoding="utf-8"))
+        t.state.write_text(json.dumps({**state, "workspace_labels": [{"id": "w1", "name": "App"}]}), encoding="utf-8")
+        code, out, err = t.client("check-setup", "--team", "TST", "--label", "app")
+        assert code == 0 and "app" in out, err
+    finally:
+        t.stop()
+
+
 def test_check_setup_without_a_login_exits_1_and_says_which_setting(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     for name in ("LINEAR_API_URL", "LINEAR_API_KEY", "LINEAR_CLIENT_ID", "LINEAR_CLIENT_SECRET"):

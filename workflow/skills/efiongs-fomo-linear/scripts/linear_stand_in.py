@@ -229,6 +229,11 @@ def op_teams(db, v):
     return {"nodes": nodes}
 
 
+def op_issueLabels(db, v):
+    """The workspace's labels (those with no team), from the state's `workspace_labels`; the filter is not read."""
+    return {"nodes": db.data.get("workspace_labels", [])}
+
+
 def op_projects(db, v):
     return {"nodes": db.data.get("projects", []), "pageInfo": {"hasNextPage": False, "endCursor": None}}
 

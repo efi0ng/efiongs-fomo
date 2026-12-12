@@ -20,6 +20,9 @@ RENEW_MARGIN = 3600  # seconds before expiry at which a cached token is no longe
 TEAM_Q = """query($key: String!) { teams(first: 1, filter: {key: {eq: $key}}) { nodes {
   id key name states { nodes { id name type } } labels(first: 100) { nodes { id name } } } } }"""
 
+# A label with no team belongs to the workspace; a team's issues can use it.
+WORKSPACE_LABELS_Q = """query { issueLabels(first: 250, filter: {team: {null: true}}) { nodes { name } } }"""
+
 ISSUE_FIELDS = """id identifier title description url priority priorityLabel state { name } team { key }
   labels { nodes { name } } parent { identifier } delegate { name } project { name } projectMilestone { name }
   relations { nodes { type relatedIssue { identifier } } }
@@ -539,11 +542,13 @@ SETUP_LABELS = ("refining", "needs owner", "escaped")
 
 
 def cmd_check_setup(transport, args):
-    """Read only: the team query is the one request, so it shows the login works. Prints names, never a secret."""
+    """Read only: the team query shows the login works. A label counts when the team or the workspace has it.
+    Prints names, never a secret."""
     team = get_team(transport, args.team)
+    workspace = query(transport, WORKSPACE_LABELS_Q)["issueLabels"]["nodes"]
     have = {
         "status": {n["name"].lower() for n in team["states"]["nodes"]},
-        "label": {n["name"].lower() for n in team["labels"]["nodes"]},
+        "label": {n["name"].lower() for n in team["labels"]["nodes"] + workspace},
     }
     wanted = [("status", n) for n in SETUP_STATUSES] + [("label", n) for n in SETUP_LABELS + ((args.label,) if args.label else ())]
     missing = [f"{kind} {name}" for kind, name in wanted if name.lower() not in have[kind]]
