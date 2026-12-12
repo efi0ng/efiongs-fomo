@@ -26,3 +26,20 @@ Mode: continue-and-record. Path: light, no spend. Steps: 4.
 * Deviations: three private card examples (not two) replaced by one `sample-card.md`; most examples' stories rewritten, forms kept; `.pi/`, `.claude/` mentions reworded.
 * For Step 3: agent bodies still carry `mode`, `model`, `permission` frontmatter; adapters should own them. Header test globs `adapters/**/*.md` and requires `description`. Bodies name skills as `efiongs-fomo-<skill>` + inner path and `<efiongs-fomo-map>` placeholders; adapters must say where skills live. `deny-paths.ts` is a PI extension inside the linear skill.
 * Follow-up: the PM skill needs `herdr-desktop`, which stays private; not in the package.
+
+### Step 3 (FOMO-36): harness adapters and the install — 634d605, a84ae81, ef57fbc, da8a67f
+
+* Effect: bodies in `workflow/agents/` keep only `description`; 24 adapters in `workflow/adapters/{claude,pi,opencode}/` (no `model`) say read and follow `.skillshare/agents/<name>.md` and where the skills are. Adapters reach `.<harness>/agents/` through a Skillshare extra (copy), with the agent sync excluded, so a body is never overwritten. Orchestration and refinement gained "Starting a subagent". `docs/joining.md` has the install and update section. Bundled paths made relative (the `../../` links Skillshare's audit flagged HIGH are gone). Root `.gitignore` for `__pycache__`; 15 tracked `.pyc` files removed.
+* Clean-install trial (Skillshare 0.38.2, fresh HOME, no GitHub credentials, global git config off, empty `git init` project), `REF=wip/fomo-33-workflow-package`:
+  `skillshare init -p --targets claude`;
+  `skillshare install github.com/efi0ng/efiongs-fomo/workflow/skills --branch REF --kind skill -p --all`;
+  `skillshare install github.com/efi0ng/efiongs-fomo/workflow/agents --branch REF --kind agent -p --all`;
+  per harness H in claude, pi, opencode (after the first: `skillshare target add H -p`):
+  `skillshare install github.com/efi0ng/efiongs-fomo/workflow/adapters/H --branch REF --kind agent -p --all --into H --force`;
+  `skillshare target H --add-agent-exclude "*" -p`;
+  `skillshare extras init H-agents -p --source .skillshare/agents/H --target .H/agents --mode copy --no-tui`;
+  `skillshare sync -p`; `skillshare sync extras -p`.
+  Files: `.skillshare/skills/` 10 skills; `.skillshare/agents/` 8 bodies plus `claude/`, `pi/`, `opencode/` with 8 adapters each; `.claude/skills`, `.pi/skills`, `.opencode/skills` 10 links each; `.claude/agents`, `.pi/agents`, `.opencode/agents` 8 adapter files each. Check script: each harness 10 skills, 8 agents, headers parse, body paths exist, bodies are bodies, relative paths resolve; PI-only install also complete. Update from 634d605 to the tip kept an edited adapter.
+* Tests: +2 -0 = net 2 (budget 2); `workflow/tests` 284 passed.
+* Deviations: the subagent section went to refinement and orchestration only (quick-fix and PM start no subagents); adapters delivered by a Skillshare extra; adapter installs need `--force`; two commits carry `Completes FOMO-36`.
+* For Step 4: Skillshare audit shows 1 HIGH in `efiongs-fomo-pages` (unexamined); PI's `pi-subagents` tool name unverified; `docs/joining.md` placeholder `workflow/vX.Y.Z`.
