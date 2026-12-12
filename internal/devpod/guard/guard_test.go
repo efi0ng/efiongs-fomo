@@ -258,7 +258,11 @@ func drive(t *testing.T, repo string, steps string, extra ...string) string {
 now() { echo "$T"; }
 as_work() { "$@"; }
 proc() { mkdir -p "$PROC_DIR/$1"; printf 'Name:\t%s\nState:\t%s\nUid:\t%s\t%s\t%s\t%s\n' "$2" "$3" "$4" "$4" "$4" "$4" >"$PROC_DIR/$1/status"; }
-settle() { n=0; while { [ -f "$RDIR/busy" ] || [ -f "$RDIR/needs.busy" ]; } && [ "$n" -lt 100 ] && [ -z "$NOSETTLE" ]; do sleep 0.1; n=$((n+1)); done; }
+# settle: waits for the report in flight and the sync in flight; NOSETTLE=needs leaves the sync alone, NOSETTLE=1 both.
+settle() { n=0; while { { [ -f "$RDIR/busy" ] && [ "$NOSETTLE" != 1 ]; } || { [ -f "$RDIR/needs.busy" ] && [ -z "$NOSETTLE" ]; }; } && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n+1)); done; }
+# drain: the guard sends its report and runs its sync in the background and never waits for them; the test ends with them
+# (each is bounded by its own timeout) so none writes into its folder while it is removed.
+drain() { wait; }
 step() {
   T=$1; rm -f "$SENT/last.json"; guard_step; settle
   if [ -f "$MARKER" ]; then echo "$T kept"; else echo "$T cleared"; fi
@@ -272,7 +276,7 @@ proc 1 bash S 1000   # the session's own shell: ignored
 proc 2 sleep S 0     # another user's program: not the work user's
 stat() { printf '%s (%s) S 1 1 1 0 -1 0 0 0 0 0 0 0 %s %s 20 0 1 0%s\n' "$1" "$2" "$3" "$4" "${5:+ $5}" >"$PROC_DIR/$1/stat"; } # $5: the start time
 stat 1 "(a b) c" 0 0 # the name field holds spaces and brackets
-` + steps
+` + steps + "\ndrain\n"
 	cmd := exec.Command(tool(t, "sh"), "-c", script)
 	cmd.Env = append(os.Environ(), "GUARD_SOURCED=1", "DIR="+dir, "PROC_DIR="+dir+"/proc", "WORK_UID=1000", "WORK_USER=agent", "IDLE_S=1800",
 		"IGNORE=bash sshd", "REPOS="+repo, "LOOK_S=30", "LOOK="+dir+"/look.sh", "REPORT_SH="+dir+"/report.sh", "SENT="+dir+"/sent", "RDIR="+dir+"/rd")
@@ -780,15 +784,14 @@ func TestAPodWithAQuestionOpenIsKeptAndAFailingOrHungSyncKeepsNoPodAndNeverHolds
 	t.Run("a hung sync is killed with its children and holds up no report or removal", func(t *testing.T) {
 		hang := `echo start >>"$DIR/starts"; sleep 300 & echo $! >>"$DIR/children"; sleep 300`
 		out := run(t, hang, `step 0; step 60; step 300; sleep 3; `+aliveChildren,
-			"NOSETTLE=1", "NEEDS_S=1")
+			"NOSETTLE=needs", "NEEDS_S=1")
 		if !strings.Contains(out, "300 cleared") || strings.Contains(out, "alive") || !strings.HasSuffix(out, "checked") || len(reportsIn(t, out)) < 2 {
 			t.Fatalf("%s", out)
 		}
 		// a run that is still hung (8 s to its end) delays no step
-		began := time.Now()
-		out = run(t, hang, `step 0; step 60; step 300`, "NOSETTLE=1", "NEEDS_S=8")
-		if took := time.Since(began); !strings.Contains(out, "300 cleared") || took > 6*time.Second {
-			t.Fatalf("the steps took %s:\n%s", took, out)
+		out = run(t, hang, `began=$(date +%s); step 0; step 60; step 300; echo "took $(($(date +%s) - began))"`, "NOSETTLE=needs", "NEEDS_S=8")
+		if took := out[strings.LastIndex(out, "took ")+5:]; !strings.Contains(out, "300 cleared") || len(took) != 1 || took > "5" {
+			t.Fatalf("the steps took %s s:\n%s", took, out)
 		}
 	})
 	t.Run("the needs-you program and what it runs are no work", func(t *testing.T) {
