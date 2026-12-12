@@ -5,6 +5,8 @@
 # branch (it needs PATH tricks).
 set -u
 unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL AFT_DENYLIST
+# The machine's own git configuration (a global aft.denylist, say) must not reach the trials: CI has none.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel) || exit 1
 base=${TEMP:-${TMPDIR:-/tmp}}/opencode
 mkdir -p "$base"
