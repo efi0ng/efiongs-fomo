@@ -1,0 +1,15 @@
+# Build output and caches
+/*.exe
+/cmd/*/*.exe
+/map-check
+/pod-pool
+/dev-pod
+/review
+/job-runner
+/needs-you
+/cistore
+/pod-check
+/fomo-agents
+/soak-check
+__pycache__/
+*.pyc
