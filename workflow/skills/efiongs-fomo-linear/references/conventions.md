@@ -186,4 +186,4 @@ independent installation only when packaging, dependencies or install behaviour 
 
 ## Writing reports
 
-Every report follows the numbered rules and the form of a report's definition in [report-writing.md](../../efiongs-fomo-prose/references/report-writing.md). Every issue and comment follows [issue-writing.md](../../efiongs-fomo-prose/references/issue-writing.md).
+Every report follows the numbered rules and the form of a report's definition in `efiongs-fomo-prose`, `references/report-writing.md`. Every issue and comment follows `efiongs-fomo-prose`, `references/issue-writing.md`.

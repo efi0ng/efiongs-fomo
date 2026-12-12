@@ -14,6 +14,13 @@ is the client, as there.
 The input is a Backlog issue. A design brief from an external tool goes through
 `efiongs-fomo-brief-to-issue` first, which hands off here.
 
+## Starting a subagent
+
+An agent named here is a subagent of the same name. Start it with the harness's own call: in
+Claude Code the Agent tool, `subagent_type` set to the agent's name; in PI the `subagent` tool of
+`pi-subagents` (the project must be trusted), with the agent's name; in OpenCode the task tool,
+`subagent_type` set to the agent's name.
+
 ## Start
 
 Move a Backlog issue to Todo (`linear status <issue> Todo`): the owner's request to refine it is
@@ -213,7 +220,7 @@ invariants do not trigger it either; they go in the PR description on either pat
    levels, tags, what is never left out).
    Write the data file: Markdown, in a unique folder in the project's disposable area, not the
    worktree. Then run the `efiongs-fomo-report-writer` subagent with
-   `references/plan-report.html`, that file and the example (an agent needs `pi-subagents` on PI);
+   `references/plan-report.html`, that file and the example;
    it fills every `{{...}}`, deletes the marker comments and returns only the file's path.
    Do not build the HTML yourself. The file is self-contained: inline CSS and SVG, no script, no
    outside request, no web font.

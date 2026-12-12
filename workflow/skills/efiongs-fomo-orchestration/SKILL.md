@@ -28,6 +28,13 @@ When you must ask the owner, end the message in the format of
 (`AskUserQuestion`, OpenCode's `question`), even where the harness offers it: the format is how the owner
 sees and answers it.
 
+## Starting a subagent
+
+An agent named here is a subagent of the same name. Start it with the harness's own call: in
+Claude Code the Agent tool, `subagent_type` set to the agent's name; in PI the `subagent` tool of
+`pi-subagents` (the project must be trusted), with the agent's name; in OpenCode the task tool,
+`subagent_type` set to the agent's name.
+
 ## Start
 
 Run a plan in Refined. None named: list them
@@ -92,7 +99,7 @@ Repeat for each remaining step:
 1. **Read state**, in the plan's worktree: `linear show` the plan; the step is the first
    sub-issue not Done or Canceled; `linear show` it for its text and criteria; search the
    progress log. Set the step In Progress.
-2. **Delegate** to `efiongs-fomo-step-executor` via the Task tool. Its prompt is
+2. **Delegate** to `efiongs-fomo-step-executor` (see "Starting a subagent"). Its prompt is
    self-contained (fresh context; it does not read Linear). Copy in:
    - the exact step description and criteria, the plan's `Purpose:` line (none: say so), the
      full plan-issue sections the step covers, the Step 0 mode and the branch to commit on;

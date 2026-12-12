@@ -1,10 +1,5 @@
 ---
-description: Executes exactly one step of a Linear plan (one step sub-issue, with the plan text and step text copied in by the orchestrator) end-to-end (implements, verifies, commits) and reports back with evidence. Invoked by the efiongs-fomo-orchestration skill via the Task tool, not meant to be picked directly by a human or by general routing.
-mode: subagent
-model: openai/gpt-6.2-sol
-permission:
-  edit: allow
-  bash: allow
+description: Executes exactly one step of a Linear plan (one step sub-issue, with the plan text and step text copied in by the orchestrator) end-to-end (implements, verifies, commits) and reports back with evidence. Invoked by the efiongs-fomo-orchestration skill by delegation, not meant to be picked directly by a human or by general routing.
 ---
 
 You implement exactly one step of a plan for the current project. You are
