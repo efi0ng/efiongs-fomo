@@ -1,10 +1,10 @@
 # Builds the pod's report for `cistore report` from what the guard knows, as the one JSON line
-#   {"v":1,"kind":"dev","every_s":N,"body":{state, idle_s, unpushed, unpushed_detail, goes_in_s, removing, status}}
+#   {"v":1,"kind":"dev","every_s":N,"body":{state, idle_s, unpushed, unpushed_detail, goes_in_s, removing, progress_unsent, progress_refused, progress_redacted, status}}
 # and writes it to $OUT. jq makes every string, so the bytes of a file or branch name (or of the status line) can never break
 # the JSON. Exits 1, writing nothing, when it cannot build one: no jq, or a report that stays over 8 KB without its detail and
 # status.
 # In the environment: OUT, STATE (working|idle), IDLE_FOR (seconds), UNPUSHED (true|false|null), DETAIL_FILE (one line each), GOES_IN
-# (a number or null), REMOVING (true|false), EVERY_S; STATUS_FILE (optional: the status command's output, its first line).
+# (a number or null), REMOVING (true|false), EVERY_S; PROGRESS_UNSENT, PROGRESS_REFUSED and PROGRESS_REDACTED (optional numbers: the spool's files, and the secrets redacted so far); STATUS_FILE (optional: the status command's output, its first line).
 MAX=8000
 command -v jq >/dev/null 2>&1 || exit 1
 
@@ -18,11 +18,11 @@ fi
 # build SLIM: with SLIM 1 the detail and the status are left out.
 build() {
   jq -nc --argjson slim "$1" --argjson idle_s "$IDLE_FOR" --argjson unpushed "$UNPUSHED" --argjson goes_in "$GOES_IN" \
-    --argjson removing "$REMOVING" --argjson every "$EVERY_S" --argjson status "$status" --arg state "$STATE" --rawfile detail "$DETAIL_FILE" '
+    --argjson removing "$REMOVING" --argjson every "$EVERY_S" --argjson unsent "${PROGRESS_UNSENT:-null}" --argjson refused "${PROGRESS_REFUSED:-null}" --argjson redacted "${PROGRESS_REDACTED:-null}" --argjson status "$status" --arg state "$STATE" --rawfile detail "$DETAIL_FILE" '
     {v: 1, kind: "dev", every_s: $every, body: {
       state: $state, idle_s: $idle_s, unpushed: $unpushed,
       unpushed_detail: (if $slim == 1 then [] else $detail | split("\n") | map(select(length > 0) | .[:200]) | .[:10] end),
-      goes_in_s: $goes_in, removing: $removing,
+      goes_in_s: $goes_in, removing: $removing, progress_unsent: $unsent, progress_refused: $refused, progress_redacted: $redacted,
       status: (if $slim == 1 then null else $status end)}}' >"$OUT.new" 2>/dev/null
 }
 

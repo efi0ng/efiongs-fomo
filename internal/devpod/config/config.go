@@ -36,6 +36,7 @@ type Config struct {
 	SecretFiles        []SecretFile `toml:"secret_files"`
 	Pool               Pool         `toml:"pool"`
 	Report             *Report      `toml:"report"`    // absent: the pod does not report
+	Progress           *Progress    `toml:"progress"`  // absent: the pod sends no progress entries (it needs [report]: the session that holds the login)
 	NeedsYou           *NeedsYou    `toml:"needs_you"` // absent: the pod sends no questions to the owner (it needs [report]: the session that holds the login)
 }
 
@@ -77,6 +78,13 @@ type NeedsYou struct {
 	EverySeconds   int    `toml:"every_seconds"`   // how often `sync` runs
 	TimeoutSeconds int    `toml:"timeout_seconds"` // a run is stopped after this; it must leave sync's wait of up to 60 s to type an answer
 	KeepHours      int    `toml:"keep_hours"`      // a pod with an unanswered question is kept this long idle (the pool's own limit is the hard one)
+}
+
+// Progress is where a pod's session leaves the notes of a plan's log: the guard scans each file there with gitleaks and
+// sends it through cistore's session (root's), which the relay in `cistore serve` stores; the pod never holds a bucket key.
+type Progress struct {
+	Spool    string `toml:"spool"`    // an absolute path on the pod, a folder the work user may write
+	Gitleaks string `toml:"gitleaks"` // optional: gitleaks on the pod; the one on root's path when empty
 }
 
 // DefaultNeedsYou is where the project's image holds needs-you.
@@ -173,12 +181,29 @@ func (c Config) Validate() error {
 			return err
 		}
 	}
+	if c.Progress != nil {
+		if err := c.validateProgress(); err != nil {
+			return err
+		}
+	}
 	if c.NeedsYou != nil {
 		if err := c.validateNeedsYou(); err != nil {
 			return err
 		}
 	}
 	return c.validateSecretFiles()
+}
+
+func (c Config) validateProgress() error {
+	if c.Report == nil {
+		return errors.New("[progress] needs [report]: the relay is reached through cistore's session")
+	}
+	for name, v := range map[string]string{"progress.spool": c.Progress.Spool, "progress.gitleaks": c.Progress.Gitleaks} {
+		if (v != "" || name == "progress.spool") && (!pathRe.MatchString(v) || strings.Contains(v, "..")) {
+			return fmt.Errorf("%s: %q is not an absolute plain path on the pod", name, v)
+		}
+	}
+	return nil
 }
 
 func (c Config) validateNeedsYou() error {

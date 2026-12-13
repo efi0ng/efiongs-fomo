@@ -65,6 +65,9 @@ type Settings struct {
 	Cistore, Status string
 	// NeedsYou, when set (it needs Cistore), runs the pod's `needs-you sync`.
 	NeedsYou *NeedsYou
+	// Spool, when set (it needs Cistore), is the folder the session leaves progress entries in, which the guard scans and sends
+	// through `cistore progress`; Gitleaks is the scanner's path, "" for the one on root's path.
+	Spool, Gitleaks string
 }
 
 // NeedsYou is what the guard needs to run the pod's `needs-you sync` and to keep a pod with an unanswered question.
@@ -87,6 +90,12 @@ func (s Settings) InstallCommand() string {
 	env := fmt.Sprintf("IDLE_S=%d WORK_USER=%s REPOS=%s IGNORE=%s IGNORE_CHILDREN=%s CISTORE=%s STATUS=%s%s", int(s.Idle.Seconds()), podssh.Quote(s.WorkUser),
 		podssh.Quote(strings.Join(s.Repos, " ")), podssh.Quote(strings.Join(ignore, " ")), podssh.Quote(strings.Join(children, " ")),
 		podssh.Quote(s.Cistore), podssh.Quote(s.Status), needs)
+	if s.Spool != "" && s.Cistore != "" {
+		env += " SPOOL=" + podssh.Quote(s.Spool)
+		if s.Gitleaks != "" {
+			env += " GITLEAKS=" + podssh.Quote(s.Gitleaks)
+		}
+	}
 	return fmt.Sprintf("(env %s setsid nohup sh %s >%s 2>&1 </dev/null &)", env, GuardPath, LogPath)
 }
 

@@ -121,12 +121,13 @@ func NewLogins(r io.Reader) (Logins, error) {
 // cistore's subjects. serve takes the token requests, each job's link and written subjects, and answers the callout;
 // a driver asks for tokens, hears every written and asks for the last one of a key; a job's own user is granted by serve.
 const (
-	subjectCallout = "$SYS.REQ.USER.AUTH"
-	subjectToken   = "cistore.token.request"
-	subjectWritten = "cistore.written.>"
-	subjectLookup  = "cistore.lookup"  // a driver asks serve for the last written event of a key
-	subjectReports = "cistore.reports" // the monitor asks serve for the last report of each job
-	subjectReport  = "cistore.job.*.report"
+	subjectCallout  = "$SYS.REQ.USER.AUTH"
+	subjectToken    = "cistore.token.request"
+	subjectWritten  = "cistore.written.>"
+	subjectLookup   = "cistore.lookup"  // a driver asks serve for the last written event of a key
+	subjectReports  = "cistore.reports" // the monitor asks serve for the last report of each job
+	subjectReport   = "cistore.job.*.report"
+	subjectProgress = "cistore.job.*.progress" // an entry of a plan's log, stored by serve
 )
 
 // agentServices and monitorServices are what CI exports to each account.
@@ -205,7 +206,7 @@ func Text(b pool.Broker, l Logins) (string, error) {
 	fmt.Fprintf(&out, "  %s {\n    users = [{user: %q, password: %q}]\n    imports = [%s]\n  }\n", JobCallerAccount, l.Caller.User, l.Caller.Password, strings.Join(callerImports, ", "))
 	serve := fmt.Sprintf("{user: %q, password: %q, permissions: {publish: {allow: %s}, subscribe: {allow: %s}, allow_responses: true}}",
 		l.Serve.User, l.Serve.Password, list([]string{subjectWritten}),
-		list([]string{subjectCallout, subjectToken, subjectLookup, subjectReports, subjectReport, "cistore.job.*.link", "cistore.job.*.written"}))
+		list([]string{subjectCallout, subjectToken, subjectLookup, subjectReports, subjectReport, subjectProgress, "cistore.job.*.link", "cistore.job.*.written"}))
 	driver := fmt.Sprintf("{user: %q, password: %q, permissions: {publish: {allow: %s}, subscribe: {allow: %s}}}",
 		l.Driver.User, l.Driver.Password, list([]string{subjectToken, subjectLookup}), list([]string{subjectWritten, "_INBOX.>"}))
 	fmt.Fprintf(&out, "  %s {\n    users = [%s, %s]\n    exports = [{service: %q, accounts: [\"MONITOR\"]}]\n    imports = [%s]\n  }\n}\n", JobsAccount, serve, driver, subjectReports, strings.Join(podImports, ", "))

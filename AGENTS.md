@@ -19,12 +19,12 @@ One branch per plan, `wip/<plan>`, made from the clone with `git worktree add -b
 * Identity: `efi0ng-agent-eva[bot] <364180860+efi0ng-agent-eva[bot]@users.noreply.github.com>`, set in the worktree's own configuration: `git config extensions.worktreeConfig true` in the clone, then `git config --worktree user.name ...` and `git config --worktree user.email ...` in the worktree. A plain `git config` would make every commit in the clone agent-eva's.
 * Trailers: `Part of FOMO-<step>`; a step's last commit ends with `Completes FOMO-<step>`. A commit never uses a closing word on the plan.
 * Push with `python -m tools.github_app push --repo efi0ng/efiongs-fomo --checkout <worktree> --branch <plan branch>`, never as the owner: an approval by whoever pushed last does not count.
-* A commit outside a step (the progress log, the closing commit, a fix after the steps) ends with `Part of FOMO-<plan>`.
+* A commit outside a step (the closing commit, a fix after the steps) ends with `Part of FOMO-<plan>`.
 * The repository is public: nothing private enters a file, a commit message or a path.
 
 ## Progress log
 
-`.agent-memories/working/<slug>-progress.md` on the branch. It holds nothing private and names worktrees by relative path. The closing commit deletes it.
+The log goes where the skills say, never on the branch. Where they name the project's progress command, it is the starting checkout's, run from its root with `--checkout <worktree>` (as for `tools.github_app`); `--checkout` takes the worktree's absolute path. It holds nothing private and names worktrees by relative path.
 
 ## Verification
 
@@ -32,7 +32,7 @@ The `check` workflow runs `go vet ./...`, `go test -race ./...`, `govulncheck`, 
 
 ## Closing
 
-There is no map here: lasting facts go in the plan's Linear issue. The closing commit (it deletes the progress log) goes on the branch before the pull request is opened and readied, so the log never merges into `main`. After the merge, the worktree and the branch are removed from the clone, by whoever next works in the clone if the session has ended (for example a dev pod that went away).
+There is no map here: lasting facts go in the plan's Linear issue. The closing commit, if there is one, goes on the branch before the pull request is opened and readied. After the merge, the worktree and the branch are removed from the clone, by whoever next works in the clone if the session has ended (for example a dev pod that went away).
 
 A step of another project's plan whose branch lands here keeps its step key in the branch name, and its merge moves none of that project's issues.
 

@@ -52,6 +52,21 @@ With `[needs_you]` in the project file (it needs `[report]`: the broker is reach
 * A pod whose last good run (at most three runs old) says a question is open is kept for `keep_hours` of idle time instead of `idle_minutes` (12 hours: the pool's own limit; the owner may shorten it later), and the report's `goes_in_s` counts to that. When a good run sees the list empty again the idle clock starts again from that run. A run that fails (a non-zero exit, a service that answered nothing, a run that ran out of time) is a good run for nothing: after three minutes without one the idle rule alone applies, so a failing `sync` keeps no pod. The question count is what the last accepted list held, so the work user can only keep its own pod, as long as the pool allows.
 * Needs `needs-you`, `cistore`, `setpriv`, `getent` and `timeout` on the pod. The guard keeps the last run's error output in `/var/lib/pod-pool/dev-report/needs.err` (root's).
 
+## Progress entries
+
+With `[progress]` in the project file (it needs `[report]`), the guard sends the notes of a plan's log that the session leaves in `spool`, a folder the work user writes: one JSON file each, `{"key","text"}`, named for its time (a name that starts with a digit; a name that starts with a dot is a file being written). The pod never holds a bucket key; the notes go through `cistore progress`, root's, to the relay in `cistore serve`.
+
+* Every check with files waiting, the guard starts a send in the background, one at a time, oldest first. It reads each file as the work user (so only what that user can read), scans the entry's text with `gitleaks stdin --no-banner --report-format json --report-path - --exit-code 2` (its report is read once and never printed, logged or kept), replaces every occurrence of each secret it found with `[REDACTED]`, and sends the redacted entry, re-encoded as the same `{"key","text"}`. The file is deleted when the relay answers `ok`. The report counts the redactions, never what was redacted.
+* The scan fails closed. A scan that cannot say (no `gitleaks`, a failed run, a timeout, a report that cannot be read) or a send that fails leaves the file where it is and stops the run; the next check tries again. A secret found never sets a file aside: it is redacted. A file over 32 KB, a text over 16 KB as sent, a file that is no entry, or a relay that refuses the entry (`cistore progress` exit 3) moves the file to `refused/` in the spool: it is never sent, never held in the pod's way and counted in the report.
+* Files waiting hold the lease marker for at most 30 minutes after the pod would otherwise be idle (`idle_minutes`, or the `[needs_you]` keep time); then the guard clears it anyway, and entries still unsent go with the pod. The report's `goes_in_s` counts the hold.
+* Needs `gitleaks` and `jq` on the pod (`gitleaks` key: its path, when it is not on root's path).
+
+```toml
+[progress]                             # optional, needs [report]
+spool    = "/home/worker/.spool/progress"   # an absolute path on the pod, a folder the work user may write
+gitleaks = "/usr/local/bin/gitleaks"        # optional: the one on root's path when empty
+```
+
 ## Reports
 
 A pod that asked for a token reports its state every 60 s, through `cistore report`, to whoever watches the pods (the monitor reads them with `cistore.reports`). The message is the envelope every kind of pod uses, `{"v":1,"kind":"dev","every_s":60,"body":{...}}`; the body is:
@@ -64,10 +79,13 @@ A pod that asked for a token reports its state every 60 s, through `cistore repo
 | `unpushed_detail` | at most 10 lines naming what is unpushed (empty unless `unpushed` is true) |
 | `goes_in_s` | seconds until the guard removes the pod: a number only when the session is idle and everything is pushed, else `null` |
 | `removing` | true once the guard has cleared the lease marker |
+| `progress_unsent` | the files waiting in the progress spool (see "Progress entries"); `null` without `[progress]` |
+| `progress_refused` | the files set aside in the spool's `refused/` folder (too big, no entry, or refused by the relay); `null` without `[progress]` |
+| `progress_redacted` | how many secrets the scan has found and the guard replaced with `[REDACTED]` since it started; `null` without `[progress]` |
 | `status` | the one JSON value the project's status command printed, or `null` |
 
 ```json
-{"v":1,"kind":"dev","every_s":60,"body":{"state":"idle","idle_s":600,"unpushed":false,"unpushed_detail":[],"goes_in_s":1200,"removing":false,"status":{"branch":"main"}}}
+{"v":1,"kind":"dev","every_s":60,"body":{"state":"idle","idle_s":600,"unpushed":false,"unpushed_detail":[],"goes_in_s":1200,"removing":false,"progress_unsent":null,"progress_refused":null,"progress_redacted":null,"status":{"branch":"main"}}}
 ```
 
 The report is built with `jq`, so a name with any bytes cannot break the JSON; it is at most 8 KB (over that, the detail and status are left out). The status command runs as the work user, in its home, like the look and in turn with the idle check, at most 20 s, once for each report; its first line (4 KB at most) goes in as `status` only when it exited 0 and is exactly one JSON value.
@@ -111,6 +129,9 @@ driver_credentials_file = "~/.config/cistore/driver.json"  # the login that may 
 kind                    = "dev-pod"                        # a kind of `cistore serve` that only reports (report_kinds)
 cistore                 = "/usr/local/bin/cistore"         # optional: cistore on the pod (this is the default)
 status                  = "git -C project log -1 --format='{\"head\":\"%h\"}'"   # optional: prints one JSON line; as the work user, 20 s at most
+
+[progress]                             # optional, needs [report]: the plan's log notes the guard sends (see "Progress entries")
+spool = "/home/worker/.spool/progress"
 
 [needs_you]                            # optional, needs [report]: the pod's questions for the owner (see "What waits on the owner")
 file            = "/home/worker/.config/needs-you/pod.toml"   # the pod's needs-you file

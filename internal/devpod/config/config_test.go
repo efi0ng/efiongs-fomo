@@ -54,7 +54,14 @@ func TestTheProjectFileIsHeldToItsRules(t *testing.T) {
 	if err := load(good + report + needs); err != nil {
 		t.Fatal(err)
 	}
+	const progress = "\n[progress]\nspool = \"/var/spool/progress\"\n"
+	if err := load(good + report + progress + "gitleaks = \"/usr/local/bin/gitleaks\"\n"); err != nil {
+		t.Fatal(err)
+	}
 	for want, text := range map[string]string{
+		"[progress] needs [report]": good + progress,
+		"progress.spool":            good + report + strings.Replace(progress, "/var/spool/progress", "spool", 1),
+		"progress.gitleaks":         good + report + progress + "gitleaks = \"../g\"\n",
 		"needs [report]":            good + needs,
 		"every_seconds is needed":   good + report + strings.Replace(needs, "every_seconds = 60", "every_seconds = 5", 1),
 		"timeout_seconds is needed": good + report + strings.Replace(needs, "timeout_seconds = 120", "timeout_seconds = 60", 1),

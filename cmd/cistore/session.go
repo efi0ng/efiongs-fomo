@@ -37,10 +37,11 @@ type joinFunc func(ctx context.Context, authKey, hostname, stateDir string) (net
 
 // sessionRequest and sessionReply are one JSON line each way on the socket.
 type sessionRequest struct {
-	Op      string          `json:"op"` // put | report | needsyou | end
+	Op      string          `json:"op"` // put | report | progress | needsyou | end
 	Key     string          `json:"key,omitempty"`
 	File    string          `json:"file,omitempty"`
 	Report  json.RawMessage `json:"report,omitempty"`
+	Entry   json.RawMessage `json:"entry,omitempty"`    // progress: the entry
 	NeedsOp string          `json:"needs_op,omitempty"` // needsyou: put | collect | confirm
 	Body    json.RawMessage `json:"body,omitempty"`     // needsyou: the request's body
 }
@@ -49,6 +50,8 @@ type sessionReply struct {
 	OK    bool            `json:"ok"`
 	Error string          `json:"error,omitempty"`
 	Data  json.RawMessage `json:"data,omitempty"` // needsyou: the service's reply
+	// Refused: the broker answered and said no (progress), as against a call that did not get through.
+	Refused bool `json:"refused,omitempty"`
 }
 
 type natsDialer struct {
@@ -242,6 +245,21 @@ func (s *session) handle(ctx context.Context, conn net.Conn) {
 			rep.OK = true
 		}
 		cancel()
+	case "progress":
+		<-s.ready
+		if s.startErr != nil {
+			rep.Error = s.startErr.Error()
+			defer s.endSoon()
+			break
+		}
+		callCtx, cancel := context.WithTimeout(ctx, callLimit)
+		if _, err := s.brokerCall(callCtx, "progress", req.Entry); err != nil {
+			var refused refusedError
+			rep.Error, rep.Refused = err.Error(), errors.As(err, &refused)
+		} else {
+			rep.OK = true
+		}
+		cancel()
 	case "needsyou":
 		s.needsYou(ctx, conn, req, &rep)
 		if s.startErr != nil {
@@ -298,7 +316,7 @@ func (s *session) brokerCall(ctx context.Context, what string, body any) (reply,
 		return r, errors.New("the broker's answer is not usable")
 	}
 	if !r.OK {
-		return r, errors.New("refused: " + r.Error)
+		return r, refusedError{"refused: " + r.Error}
 	}
 	return r, nil
 }

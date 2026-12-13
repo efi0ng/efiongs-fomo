@@ -41,6 +41,7 @@ type fakeS3 struct {
 	pageSize int
 	onHead   func() // called, under the lock, before each HEAD is answered
 	deny     bool   // answer every request 403 with a body that repeats the credentials
+	failPut  bool   // answer every PUT 500
 }
 
 type fakeObject struct {
@@ -73,6 +74,8 @@ func (f *fakeS3) serve(w http.ResponseWriter, r *http.Request) {
 		f.onHead()
 	}
 	switch {
+	case r.Method == http.MethodPut && f.failPut:
+		w.WriteHeader(500)
 	case r.Method == http.MethodPut:
 		data, _ := io.ReadAll(r.Body)
 		// An Object Lock bucket (B2) wants the content's MD5 on every PUT, and checks it.

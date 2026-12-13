@@ -35,6 +35,7 @@ const usage = `usage: cistore <command> [args] [--config FILE] [--secrets-file F
   serve                                   run the job broker service on the CI box (see README)
   token --kind KIND --job ID --out FILE [--ttl D]  ask serve for a job's token and Tailscale key, written to FILE (mode 0600)
   report FILE                             send the job's report (one JSON object, at most 8 KB; see README) through its session
+  progress FILE [--token-file F]          send one progress entry (a spool file) through the session, or straight to the broker with a token file
   needs-you [--open-file F] -- COMMAND...  run COMMAND (a pod's needs-you sync, as the work user) and forward its needs-you requests through the session; root only
   end                                     end the job's session (the pod script's last call); removes the job file
   --version
@@ -93,7 +94,7 @@ func (a *app) run(args []string) int {
 	}
 	commands := map[string]func([]string) error{
 		"put": a.put, "put-dir": a.putDir, "get": a.get, "list": a.list, "sync": a.sync,
-		"presign": a.presign, "wait": a.wait, "serve": a.serve, "token": a.token, "end": a.end, "report": a.report, "session": a.session, "needs-you": a.needsYou,
+		"presign": a.presign, "wait": a.wait, "serve": a.serve, "token": a.token, "end": a.end, "report": a.report, "progress": a.progress, "session": a.session, "needs-you": a.needsYou,
 	}
 	command, ok := commands[args[0]]
 	if !ok {
@@ -102,9 +103,13 @@ func (a *app) run(args []string) int {
 	}
 	err := command(args[1:])
 	var uerr usageError
+	var rerr refusedError
 	switch {
 	case err == nil:
 		return 0
+	case errors.As(err, &rerr):
+		fmt.Fprintln(a.errs, "cistore: "+err.Error())
+		return exitRefused
 	case errors.As(err, &uerr):
 		fmt.Fprintln(a.errs, "cistore: "+uerr.msg)
 		return 2
@@ -172,6 +177,7 @@ type config struct {
 		FolderPrefix   string   `toml:"folder_prefix"`
 		Kinds          []string `toml:"kinds"`
 		ReportKinds    []string `toml:"report_kinds"`   // kinds whose tokens only report: no folder, no upload link
+		Progress       bool     `toml:"progress"`       // the relay of progress entries (cistore.job.<id>.progress) stores them under folder_prefix; unset: it refuses
 		TokenKeyFile   string   `toml:"token_key_file"` // where the token-signing key rests (made, mode 0600, when missing); unset: new at each start
 		PodTag         string   `toml:"pod_tag"`
 		TailscaleAPI   string   `toml:"tailscale_api"`

@@ -80,6 +80,9 @@ func (a *app) callSessionReply(jobPath string, req sessionRequest) (sessionReply
 		return sessionReply{}, errors.New("the session did not answer")
 	}
 	if !rep.OK {
+		if rep.Refused {
+			return rep, refusedError{rep.Error}
+		}
 		return rep, errors.New(rep.Error)
 	}
 	return rep, nil
