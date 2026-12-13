@@ -56,10 +56,10 @@ With `[needs_you]` in the project file (it needs `[report]`: the broker is reach
 
 With `[progress]` in the project file (it needs `[report]`), the guard sends the notes of a plan's log that the session leaves in `spool`, a folder the work user writes: one JSON file each, `{"key","text"}`, named for its time (a name that starts with a digit; a name that starts with a dot is a file being written). The pod never holds a bucket key; the notes go through `cistore progress`, root's, to the relay in `cistore serve`.
 
-* Every check with files waiting, the guard starts a send in the background, one at a time, oldest first. It reads each file as the work user (so only what that user can read), scans the copy with `gitleaks stdin --redact --no-banner --exit-code 2` (the scanner's output is never kept), and sends the scanned copy. The file is deleted when the relay answers `ok`.
-* The scan fails closed. A scan that cannot say (no `gitleaks`, a failed run, a timeout) or a send that fails leaves the file where it is and stops the run; the next check tries again. A secret found (exit 2), a file over 32 KB, or a relay that refuses the entry (`cistore progress` exit 3) moves the file to `refused/` in the spool: it is never sent, never held in the pod's way and counted in the report.
+* Every check with files waiting, the guard starts a send in the background, one at a time, oldest first. It reads each file as the work user (so only what that user can read), scans the entry's text with `gitleaks stdin --no-banner --report-format json --report-path - --exit-code 2` (its report is read once and never printed, logged or kept), replaces every occurrence of each secret it found with `[REDACTED]`, and sends the redacted entry, re-encoded as the same `{"key","text"}`. The file is deleted when the relay answers `ok`. The report counts the redactions, never what was redacted.
+* The scan fails closed. A scan that cannot say (no `gitleaks`, a failed run, a timeout, a report that cannot be read) or a send that fails leaves the file where it is and stops the run; the next check tries again. A secret found never sets a file aside: it is redacted. A file over 32 KB, a text over 16 KB as sent, a file that is no entry, or a relay that refuses the entry (`cistore progress` exit 3) moves the file to `refused/` in the spool: it is never sent, never held in the pod's way and counted in the report.
 * Files waiting hold the lease marker for at most 30 minutes after the pod would otherwise be idle (`idle_minutes`, or the `[needs_you]` keep time); then the guard clears it anyway, and entries still unsent go with the pod. The report's `goes_in_s` counts the hold.
-* Needs `gitleaks` on the pod (`gitleaks` key: its path, when it is not on root's path).
+* Needs `gitleaks` and `jq` on the pod (`gitleaks` key: its path, when it is not on root's path).
 
 ```toml
 [progress]                             # optional, needs [report]
@@ -80,11 +80,12 @@ A pod that asked for a token reports its state every 60 s, through `cistore repo
 | `goes_in_s` | seconds until the guard removes the pod: a number only when the session is idle and everything is pushed, else `null` |
 | `removing` | true once the guard has cleared the lease marker |
 | `progress_unsent` | the files waiting in the progress spool (see "Progress entries"); `null` without `[progress]` |
-| `progress_refused` | the files the scan or the relay refused, set aside in the spool's `refused/` folder; `null` without `[progress]` |
+| `progress_refused` | the files set aside in the spool's `refused/` folder (too big, no entry, or refused by the relay); `null` without `[progress]` |
+| `progress_redacted` | how many secrets the scan has found and the guard replaced with `[REDACTED]` since it started; `null` without `[progress]` |
 | `status` | the one JSON value the project's status command printed, or `null` |
 
 ```json
-{"v":1,"kind":"dev","every_s":60,"body":{"state":"idle","idle_s":600,"unpushed":false,"unpushed_detail":[],"goes_in_s":1200,"removing":false,"progress_unsent":null,"progress_refused":null,"status":{"branch":"main"}}}
+{"v":1,"kind":"dev","every_s":60,"body":{"state":"idle","idle_s":600,"unpushed":false,"unpushed_detail":[],"goes_in_s":1200,"removing":false,"progress_unsent":null,"progress_refused":null,"progress_redacted":null,"status":{"branch":"main"}}}
 ```
 
 The report is built with `jq`, so a name with any bytes cannot break the JSON; it is at most 8 KB (over that, the detail and status are left out). The status command runs as the work user, in its home, like the look and in turn with the idle check, at most 20 s, once for each report; its first line (4 KB at most) goes in as `status` only when it exited 0 and is exactly one JSON value.

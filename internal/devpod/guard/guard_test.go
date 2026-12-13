@@ -309,6 +309,7 @@ type bodyOf struct {
 	Removing bool            `json:"removing"`
 	Unsent   *int            `json:"progress_unsent"`
 	Refused  *int            `json:"progress_refused"`
+	Redacted *int            `json:"progress_redacted"`
 	Status   json.RawMessage `json:"status"`
 }
 
@@ -839,23 +840,29 @@ func inSpool(files map[string]string) string {
 // spoolState prints what is left in the spool, what is in refused/ and what the fake cistore was sent.
 const spoolState = `printf 'spool: %s\n' "$(ls -A "$DIR/spool" | tr '\n' ' ')"; printf 'refused: %s\n' "$(ls -A "$DIR/spool/refused" 2>/dev/null | tr '\n' ' ')"; printf 'sent: %s\n' "$(cat "$SENT.progress" 2>/dev/null | tr '\n' '~')"`
 
-// Claims 3 and 5: the guard reads the literal spool file, scans it and sends it oldest first, then deletes it; a file with a
-// secret in it, one over the size and one the relay refuses (exit 3) move to refused/, are counted and never hold the pod;
+// Claims 3 and 5: the guard reads the literal spool file, scans it and sends it oldest first, then deletes it; a secret in an
+// entry is sent as [REDACTED], counted, and no part of it is in what was sent or in anything the guard printed; a file over
+// the size, one whose text as sent is over 16 KB and one the relay refuses (exit 3) move to refused/, are counted and never hold the pod;
 // a file in the making (a dot name) is left alone.
 func TestTheGuardScansAndSendsEachSpoolFileOldestFirstAndSetsAsideWhatIsRefused(t *testing.T) {
 	work := clone(t)
-	secret := "token AKIA" + "IOSFODNN7ABCDEFG" // built here: the repository's own scan must not find it in this file
+	secret := "AKIA" + "IOSFODNN7ABCDEFG" // built here: the repository's own scan must not find it in this file
+	entryWith := func(text string) string {
+		return `{"key":"progress/demo-1-sample/entries/1-S-executor-000000.md","text":"` + text + `"}`
+	}
 	older := `{"key":"progress/demo-1-sample/entries/1-STEP-1-executor-000000.md","text":"older"}`
 	cases := map[string]struct {
 		setup, wantSpool, wantRefused string
 		wantSent                      []string
-		files                         int // what the first report counts as unsent
+		files, redacted               int // what the first report counts as unsent; the secrets redacted
 	}{
 		"clean files": {inSpool(map[string]string{"1797178599972-STEP-1-executor-67c523.json": spoolFile, "1797178599900-STEP-1-executor-000000.json": older, ".1797178599999-x.part": "x"}),
-			".1797178599999-x.part ", "", []string{older, spoolFile}, 2},
-		"a secret":            {inSpool(map[string]string{"1-S-executor-000000.json": secret}), "refused ", "1-S-executor-000000.json ", nil, 1},
-		"over the size":       {`mkdir -p "$DIR/spool"; head -c 40000 /dev/zero | tr '\0' x >"$DIR/spool/2-S-executor-000000.json"; `, "refused ", "2-S-executor-000000.json ", nil, 1},
-		"the relay's refusal": {`echo 3 >"$DIR/progress-rc"; ` + inSpool(map[string]string{"3-S-executor-000000.json": older}), "refused ", "3-S-executor-000000.json ", []string{older}, 1},
+			".1797178599999-x.part ", "", []string{older, spoolFile}, 2, 0},
+		"a secret is sent redacted": {inSpool(map[string]string{"1-S-executor-000000.json": entryWith("token " + secret + " and " + secret + " again\\n")}), "", "",
+			[]string{entryWith("token [REDACTED] and [REDACTED] again\\n"), ""}, 1, 2}, // jq ends its line; the two findings are the two occurrences
+		"over the size":           {`mkdir -p "$DIR/spool"; head -c 40000 /dev/zero | tr '\0' x >"$DIR/spool/2-S-executor-000000.json"; `, "refused ", "2-S-executor-000000.json ", nil, 1, 0},
+		"text over 16 KB as sent": {`mkdir -p "$DIR/spool"; { printf '{"key":"k","text":"'; head -c 20000 /dev/zero | tr '\0' x; printf '"}'; } >"$DIR/spool/4-S-executor-000000.json"; `, "refused ", "4-S-executor-000000.json ", nil, 1, 0},
+		"the relay's refusal":     {`echo 3 >"$DIR/progress-rc"; ` + inSpool(map[string]string{"3-S-executor-000000.json": older}), "refused ", "3-S-executor-000000.json ", []string{older}, 1, 0},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -870,7 +877,7 @@ func TestTheGuardScansAndSendsEachSpoolFileOldestFirstAndSetsAsideWhatIsRefused(
 			}
 			// the first report counts what waited; the guard never held the pod for a file it set aside
 			refused := strings.Count(c.wantRefused, "json")
-			if len(reports) != 2 || *reports[0].Body.Unsent != c.files || !strings.Contains(out, "300 cleared") || *reports[1].Body.Refused != refused || *reports[1].Body.Unsent != 0 {
+			if len(reports) != 2 || *reports[0].Body.Unsent != c.files || !strings.Contains(out, "300 cleared") || *reports[1].Body.Refused != refused || *reports[1].Body.Unsent != 0 || *reports[1].Body.Redacted != c.redacted || strings.Contains(out, secret) {
 				t.Fatalf("reports %s", out)
 			}
 		})
