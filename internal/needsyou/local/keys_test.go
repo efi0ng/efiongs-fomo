@@ -65,8 +65,8 @@ func keysOf(qs []needsyou.Question) string {
 
 const askK = "**Needs you**\n**Question:** Keep it?\n**Key:** %s\n"
 
-// Done when: a keyed question stays through the owner's prompts and the agent's messages; `Settled: <key>` clears it
-// first, last or between, with no block, but not inside a code fence; a question the agent asks again under its key keeps
+// Done when: a keyed question stays through the owner's prompts and the agent's messages; `Settled: <key>`, bold or
+// plain, clears it first, last or between, with no block, but not inside a code fence nor mid-sentence; a question the agent asks again under its key keeps
 // its line and its first time with the new title; a last-message line nobody keyed goes at the next message.
 func TestAKeyedQuestionStaysUntilItsKeyIsSettled(t *testing.T) {
 	ask := fmt.Sprintf(askK, "k1") + fmt.Sprintf(askK[len("**Needs you**\n"):], "k2")
@@ -79,6 +79,10 @@ func TestAKeyedQuestionStaysUntilItsKeyIsSettled(t *testing.T) {
 		{"last", "Some talk.\n\n**Settled:** k1", "k2"},
 		{"between", "Some talk.\n**Settled:** `k1`\nMore talk.\n\n---\n**Needs you**\n**Question:** Other?\n**Key:** k3\n", "k2 k3"},
 		{"two keys", "**Settled:** k2, k1", ""},
+		{"plain first", "Settled: k1\n\nSome talk.", "k2"},
+		{"plain last", "Some talk.\n\n  Settled: `k1`", "k2"},
+		{"plain two keys", "Settled: k2 k1", ""},
+		{"plain after a block's why", "---\n**Needs you**\n**Question:** Other?\n**Key:** k3\n**Why:** a reason\nSettled: k1\n", "k2 k3"},
 	} {
 		if got := open(ask, c.message); got != c.want {
 			t.Errorf("settled %s: %q, want %q", c.name, got, c.want)
@@ -86,6 +90,12 @@ func TestAKeyedQuestionStaysUntilItsKeyIsSettled(t *testing.T) {
 	}
 	if got := open(ask, "Quoting the format:\n```\n**Settled:** k1\n```\nDone."); got != "k1 k2" {
 		t.Errorf("a Settled inside a code fence cleared %q", got)
+	}
+	if got := open(ask, "Quoting the format:\n```\nSettled: k1\n```\nDone."); got != "k1 k2" {
+		t.Errorf("a plain Settled inside a code fence cleared %q", got)
+	}
+	if got := open(ask, "Nothing is settled: k1 is still open."); got != "k1 k2" {
+		t.Errorf("a mid-sentence settled: cleared %q", got)
 	}
 
 	reworded := fmt.Sprintf("**Needs you**\n**Question:** Keep it for now?\n**Key:** %s\n", "k1")

@@ -33,6 +33,7 @@ type Block struct {
 var (
 	markerRe  = regexp.MustCompile(`^\s*\*\*\s*Needs you\s*\*\*\s*$`)
 	fieldRe   = regexp.MustCompile(`^\s*\*\*\s*(Question|Key|Why|Later|Settled)(?:\s+[A-Za-z])?\s*:?\s*\*\*\s*:?\s*(.*)$`)
+	settledRe = regexp.MustCompile(`^\s*Settled\s*:\s*(.*)$`)
 	optionRe  = regexp.MustCompile(`^\s*\d+[.)]\s+(.*)$`)
 	boldRe    = regexp.MustCompile(`^\*\*(.+?)\*\*\s*:?\s*(.*)$`)
 	recommend = regexp.MustCompile(`(?i)\s*\(recommended\)\s*`)
@@ -41,8 +42,8 @@ var (
 
 // ParseBlock reads the owner-question format of a message. The questions are those after the last `**Needs you**`
 // line outside a code fence: lettered questions (`**Question A:**`) with their `**Key:**`, `**Later:**`, and answers,
-// of which `(recommended)` marks one. `**Settled:** <key>` lines count anywhere outside a code fence, with or without
-// the marker. ok is false when the message holds no question and no settled key (Marked still says whether the marker
+// of which `(recommended)` marks one. A `Settled: <key>` line, bold (`**Settled:**`) or plain, counts anywhere outside a
+// code fence, with or without the marker; a plain one must start its line. ok is false when the message holds no question and no settled key (Marked still says whether the marker
 // was there).
 func ParseBlock(text string) (b Block, ok bool) {
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
@@ -60,8 +61,8 @@ func ParseBlock(text string) (b Block, ok bool) {
 		}
 		if markerRe.MatchString(l) {
 			start = i
-		} else if m := fieldRe.FindStringSubmatch(l); m != nil && m[1] == "Settled" {
-			b.Settled = append(b.Settled, keyList(m[2])...)
+		} else if k, ok := settledKeys(l); ok {
+			b.Settled = append(b.Settled, k...)
 		}
 	}
 	if start < 0 {
@@ -82,6 +83,10 @@ func ParseBlock(text string) (b Block, ok bool) {
 			b.Lead = strings.TrimSpace(strings.Trim(strings.ReplaceAll(strings.TrimSpace(l), "**", ""), "*_#> "))
 		}
 		if ruleRe.MatchString(l) || strings.TrimSpace(l) == "" {
+			inWhy = false
+			continue
+		}
+		if settledRe.MatchString(l) { // read above
 			inWhy = false
 			continue
 		}
@@ -122,7 +127,18 @@ func ParseBlock(text string) (b Block, ok bool) {
 	return b, len(b.Questions) > 0 || len(b.Settled) > 0
 }
 
-// keyList is the keys a `**Settled:**` line names: separated by spaces or commas, with or without backticks.
+// settledKeys is the keys a line names when it is a `Settled:` line, bold or plain.
+func settledKeys(l string) ([]string, bool) {
+	if m := fieldRe.FindStringSubmatch(l); m != nil && m[1] == "Settled" {
+		return keyList(m[2]), true
+	}
+	if m := settledRe.FindStringSubmatch(l); m != nil {
+		return keyList(m[1]), true
+	}
+	return nil, false
+}
+
+// keyList is the keys a `Settled:` line names: separated by spaces or commas, with or without backticks.
 func keyList(v string) []string {
 	var keys []string
 	for _, k := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
