@@ -307,3 +307,42 @@ func TestLockHolder(t *testing.T) {
 	os.Stdout.WriteString("held\n")
 	time.Sleep(time.Minute)
 }
+
+// The orchestrator model reaches the OpenCode plugin as primary_model, with its level as a variant; none when unset.
+func TestAgentsJSONCarriesThePrimaryModel(t *testing.T) {
+	for _, c := range []struct{ cfg, want string }{
+		{"[agents.opencode]\nmodel = \"openai/gpt-6:high\"\n", `"primary_model": {` + "\n" + `    "providerID": "openai",` + "\n" + `    "id": "gpt-6",` + "\n" + `    "variant": "high"`},
+		{"", ""},
+	} {
+		r := request(t, c.cfg)
+		place(t, r)
+		text := read(t, r, "opencode/agents.json")
+		if c.want == "" && strings.Contains(text, "primary_model") || !strings.Contains(text, c.want) {
+			t.Errorf("config %q: agents.json:\n%s", c.cfg, text)
+		}
+	}
+	r := request(t, "[agents.opencode]\nmodel = \"gpt-6\"\n")
+	res := place(t, r)
+	if strings.Contains(read(t, r, "opencode/agents.json"), "primary_model") || !strings.Contains(strings.Join(res.Warnings, "\n"), "is not provider/model") {
+		t.Errorf("a bad orchestrator model should warn and be left out: %v", res.Warnings)
+	}
+}
+
+// OpenCode's built-in subagents take a model from [agents.opencode.models]; another name that is no package agent is noted.
+func TestBuiltinAgentModelsReachAgentsJSON(t *testing.T) {
+	r := request(t, "[agents.opencode.models]\nexplore = \"openai/small:low\"\ngeneral = \"bad\"\nbuild = \"openai/x\"\n")
+	res := place(t, r)
+	var oc struct {
+		Builtin []struct {
+			ID    string
+			Model struct{ ProviderID, ID, Variant string }
+		} `json:"builtin_agents"`
+	}
+	if err := json.Unmarshal([]byte(read(t, r, "opencode/agents.json")), &oc); err != nil || len(oc.Builtin) != 1 || oc.Builtin[0].ID != "explore" || oc.Builtin[0].Model.ID != "small" || oc.Builtin[0].Model.Variant != "low" {
+		t.Errorf("builtin_agents: %v %+v", err, oc.Builtin)
+	}
+	all := strings.Join(append(res.Notes, res.Warnings...), "\n")
+	if strings.Contains(all, "names agent explore") || !strings.Contains(all, "models names agent build, which neither the package nor opencode has") || !strings.Contains(all, "agent general: model") {
+		t.Errorf("notes: %s", all)
+	}
+}

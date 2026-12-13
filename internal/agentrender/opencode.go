@@ -39,6 +39,16 @@ func SplitLevel(model string) (base, level string) {
 	return model, ""
 }
 
+// ParseOpenCodeModel reads "provider/model" or "provider/model:level" as OpenCode 2 names a model.
+func ParseOpenCodeModel(model string) (OpenCodeModel, error) {
+	provider, id, found := strings.Cut(model, "/")
+	if !found || provider == "" || id == "" {
+		return OpenCodeModel{}, fmt.Errorf("model %q is not provider/model", model)
+	}
+	id, level := SplitLevel(id)
+	return OpenCodeModel{ProviderID: provider, ID: id, Variant: level}, nil
+}
+
 // OpenCodePermission is one rule: an action (edit, bash), a resource pattern and allow, deny or ask.
 type OpenCodePermission struct {
 	Action   string `json:"action"`
@@ -63,12 +73,11 @@ func RenderOpenCode(text string, o Options, launchers ...string) (OpenCodeAgent,
 		model = o.Model
 	}
 	if model != "" {
-		provider, id, found := strings.Cut(model, "/")
-		if !found || provider == "" || id == "" {
-			return a, fmt.Errorf("model %q is not provider/model", model)
+		m, err := ParseOpenCodeModel(model)
+		if err != nil {
+			return a, err
 		}
-		id, level := SplitLevel(id)
-		a.Model = &OpenCodeModel{ProviderID: provider, ID: id, Variant: level}
+		a.Model = &m
 	}
 	for _, p := range nested["permission"] {
 		a.Permissions = append(a.Permissions, OpenCodePermission{Action: p[0], Resource: "*", Effect: p[1]})

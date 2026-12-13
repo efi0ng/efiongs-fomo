@@ -85,21 +85,15 @@ func TestHarnessArgsPerHarnessAndTheModelRule(t *testing.T) {
 		{"claude, model= passed", "claude", "opus", []string{"--model=haiku", "-p", "x"}, []string{"--plugin-dir", plugin, "--model=haiku", "-p", "x"}},
 		{"pi takes the level as written", "pi", "openai/good:high", []string{"-p", "ok"}, []string{"--model", "openai/good:high", "-p", "ok"}},
 		{"pi, model passed", "pi", "openai/good", []string{"--model", "x"}, []string{"--model", "x"}},
-		{"opencode run gets the level as a variant", "opencode", "openai/good:high", []string{"run", "ok"}, []string{"run", "--model", "openai/good#high", "ok"}},
-		{"opencode, an id with a colon that is no level stays", "opencode", "or/x:free", []string{"run"}, []string{"run", "--model", "or/x:free"}},
-		{"opencode, -m passed", "opencode", "openai/good", []string{"run", "-m", "x", "ok"}, []string{"run", "-m", "x", "ok"}},
+		{"opencode gets no model: the plugin sets it on build and plan", "opencode", "openai/good:high", []string{"run", "ok"}, []string{"run", "ok"}},
+		{"opencode, no command", "opencode", "openai/good", nil, nil},
+		{"opencode, -m passed reaches it untouched", "opencode", "openai/good", []string{"run", "-m", "x", "ok"}, []string{"run", "-m", "x", "ok"}},
 		{"claude's -m is no model flag", "claude", "opus", []string{"-m", "x"}, []string{"--plugin-dir", plugin, "--model", "opus", "-m", "x"}},
 	}
 	for _, c := range cases {
-		got, note := harnessArgs(c.harness, root, c.model, c.passed)
-		if !slices.Equal(got, c.want) || note != "" {
-			t.Errorf("%s: got %q (%q), want %q", c.name, got, note, c.want)
+		if got := harnessArgs(c.harness, root, c.model, c.passed); !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
-	}
-	// OpenCode 2's root command refuses --model: with no run or mini command the model is left out and a note says why.
-	got, note := harnessArgs("opencode", root, "openai/good", nil)
-	if len(got) != 0 || !strings.Contains(note, "run and mini") {
-		t.Errorf("opencode with no command: %q, note %q", got, note)
 	}
 }
 
@@ -363,5 +357,23 @@ func TestRunKeepsAStaleWholeTreeWhenTheReleaseCannotBeFetched(t *testing.T) {
 	s.writeFactory(t, "[agents]\npackage = \"^2.0.0\"\n")
 	if _, _, code := s.runCmd("claude"); code != exitFailed || len(st.calls) != 2 {
 		t.Errorf("a tree out of range: exit %d, starts %d; want 3 and no start", code, len(st.calls))
+	}
+}
+
+// A tree placed at layout 1 (agents.json without primary_model) is placed again by the next run.
+func TestRunPlacesLayoutOneAgain(t *testing.T) {
+	s := placedProject(t, threeModels)
+	st := &starts{}
+	s.fakeLaunch(filepath.Join(s.project, agentproject.LockFile), st)
+	if _, errs, code := s.run("install"); code != 0 {
+		t.Fatalf("install: %d %s", code, errs)
+	}
+	var rec map[string]any
+	json.Unmarshal([]byte(s.fomoFile(t, "placed.json")), &rec)
+	rec["layout"] = 1
+	data, _ := json.Marshal(rec)
+	os.WriteFile(s.fomo("placed.json"), data, 0o644)
+	if _, errs, code := s.runCmd("claude"); code != 0 || !strings.Contains(errs, "placed 2 skills") {
+		t.Fatalf("exit %d, stderr %q: layout 1 was not placed again", code, errs)
 	}
 }

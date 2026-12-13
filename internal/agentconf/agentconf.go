@@ -35,6 +35,12 @@ type Harness struct {
 	Models map[string]string `toml:"models"`
 }
 
+// BuiltinAgents are the agents a harness ships, which its `models` table may name besides the package's agents. Only
+// those the placed plugin can set a model on are here. OpenCode 2.4.5 (`opencode debug agents`): the primary agents
+// build and plan take the orchestrator model; compaction, summary and title are hidden; explore and general are the
+// subagents. Claude Code and PI are not set through a plugin, so they have none.
+var BuiltinAgents = map[string][]string{"opencode": {"explore", "general"}}
+
 // Config is the [agents] table. Package is a version requirement (see Requirement), or empty for the latest release;
 // Optional names package skills outside the package's own list that project mode places too.
 type Config struct {
