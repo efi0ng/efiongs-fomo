@@ -118,7 +118,14 @@ func Cached(repo, tag, cache string) (Package, bool) {
 	if _, err := os.Stat(filepath.Join(dir, "package.json")); err != nil {
 		return Package{}, false
 	}
+	touch(dir)
 	return Package{Dir: dir, Ref: tag, Released: true, Commit: headCommit(dir)}, true
+}
+
+// touch marks a release folder as used now: Prune never removes one used within the last hour.
+func touch(dir string) {
+	now := time.Now()
+	os.Chtimes(dir, now, now)
 }
 
 func headCommit(dir string) string {
@@ -178,6 +185,7 @@ func Fetch(repo, ref, cache string) (Package, error) {
 		}
 		return Package{}, err
 	}
+	touch(dir)
 	return Package{Dir: dir, Ref: ref, Released: released, Commit: headCommit(dir)}, nil
 }
 
@@ -224,10 +232,15 @@ func ReadLayout(dir string) (Layout, error) {
 	return Layout{Skills: pi.Skills, AgentDirs: pi.Subagents.Agents, Extensions: pi.Extensions}, nil
 }
 
-// Prune keeps the newest keep releases of repo in the cache, the placed one among them (placedDir; a placed release
-// that is not among the newest takes one place), and removes the older release folders of repo. Folders of other
-// repositories and branch clones (--ref, which are not releases) are left alone. It also clears stale .fetch-*
-// folders. It never fails: what it could not remove comes back as warning lines.
+// renameDir is os.Rename; a test gives one that refuses.
+var renameDir = os.Rename
+
+// Prune keeps at most keep releases of repo in the cache: the placed one (placedDir), any used within the last hour
+// (Cached and Fetch touch the folder), then the newest others. It removes the rest of the release folders of repo.
+// A release is renamed to a .fetch-trash- folder before it is removed, so its name holds a whole release or nothing,
+// never a half-deleted one another run could reuse; a folder that cannot be renamed is kept. Folders of other
+// repositories and branch clones (--ref, which are not releases) are left alone. It also clears stale .fetch-* folders
+// (trash included). It never fails: what it could not remove comes back as warning lines.
 func Prune(repo, cache, placedDir string, keep int) (warnings []string) {
 	removeStaleFetches(cache)
 	prefix := filepath.Base(cacheDir(repo, "", cache))
@@ -236,8 +249,9 @@ func Prune(repo, cache, placedDir string, keep int) (warnings []string) {
 		return []string{fmt.Sprintf("warning: cache %s not pruned: %v", cache, err)}
 	}
 	type release struct {
-		dir string
-		v   [3]int
+		dir    string
+		v      [3]int
+		recent bool
 	}
 	var found []release
 	for _, e := range entries {
@@ -249,7 +263,8 @@ func Prune(repo, cache, placedDir string, keep int) (warnings []string) {
 		for i := range v {
 			v[i], _ = strconv.Atoi(m[i+1])
 		}
-		found = append(found, release{filepath.Join(cache, e.Name()), v})
+		info, err := e.Info()
+		found = append(found, release{filepath.Join(cache, e.Name()), v, err != nil || time.Since(info.ModTime()) < time.Hour})
 	}
 	sort.Slice(found, func(i, j int) bool {
 		a, b := found[i].v, found[j].v
@@ -257,20 +272,25 @@ func Prune(repo, cache, placedDir string, keep int) (warnings []string) {
 	})
 	left := keep
 	for _, r := range found {
-		if r.dir == placedDir {
+		if r.dir == placedDir || r.recent {
 			left--
 		}
 	}
 	for _, r := range found {
-		if r.dir == placedDir {
+		if r.dir == placedDir || r.recent {
 			continue
 		}
 		if left > 0 {
 			left--
 			continue
 		}
-		if err := os.RemoveAll(r.dir); err != nil {
+		trash := filepath.Join(cache, ".fetch-trash-"+filepath.Base(r.dir))
+		if err := renameDir(r.dir, trash); err != nil {
 			warnings = append(warnings, fmt.Sprintf("warning: old release %s not removed from the cache: %v", filepath.Base(r.dir), err))
+			continue
+		}
+		if err := os.RemoveAll(trash); err != nil {
+			warnings = append(warnings, fmt.Sprintf("warning: old release %s not fully removed from the cache: %v; the next install clears it", filepath.Base(r.dir), err))
 		}
 	}
 	return warnings

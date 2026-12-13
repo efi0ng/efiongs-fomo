@@ -50,20 +50,26 @@ func Exclude(root string) (note string, err error) {
 		have[strings.TrimSpace(l)] = true
 	}
 	var add string
-	for _, e := range []struct{ line, probe string }{
-		{"/" + Dir, Dir + "/" + recordFile},
-		{"/" + Dir + ".*", LockFile},
+	for _, e := range []struct {
+		line   string
+		probes []string // the line is added unless every one is covered
+	}{
+		{"/" + Dir, []string{Dir + "/" + recordFile}},
+		{"/" + Dir + ".*", []string{LockFile, Dir + ".new/" + recordFile, Dir + ".old/" + recordFile}},
 	} {
-		_, code, err := gitIn(root, "check-ignore", "-q", e.probe)
-		if err != nil {
-			return "", fmt.Errorf("git check-ignore: %w", err)
+		covered := true
+		for _, probe := range e.probes {
+			_, code, err := gitIn(root, "check-ignore", "-q", probe)
+			if err != nil {
+				return "", fmt.Errorf("git check-ignore: %w", err)
+			}
+			if code != 0 && code != 1 {
+				return "", fmt.Errorf("git check-ignore exited %d", code)
+			}
+			covered = covered && code == 0
 		}
-		switch code {
-		case 0:
+		if covered {
 			continue
-		case 1:
-		default:
-			return "", fmt.Errorf("git check-ignore exited %d", code)
 		}
 		if !have[e.line] {
 			add += e.line + "\n"

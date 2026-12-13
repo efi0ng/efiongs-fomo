@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
 	"github.com/efi0ng/efiongs-fomo/internal/agentpkg/agentpkgtest"
@@ -130,6 +131,8 @@ func TestPruneKeepsThePlacedReleaseAndTheNewestOthersOfOneRepository(t *testing.
 	mk := func(repo, tag string) string {
 		d := cacheDir(repo, tag, cache)
 		os.MkdirAll(d, 0o755)
+		day := time.Now().Add(-24 * time.Hour)
+		os.Chtimes(d, day, day)
 		return d
 	}
 	for _, tag := range []string{"v1.2.0", "v1.9.0", "v1.10.0", "v1.11.0", "v2.0.0", "dev"} {
@@ -147,5 +150,38 @@ func TestPruneKeepsThePlacedReleaseAndTheNewestOthersOfOneRepository(t *testing.
 	}
 	if _, err := os.Stat(other); err != nil {
 		t.Error("another repository's release was removed")
+	}
+}
+
+func TestPruneKeepsARecentlyUsedReleaseAndAReleaseItCannotRenameAway(t *testing.T) {
+	cache := t.TempDir()
+	var dirs []string
+	for _, tag := range []string{"v1.0.0", "v1.1.0", "v1.2.0", "v1.3.0", "v1.4.0"} {
+		d := cacheDir("repo-a", tag, cache)
+		os.MkdirAll(d, 0o755)
+		day := time.Now().Add(-24 * time.Hour)
+		os.Chtimes(d, day, day)
+		dirs = append(dirs, d)
+	}
+	touch(dirs[0]) // v1.0.0 was used a moment ago: it survives although it is the oldest
+	refused := dirs[1]
+	renameDir = func(from, to string) error {
+		if from == refused {
+			return os.ErrPermission
+		}
+		return os.Rename(from, to)
+	}
+	defer func() { renameDir = os.Rename }()
+	w := Prune("repo-a", cache, dirs[4], 3)
+	if len(w) != 1 || !strings.Contains(w[0], "v1.1.0") {
+		t.Errorf("warnings = %v, want one naming the refused release", w)
+	}
+	for i, want := range []bool{true, true, false, true, true} {
+		if _, err := os.Stat(dirs[i]); (err == nil) != want {
+			t.Errorf("%s kept = %v, want %v", filepath.Base(dirs[i]), err == nil, want)
+		}
+	}
+	if left, _ := filepath.Glob(filepath.Join(cache, ".fetch-trash-*")); len(left) != 0 {
+		t.Errorf("trash left behind: %v", left)
 	}
 }

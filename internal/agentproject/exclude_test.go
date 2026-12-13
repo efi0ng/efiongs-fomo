@@ -77,6 +77,7 @@ func TestExcludeIsWrittenOnceFromAWorktreeAndNotWhereGitignoreCoversIt(t *testin
 	for _, c := range []struct{ gitignore, want string }{
 		{".fomo\n.fomo.*\n", ""},
 		{".fomo/\n", "/.fomo.*\n"},
+		{".fomo\n.fomo.lock\n", "/.fomo.*\n"}, // the swap's folders are still visible
 	} {
 		covered := t.TempDir()
 		git(t, covered, "init", "-q")
