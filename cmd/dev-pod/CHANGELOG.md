@@ -1,5 +1,10 @@
 # dev-pod changelog
 
+## 0.9.0
+
+`dev-pod up` reads the `factory.toml` of every repository in `repos` (it read the first only). Each one with an `[agents]` table gets `fomo-agents install --project` run as the work user in its clone, and no home-folder install; the other repositories are untouched. It writes no environment variable (Claude Code's first start needs the project's tracked `.claude/settings.json` to carry `env.CLAUDE_CODE_SYNC_PLUGIN_INSTALL` = `"1"`; `fomo-agents check --project` warns without it) and passes `--user-settings`, so the orchestrator model `[agents.<harness>] model` is written into the work user's settings and pod sessions start with it. A project-mode exit 3 fails `up` at the set-up stage; a `warning:` line of an exit 0 reaches the output. Needs a suite release whose `fomo-agents` has `--project`. The new `windows` CI job is a separate change.
+Changes to know: on a pod, a repository with `[agents]` but without the tracked pointer settings gets no workflow (the home-folder install no longer runs for it; `fomo-agents check --project` names the missing pointers). `up --json` `package` can be a comma-separated list of tags, one per repository. When two repositories name different models for the harness, the later overwrites the earlier and `up` warns.
+
 ## 0.8.0
 
 The guard sends progress entries: with `[progress] spool` in the project file (and `[report]`) it scans each spooled file with gitleaks, replaces every secret found with [REDACTED] and sends the entry through `cistore progress`, oldest first; a send that cannot be made keeps the file and holds the lease marker for at most 30 minutes past idle. A scan that cannot run keeps the file unsent. A file over 32 KB (or whose text is over 16 KB), that is no entry or that the relay refuses moves to `refused/`. The report gains `progress_unsent`, `progress_refused` and `progress_redacted` (a count, never what was redacted). The pod needs `gitleaks` and `jq`.
