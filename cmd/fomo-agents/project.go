@@ -116,11 +116,17 @@ func placeInto(o options, root string, cfg agentconf.Config, harness string, rec
 		if !errors.As(err, &k) && !agentproject.IsRefused(err) {
 			return err
 		}
-		if !agentproject.Meets(root, cfg, e.foldCase) {
+		// A whole tree of a release in range is kept even when it is stale (an older layout, other [agents] choices).
+		rec, whole := agentproject.Current(root, e.foldCase)
+		if !whole || !cfg.Require().Matches(rec.Package) {
 			return err
 		}
-		rec, _ := agentproject.Current(root, e.foldCase)
 		fmt.Fprintf(out, "package: %s (kept)\nwarning: %v; keeping %s at %s, which meets the requirement\n", rec.Package, err, agentproject.Dir, rec.Package)
+		if rec.Layout < agentproject.LayoutVersion {
+			fmt.Fprintf(out, "warning: %s is an older layout; run install when the release can be fetched\n", agentproject.Dir)
+		} else if rec.Config != agentproject.ConfigHash(cfg) {
+			fmt.Fprintf(out, "warning: %s was rendered from other [agents] choices than factory.toml holds; run install when the release can be fetched\n", agentproject.Dir)
+		}
 		return nil
 	}
 	fmt.Fprintln(out, describe(pkg.Ref, latest))

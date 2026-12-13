@@ -334,3 +334,26 @@ func TestParseShimForms(t *testing.T) {
 		}
 	}
 }
+
+// FOMO-69's keep rule: when the release cannot be fetched, a whole tree of a release in range is kept and started even
+// if it is stale (rendered from other [agents] choices), with a warning saying why. One that is out of range exits 3.
+func TestRunKeepsAStaleWholeTreeWhenTheReleaseCannotBeFetched(t *testing.T) {
+	const models = "[agents]\npackage = \"^1.0.0\"\n[agents.claude.models]\nx-reader = \"%s\"\n"
+	s := placedProject(t, fmt.Sprintf(models, "opus"))
+	st := &starts{}
+	s.fakeLaunch(filepath.Join(s.project, agentproject.LockFile), st)
+	if _, errs, code := s.runCmd("claude"); code != 0 {
+		t.Fatalf("first start: %d %s", code, errs)
+	}
+	s.writeFactory(t, fmt.Sprintf(models, "sonnet"))
+	os.RemoveAll(s.repo)
+	out, errs, code := s.runCmd("claude")
+	if code != 0 || out != "" || len(st.calls) != 2 || !strings.Contains(errs, "warning: .fomo was rendered from other [agents] choices than factory.toml holds; run install when the release can be fetched") ||
+		!strings.Contains(s.fomoFile(t, "agents", "x-reader.md"), "opus") {
+		t.Errorf("exit %d, starts %d, stderr %q", code, len(st.calls), errs)
+	}
+	s.writeFactory(t, "[agents]\npackage = \"^2.0.0\"\n")
+	if _, _, code := s.runCmd("claude"); code != exitFailed || len(st.calls) != 2 {
+		t.Errorf("a tree out of range: exit %d, starts %d; want 3 and no start", code, len(st.calls))
+	}
+}
