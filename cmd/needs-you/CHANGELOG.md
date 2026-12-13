@@ -1,5 +1,9 @@
 # needs-you changelog
 
+## 0.3.4
+
+A plain `Settled: <key>` line at the start of a line clears a question as `**Settled:** <key>` does, anywhere outside a code fence; mid-sentence text does not. Replace the program on each computer and pod that runs `watch` or `sync`.
+
 ## 0.3.3
 
 The Go module path is now github.com/efi0ng/efiongs-fomo and --version reports the suite as (efiongs-fomo <suite>), after the repository rename.
