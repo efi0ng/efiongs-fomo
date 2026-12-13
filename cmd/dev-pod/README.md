@@ -19,7 +19,9 @@ The look needs each repository to be a full clone: in a single-branch clone, a b
 
 ## The workflow package
 
-When the file at the root of the first of `repos` (`factory.toml`, the project's own) has an `[agents]` table, `up` places the Factory's workflow package on the pod. The file is read on the pod after the set-up and parsed as TOML: a comment or a string holding `[agents]` does not count, and a file without the table (or none) leaves the set-up as it was. After the set-up (and the `--latest` update, so the harness is current first) `up` downloads `fomo-agents` from the release of the suite this `dev-pod` was built from, checks its sha256 against that release's `manifest.json` and puts it on the pod as `/usr/local/bin/fomo-agents` (the pod needs no image change; it must report `x86_64` or `aarch64` Linux). It then runs `fomo-agents install --config <repo>/factory.toml` as the work user.
+For each of `repos` whose `factory.toml` (at its root, the project's own) has an `[agents]` table, `up` places the Factory's workflow package into that clone's `.fomo/` folder. Each file is read on the pod after the set-up and parsed as TOML: a comment or a string holding `[agents]` does not count, and a repository without the table (or the file) is left as it was. After the set-up (and the `--latest` update, so the harness is current first) `up` downloads `fomo-agents` from the release of the suite this `dev-pod` was built from, checks its sha256 against that release's `manifest.json` and puts it on the pod as `/usr/local/bin/fomo-agents` (the pod needs no image change; it must report `x86_64` or `aarch64` Linux). It then runs `fomo-agents install --project --config <repo>/factory.toml <repo>` as the work user in each such clone, and no home-folder install. It also adds `CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1` to the pod's `/etc/environment`, which the work user's ssh logins read, so a fresh Claude Code home loads the project's plugin at its first start.
+
+The project mode writes no setting, so the orchestrator model `[agents.<harness>] model` for `--harness` is passed to the session instead: `up` prints `start the session with <harness> --model <model>` (`--json`: `session`). When two repositories name different models, the first is used and a warning says so.
 
 The keys are the tool's (see its README): `[agents] package` (a release tag; absent: the latest), `harnesses` (the harnesses the project supports; absent: all), `[agents.<harness>] model` and `[agents.<harness>.models]` (agent name to model). What the table leaves out gets the package's defaults.
 
@@ -28,9 +30,9 @@ The tag and the tool's warnings are in `up`'s output (`workflow package <tag>`, 
 * `--harness H` with `harnesses` given and H not in it: a warning, and H gets the package defaults.
 * A model the harness does not take (named with the harness and agent): the harness's default model is used.
 * A `dev-pod` that is a local build (`(devel)`), a suite release without `fomo-agents` or without a binary for the pod, a failed download or a sha256 that is not the manifest's: the package is not placed, a warning says why, and `up` goes on.
-* A `factory.toml` that is not valid TOML: not placed, with a warning.
+* A `factory.toml` that is not valid TOML: not placed in that repository, with a warning.
 
-A non-zero exit of `fomo-agents` (a bad `[agents]`, an unknown tag, a failed clone or write) fails `up` at the set-up stage, its output in the reason with every secret removed.
+A non-zero exit of `fomo-agents` in any repository (a bad `[agents]`, a version no release meets, a failed write) fails `up` at the set-up stage; a `warning:` line of a run that exits 0 (a kept `.fomo/`) reaches `up`'s output, its output in the reason with every secret removed.
 
 ## Exit codes and output
 

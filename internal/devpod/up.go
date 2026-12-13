@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"regexp"
 	"strings"
 	"time"
 
@@ -44,6 +45,9 @@ type Up struct {
 	// Warnings are the lines of its install that are warnings or notes, and this tool's own when it placed nothing.
 	Package  string   `json:"package,omitempty"`
 	Warnings []string `json:"warnings,omitempty"`
+	// Session is the command that starts the session with the orchestrator model factory.toml names for the harness
+	// (for example "claude --model opus"); "" when it names none.
+	Session string `json:"session,omitempty"`
 }
 
 // StageError is a failure after the grant: the pod was released with removal.
@@ -77,7 +81,7 @@ func Bring(ctx context.Context, d Deps, c config.Config, q UpRequest) (Up, error
 		return Up{}, b.undo(ctx, err)
 	}
 	return Up{Name: reply.Pod.Name, PricePerH: reply.PricePerH, Address: reply.Pod.Address, Port: reply.Pod.Port, User: c.WorkUser, HostKey: reply.Pod.HostKey,
-		Reports: b.reportNote == "", ReportNote: b.reportNote, Package: b.pkg, Warnings: b.warnings}, nil
+		Reports: b.reportNote == "", ReportNote: b.reportNote, Package: b.pkg, Warnings: b.warnings, Session: b.session()}, nil
 }
 
 func precheck(c config.Config, q UpRequest) error {
@@ -107,8 +111,22 @@ type bringing struct {
 	// reportNote is why the pod will not report; "" when it will.
 	reportNote string
 	pkg        string
+	model      string
 	warnings   []string
 }
+
+// session is the harness's command with its model flag, which all three harnesses take as --model.
+func (b *bringing) session() string {
+	if b.model == "" {
+		return ""
+	}
+	if plainWord.MatchString(b.model) {
+		return b.q.Harness + " --model " + b.model
+	}
+	return b.q.Harness + " --model " + podssh.Quote(b.model)
+}
+
+var plainWord = regexp.MustCompile(`^[A-Za-z0-9._/:@+-]+$`)
 
 func (b *bringing) access() Access {
 	p := b.grant.Pod

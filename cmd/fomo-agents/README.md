@@ -71,7 +71,7 @@ A second `install` removes what the first placed and the new package lacks (the 
 .fomo/placed.json                the release, its commit and the SHA-256 of every file
 ```
 
-The agents carry the models and read-only limits of `[agents]`, as above. OpenCode gets them as `agents.json` in OpenCode 2's own form (system prompt, `provider`/`id` model, a permission list) and a fixed plugin that adds them; the package's Claude-only keys never reach it, and an agent id the project already defines is left to the project. The orchestrator's `[agents.<harness>] model` writes no setting here: a `note:` line names it and the harness's `--model` flag. The three harnesses find `.fomo/` through settings the project tracks itself; `install` never writes them.
+The agents carry the models and read-only limits of `[agents]`, as above. OpenCode gets them as `agents.json` in OpenCode 2's own form (system prompt, `provider`/`id` model, a permission list) and a fixed plugin that adds them; the package's Claude-only keys never reach it, and an agent id the project already defines is left to the project. The orchestrator's `[agents.<harness>] model` writes no setting here: a `note:` line names it and the harness's `--model` flag. The three harnesses find `.fomo/` through settings the project tracks itself; `install` never writes them (the values are under "Pointer settings").
 
 The new tree is built beside `.fomo/` and swapped in whole (`.fomo/` to `.fomo.old/`, `.fomo.new/` to `.fomo/`: Windows cannot rename over a folder), under an operating-system lock on a file in the cache folder that a killed run never leaves held. A run that finds the same release and the same content writes nothing; a changed or damaged tree is rebuilt. A swap killed between its renames is put right by the next run. When the release cannot be fetched or the swap is refused and the `.fomo/` that is there is whole and meets `package`, it is kept with a `warning:` line (exit 0); otherwise the run exits 3, and `.fomo/` is never removed or left partial.
 
@@ -84,3 +84,27 @@ The new tree is built beside `.fomo/` and swapped in whole (`.fomo/` to `.fomo.o
 0 done, with or without warnings; 2 a wrong command line; 3 a bad `factory.toml`, a requirement no release meets, a ref that cannot be cloned, or a write failure (including a settings file that would not be merged). A model a harness does not take never fails the command. Only names are printed; no credential is read.
 
 `check --project [DIR]` reads the project and writes nothing; it exits 0 with `warning:` lines. It names each pointer setting the project should track and does not (a present setting with a wrong value counts as missing; a pointer file that is not valid JSON is one warning, and its pointers are not checked): in `.claude/settings.json` `extraKnownMarketplaces.fomo` (a directory source `./.fomo`) and `enabledPlugins` `fomo@fomo`; in `opencode.json` `skills` (`./.fomo/skills`) and `plugins` (`./.fomo/opencode/plugin`); in `.pi/settings.json` `skills`, `subagents.agentScanDirs` and `extensions` (the linear skill's `deny-paths.ts`). A list setting may hold other entries. It also names each project skill (a folder in `.opencode/skills`, `.opencode/skill`, `.claude/skills`, `.agents/skills`, `.pi/skills`) and each project agent (`.opencode/agents`, `.opencode/agent`, `.claude/agents`, `.pi/agents`, or `agents`/`agent` in `opencode.json` or `.opencode/opencode.json`) with the name of one in `.fomo/`: OpenCode and PI take the project's.
+
+## Pointer settings
+
+The project tracks these three files; `check --project` names any setting missing or wrong, except the `env` entry. A harness started plainly in the checkout then lists the package's skills and agents.
+
+```
+.claude/settings.json   {"extraKnownMarketplaces": {"fomo": {"source": {"source": "directory", "path": "./.fomo"}}},
+                         "enabledPlugins": {"fomo@fomo": true}, "env": {"CLAUDE_CODE_SYNC_PLUGIN_INSTALL": "1"}}
+opencode.json           {"skills": ["./.fomo/skills"], "plugins": ["./.fomo/opencode/plugin"]}
+.pi/settings.json       {"skills": ["../.fomo/skills"], "subagents": {"agentScanDirs": [".fomo/pi/agents"]},
+                         "extensions": ["../.fomo/skills/efiongs-fomo-linear/pi-extension/deny-paths.ts"]}
+```
+
+* Claude Code and PI read a project's settings only once the folder is trusted. With trust, `CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1` in the `env` above makes Claude Code load the plugin at its first start (checked on Claude Code 2.1.337; without it a fresh Claude Code home loads nothing at the first start).
+* One Claude Code home holds one `fomo` entry in `known_marketplaces.json`, so a checkout with no `.fomo/` can load another checkout's. Run `install --project` before starting a session.
+* The orchestrator model is not set here; start the session with the harness's own flag (`claude --model M`, `opencode --model M`, `pi --model M`), as the `note:` line says. `dev-pod up` does it for a pod.
+
+## Version forms
+
+`[agents] package` is an exact version (`1.2.0` or `v1.2.0`), or a range by npm's rules: `^1.2.0` (`^0.1.3` stays within `0.1.x`), `~1.2.0` or `>=1.2.0`. The highest matching release is placed; the `package:` line names it. Absent: the latest release. A version no release meets exits 3 naming the releases, unless a whole `.fomo/` that meets it is kept (see the failure rule above). `--ref` is for the home-folder mode only. `optional` is project mode only. A `fomo-agents` older than this one refuses ranges and `optional` as unknown keys and has no `--project`, so a project that uses them needs the release that brought them.
+
+## A fresh machine
+
+Download the suite's release asset `fomo-agents-<os>-<arch>` for the machine (`linux-amd64`, `linux-arm64`, `darwin-arm64`, `windows-amd64`, ...) from `https://github.com/efi0ng/efiongs-fomo/releases`, check its SHA-256 against the entry for the tool and platform in the same release's `manifest.json`, and put it on the path. Where a project already has a `.fomo/`, its launcher runs the tool. `dev-pod up` does this on a pod, from its own suite's release.

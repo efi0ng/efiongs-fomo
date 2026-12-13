@@ -74,6 +74,9 @@ func upCommand(args []string, out io.Writer) error {
 	if err == nil && up.Package != "" {
 		_, err = fmt.Fprintf(out, "workflow package %s\n", up.Package)
 	}
+	if err == nil && up.Session != "" {
+		_, err = fmt.Fprintf(out, "start the session with %s\n", up.Session)
+	}
 	for _, w := range up.Warnings {
 		if err == nil {
 			_, err = fmt.Fprintln(out, w)
