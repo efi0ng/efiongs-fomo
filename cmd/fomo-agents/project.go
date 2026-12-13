@@ -26,6 +26,21 @@ func projectRoot(dir string, e env) (string, error) {
 	return filepath.Abs(dir)
 }
 
+// checkProject warns about each pointer the project lacks and each of its skills or agents that shadows one in .fomo.
+// It reads the project and writes nothing.
+func checkProject(o options, dir string, out io.Writer, e env) error {
+	root, err := projectRoot(dir, e)
+	if err != nil {
+		return err
+	}
+	e.cwd = root
+	if _, _, err := loadConfig(o, e); err != nil {
+		return err
+	}
+	warn(out, agentproject.CheckProject(root))
+	return nil
+}
+
 // installProject places the package into DIR/.fomo. When the release cannot be got or placed and a whole .fomo that
 // meets the requirement is there, it is kept with a warning; otherwise the run fails and .fomo is as it was.
 func installProject(o options, dir string, out io.Writer, e env) error {

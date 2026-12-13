@@ -4,6 +4,7 @@
 //	fomo-agents install [--config F] [--ref REF] [--repo URL] [--cache DIR]
 //	fomo-agents install --project [--config F] [--repo URL] [--cache DIR] [DIR]
 //	fomo-agents check   [--config F] [--repo URL]
+//	fomo-agents check   --project [--config F] [DIR]
 package main
 
 import (
@@ -26,6 +27,7 @@ import (
 const usage = `usage: fomo-agents install [--config F] [--ref REF] [--repo URL] [--cache DIR]
        fomo-agents install --project [--config F] [--repo URL] [--cache DIR] [DIR]
        fomo-agents check [--config F] [--repo URL]
+       fomo-agents check --project [--config F] [DIR]
        fomo-agents --version`
 
 // Exit statuses: 0 done (warnings included), 2 a wrong command line, 3 a bad config, an unknown tag or a write failure.
@@ -89,8 +91,8 @@ func run(args []string, out, errs io.Writer, e env) int {
 	if args[0] == "install" {
 		flags.StringVar(&o.ref, "ref", "", "place this ref instead of a release (to try an unreleased package)")
 		flags.StringVar(&o.cache, "cache", e.cache, "the folder the package is cloned into")
-		flags.BoolVar(&o.project, "project", false, "place into the project's .fomo folder instead of the work user's folders")
 	}
+	flags.BoolVar(&o.project, "project", false, "install: place into the project's .fomo folder instead of the work user's folders; check: check the project's pointers to it")
 	if err := flags.Parse(args[1:]); err != nil || flags.NArg() > 1 || (flags.NArg() == 1 && !o.project) || (o.project && o.ref != "") {
 		fmt.Fprintf(errs, "fomo-agents: wrong arguments\n%s\n", usage)
 		return exitUsage
@@ -100,6 +102,8 @@ func run(args []string, out, errs io.Writer, e env) int {
 		err = installProject(o, flags.Arg(0), out, e)
 	} else if args[0] == "install" {
 		err = install(o, out, e)
+	} else if o.project {
+		err = checkProject(o, flags.Arg(0), out, e)
 	} else {
 		err = check(o, out, e)
 	}

@@ -6,6 +6,7 @@ Places the Factory's workflow package (its skills and agents, published as `efi0
 fomo-agents install [--config F] [--ref REF] [--repo URL] [--cache DIR]
 fomo-agents install --project [--config F] [--repo URL] [--cache DIR] [DIR]
 fomo-agents check   [--config F] [--repo URL]
+fomo-agents check   --project [--config F] [DIR]
 ```
 
 `--config` is the project's `factory.toml`; without it the nearest one from the current folder upward is used. `--repo` is the package repository (default: the public one); `--cache` the folder the package is cloned into (default: the user cache folder).
@@ -81,3 +82,5 @@ The new tree is built beside `.fomo/` and swapped in whole (`.fomo/` to `.fomo.o
 ## Exit codes
 
 0 done, with or without warnings; 2 a wrong command line; 3 a bad `factory.toml`, a requirement no release meets, a ref that cannot be cloned, or a write failure (including a settings file that would not be merged). A model a harness does not take never fails the command. Only names are printed; no credential is read.
+
+`check --project [DIR]` reads the project and writes nothing; it exits 0 with `warning:` lines. It names each pointer setting the project should track and does not (a present setting with a wrong value counts as missing; a pointer file that is not valid JSON is one warning, and its pointers are not checked): in `.claude/settings.json` `extraKnownMarketplaces.fomo` (a directory source `./.fomo`) and `enabledPlugins` `fomo@fomo`; in `opencode.json` `skills` (`./.fomo/skills`) and `plugins` (`./.fomo/opencode/plugin`); in `.pi/settings.json` `skills`, `subagents.agentScanDirs` and `extensions` (the linear skill's `deny-paths.ts`). A list setting may hold other entries. It also names each project skill (a folder in `.opencode/skills`, `.opencode/skill`, `.claude/skills`, `.agents/skills`, `.pi/skills`) and each project agent (`.opencode/agents`, `.opencode/agent`, `.claude/agents`, `.pi/agents`, or `agents`/`agent` in `opencode.json` or `.opencode/opencode.json`) with the name of one in `.fomo/`: OpenCode and PI take the project's.

@@ -159,3 +159,30 @@ func TestProjectFailureRuleKeepsAWholeTreeThatMeetsTheRequirement(t *testing.T) 
 		t.Errorf("offline with no tree: exit %d", code)
 	}
 }
+
+func TestCheckProjectWarnsWithExitZeroAndWritesNothing(t *testing.T) {
+	s := newSetup(t, "[agents]\n")
+	gitProject(t, s) // no pointers; it has a project agent but no .fomo
+	before := snapshot(t, s.project)
+	out, errs, code := s.run("check", "--project")
+	if code != 0 || errs != "" || !strings.Contains(out, "warning: .claude/settings.json: enabledPlugins must hold") || !strings.Contains(out, "warning: .pi/settings.json: skills must hold") {
+		t.Fatalf("exit %d\n%s%s", code, out, errs)
+	}
+	after := snapshot(t, s.project)
+	if len(after) != len(before) || pathExists(s.fomo()) || gitIn(t, s.project, "status", "--porcelain") != "" {
+		t.Errorf("check wrote in the project: %v", after)
+	}
+	for p, text := range before {
+		if after[p] != text {
+			t.Errorf("%s changed", p)
+		}
+	}
+	if _, errs, code := s.run("check", "--project", "a", "b"); code != exitUsage {
+		t.Errorf("two folders: exit %d %s", code, errs)
+	}
+}
+
+func pathExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
