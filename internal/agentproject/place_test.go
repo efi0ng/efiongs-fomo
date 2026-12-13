@@ -265,7 +265,7 @@ func TestPathKeyFoldsCaseOnlyWhereTheFileSystemDoes(t *testing.T) {
 }
 
 func TestLockWaitsForAnotherRunAndAKilledRunLeavesNoLock(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "locks", "p.lock")
+	path := filepath.Join(t.TempDir(), LockFile)
 	cmd := exec.Command(os.Args[0], "-test.run=TestLockHolder")
 	cmd.Env = append(os.Environ(), "FOMO_LOCK_HOLDER="+path)
 	stdout, _ := cmd.StdoutPipe()

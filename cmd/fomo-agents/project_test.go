@@ -69,13 +69,20 @@ func TestProjectInstallWritesOnlyFomoAndAnExactCachedVersionNeedsNoNetwork(t *te
 		}
 	}
 	after := snapshot(t, s.project)
+	if lock, ok := after[".fomo.lock"]; !ok || lock != "" {
+		t.Errorf(".fomo.lock = %q, %v; want the empty lock file", lock, ok)
+	}
+	delete(after, ".fomo.lock")
 	for p, text := range after {
 		if before[p] != text {
 			t.Errorf("%s was written", p)
 		}
 	}
 	if len(after) != len(before) {
-		t.Errorf("files appeared outside .fomo: %v", after)
+		t.Errorf("files appeared outside .fomo and .fomo.lock: %v", after)
+	}
+	if _, err := os.Stat(filepath.Join(s.e.cache, "locks")); err == nil {
+		t.Error("the lock went to the cache folder")
 	}
 	if got := gitIn(t, s.project, "status", "--porcelain"); got != "" {
 		t.Errorf("git sees the placing:\n%s", got)

@@ -23,11 +23,13 @@ func gitIn(root string, args ...string) (string, int, error) {
 	return strings.TrimSpace(string(out)), 0, err
 }
 
-// Exclude keeps .fomo and the two folders its swap uses (.fomo.new, .fomo.old) out of git: for each that no ignore
-// rule (.gitignore, the exclude file or the user's global one) covers, it adds one line to the clone's exclude file,
-// unless that exact line is there. Call it before the swap, so git never sees a half-placed tree. The path comes from
-// git, so it is right in a worktree, where .git is a file. A folder that is not in a git repository gets a note and
-// nothing else. Root must be the repository's top level: the lines are anchored there.
+// Exclude keeps .fomo and its siblings (.fomo.lock, and the swap's .fomo.new and .fomo.old) out of git: for each of
+// /.fomo and /.fomo.* that no ignore rule (.gitignore, the exclude file or the user's global one) covers, it adds one
+// line to the clone's exclude file, unless that exact line is there. Call it before the lock file is created and
+// before the swap, so git never sees a sibling. It reads the file right before it appends, so two runs at once add a
+// line twice only in the instant between that read and the append. The path comes from git, so it is right in a
+// worktree, where .git is a file. A folder that is not in a git repository gets a note and nothing else. Root must be
+// the repository's top level: the lines are anchored there.
 func Exclude(root string) (note string, err error) {
 	path, code, err := gitIn(root, "rev-parse", "--git-path", "info/exclude")
 	if err != nil {
@@ -48,8 +50,11 @@ func Exclude(root string) (note string, err error) {
 		have[strings.TrimSpace(l)] = true
 	}
 	var add string
-	for _, name := range []string{Dir, Dir + ".new", Dir + ".old"} {
-		_, code, err := gitIn(root, "check-ignore", "-q", name+"/"+recordFile)
+	for _, e := range []struct{ line, probe string }{
+		{"/" + Dir, Dir + "/" + recordFile},
+		{"/" + Dir + ".*", LockFile},
+	} {
+		_, code, err := gitIn(root, "check-ignore", "-q", e.probe)
 		if err != nil {
 			return "", fmt.Errorf("git check-ignore: %w", err)
 		}
@@ -60,8 +65,8 @@ func Exclude(root string) (note string, err error) {
 		default:
 			return "", fmt.Errorf("git check-ignore exited %d", code)
 		}
-		if !have["/"+name] {
-			add += "/" + name + "\n"
+		if !have[e.line] {
+			add += e.line + "\n"
 		}
 	}
 	if add == "" {

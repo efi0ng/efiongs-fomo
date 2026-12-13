@@ -1,6 +1,6 @@
 // Package agentproject places the workflow package into a project's own .fomo folder: one skills tree every harness
 // reads, agents rendered per harness with the models the project's factory.toml names, an OpenCode plugin that adds
-// those agents, and a record. It writes nothing else in the project except an entry in the git exclude file, and never
+// those agents, and a record. It writes nothing else in the project except the lock file .fomo.lock and entries in the git exclude file, and never
 // the project's own .claude, .opencode or .pi. The new tree is built beside .fomo and swapped in whole, so a session
 // never reads a partial one.
 package agentproject
@@ -24,7 +24,9 @@ import (
 
 const (
 	// Dir is the folder the package is placed into, at the project's root.
-	Dir        = ".fomo"
+	Dir = ".fomo"
+	// LockFile is the install lock, beside Dir in the project's root; never inside it.
+	LockFile   = ".fomo.lock"
 	recordFile = "placed.json"
 	mapSkill   = "efiongs-fomo-map"
 )

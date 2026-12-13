@@ -1,8 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -26,7 +24,7 @@ func (k keepable) Unwrap() error { return k.error }
 
 // projectRoot is the project's root in one spelling: dir (the current folder's git top level when none is given)
 // with symlinks resolved, and the repository's own spelling of it. A folder inside a repository, not its top level,
-// is refused: the ignore entries and the lock are per repository.
+// is refused: the ignore entries and the lock file are per repository.
 func projectRoot(dir string, e env) (string, error) {
 	if dir == "" {
 		out, err := exec.Command("git", "-C", e.cwd, "rev-parse", "--show-toplevel").Output()
@@ -85,8 +83,12 @@ func installProject(o options, dir string, out io.Writer, e env) error {
 	if err != nil {
 		return err
 	}
-	key := sha256.Sum256([]byte(agentproject.PathKey(root, e.foldCase)))
-	lock, err := agentproject.AcquireLock(filepath.Join(o.cache, "locks", hex.EncodeToString(key[:6])+".lock"), lockWait)
+	// Before the lock file exists and before the swap, so git never sees .fomo.lock, .fomo.new or .fomo.old.
+	exclNote, err := agentproject.Exclude(root)
+	if err != nil {
+		return err
+	}
+	lock, err := agentproject.AcquireLock(filepath.Join(root, agentproject.LockFile), lockWait)
 	if err != nil {
 		return err
 	}
@@ -99,11 +101,6 @@ func installProject(o options, dir string, out io.Writer, e env) error {
 	var modelErr error
 	if o.userSettings {
 		modelNotes, modelErr = agentplace.SetModels(agentplace.DefaultDirs(e.home, e.xdgConfig), cfg, root)
-	}
-	// Before the swap, so git never sees .fomo.new or .fomo.old.
-	exclNote, err := agentproject.Exclude(root)
-	if err != nil {
-		return err
 	}
 	res, pkg, latest, err := placeProject(o, req)
 	if err != nil {
