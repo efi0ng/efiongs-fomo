@@ -124,3 +124,28 @@ func TestConcurrentFetchesNeverRemoveACompleteRelease(t *testing.T) {
 		}
 	}
 }
+
+func TestPruneKeepsThePlacedReleaseAndTheNewestOthersOfOneRepository(t *testing.T) {
+	cache := t.TempDir()
+	mk := func(repo, tag string) string {
+		d := cacheDir(repo, tag, cache)
+		os.MkdirAll(d, 0o755)
+		return d
+	}
+	for _, tag := range []string{"v1.2.0", "v1.9.0", "v1.10.0", "v1.11.0", "v2.0.0", "dev"} {
+		mk("repo-a", tag)
+	}
+	other := mk("repo-b", "v0.0.1")
+	// An older release is placed: it stays, with the newest two others.
+	if w := Prune("repo-a", cache, cacheDir("repo-a", "v1.9.0", cache), 3); len(w) != 0 {
+		t.Fatalf("warnings: %v", w)
+	}
+	for tag, want := range map[string]bool{"v2.0.0": true, "v1.11.0": true, "v1.9.0": true, "v1.10.0": false, "v1.2.0": false, "dev": true} {
+		if _, err := os.Stat(cacheDir("repo-a", tag, cache)); (err == nil) != want {
+			t.Errorf("%s kept = %v, want %v", tag, err == nil, want)
+		}
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Error("another repository's release was removed")
+	}
+}

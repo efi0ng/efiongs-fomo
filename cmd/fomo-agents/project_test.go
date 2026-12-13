@@ -289,6 +289,20 @@ func TestUserSettingsWritesOnlyTheModelsAndASecondRunWritesNothing(t *testing.T)
 	}
 }
 
+func TestUserSettingsAreNotWrittenWhenPlacingFails(t *testing.T) {
+	s := newSetup(t, strings.Replace(modelConfig, "[agents]\n", "[agents]\noptional = [\"s-missing\"]\n", 1), agentpkgtest.Commit{Tag: "v1.0.0", Files: release(nil)})
+	gitProject(t, s)
+	out, errs, code := s.run("install", "--project", "--user-settings")
+	if code != exitFailed || !strings.Contains(errs, "s-missing") {
+		t.Fatalf("exit %d\n%s%s", code, out, errs)
+	}
+	for _, f := range []string{".claude", ".config", ".pi"} {
+		if s.exists(f) {
+			t.Errorf("%s was written although placing failed", f)
+		}
+	}
+}
+
 func TestUserSettingsRefusesAnInvalidFileAndStillPlacesTheRest(t *testing.T) {
 	s := newSetup(t, modelConfig, agentpkgtest.Commit{Tag: "v1.0.0", Files: release(nil)})
 	gitProject(t, s)

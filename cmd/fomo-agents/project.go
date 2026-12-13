@@ -97,10 +97,12 @@ func installProject(o options, dir string, out io.Writer, e env) error {
 	if err := req.Recover(); err != nil {
 		return err
 	}
-	var modelNotes []string
-	var modelErr error
-	if o.userSettings {
-		modelNotes, modelErr = agentplace.SetModels(agentplace.DefaultDirs(e.home, e.xdgConfig), cfg, root)
+	// The user's settings are written only once the placing has succeeded or a whole .fomo is kept.
+	setModels := func() (notes []string, err error) {
+		if !o.userSettings {
+			return nil, nil
+		}
+		return agentplace.SetModels(agentplace.DefaultDirs(e.home, e.xdgConfig), cfg, root)
 	}
 	res, pkg, latest, err := placeProject(o, req)
 	if err != nil {
@@ -113,13 +115,16 @@ func installProject(o options, dir string, out io.Writer, e env) error {
 			return err
 		}
 		fmt.Fprintf(out, "package: %s (kept)\nwarning: %v; keeping %s at %s, which meets the requirement\n", rec.Package, err, agentproject.Dir, rec.Package)
+		modelNotes, modelErr := setModels()
 		notes(out, modelNotes)
 		return modelErr
 	}
+	modelNotes, modelErr := setModels()
 	fmt.Fprintln(out, describe(pkg.Ref, latest))
 	notes(out, res.Notes)
 	notes(out, modelNotes)
 	warn(out, res.Warnings)
+	warn(out, agentpkg.Prune(o.repo, o.cache, pkg.Dir, cacheKeep))
 	if exclNote != "" {
 		fmt.Fprintln(out, "note: "+exclNote)
 	}

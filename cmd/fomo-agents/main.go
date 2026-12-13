@@ -66,6 +66,9 @@ func versionLine() string {
 // lockWait is how long a run waits for another run in the same project before it gives up.
 const lockWait = 5 * time.Minute
 
+// cacheKeep is how many releases of one package repository the cache keeps.
+const cacheKeep = 3
+
 type options struct {
 	config, ref, repo, cache string
 	project, userSettings    bool
@@ -181,6 +184,9 @@ func install(o options, out io.Writer, e env) error {
 		fmt.Fprintln(out, "removed: "+r)
 	}
 	fmt.Fprintf(out, "placed %d skills and %d agents (for %d harnesses)\n", res.Skills, res.Agents, len(agentconf.Harnesses))
+	if err == nil {
+		warn(out, agentpkg.Prune(o.repo, o.cache, pkg.Dir, cacheKeep))
+	}
 	warn(out, agentcheck.Check(res.Entries, e.lister))
 	return err
 }

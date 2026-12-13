@@ -223,3 +223,55 @@ func ReadLayout(dir string) (Layout, error) {
 	}
 	return Layout{Skills: pi.Skills, AgentDirs: pi.Subagents.Agents, Extensions: pi.Extensions}, nil
 }
+
+// Prune keeps the newest keep releases of repo in the cache, the placed one among them (placedDir; a placed release
+// that is not among the newest takes one place), and removes the older release folders of repo. Folders of other
+// repositories and branch clones (--ref, which are not releases) are left alone. It also clears stale .fetch-*
+// folders. It never fails: what it could not remove comes back as warning lines.
+func Prune(repo, cache, placedDir string, keep int) (warnings []string) {
+	removeStaleFetches(cache)
+	prefix := filepath.Base(cacheDir(repo, "", cache))
+	entries, err := os.ReadDir(cache)
+	if err != nil {
+		return []string{fmt.Sprintf("warning: cache %s not pruned: %v", cache, err)}
+	}
+	type release struct {
+		dir string
+		v   [3]int
+	}
+	var found []release
+	for _, e := range entries {
+		m := agentconf.TagRe.FindStringSubmatch(strings.TrimPrefix(e.Name(), prefix))
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), prefix) || m == nil {
+			continue
+		}
+		var v [3]int
+		for i := range v {
+			v[i], _ = strconv.Atoi(m[i+1])
+		}
+		found = append(found, release{filepath.Join(cache, e.Name()), v})
+	}
+	sort.Slice(found, func(i, j int) bool {
+		a, b := found[i].v, found[j].v
+		return a[0] > b[0] || a[0] == b[0] && (a[1] > b[1] || a[1] == b[1] && a[2] > b[2])
+	})
+	left := keep
+	for _, r := range found {
+		if r.dir == placedDir {
+			left--
+		}
+	}
+	for _, r := range found {
+		if r.dir == placedDir {
+			continue
+		}
+		if left > 0 {
+			left--
+			continue
+		}
+		if err := os.RemoveAll(r.dir); err != nil {
+			warnings = append(warnings, fmt.Sprintf("warning: old release %s not removed from the cache: %v", filepath.Base(r.dir), err))
+		}
+	}
+	return warnings
+}
