@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const goodClaude = `{"extraKnownMarketplaces":{"fomo":{"source":{"source":"directory","path":"./.fomo"}}},"enabledPlugins":{"fomo@fomo":true}}`
+const goodClaude = `{"extraKnownMarketplaces":{"fomo":{"source":{"source":"directory","path":"./.fomo"}}},"enabledPlugins":{"fomo@fomo":true},"env":{"CLAUDE_CODE_SYNC_PLUGIN_INSTALL":"1"}}`
 const goodOpenCode = `{"skills":["./.fomo/skills"],"plugins":["./.fomo/opencode/plugin"]}`
 const goodPI = `{"skills":["../.fomo/skills"],"subagents":{"agentScanDirs":[".fomo/pi/agents"]},"extensions":["../.fomo/skills/efiongs-fomo-linear/pi-extension/deny-paths.ts"]}`
 
@@ -41,6 +41,7 @@ func TestCheckProjectNamesEachMissingOrWrongPointerAndStaysQuietWhenClean(t *tes
 	for _, want := range []string{
 		"warning: .claude/settings.json: extraKnownMarketplaces.fomo must hold",
 		"warning: .claude/settings.json: enabledPlugins must hold",
+		"warning: .claude/settings.json: env.CLAUDE_CODE_SYNC_PLUGIN_INSTALL must hold",
 		"warning: opencode.json: skills must hold",
 		"warning: .pi/settings.json: skills must hold", "warning: .pi/settings.json: subagents.agentScanDirs must hold", "warning: .pi/settings.json: extensions must hold",
 	} {
@@ -48,8 +49,8 @@ func TestCheckProjectNamesEachMissingOrWrongPointerAndStaysQuietWhenClean(t *tes
 			t.Errorf("no %q in:\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "opencode.json: plugins") || len(CheckProject(root)) != 6 {
-		t.Errorf("warnings differ from the six expected:\n%s", got)
+	if strings.Contains(got, "opencode.json: plugins") || len(CheckProject(root)) != 7 {
+		t.Errorf("warnings differ from the seven expected:\n%s", got)
 	}
 
 	// An invalid file is one warning, not a crash, and its pointers are not reported as missing.
@@ -57,6 +58,13 @@ func TestCheckProjectNamesEachMissingOrWrongPointerAndStaysQuietWhenClean(t *tes
 	got = strings.Join(CheckProject(root), "\n")
 	if !strings.Contains(got, "warning: .claude/settings.json is not a valid JSON object") || strings.Contains(got, ".claude/settings.json: ") {
 		t.Errorf("invalid JSON:\n%s", got)
+	}
+
+	// A different value counts as missing.
+	other := cleanProject(t)
+	put(t, other, ".claude/settings.json", strings.Replace(goodClaude, `"1"`, `"0"`, 1))
+	if w := CheckProject(other); len(w) != 1 || !strings.Contains(w[0], "env.CLAUDE_CODE_SYNC_PLUGIN_INSTALL must hold") {
+		t.Errorf("env 0: %v", w)
 	}
 
 	if clean := CheckProject(cleanProject(t)); len(clean) != 0 {

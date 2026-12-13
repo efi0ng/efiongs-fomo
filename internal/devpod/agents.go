@@ -68,9 +68,6 @@ func (b *bringing) agents(ctx context.Context) error {
 		}
 		return err
 	}
-	if _, err := b.root(ctx, syncPluginInstall, nil); err != nil {
-		return b.fail("%s could not be set for the work user (%v)", syncPluginVar, err)
-	}
 	for _, s := range placing {
 		out, err := b.command(ctx, "the workflow package install in "+s.repo, agentsBinary+" install --project --user-settings --config "+podssh.Quote(s.file)+" "+podssh.Quote(s.repo), agentsSeconds)
 		b.read(out)
@@ -81,13 +78,6 @@ func (b *bringing) agents(ctx context.Context) error {
 	}
 	return nil
 }
-
-// syncPluginVar makes a fresh Claude Code home load the project's plugin at its first start. /etc/environment is what PAM
-// gives a login by ssh (as for PI_SKIP_VERSION_CHECK in the image), so a pod needs no image change.
-const (
-	syncPluginVar     = "CLAUDE_CODE_SYNC_PLUGIN_INSTALL"
-	syncPluginInstall = "grep -qx '" + syncPluginVar + "=1' /etc/environment || echo '" + syncPluginVar + "=1' >> /etc/environment"
-)
 
 // chooseModel notes the orchestrator model an install wrote into the work user's settings (--user-settings), and warns
 // when a later repository names another one: its install overwrote the earlier. A harness the repository does not list

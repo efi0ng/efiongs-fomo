@@ -237,8 +237,8 @@ func TestAgentsProjectModeIsForTheRepositoryWithAgentsAlone(t *testing.T) {
 		strings.Contains(runs[0].command, repoB) || strings.Contains(runs[0].command, "install --config") {
 		t.Fatalf("the install runs are %+v", runs)
 	}
-	if !has(r.pod.calls, devpod.AsPool, "echo 'CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1' >> /etc/environment") {
-		t.Error("the variable was not written for the work user's logins")
+	if len(r.pod.with(func(c call) bool { return strings.Contains(c.command, "/etc/environment") })) != 0 {
+		t.Error("up wrote /etc/environment; the variable comes from the project's tracked settings")
 	}
 	if up.Package != "v1.4.0" || len(up.Warnings) != 1 || up.Warnings[0] != "warning: kept the placed .fomo" {
 		t.Errorf("up is %+v", up)

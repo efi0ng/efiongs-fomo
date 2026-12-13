@@ -27,6 +27,9 @@ var pointers = []pointer{
 	{".claude/settings.json", "enabledPlugins", `"fomo@fomo": true`, func(r map[string]any) bool {
 		return dig(r, "enabledPlugins", "fomo@fomo") == true
 	}},
+	{".claude/settings.json", "env.CLAUDE_CODE_SYNC_PLUGIN_INSTALL", `"1" (Claude Code loads the plugin at its first start)`, func(r map[string]any) bool {
+		return dig(r, "env", "CLAUDE_CODE_SYNC_PLUGIN_INSTALL") == "1"
+	}},
 	{"opencode.json", "skills", `"./.fomo/skills"`, listHas("./.fomo/skills", "skills")},
 	{"opencode.json", "plugins", `"./.fomo/opencode/plugin"`, listHas("./.fomo/opencode/plugin", "plugins")},
 	{".pi/settings.json", "skills", `"../.fomo/skills"`, listHas("../.fomo/skills", "skills")},
