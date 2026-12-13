@@ -102,10 +102,7 @@ func runHarness(o options, harness, exe string, exeArgs, passed []string, errs i
 	} else if exe, err = l.lookPath(exe); err != nil {
 		return 0, fmt.Errorf("--exe: %v", err)
 	}
-	args, note := harnessArgs(harness, root, cfg.Harness[harness].Model, passed)
-	if note != "" {
-		fmt.Fprintln(errs, note)
-	}
+	args := harnessArgs(harness, root, cfg.Harness[harness].Model, passed)
 	code, err := l.start(exe, append(slices.Clone(exeArgs), args...), l.environ)
 	if err != nil {
 		return 0, fmt.Errorf("cannot start %s: %v", exe, err)

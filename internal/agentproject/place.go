@@ -13,7 +13,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strings"
 
 	"github.com/efi0ng/efiongs-fomo/internal/agentcheck"
 	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
@@ -30,8 +32,9 @@ const (
 	// LayoutVersion numbers the shape of the placed tree (which files, and what they say). Raise it when a release of
 	// fomo-agents places a tree an older one cannot be used as: a tree with a lower number is placed again.
 	// 1: plugin.json in place of marketplace.json.
-	LayoutVersion = 1
-	mapSkill   = "efiongs-fomo-map"
+	// 2: agents.json carries primary_model, which the OpenCode plugin sets on build and plan.
+	LayoutVersion = 2
+	mapSkill      = "efiongs-fomo-map"
 )
 
 //go:embed opencode_plugin.js
@@ -146,12 +149,44 @@ func (r Request) addAgents(t tree, agents []Agent, res *Result) error {
 		}
 		openCode = append(openCode, oa)
 	}
-	data, err := json.MarshalIndent(map[string]any{"agents": openCode}, "", "  ")
+	// The orchestrator model goes to OpenCode's two primary agents by the plugin: its root command takes no --model, and
+	// setting OpenCode's own default model would push subagents with no model of their own onto it.
+	doc := struct {
+		Primary *agentrender.OpenCodeModel  `json:"primary_model,omitempty"`
+		Builtin []openCodeBuiltin           `json:"builtin_agents,omitempty"`
+		Agents  []agentrender.OpenCodeAgent `json:"agents"`
+	}{Agents: openCode}
+	for _, id := range agentconf.BuiltinAgents["opencode"] {
+		model := r.Config.Harness["opencode"].Models[id]
+		if model == "" {
+			continue
+		}
+		if m, err := agentrender.ParseOpenCodeModel(model); err != nil {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("warning: opencode: agent %s: %v; it keeps the harness's default model", id, err))
+		} else {
+			doc.Builtin = append(doc.Builtin, openCodeBuiltin{ID: id, Model: m})
+			res.Entries = append(res.Entries, agentcheck.Entry{Harness: "opencode", Agent: id, Model: model})
+		}
+	}
+	if model := r.Config.Harness["opencode"].Model; model != "" {
+		if m, err := agentrender.ParseOpenCodeModel(model); err != nil {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("warning: opencode: the orchestrator %v; build and plan keep the harness's default model", err))
+		} else {
+			doc.Primary = &m
+		}
+	}
+	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		return err
 	}
 	t["opencode/agents.json"] = file{data: append(data, '\n')}
 	return nil
+}
+
+// openCodeBuiltin is a model for one of OpenCode's own agents, which the plugin sets.
+type openCodeBuiltin struct {
+	ID    string                    `json:"id"`
+	Model agentrender.OpenCodeModel `json:"model"`
 }
 
 // addPlugin writes the Claude Code plugin manifest, so `claude --plugin-dir .fomo` loads the placed skills and agents
@@ -169,6 +204,7 @@ func (r Request) noteModels(agents []Agent, res *Result) {
 	}
 	for _, h := range agentconf.Harnesses {
 		c := r.Config.Harness[h]
+		builtin := agentconf.BuiltinAgents[h]
 		if c.Model != "" {
 			res.Entries = append(res.Entries, agentcheck.Entry{Harness: h, Model: c.Model})
 		}
@@ -178,8 +214,8 @@ func (r Request) noteModels(agents []Agent, res *Result) {
 		}
 		sort.Strings(names)
 		for _, name := range names {
-			if !known[name] {
-				res.Notes = append(res.Notes, fmt.Sprintf("%s: models names agent %s, which the package does not have", h, name))
+			if !known[name] && !slices.Contains(builtin, name) {
+				res.Notes = append(res.Notes, fmt.Sprintf("%s: models names agent %s, which neither the package nor %s has (its built-in agents that take a model: %s)", h, name, h, strings.Join(builtin, ", ")))
 			}
 		}
 	}
