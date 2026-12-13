@@ -1,5 +1,9 @@
 # pod-pool changelog
 
+## 0.11.0
+
+`broker-config` lets serve subscribe to cistore.job.*.progress (the progress relay of cistore serve). Regenerate and reload the broker configuration before turning `[serve] progress` on.
+
 ## 0.10.1
 
 The Go module path is now github.com/efi0ng/efiongs-fomo and --version reports the suite as (efiongs-fomo <suite>), after the repository rename.

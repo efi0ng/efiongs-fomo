@@ -1,5 +1,9 @@
 # dev-pod changelog
 
+## 0.8.0
+
+The guard sends progress entries: with `[progress] spool` in the project file (and `[report]`) it scans each spooled file with gitleaks, replaces every secret found with [REDACTED] and sends the entry through `cistore progress`, oldest first; a send that cannot be made keeps the file and holds the lease marker for at most 30 minutes past idle. A scan that cannot run keeps the file unsent. A file over 32 KB (or whose text is over 16 KB), that is no entry or that the relay refuses moves to `refused/`. The report gains `progress_unsent`, `progress_refused` and `progress_redacted` (a count, never what was redacted). The pod needs `gitleaks` and `jq`.
+
 ## 0.7.0
 
 `up` places the Factory workflow package when the project's `factory.toml` (at the root of the first of `repos`) has an `[agents]` table: after the set-up and the `--latest` update it downloads `fomo-agents` from its own suite's release (checked against the release manifest; a local build or a suite without the tool is refused with a warning and `up` goes on) and runs `fomo-agents install` as the work user. The tag and the tool's warnings are printed (`--json`: `package`, `warnings`); a failing install fails `up` at the set-up stage. A harness that `agents.harnesses` does not list gets a warning and the package defaults. Projects without `[agents]` are unchanged.

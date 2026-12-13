@@ -1,5 +1,9 @@
 # cistore changelog
 
+## 0.5.0
+
+serve relays progress entries: a new subject, cistore.job.<id>.progress ({"key","text"}), open to every job token, a report-only one included. With `[serve] progress = true` it stores the text at <folder_prefix>/progress/<slug>/entries/<name>.md (16 KB, never overwriting) and answers ok only after the put. New command: `cistore progress FILE [--token-file F]` sends one entry through the session or, with a token file, straight to the broker (exit 3: refused for good). Regenerate the broker configuration (`pod-pool broker-config`) so serve may subscribe to the new subject.
+
 ## 0.4.1
 
 The Go module path is now github.com/efi0ng/efiongs-fomo and --version reports the suite as (efiongs-fomo <suite>), after the repository rename.

@@ -1,5 +1,9 @@
 # review changelog
 
+## 0.8.2
+
+The shared broker configuration package gained the subject cistore.job.*.progress for cistore serve; nothing changes here.
+
 ## 0.8.1
 
 The Go module path is now github.com/efi0ng/efiongs-fomo and --version reports the suite as (efiongs-fomo <suite>), after the repository rename.
