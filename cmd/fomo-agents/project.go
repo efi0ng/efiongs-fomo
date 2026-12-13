@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -14,7 +15,17 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/agentproject"
 )
 
-// projectRoot is dir, or the git top level of the current folder when none is given.
+// usageError is a mistake in the command line, not a failure of the work: exit 2.
+type usageError struct{ error }
+
+// keepable marks an error from getting the release, after which a whole tree that meets the requirement stays.
+type keepable struct{ error }
+
+func (k keepable) Unwrap() error { return k.error }
+
+// projectRoot is the project's root in one spelling: dir (the current folder's git top level when none is given)
+// with symlinks resolved, and the repository's own spelling of it. A folder inside a repository, not its top level,
+// is refused: the ignore entries and the lock are per repository.
 func projectRoot(dir string, e env) (string, error) {
 	if dir == "" {
 		out, err := exec.Command("git", "-C", e.cwd, "rev-parse", "--show-toplevel").Output()
@@ -23,7 +34,26 @@ func projectRoot(dir string, e env) (string, error) {
 		}
 		dir = strings.TrimSpace(string(out))
 	}
-	return filepath.Abs(dir)
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	root, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", err
+	}
+	out, err := exec.Command("git", "-C", root, "rev-parse", "--show-toplevel").Output()
+	if err != nil {
+		return root, nil // not in a repository: placed all the same, with a note
+	}
+	top, err := filepath.EvalSymlinks(filepath.FromSlash(strings.TrimSpace(string(out))))
+	if err != nil {
+		return "", err
+	}
+	if agentproject.PathKey(top, e.foldCase) != agentproject.PathKey(root, e.foldCase) {
+		return "", usageError{fmt.Errorf("%s is inside the repository at %s, not its top level; give %s", root, top, top)}
+	}
+	return top, nil
 }
 
 // checkProject warns about each pointer the project lacks and each of its skills or agents that shadows one in .fomo.
@@ -41,8 +71,9 @@ func checkProject(o options, dir string, out io.Writer, e env) error {
 	return nil
 }
 
-// installProject places the package into DIR/.fomo. When the release cannot be got or placed and a whole .fomo that
-// meets the requirement is there, it is kept with a warning; otherwise the run fails and .fomo is as it was.
+// installProject places the package into DIR/.fomo. When the release cannot be got, or the file system refuses the
+// swap, and a whole .fomo that meets the requirement is there, it is kept with a warning. Any other error (a package
+// that lacks a skill the config asks for, a bad manifest) fails the run, with .fomo as it was.
 func installProject(o options, dir string, out io.Writer, e env) error {
 	root, err := projectRoot(dir, e)
 	if err != nil {
@@ -53,7 +84,7 @@ func installProject(o options, dir string, out io.Writer, e env) error {
 	if err != nil {
 		return err
 	}
-	key := sha256.Sum256([]byte(root))
+	key := sha256.Sum256([]byte(agentproject.PathKey(root, e.foldCase)))
 	lock, err := agentproject.AcquireLock(filepath.Join(o.cache, "locks", hex.EncodeToString(key[:6])+".lock"), lockWait)
 	if err != nil {
 		return err
@@ -63,8 +94,17 @@ func installProject(o options, dir string, out io.Writer, e env) error {
 	if err := req.Recover(); err != nil {
 		return err
 	}
+	// Before the swap, so git never sees .fomo.new or .fomo.old.
+	exclNote, err := agentproject.Exclude(root)
+	if err != nil {
+		return err
+	}
 	res, pkg, latest, err := placeProject(o, req)
 	if err != nil {
+		var k keepable
+		if !errors.As(err, &k) && !agentproject.IsRefused(err) {
+			return err
+		}
 		rec, whole := agentproject.Current(root, e.foldCase)
 		if !whole || !cfg.Require().Matches(rec.Package) {
 			return err
@@ -77,11 +117,8 @@ func installProject(o options, dir string, out io.Writer, e env) error {
 		fmt.Fprintln(out, "note: "+n)
 	}
 	warn(out, res.Warnings)
-	switch note, err := agentproject.Exclude(root); {
-	case err != nil:
-		return err
-	case note != "":
-		fmt.Fprintln(out, "note: "+note)
+	if exclNote != "" {
+		fmt.Fprintln(out, "note: "+exclNote)
 	}
 	state := "placed"
 	if !res.Changed {
@@ -94,6 +131,7 @@ func installProject(o options, dir string, out io.Writer, e env) error {
 
 func placeProject(o options, req agentproject.Request) (res agentproject.Result, pkg agentpkg.Package, latest bool, err error) {
 	if pkg, latest, err = fetchRelease(o, req.Config.Require()); err != nil {
+		err = keepable{err}
 		return
 	}
 	if req.Layout, err = agentpkg.ReadLayout(pkg.Dir); err != nil {

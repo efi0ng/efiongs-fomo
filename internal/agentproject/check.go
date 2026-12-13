@@ -64,7 +64,7 @@ func listHas(want string, keys ...string) func(map[string]any) bool {
 var (
 	skillFolders = []string{".opencode/skills", ".opencode/skill", ".claude/skills", ".agents/skills", ".pi/skills"}
 	agentFolders = []string{".opencode/agents", ".opencode/agent", ".claude/agents", ".pi/agents"}
-	configFiles  = []string{"opencode.json", ".opencode/opencode.json"}
+	configFiles  = []string{"opencode.json", "opencode.jsonc", ".opencode/opencode.json"}
 )
 
 // CheckProject returns the warning lines for a project: each pointer setting missing or holding the wrong value, a
@@ -80,14 +80,21 @@ func CheckProject(root string) []string {
 		byFile[p.file] = append(byFile[p.file], p)
 	}
 	for _, file := range files {
-		settings, problem := readJSON(filepath.Join(root, filepath.FromSlash(file)))
+		path, shown := filepath.Join(root, filepath.FromSlash(file)), file
+		if _, err := os.Stat(path); file == "opencode.json" && err != nil {
+			// OpenCode also reads opencode.jsonc. Its comments are not parsed here: with some, the pointers are not checked.
+			if _, err := os.Stat(path + "c"); err == nil {
+				shown, path = file+"c", path+"c"
+			}
+		}
+		settings, problem := readJSON(path)
 		if problem != "" {
-			warns = append(warns, fmt.Sprintf("warning: %s %s; its pointers to %s were not checked", file, problem, Dir))
+			warns = append(warns, fmt.Sprintf("warning: %s %s; its pointers to %s were not checked", shown, problem, Dir))
 			continue
 		}
 		for _, p := range byFile[file] {
 			if settings == nil || !p.ok(settings) {
-				warns = append(warns, fmt.Sprintf("warning: %s: %s must hold %s so the harness finds %s", file, p.path, p.want, Dir))
+				warns = append(warns, fmt.Sprintf("warning: %s: %s must hold %s so the harness finds %s", shown, p.path, p.want, Dir))
 			}
 		}
 	}

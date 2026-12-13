@@ -43,12 +43,17 @@ func TestExcludeIsWrittenOnceFromAWorktreeAndNotWhereGitignoreCoversIt(t *testin
 	for i := 0; i < 2; i++ {
 		os.MkdirAll(filepath.Join(tree, Dir), 0o755)
 		os.WriteFile(filepath.Join(tree, Dir, "placed.json"), []byte("{}"), 0o644)
+		// The swap's folders, as a run or a killed run leaves them.
+		for _, swap := range []string{Dir + ".new", Dir + ".old"} {
+			os.MkdirAll(filepath.Join(tree, swap), 0o755)
+			os.WriteFile(filepath.Join(tree, swap, "half"), []byte("x"), 0o644)
+		}
 		if note, err := Exclude(tree); err != nil || note != "" {
 			t.Fatalf("exclude: %q %v", note, err)
 		}
 	}
-	if got := exclusions(t, tree); strings.Count(got, "/.fomo\n") != 1 {
-		t.Errorf("the entry must be there once, in the clone's exclude file (one entry covers every worktree):\n%s", got)
+	if got := exclusions(t, tree); strings.Count(got, "/.fomo\n") != 1 || strings.Count(got, "/.fomo.new\n") != 1 || strings.Count(got, "/.fomo.old\n") != 1 {
+		t.Errorf("each entry must be there once, in the clone's exclude file (one entry covers every worktree):\n%s", got)
 	}
 	if got := git(t, clone, "status", "--porcelain"); got != "" {
 		t.Errorf("the clone sees .fomo: %s", got)
@@ -65,8 +70,8 @@ func TestExcludeIsWrittenOnceFromAWorktreeAndNotWhereGitignoreCoversIt(t *testin
 	if _, err := Exclude(covered); err != nil {
 		t.Fatal(err)
 	}
-	if got := exclusions(t, covered); strings.Contains(got, ".fomo") {
-		t.Errorf("an entry was added although .gitignore covers .fomo:\n%s", got)
+	if got := exclusions(t, covered); strings.Contains(got, "/.fomo\n") {
+		t.Errorf("an entry was added although .gitignore covers .fomo/:\n%s", got)
 	}
 
 	if note, err := Exclude(t.TempDir()); err != nil || !strings.Contains(note, "not in a git repository") {

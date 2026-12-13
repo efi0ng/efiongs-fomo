@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
@@ -98,5 +99,28 @@ func TestCachedReleaseNeedsNoNetworkAndACutOffFetchIsNotReused(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(got.Dir, "package.json")); err != nil {
 		t.Error("the release was not fetched afresh")
+	}
+}
+
+func TestConcurrentFetchesNeverRemoveACompleteRelease(t *testing.T) {
+	repo, cache := standIn(t), t.TempDir()
+	var wg sync.WaitGroup
+	for i := 0; i < 6; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if pkg, err := Fetch(repo, "v1.9.0", cache); err != nil {
+				t.Error(err)
+			} else if _, err := os.Stat(filepath.Join(pkg.Dir, "package.json")); err != nil {
+				t.Errorf("a release Fetch returned is not whole: %v", err)
+			}
+		}()
+	}
+	wg.Wait()
+	// Once whole, a release stays whole however many fetches follow.
+	for i := 0; i < 3; i++ {
+		if _, err := Fetch(repo, "v1.9.0", cache); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

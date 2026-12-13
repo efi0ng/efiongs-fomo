@@ -52,6 +52,17 @@ type Result struct {
 	Entries         []agentcheck.Entry
 }
 
+// refused is a swap the file system would not do; the old tree is as it was.
+type refused struct{ err error }
+
+func (e refused) Error() string {
+	return fmt.Sprintf("%s could not be replaced, so it is kept as it was: %v", Dir, e.err)
+}
+func (e refused) Unwrap() error { return e.err }
+
+// IsRefused tells a swap the file system refused (the old tree is intact) from any other placing error.
+func IsRefused(err error) bool { var r refused; return errors.As(err, &r) }
+
 func (r Request) rename(a, b string) error {
 	if r.Rename != nil {
 		return r.Rename(a, b)
@@ -242,7 +253,7 @@ func (r Request) Place() (Result, error) {
 	if hadOld {
 		if err := r.rename(fomo, old); err != nil {
 			os.RemoveAll(staging)
-			return res, fmt.Errorf("%s could not be replaced, so it is kept as it was: %w", Dir, err)
+			return res, refused{err}
 		}
 	}
 	if err := r.rename(staging, fomo); err != nil {
@@ -252,7 +263,7 @@ func (r Request) Place() (Result, error) {
 			}
 		}
 		os.RemoveAll(staging)
-		return res, fmt.Errorf("%s could not be replaced, so it is kept as it was: %w", Dir, err)
+		return res, refused{err}
 	}
 	if err := os.RemoveAll(old); err != nil {
 		res.Warnings = append(res.Warnings, fmt.Sprintf("warning: %s.old could not be removed (%v); the next run does", Dir, err))

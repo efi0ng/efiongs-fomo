@@ -162,10 +162,20 @@ func Fetch(repo, ref, cache string) (Package, error) {
 			return pkg, nil
 		}
 	}
-	if err := os.RemoveAll(dir); err != nil {
-		return Package{}, err
+	if !released {
+		// A branch is cloned afresh every time. A release folder is never removed: a complete one may be another run's.
+		if err := os.RemoveAll(dir); err != nil {
+			return Package{}, err
+		}
+	} else if _, err := os.Stat(filepath.Join(dir, "package.json")); err != nil {
+		os.RemoveAll(dir) // a cut-off clone an older version left under the final name
 	}
 	if err := os.Rename(clone, dir); err != nil {
+		if released {
+			if pkg, ok := Cached(repo, ref, cache); ok {
+				return pkg, nil
+			}
+		}
 		return Package{}, err
 	}
 	return Package{Dir: dir, Ref: ref, Released: released, Commit: headCommit(dir)}, nil

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -185,4 +186,41 @@ func TestCheckProjectWarnsWithExitZeroAndWritesNothing(t *testing.T) {
 func pathExists(p string) bool {
 	_, err := os.Stat(p)
 	return err == nil
+}
+
+func TestProjectPlacingErrorsFailWithTheTreeAsItWasAndTheRootIsOneSpelling(t *testing.T) {
+	s := newSetup(t, "[agents]\npackage = \"1.0.0\"\n", agentpkgtest.Commit{Tag: "v1.0.0", Files: release(nil)})
+	gitProject(t, s)
+	if _, errs, code := s.run("install", "--project"); code != 0 {
+		t.Fatalf("exit %d %s", code, errs)
+	}
+	before := s.fomoFile(t, "placed.json")
+
+	// A skill the config asks for and the package lacks is a configuration error, not a reason to keep the old tree.
+	os.WriteFile(filepath.Join(s.project, "factory.toml"), []byte("[agents]\npackage = \"1.0.0\"\noptional = [\"s-missing\"]\n"), 0o644)
+	if out, errs, code := s.run("install", "--project"); code != exitFailed || !strings.Contains(errs, "s-missing") || strings.Contains(out, "(kept)") || s.fomoFile(t, "placed.json") != before {
+		t.Errorf("a missing optional skill: exit %d\n%s%s", code, out, errs)
+	}
+
+	// A subfolder of the repository is refused; a symlink to the top level is the same project, with the real path in
+	// the launcher.
+	if _, errs, code := s.runIn("install", "--project", filepath.Join(s.project, "sub")); code != exitUsage || !strings.Contains(errs, "top level") {
+		t.Errorf("a subfolder: exit %d %s", code, errs)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(s.project, link); err != nil {
+		t.Skip("no symlinks here:", err)
+	}
+	os.WriteFile(filepath.Join(s.project, "factory.toml"), []byte("[agents]\npackage = \"1.0.0\"\n"), 0o644)
+	if out, errs, code := s.runIn("install", "--project", link); code != 0 || !strings.Contains(out, "unchanged:") || strings.Contains(s.fomoFile(t, "opencode", "agents.json"), link) {
+		t.Errorf("a symlinked path: exit %d\n%s%s", code, out, errs)
+	}
+}
+
+// runIn runs with the folder last, where flags no longer parse.
+func (s setup) runIn(args ...string) (string, string, int) {
+	var out, errs bytes.Buffer
+	n := len(args) - 1
+	code := run(append(append(append([]string{}, args[:n]...), "--repo", s.repo), args[n]), &out, &errs, s.e)
+	return out.String(), errs.String(), code
 }

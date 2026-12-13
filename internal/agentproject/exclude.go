@@ -23,9 +23,11 @@ func gitIn(root string, args ...string) (string, int, error) {
 	return strings.TrimSpace(string(out)), 0, err
 }
 
-// Exclude keeps .fomo out of git: when no ignore rule (.gitignore, the exclude file or the user's global one)
-// covers it, it adds one line to the clone's exclude file. The path comes from git, so it is right in a worktree,
-// where .git is a file. A folder that is not in a git repository gets a note and nothing else.
+// Exclude keeps .fomo and the two folders its swap uses (.fomo.new, .fomo.old) out of git: for each that no ignore
+// rule (.gitignore, the exclude file or the user's global one) covers, it adds one line to the clone's exclude file,
+// unless that exact line is there. Call it before the swap, so git never sees a half-placed tree. The path comes from
+// git, so it is right in a worktree, where .git is a file. A folder that is not in a git repository gets a note and
+// nothing else. Root must be the repository's top level: the lines are anchored there.
 func Exclude(root string) (note string, err error) {
 	path, code, err := gitIn(root, "rev-parse", "--git-path", "info/exclude")
 	if err != nil {
@@ -34,36 +36,48 @@ func Exclude(root string) (note string, err error) {
 	if code != 0 {
 		return "not in a git repository; no ignore entry for " + Dir, nil
 	}
-	_, code, err = gitIn(root, "check-ignore", "-q", Dir+"/"+recordFile)
-	if err != nil {
-		return "", fmt.Errorf("git check-ignore: %w", err)
-	}
-	switch code {
-	case 0:
-		return "", nil
-	case 1:
-	default:
-		return "", fmt.Errorf("git check-ignore exited %d", code)
-	}
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(root, path)
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return "", err
 	}
 	old, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
-	line := "/" + Dir + "\n"
+	have := map[string]bool{}
+	for _, l := range strings.Split(string(old), "\n") {
+		have[strings.TrimSpace(l)] = true
+	}
+	var add string
+	for _, name := range []string{Dir, Dir + ".new", Dir + ".old"} {
+		_, code, err := gitIn(root, "check-ignore", "-q", name+"/"+recordFile)
+		if err != nil {
+			return "", fmt.Errorf("git check-ignore: %w", err)
+		}
+		switch code {
+		case 0:
+			continue
+		case 1:
+		default:
+			return "", fmt.Errorf("git check-ignore exited %d", code)
+		}
+		if !have["/"+name] {
+			add += "/" + name + "\n"
+		}
+	}
+	if add == "" {
+		return "", nil
+	}
 	if len(old) > 0 && old[len(old)-1] != '\n' {
-		line = "\n" + line
+		add = "\n" + add
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", err
 	}
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return "", err
 	}
-	if _, err := f.WriteString(line); err != nil {
+	if _, err := f.WriteString(add); err != nil {
 		f.Close()
 		return "", err
 	}

@@ -8,6 +8,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -109,6 +110,10 @@ func run(args []string, out, errs io.Writer, e env) int {
 	}
 	if err != nil {
 		fmt.Fprintf(errs, "fomo-agents: %v\n", err)
+		var u usageError
+		if errors.As(err, &u) {
+			return exitUsage
+		}
 		return exitFailed
 	}
 	return exitDone

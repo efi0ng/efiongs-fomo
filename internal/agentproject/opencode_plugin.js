@@ -7,7 +7,7 @@ import { fileURLToPath } from "url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const agentFolders = [".opencode/agents", ".opencode/agent", ".claude/agents"];
-const configFiles = ["opencode.json", ".opencode/opencode.json"];
+const configFiles = ["opencode.json", "opencode.jsonc", ".opencode/opencode.json"];
 
 function projectDefines(dir, id) {
   if (agentFolders.some((f) => existsSync(path.join(dir, f, id + ".md")))) return true;
