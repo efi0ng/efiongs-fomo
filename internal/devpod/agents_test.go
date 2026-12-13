@@ -49,9 +49,9 @@ func releases(t *testing.T, binary []byte, manifestSHA string, tool string) (url
 
 func sum(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
 
-// isInstall is the work user's run of the tool: `fomo-agents install --config <factory.toml>`, quoted twice by the shell wrapper.
+// isInstall is the work user's run of the tool: `fomo-agents install --project --config <factory.toml> <repo>`, quoted twice by the shell wrapper.
 func isInstall(c call) bool {
-	return strings.Contains(c.command, "/usr/local/bin/fomo-agents") && strings.Contains(c.command, "install --config") && strings.Contains(c.command, factoryFile)
+	return strings.Contains(c.command, "/usr/local/bin/fomo-agents") && strings.Contains(c.command, "install --project") && strings.Contains(c.command, factoryFile)
 }
 
 func installs(r *rig) []call { return r.pod.with(isInstall) }
@@ -77,7 +77,7 @@ func TestAgentsToolRunsAfterSetupAndUpdateAndItsWarningsReachTheResult(t *testin
 	}
 	order := map[string]int{}
 	for i, c := range r.pod.calls {
-		for k, m := range map[string]string{"setup": "setup-cmd", "update": "update-pi", "install": "install --config", "guard": "setsid nohup"} {
+		for k, m := range map[string]string{"setup": "setup-cmd", "update": "update-pi", "install": "install --project", "guard": "setsid nohup"} {
 			if _, seen := order[k]; !seen && strings.Contains(c.command, m) {
 				order[k] = i
 			}
@@ -186,6 +186,98 @@ func TestAgentsToolIsRefusedForALocalBuild(t *testing.T) {
 	up, err := bringWith(r, "claude", false, d)
 	if err != nil || requests.Load() != 0 || len(installs(r)) != 0 || len(up.Warnings) != 1 || !strings.Contains(up.Warnings[0], "local build (devel)") {
 		t.Errorf("up %+v, err %v, %d downloads", up, err, requests.Load())
+	}
+}
+
+const (
+	repoA = "/home/agent/a"
+	repoB = "/home/agent/b"
+)
+
+// twoRepos answers a pod with two clones: the text of each one's factory.toml, and the exit and output of the install run in each.
+func twoRepos(files map[string]string, rc map[string]int, out map[string]string) func(call) (int, string, error) {
+	return func(c call) (int, string, error) {
+		for repo, text := range files {
+			switch {
+			case strings.Contains(c.command, "install --project") && strings.Contains(c.command, repo+"/factory.toml"):
+				return rc[repo], out[repo], nil
+			case strings.Contains(c.command, "cat ") && strings.Contains(c.command, repo+"/factory.toml"):
+				return 0, text, nil
+			}
+		}
+		if c.command == "uname -m" {
+			return 0, "x86_64\n", nil
+		}
+		return 0, "", nil
+	}
+}
+
+// Decisions 9 and 13 (must catch: two placings, or a placing as root in the clone): of two repositories, the one with
+// [agents] gets the project-mode install alone, as the work user, in its own clone, and no home-folder install; the one
+// without is untouched. The variable is written for the work user's logins, a warning of the install reaches the
+// result, and the install is asked to write the orchestrator model into the work user's settings.
+func TestAgentsProjectModeIsForTheRepositoryWithAgentsAlone(t *testing.T) {
+	binary := []byte("b")
+	url, _ := releases(t, binary, sum(binary), "fomo-agents")
+	r := newRig()
+	r.cfg.Repos = []string{repoB, repoA}
+	r.pod.on = twoRepos(map[string]string{repoA: "[agents]\n[agents.claude]\nmodel = \"opus\"\n", repoB: "linear_team = \"X\"\n"},
+		nil, map[string]string{repoA: "package: v1.4.0\nwarning: kept the placed .fomo\n"})
+	d := r.deps()
+	d.Suite, d.ReleasesURL = suiteTag, url
+	up, err := bringWith(r, "claude", false, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := r.pod.with(func(c call) bool {
+		return strings.Contains(c.command, "/usr/local/bin/fomo-agents") && strings.Contains(c.command, "install")
+	})
+	if len(runs) != 1 || runs[0].role != devpod.AsPool || !strings.Contains(runs[0].command, "setpriv --reuid=agent") ||
+		!strings.Contains(runs[0].command, "install --project --user-settings --config ") || !strings.Contains(runs[0].command, repoA+"/factory.toml") ||
+		strings.Contains(runs[0].command, repoB) || strings.Contains(runs[0].command, "install --config") {
+		t.Fatalf("the install runs are %+v", runs)
+	}
+	if len(r.pod.with(func(c call) bool { return strings.Contains(c.command, "/etc/environment") })) != 0 {
+		t.Error("up wrote /etc/environment; the variable comes from the project's tracked settings")
+	}
+	if up.Package != "v1.4.0" || len(up.Warnings) != 1 || up.Warnings[0] != "warning: kept the placed .fomo" {
+		t.Errorf("up is %+v", up)
+	}
+}
+
+// Two repositories naming different orchestrator models: the later install overwrites the earlier in the work user's
+// settings, and a warning says so.
+func TestAgentsDifferentModelsOfTwoRepositoriesAreWarnedAbout(t *testing.T) {
+	binary := []byte("b")
+	url, _ := releases(t, binary, sum(binary), "fomo-agents")
+	r := newRig()
+	r.cfg.Repos = []string{repoA, repoB}
+	r.pod.on = twoRepos(map[string]string{repoA: "[agents.claude]\nmodel = \"opus\"\n[agents]\n", repoB: "[agents]\n[agents.claude]\nmodel = \"sonnet\"\n"}, nil, nil)
+	d := r.deps()
+	d.Suite, d.ReleasesURL = suiteTag, url
+	up, err := bringWith(r, "claude", false, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if joined := strings.Join(up.Warnings, "\n"); !strings.Contains(joined, "names the model sonnet for claude, replacing opus") {
+		t.Errorf("warnings %v", up.Warnings)
+	}
+}
+
+// A project-mode exit 3 in any repository fails `up` at the set-up stage and removes the pod; the repositories after it are not placed.
+func TestAgentsProjectModeExit3FailsTheStage(t *testing.T) {
+	binary := []byte("b")
+	url, _ := releases(t, binary, sum(binary), "fomo-agents")
+	r := newRig()
+	r.cfg.Repos = []string{repoA, repoB}
+	r.pod.on = twoRepos(map[string]string{repoA: "[agents]\n", repoB: "[agents]\n"}, map[string]int{repoA: 3}, map[string]string{repoA: "fomo-agents: no release meets ^9\n"})
+	d := r.deps()
+	d.Suite, d.ReleasesURL = suiteTag, url
+	_, err := bringWith(r, "claude", false, d)
+	var stage devpod.StageError
+	if err == nil || !errors.As(err, &stage) || stage.Stage != "set-up" || !strings.Contains(err.Error(), "no release meets") || len(r.pool.releases) != 1 ||
+		len(r.pod.with(func(c call) bool { return strings.Contains(c.command, "install --project") })) != 1 {
+		t.Errorf("error %v, releases %v", err, r.pool.releases)
 	}
 }
 

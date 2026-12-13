@@ -29,26 +29,36 @@ const (
 	maxDownload     = 256 << 20
 )
 
-// agents places the workflow package when the project's factory.toml (at the root of its first repository) has an
-// [agents] table: it runs after the set-up and the update, so the checkout exists and --latest has updated the harness.
-// A project without the table is left exactly as it was. Anything that keeps the package off the pod but not the work
+// agents places the workflow package into each repository whose factory.toml (at its root) has an [agents] table: it runs
+// after the set-up and the update, so the clones exist and --latest has updated the harness. Each placing is
+// `fomo-agents install --project --user-settings` in that clone as the work user (the orchestrator model goes into the work
+// user's own settings, the project's tracked settings are never written), and there is no home-folder install as well. A
+// repository without the table is left exactly as it was. Anything that keeps the package off the pod but not the work
 // going is a warning in the result; a failing install fails the stage.
 func (b *bringing) agents(ctx context.Context) error {
-	file := path.Join(b.c.Repos[0], "factory.toml")
-	text, err := b.command(ctx, "reading factory.toml", "[ ! -f "+podssh.Quote(file)+" ] || cat "+podssh.Quote(file), 60)
-	if err != nil {
-		return err
+	var placing []agentsRepo
+	for _, repo := range b.c.Repos {
+		file := path.Join(repo, "factory.toml")
+		text, err := b.command(ctx, "reading "+file, "[ ! -f "+podssh.Quote(file)+" ] || cat "+podssh.Quote(file), 60)
+		if err != nil {
+			return err
+		}
+		section, has, perr := agentsTable(text)
+		switch {
+		case perr != nil:
+			b.warn("warning: %s is not valid TOML (%v): the workflow package was not placed in %s", file, perr, repo)
+		case has:
+			section.repo, section.file = repo, file
+			placing = append(placing, section)
+		}
 	}
-	harnesses, has, perr := agentsTable(text)
-	switch {
-	case perr != nil:
-		b.warn("warning: factory.toml is not valid TOML (%v): the workflow package was not placed", perr)
-		return nil
-	case !has:
+	if len(placing) == 0 {
 		return nil
 	}
-	if len(harnesses) > 0 && !slices.Contains(harnesses, b.q.Harness) {
-		b.warn("warning: %s is not one of the harnesses in agents.harnesses of factory.toml (%s): it gets the package's defaults", b.q.Harness, strings.Join(harnesses, ", "))
+	for _, s := range placing {
+		if len(s.harnesses) > 0 && !slices.Contains(s.harnesses, b.q.Harness) {
+			b.warn("warning: %s is not one of the harnesses in agents.harnesses of %s (%s): it gets the package's defaults", b.q.Harness, s.file, strings.Join(s.harnesses, ", "))
+		}
 	}
 	if err := b.putTool(ctx); err != nil {
 		var refused toolRefused
@@ -58,30 +68,65 @@ func (b *bringing) agents(ctx context.Context) error {
 		}
 		return err
 	}
-	out, err := b.command(ctx, "the workflow package install", agentsBinary+" install --config "+podssh.Quote(file), agentsSeconds)
-	b.read(out)
-	return err
+	for _, s := range placing {
+		out, err := b.command(ctx, "the workflow package install in "+s.repo, agentsBinary+" install --project --user-settings --config "+podssh.Quote(s.file)+" "+podssh.Quote(s.repo), agentsSeconds)
+		b.read(out)
+		if err != nil {
+			return err
+		}
+		b.chooseModel(s)
+	}
+	return nil
+}
+
+// chooseModel notes the orchestrator model an install wrote into the work user's settings (--user-settings), and warns
+// when a later repository names another one: its install overwrote the earlier. A harness the repository does not list
+// gets none.
+func (b *bringing) chooseModel(s agentsRepo) {
+	model := s.models[b.q.Harness]
+	if model == "" || (len(s.harnesses) > 0 && !slices.Contains(s.harnesses, b.q.Harness)) {
+		return
+	}
+	if b.model != "" && b.model != model {
+		b.warn("warning: %s names the model %s for %s, replacing %s from an earlier repository in the work user's settings", s.file, model, b.q.Harness, b.model)
+	}
+	b.model = model
+}
+
+// agentsRepo is what one repository's factory.toml says in [agents].
+type agentsRepo struct {
+	repo, file string
+	harnesses  []string
+	models     map[string]string // harness -> [agents.<harness>] model
 }
 
 // agentsTable is whether the file has an [agents] table, parsed as TOML so that a comment or a string holding the words
-// does not count, and the harnesses the table names.
-func agentsTable(text string) (harnesses []string, has bool, err error) {
+// does not count, with the harnesses and the orchestrator models the table names.
+func agentsTable(text string) (section agentsRepo, has bool, err error) {
 	var f struct {
 		Agents map[string]any `toml:"agents"`
 	}
 	if _, err := toml.Decode(text, &f); err != nil {
-		return nil, false, err
+		return agentsRepo{}, false, err
 	}
 	if f.Agents == nil {
-		return nil, false, nil
+		return agentsRepo{}, false, nil
 	}
 	list, _ := f.Agents["harnesses"].([]any)
 	for _, h := range list {
 		if s, ok := h.(string); ok {
-			harnesses = append(harnesses, s)
+			section.harnesses = append(section.harnesses, s)
 		}
 	}
-	return harnesses, true, nil
+	section.models = map[string]string{}
+	for h, v := range f.Agents {
+		if t, ok := v.(map[string]any); ok {
+			if m, ok := t["model"].(string); ok {
+				section.models[h] = m
+			}
+		}
+	}
+	return section, true, nil
 }
 
 // read keeps the install's tag and its warnings and notes, as the tool prints them.
@@ -90,7 +135,9 @@ func (b *bringing) read(out string) {
 		line = scrub.Text(strings.TrimSpace(line), b.keys...)
 		switch {
 		case strings.HasPrefix(line, "package: "):
-			b.pkg = strings.TrimPrefix(line, "package: ")
+			if tag := strings.TrimPrefix(line, "package: "); !slices.Contains(strings.Split(b.pkg, ", "), tag) {
+				b.pkg = strings.TrimPrefix(b.pkg+", "+tag, ", ")
+			}
 		case strings.HasPrefix(line, "warning: "), strings.HasPrefix(line, "note: "):
 			b.warnings = append(b.warnings, line)
 		}

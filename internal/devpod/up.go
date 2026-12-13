@@ -107,6 +107,7 @@ type bringing struct {
 	// reportNote is why the pod will not report; "" when it will.
 	reportNote string
 	pkg        string
+	model      string
 	warnings   []string
 }
 
