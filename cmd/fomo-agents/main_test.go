@@ -137,7 +137,8 @@ func TestInstallPlacesForEveryHarnessAndLeavesTheProjectAlone(t *testing.T) {
 		!strings.Contains(s.file(t, ".pi/agent/agents/x-writer.md"), `model: "openai/good"`) {
 		t.Error("an agent was not rendered for its harness")
 	}
-	if p := s.file(t, ".pi/agent/settings.json"); !strings.Contains(p, "efiongs-fomo/deny.ts") || strings.Contains(p, "defaultModel") {
+	// On Windows the path is native and JSON-escaped (`\\`); compare it with forward slashes.
+	if p := s.file(t, ".pi/agent/settings.json"); !strings.Contains(strings.ReplaceAll(p, `\\`, "/"), "efiongs-fomo/deny.ts") || strings.Contains(p, "defaultModel") {
 		t.Errorf("pi settings need the extension and no default model:\n%s", p)
 	}
 	if !strings.Contains(s.file(t, ".config/opencode/opencode.json"), `"model": "openai/good"`) {
