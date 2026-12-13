@@ -1,3 +1,6 @@
+// Package agentplace writes the orchestrator models factory.toml names into the work user's own harness settings
+// (fomo-agents install --project --user-settings). It never writes in the project: its root is only read, for the model
+// its own settings choose.
 package agentplace
 
 import (
@@ -39,4 +42,14 @@ func SetModels(d Dirs, cfg agentconf.Config, project string) ([]string, error) {
 		}
 	}
 	return notes, errors.Join(errs...)
+}
+
+// projectModel is the model the project's own settings choose for h, read only; a file that does not parse is no answer.
+func projectModel(project string, h harness) string {
+	for _, f := range h.projectConfig {
+		if m, err := agentsettings.Read(filepath.Join(project, f), h.modelKey); err == nil && m != "" {
+			return m
+		}
+	}
+	return ""
 }

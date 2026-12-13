@@ -173,7 +173,7 @@ func TestCheckProjectWarnsWithExitZeroAndWritesNothing(t *testing.T) {
 	gitProject(t, s) // no pointers; it has a project agent but no .fomo
 	before := snapshot(t, s.project)
 	out, errs, code := s.run("check", "--project")
-	if code != 0 || errs != "" || !strings.Contains(out, "warning: .claude/settings.json: enabledPlugins must hold") || !strings.Contains(out, "warning: .pi/settings.json: skills must hold") {
+	if code != 0 || errs != "" || !strings.Contains(out, "warning: opencode.json: plugins must hold") || !strings.Contains(out, "warning: .pi/settings.json: skills must hold") {
 		t.Fatalf("exit %d\n%s%s", code, out, errs)
 	}
 	after := snapshot(t, s.project)
@@ -318,15 +318,12 @@ func TestUserSettingsRefusesAnInvalidFileAndStillPlacesTheRest(t *testing.T) {
 	}
 }
 
-func TestWithoutUserSettingsNoUserFileIsTouchedAndTheFlagNeedsProject(t *testing.T) {
+func TestWithoutUserSettingsNoUserFileIsTouched(t *testing.T) {
 	s := newSetup(t, modelConfig, agentpkgtest.Commit{Tag: "v1.0.0", Files: release(nil)})
 	gitProject(t, s)
 	out, errs, code := s.run("install", "--project")
 	if code != 0 || !strings.Contains(out, "--user-settings") || s.exists(".claude") || s.exists(".config") || s.exists(".pi") {
 		t.Errorf("exit %d, a user file exists or the note lacks the flag\n%s%s", code, out, errs)
-	}
-	if _, _, code := s.run("install", "--user-settings"); code != 2 {
-		t.Errorf("--user-settings outside --project: exit %d, want 2", code)
 	}
 }
 

@@ -1,13 +1,13 @@
 # fomo-agents
 
-Places the Factory's workflow package (its skills and agents, published as `efi0ng/efiongs-fomo-agents`) for the three harnesses a pod runs, and sets the models a project chooses. It runs as the work user on a dev pod, or on any machine that wants the package.
+Places the Factory's workflow package (its skills and agents, published as `efi0ng/efiongs-fomo-agents`) into a project's own `.fomo/` folder for the three harnesses a pod runs, with the models the project chooses. It has one mode, the project's; the home-folder mode of earlier releases is gone. It runs as the work user on a dev pod, or on any machine that wants the package.
 
 ```
-fomo-agents install [--config F] [--ref REF] [--repo URL] [--cache DIR]
-fomo-agents install --project [--user-settings] [--config F] [--repo URL] [--cache DIR] [DIR]
-fomo-agents check   [--config F] [--repo URL]
-fomo-agents check   --project [--config F] [DIR]
+fomo-agents install [--user-settings] [--config F] [--repo URL] [--cache DIR] [DIR]
+fomo-agents check   [--config F] [DIR]
 ```
+
+`--project` is still accepted and does nothing: `install` and `check` are project mode with or without it. `--ref` is refused (exit 2): with no home mode there is no way to place an unreleased package.
 
 `--config` is the project's `factory.toml`; without it the nearest one from the current folder upward is used. `--repo` is the package repository (default: the public one); `--cache` the folder the package is cloned into (default: the user cache folder).
 
@@ -18,7 +18,7 @@ Only the `[agents]` table is read; every other key and table of the file is igno
 ```toml
 [agents]
 package = "v1.2.0"            # an exact version (1.2.0 or v1.2.0) or a range (^1.2.0, ~1.2.0, >=1.2.0) by npm's rules: the highest matching release; absent: the latest release. The output says which
-optional = ["efiongs-fomo-pm"] # project mode only: package skills outside the package's own list to place too
+optional = ["efiongs-fomo-pm"] # package skills outside the package's own list to place too
 harnesses = ["claude", "pi"]  # the harnesses the project supports; absent: all. `dev-pod up --harness H` warns for any other H
 
 [agents.claude]
@@ -31,81 +31,63 @@ model = "openai/gpt-6"
 [agents.pi]                   # likewise for pi
 ```
 
-An agent the table does not name is placed exactly as the package ships it, on the harness's default model; a harness it does not configure gets the package's defaults. A harness outside `harnesses` (when given) gets the defaults too: its `[agents.<harness>]` choices are not applied, and `install` prints a note saying so. `install` still places for all three harnesses.
+An agent the table does not name is placed exactly as the package ships it, on the harness's default model; a harness it does not configure gets the package's defaults. A harness outside `harnesses` (when given) gets the defaults too: its `[agents.<harness>]` choices are not applied. `install` still places for all three harnesses.
 
 ## Package
 
-Only a release is placed: the highest `vX.Y.Z` (compared by number) that meets `package` (refused, naming the releases, when none does), or the highest of all when it names none. A branch, `main` or a partial version such as `1.x` is refused before anything is fetched. An exact version already in the cache needs no network. `install --ref REF` is the one way to try an unreleased package: a command-line option, never in `factory.toml`, and it prints a warning. The clone is anonymous (`git clone --depth 1 --branch <tag>`; no credential helper, no prompt) and a release already in the cache is reused.
+Only a release is placed: the highest `vX.Y.Z` (compared by number) that meets `package` (refused, naming the releases, when none does), or the highest of all when it names none. A branch, `main` or a partial version such as `1.x` is refused before anything is fetched. An exact version already in the cache needs no network. The clone is anonymous (`git clone --depth 1 --branch <tag>`; no credential helper, no prompt) and a release already in the cache is reused.
 
 ## What `install` places
 
-It reads the skill list, the agent folders and the PI extension from the package's `package.json` (the PI package manifest), so the optional skills that file leaves out are not placed. For each harness, in the work user's own folders and never in the project:
+It reads the skill list and the agent folders from the package's `package.json` (the PI package manifest), so the optional skills that file leaves out are not placed unless `optional` names them. Agents are placed per harness with the models `[agents]` names: `model:` where one is chosen (quoted when it holds `/` or `:`). For the agents the package marks read-only (`permission: edit: deny`) Claude Code gets nothing more (the package's own `disallowedTools: Edit, Write` limits it, and its Skill tool stays) and OpenCode a bash allowlist (`git`, `rg`, `fd`, `grep`, `ls`, `cat` and the map launcher's `lookup` at its placed path); PI gets nothing more. So only OpenCode limits bash.
 
-| Harness | Skills | Agents | Default model (settings) |
-| --- | --- | --- | --- |
-| Claude Code | `~/.claude/skills/` | `~/.claude/agents/` | `~/.claude/settings.json` `model` |
-| OpenCode | `~/.config/opencode/skills/` | `~/.config/opencode/agents/` | `~/.config/opencode/opencode.json` `model` |
-| PI | `~/.pi/agent/skills/` | `~/.pi/agent/agents/` | `~/.pi/agent/settings.json` `defaultModel` |
-
-(OpenCode's folder follows `$XDG_CONFIG_HOME` when set.) Each agent is the package's file plus that harness's keys: `model:` where one is chosen (quoted when it holds `/` or `:`), and for the agents the package marks read-only (`permission: edit: deny`) Claude Code gets nothing more (the package's own `disallowedTools: Edit, Write` limits it, and its Skill tool stays) and OpenCode a bash allowlist (`git`, `rg`, `fd`, `grep`, `ls`, `cat` and the map launcher's `lookup` at its placed path); PI gets nothing more. So only OpenCode limits bash.
-
-`~/.fomo-agents/placed.json` records the paths placed and, per harness, the default model and the PI extension entry `install` wrote into the settings file. A later `install` that no longer sets them (the model dropped from `factory.toml`, the harness left `harnesses`, the package without the extension) removes only those: the model key only while it still holds the recorded value (a value changed since stays, with a `note:`), and only the recorded extension entry.
-
-The package is cloned into the cache folder under a short hash of `--repo` and the ref, so a fork with the same tag is never served from another repository's clone. After each install the cache keeps the placed release and the newest others, at most 3 releases of that repository (by version; one used in the last hour is never removed), and removes the older release folders (each renamed away first, so a half-deleted one is never reused) and `.fetch-*` leftovers more than an hour old; a failed removal is a `warning:` line, never a failed install. Other repositories' folders and `--ref` branch clones are left alone.
-
-Settings files are merged: every other key stays, and a file that is not valid JSON is refused and left as it is (the rest is still placed; the exit status is 3). For PI the linear skill's `deny-paths.ts` is placed under `~/.pi/agent/efiongs-fomo/` and added once to the settings' `extensions`.
-
-Where the project defines an agent of the same name (`.claude/agents/`, `.opencode/agents/` or `agent/`, `.pi/agents/`) or sets a model in its own settings, the harness takes the project's; `install` says so. The project is only read.
-
-A second `install` removes what the first placed and the new package lacks (the paths are recorded in `~/.fomo-agents/placed.json`, and only paths inside the harness folders are ever removed). A PI extension entry stays in the settings.
+The package is cloned into the cache folder under a short hash of `--repo` and the ref, so a fork with the same tag is never served from another repository's clone. After each install the cache keeps the placed release and the newest others, at most 3 releases of that repository (by version; one used in the last hour is never removed), and removes the older release folders (each renamed away first, so a half-deleted one is never reused) and `.fetch-*` leftovers more than an hour old; a failed removal is a `warning:` line, never a failed install. Other repositories' folders are left alone.
 
 ## Project mode
 
-`install --project [DIR]` (DIR comes after the flags; the git top level of the current folder) places the package into `DIR/.fomo/` instead of the work user's folders, so the project's own `.claude/`, `.opencode/` and `.pi/` stay its developers'. It writes nothing in the project but `.fomo/`, the empty lock file `.fomo.lock` beside it (it may stay after the run) and, for each of `.fomo` and `.fomo.*` that no ignore rule covers, one line `/.fomo` or `/.fomo.*` in the clone's exclude file (`git rev-parse --git-path info/exclude`, right in a worktree), written before the lock file exists. A project that puts `.fomo` and `.fomo.*` in its own `.gitignore` gets no exclude lines; `.fomo.*` also covers the swap's `.fomo.new` and `.fomo.old`. `--ref` is not available.
+`install [DIR]` (DIR comes after the flags; the git top level of the current folder) places the package into `DIR/.fomo/`, so the project's own `.claude/`, `.opencode/` and `.pi/` stay its developers'. Nothing goes into the work user's own folders. It writes nothing in the project but `.fomo/`, the empty lock file `.fomo.lock` beside it (it may stay after the run) and, for each of `.fomo` and `.fomo.*` that no ignore rule covers, one line `/.fomo` or `/.fomo.*` in the clone's exclude file (`git rev-parse --git-path info/exclude`, right in a worktree), written before the lock file exists. A project that puts `.fomo` and `.fomo.*` in its own `.gitignore` gets no exclude lines; `.fomo.*` also covers the swap's `.fomo.new` and `.fomo.old`.
 
 ```
 .fomo/skills/<skill>/            every harness reads this one tree: the package's skills, plus [agents] optional
-.fomo/.claude-plugin/marketplace.json, .fomo/agents/    Claude Code
+.fomo/.claude-plugin/plugin.json, .fomo/agents/    Claude Code (a plugin named fomo)
 .fomo/pi/agents/                 PI
 .fomo/opencode/agents.json, .fomo/opencode/plugin/index.js    OpenCode 2
 .fomo/placed.json                the release, its commit and the SHA-256 of every file
 ```
 
-The agents carry the models and read-only limits of `[agents]`, as above. OpenCode gets them as `agents.json` in OpenCode 2's own form (system prompt, `provider`/`id` model, a permission list) and a fixed plugin that adds them; the package's Claude-only keys never reach it, and an agent id the project already defines is left to the project. The orchestrator's `[agents.<harness>] model` writes no setting by default: a `note:` line names it, the harness's `--model` flag and `--user-settings`. The project's tracked settings are never written, with or without the flag. The three harnesses find `.fomo/` through settings the project tracks itself; `install` never writes them (the values are under "Pointer settings").
+The agents carry the models and read-only limits of `[agents]`, as above. OpenCode gets them as `agents.json` in OpenCode 2's own form (system prompt, `provider`/`id` model, a permission list) and a fixed plugin that adds them; the package's Claude-only keys never reach it, and an agent id the project already defines is left to the project. The orchestrator's `[agents.<harness>] model` writes no setting by default: a `note:` line names it, the harness's `--model` flag and `--user-settings`. The project's tracked settings are never written, with or without the flag. OpenCode and PI find `.fomo/` through settings the project tracks itself; `install` never writes them (the values are under "Pointer settings"). Claude Code is started with `claude --plugin-dir .fomo`, which registers nothing in the Claude Code home.
 
-`install --project --user-settings` also writes each listed harness's `[agents.<harness>] model` into the work user's own settings file, as home mode does: `~/.claude/settings.json` `model`, `~/.config/opencode/opencode.json` `model` (under `$XDG_CONFIG_HOME` when set), `~/.pi/agent/settings.json` `defaultModel`. Only that key is written; the file is merged and its other keys stay, and nothing else (no skills, agents or PI extension) goes into the user's folders. A model the file already holds is not written again, and a project that sets its own model in its settings wins (a `note:` says so). A settings file that is not valid JSON is left as it is: the rest is placed, then the run exits 3. A model a later `factory.toml` no longer names is left in the user's file (nothing is recorded or removed). The project's tracked settings are never written. The models are written only after `.fomo/` is placed (or a whole one is kept); a run that fails placing leaves the settings files alone. The install lock guards `.fomo/` only: the settings files are written by atomic rename, so two runs in different checkouts at the same moment can each write the model key, and the last wins. The flag is a usage error (exit 2) without `--project`: home mode sets the models by itself. Each model written is a `note:` line.
+`install --user-settings` also writes each listed harness's `[agents.<harness>] model` into the work user's own settings file: `~/.claude/settings.json` `model`, `~/.config/opencode/opencode.json` `model` (under `$XDG_CONFIG_HOME` when set), `~/.pi/agent/settings.json` `defaultModel`. Only that key is written; the file is merged and its other keys stay, and nothing else (no skills, agents or PI extension) goes into the user's folders. A model the file already holds is not written again, and a project that sets its own model in its settings wins (a `note:` says so). A settings file that is not valid JSON is left as it is: the rest is placed, then the run exits 3. A model a later `factory.toml` no longer names is left in the user's file (nothing is recorded or removed). The project's tracked settings are never written. The models are written only after `.fomo/` is placed (or a whole one is kept); a run that fails placing leaves the settings files alone. The install lock guards `.fomo/` only: the settings files are written by atomic rename, so two runs in different checkouts at the same moment can each write the model key, and the last wins. Each model written is a `note:` line.
 
 The new tree is built beside `.fomo/` and swapped in whole (`.fomo/` to `.fomo.old/`, `.fomo.new/` to `.fomo/`: Windows cannot rename over a folder), under an operating-system lock on `.fomo.lock` in the project's root that a killed run never leaves held. A run that finds the same release and the same content writes nothing; a changed or damaged tree is rebuilt. A swap killed between its renames is put right by the next run. When the release cannot be fetched or the swap is refused and the `.fomo/` that is there is whole and meets `package`, it is kept with a `warning:` line (exit 0); otherwise the run exits 3, and `.fomo/` is never removed or left partial.
 
-## check
+## Model check
 
-`check` (also run at the end of `install`) lists the models the project chose and warns, naming the harness, the agent and the model, for each the harness does not take; the harness's default model is then used. OpenCode and PI are asked (`opencode models`, `pi --list-models`, about 20 seconds each; a timeout or failure is one warning that the models were not checked). Claude Code cannot list: a model is checked against its aliases (`opus`, `sonnet`, `haiku`, `opusplan`, `best`, `default`, `inherit`) and the full-name form `claude-...` (optionally `[1m]`).
+`install` ends with a check that lists the models the project chose and warns, naming the harness, the agent and the model, for each the harness does not take; the harness's default model is then used. OpenCode and PI are asked (`opencode models`, `pi --list-models`, about 20 seconds each; a timeout or failure is one warning that the models were not checked). Claude Code cannot list: a model is checked against its aliases (`opus`, `sonnet`, `haiku`, `opusplan`, `best`, `default`, `inherit`) and the full-name form `claude-...` (optionally `[1m]`).
 
 ## Exit codes
 
-0 done, with or without warnings; 2 a wrong command line; 3 a bad `factory.toml`, a requirement no release meets, a ref that cannot be cloned, or a write failure (including a settings file that would not be merged). A model a harness does not take never fails the command. Only names are printed; no credential is read.
+0 done, with or without warnings; 2 a wrong command line (an unknown option such as `--ref` included); 3 a bad `factory.toml`, a requirement no release meets, or a write failure (including a settings file that would not be merged). A model a harness does not take never fails the command. Only names are printed; no credential is read.
 
-`check --project [DIR]` reads the project and writes nothing; it exits 0 with `warning:` lines. It names each pointer setting the project should track and does not (a present setting with a wrong value counts as missing; a pointer file that is not valid JSON is one warning, and its pointers are not checked): in `.claude/settings.json` `extraKnownMarketplaces.fomo` (a directory source `./.fomo`) and `enabledPlugins` `fomo@fomo` and `env.CLAUDE_CODE_SYNC_PLUGIN_INSTALL` = `"1"`; in `opencode.json` `skills` (`./.fomo/skills`) and `plugins` (`./.fomo/opencode/plugin`); in `.pi/settings.json` `skills`, `subagents.agentScanDirs` and `extensions` (the linear skill's `deny-paths.ts`). A list setting may hold other entries. It also names each project skill (a folder in `.opencode/skills`, `.opencode/skill`, `.claude/skills`, `.agents/skills`, `.pi/skills`) and each project agent (`.opencode/agents`, `.opencode/agent`, `.claude/agents`, `.pi/agents`, or `agents`/`agent` in `opencode.json` or `.opencode/opencode.json`) with the name of one in `.fomo/`: OpenCode and PI take the project's.
+`check [DIR]` reads the project and writes nothing; it exits 0 with `warning:` lines. It names each pointer setting the project should track and does not (a present setting with a wrong value counts as missing; a pointer file that is not valid JSON is one warning, and its pointers are not checked): in `opencode.json` `skills` (`./.fomo/skills`) and `plugins` (`./.fomo/opencode/plugin`); in `.pi/settings.json` `skills`, `subagents.agentScanDirs` and `extensions` (the linear skill's `deny-paths.ts`). A list setting may hold other entries. It warns while `.claude/settings.json` or `.claude/settings.local.json` still holds `extraKnownMarketplaces.fomo` or `enabledPlugins["fomo@fomo"]`, the old Claude Code plugin source: it registers one `fomo` plugin in the user's home for every checkout, so a checkout with no `.fomo/` can load another checkout's. It also names each project skill (a folder in `.opencode/skills`, `.opencode/skill`, `.claude/skills`, `.agents/skills`, `.pi/skills`) and each project agent (`.opencode/agents`, `.opencode/agent`, `.claude/agents`, `.pi/agents`, or `agents`/`agent` in `opencode.json` or `.opencode/opencode.json`) with the name of one in `.fomo/`: OpenCode and PI take the project's.
 
 ## Pointer settings
 
-The project tracks these three files; `check --project` names any setting missing or wrong, the `env` entry included. A harness started plainly in the checkout then lists the package's skills and agents.
+OpenCode and PI find `.fomo/` through two files the project tracks; `check` names any setting missing or wrong. A harness started plainly in the checkout then lists the package's skills and agents.
 
 ```
-.claude/settings.json   {"extraKnownMarketplaces": {"fomo": {"source": {"source": "directory", "path": "./.fomo"}}},
-                         "enabledPlugins": {"fomo@fomo": true}, "env": {"CLAUDE_CODE_SYNC_PLUGIN_INSTALL": "1"}}
 opencode.json           {"skills": ["./.fomo/skills"], "plugins": ["./.fomo/opencode/plugin"]}
 .pi/settings.json       {"skills": ["../.fomo/skills"], "subagents": {"agentScanDirs": [".fomo/pi/agents"]},
                          "extensions": ["../.fomo/skills/efiongs-fomo-linear/pi-extension/deny-paths.ts"]}
 ```
 
-* Claude Code and PI read a project's settings only once the folder is trusted. With trust, `CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1` in the `env` above makes Claude Code load the plugin at its first start (checked on Claude Code 2.1.337; without it a fresh Claude Code home loads nothing at the first start).
-* One Claude Code home holds one `fomo` entry in `known_marketplaces.json`, so a checkout with no `.fomo/` can load another checkout's. Run `install --project` before starting a session.
-* The orchestrator model is not set here unless `--user-settings` is given (see "Project mode"); otherwise start the session with the harness's own flag (`claude --model M`, `opencode --model M`, `pi --model M`), as the `note:` line says. `dev-pod up` passes `--user-settings` on a pod.
+* Claude Code needs no pointer: start it with `claude --plugin-dir .fomo` (from the project's root), and it loads `.fomo/` as the plugin `fomo` (`fomo:<name>`) and writes nothing in the Claude Code home. Run `install` before starting a session: with no `.fomo/` there is nothing to load.
+* PI reads a project's settings only once the folder is trusted.
+* The orchestrator model is not set here unless `--user-settings` is given (see "What `install` places"); otherwise start the session with the harness's own flag (`claude --model M`, `opencode --model M`, `pi --model M`), as the `note:` line says. `dev-pod up` passes `--user-settings` on a pod.
 
 ## Version forms
 
-`[agents] package` is an exact version (`1.2.0` or `v1.2.0`), or a range by npm's rules: `^1.2.0` (`^0.1.3` stays within `0.1.x`), `~1.2.0` or `>=1.2.0`. The highest matching release is placed; the `package:` line names it. Absent: the latest release. A version no release meets exits 3 naming the releases, unless a whole `.fomo/` that meets it is kept (see the failure rule above). `--ref` is for the home-folder mode only. `optional` is project mode only. A `fomo-agents` older than this one refuses ranges and `optional` as unknown keys and has no `--project`, so a project that uses them needs the release that brought them.
+`[agents] package` is an exact version (`1.2.0` or `v1.2.0`), or a range by npm's rules: `^1.2.0` (`^0.1.3` stays within `0.1.x`), `~1.2.0` or `>=1.2.0`. The highest matching release is placed; the `package:` line names it. Absent: the latest release. A version no release meets exits 3 naming the releases, unless a whole `.fomo/` that meets it is kept (see the failure rule above). A `fomo-agents` older than 0.3.0 refuses ranges and `optional` as unknown keys, so a project that uses them needs the release that brought them.
 
 ## A fresh machine
 

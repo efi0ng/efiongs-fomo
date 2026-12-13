@@ -1,6 +1,6 @@
 // Package agentproject places the workflow package into a project's own .fomo folder: one skills tree every harness
-// reads, agents rendered per harness with the models the project's factory.toml names, an OpenCode plugin that adds
-// those agents, and a record. It writes nothing else in the project except the lock file .fomo.lock and entries in the git exclude file, and never
+// reads, agents rendered per harness with the models the project's factory.toml names, a Claude Code plugin manifest,
+// an OpenCode plugin that adds those agents, and a record. It writes nothing else in the project except the lock file .fomo.lock and entries in the git exclude file, and never
 // the project's own .claude, .opencode or .pi. The new tree is built beside .fomo and swapped in whole, so a session
 // never reads a partial one.
 package agentproject
@@ -18,7 +18,6 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/agentcheck"
 	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
 	"github.com/efi0ng/efiongs-fomo/internal/agentpkg"
-	"github.com/efi0ng/efiongs-fomo/internal/agentplace"
 	"github.com/efi0ng/efiongs-fomo/internal/agentrender"
 )
 
@@ -101,7 +100,7 @@ func (r Request) build(res *Result) (tree, error) {
 	}
 	sort.Strings(placed)
 	res.Skills = len(placed)
-	agents, err := agentplace.ReadAgents(r.Package.Dir, r.Layout)
+	agents, err := ReadAgents(r.Package.Dir, r.Layout)
 	if err != nil {
 		return nil, err
 	}
@@ -109,22 +108,20 @@ func (r Request) build(res *Result) (tree, error) {
 	if err := r.addAgents(t, agents, res); err != nil {
 		return nil, err
 	}
-	if err := r.addMarketplace(t, placed, agents); err != nil {
-		return nil, err
-	}
+	addPlugin(t)
 	t["opencode/plugin/index.js"] = file{data: openCodePlugin}
 	r.noteModels(agents, res)
 	return t, nil
 }
 
-func (r Request) addAgents(t tree, agents []agentplace.Agent, res *Result) error {
+func (r Request) addAgents(t tree, agents []Agent, res *Result) error {
 	launcher := ".fomo/skills/" + mapSkill + "/scripts/tools.py"
 	absLauncher := filepath.ToSlash(filepath.Join(r.Root, Dir, "skills", mapSkill, "scripts", "tools.py"))
 	var openCode []agentrender.OpenCodeAgent
 	for _, a := range agents {
 		for _, h := range []struct{ name, dir string }{{"claude", "agents"}, {"pi", "pi/agents"}} {
 			model := r.Config.Harness[h.name].Models[a.Name]
-			text, err := agentrender.Render(a.Text, agentrender.Options{Harness: h.name, Model: model})
+			text, err := agentrender.Render(a.Text, agentrender.Options{Model: model})
 			if err != nil {
 				return fmt.Errorf("%s: %w", a.File, err)
 			}
@@ -156,33 +153,14 @@ func (r Request) addAgents(t tree, agents []agentplace.Agent, res *Result) error
 	return nil
 }
 
-// addMarketplace writes the Claude Code marketplace that lists the placed skills and agents as one plugin, loaded in
-// place from .fomo.
-func (r Request) addMarketplace(t tree, skills []string, agents []agentplace.Agent) error {
-	var skillPaths, agentPaths []string
-	for _, s := range skills {
-		skillPaths = append(skillPaths, "./skills/"+s)
-	}
-	for _, a := range agents {
-		agentPaths = append(agentPaths, "./agents/"+a.File)
-	}
-	data, err := json.MarshalIndent(map[string]any{
-		"name":        "fomo",
-		"owner":       map[string]string{"name": "efi0ng"},
-		"description": "The Factory workflow package",
-		"plugins": []map[string]any{{
-			"name": "fomo", "source": "./", "strict": false,
-			"description": "The Factory workflow: skills and agents that refine, orchestrate, build, review and land plans tracked in Linear.",
-			"author":      map[string]string{"name": "efi0ng"},
-			"skills":      skillPaths, "agents": agentPaths,
-		}},
-	}, "", "  ")
-	t[".claude-plugin/marketplace.json"] = file{data: append(data, '\n')}
-	return err
+// addPlugin writes the Claude Code plugin manifest, so `claude --plugin-dir .fomo` loads the placed skills and agents
+// as fomo:<name> and registers nothing in the Claude Code home. Its folders hold them by Claude Code's own layout.
+func addPlugin(t tree) {
+	t[".claude-plugin/plugin.json"] = file{data: []byte("{\n  \"name\": \"fomo\"\n}\n")}
 }
 
 // noteModels names what the config chose that project mode cannot apply, or that matches nothing.
-func (r Request) noteModels(agents []agentplace.Agent, res *Result) {
+func (r Request) noteModels(agents []Agent, res *Result) {
 	known := map[string]bool{}
 	for _, a := range agents {
 		known[a.Name] = true

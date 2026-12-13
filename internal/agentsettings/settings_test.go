@@ -9,22 +9,19 @@ import (
 
 func TestMergeKeepsEveryOtherKey(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	os.WriteFile(path, []byte(`{"theme":"dark","n":1.50,"extensions":["/mine.ts"],"permissions":{"allow":["a<b"]}}`), 0o600)
-	change := Change{ModelKey: "defaultModel", Model: "p/m", Extension: "/e.ts"}
-	for i := 0; i < 2; i++ { // twice: the extension is registered once
+	os.WriteFile(path, []byte(`{"theme":"dark","n":1.50,"permissions":{"allow":["a<b"]}}`), 0o600)
+	change := Change{ModelKey: "defaultModel", Model: "p/m"}
+	for i := 0; i < 2; i++ { // twice: nothing changes
 		if err := Merge(path, change); err != nil {
 			t.Fatal(err)
 		}
 	}
 	data, _ := os.ReadFile(path)
 	text := string(data)
-	for _, want := range []string{`"theme": "dark"`, `"n": 1.50`, `"a<b"`, `"defaultModel": "p/m"`, `"/mine.ts"`} {
+	for _, want := range []string{`"theme": "dark"`, `"n": 1.50`, `"a<b"`, `"defaultModel": "p/m"`} {
 		if !strings.Contains(text, want) {
 			t.Errorf("lost %s:\n%s", want, text)
 		}
-	}
-	if strings.Count(text, `"/e.ts"`) != 1 {
-		t.Errorf("extension not registered exactly once:\n%s", text)
 	}
 	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
 		t.Errorf("mode changed to %v", info.Mode().Perm())

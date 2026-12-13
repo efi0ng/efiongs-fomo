@@ -1,6 +1,5 @@
-// Package agentsettings sets one harness's default model, and registers a PI extension, in the work user's settings
-// file. The file is merged, never replaced: every other key stays, and a file that does not parse is refused and left
-// as it is.
+// Package agentsettings sets one harness's default model in the work user's settings file. The file is merged, never
+// replaced: every other key stays, and a file that does not parse is refused and left as it is.
 package agentsettings
 
 import (
@@ -11,18 +10,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 )
 
 // Change is what to set in the file. A zero field is left alone.
 type Change struct {
-	ModelKey  string // "model" or "defaultModel"
-	Model     string
-	Extension string // a path added once to the "extensions" list
-	Schema    string // written as "$schema" only when the file is created
-
-	DropModel     bool   // remove the model key (the caller has checked it still holds what the tool set)
-	DropExtension string // an entry removed from the "extensions" list
+	ModelKey string // "model" or "defaultModel"
+	Model    string
+	Schema   string // written as "$schema" only when the file is created
 }
 
 // Read returns the model key's value of the file at path ("" when the file or the key is absent). A file that does
@@ -64,30 +58,6 @@ func Merge(path string, c Change) error {
 	}
 	if c.Model != "" {
 		doc[c.ModelKey] = c.Model
-	}
-	if c.DropModel {
-		delete(doc, c.ModelKey)
-	}
-	if c.DropExtension != "" {
-		list, _ := doc["extensions"].([]any)
-		kept := make([]any, 0, len(list))
-		for _, e := range list {
-			if e != any(c.DropExtension) {
-				kept = append(kept, e)
-			}
-		}
-		if len(kept) > 0 {
-			doc["extensions"] = kept
-		} else {
-			delete(doc, "extensions")
-		}
-	}
-	if c.Extension != "" {
-		list, _ := doc["extensions"].([]any)
-		if !slices.Contains(list, any(c.Extension)) {
-			list = append(list, c.Extension)
-		}
-		doc["extensions"] = list
 	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)

@@ -200,11 +200,10 @@ func removeStaleFetches(cache string) {
 }
 
 // Layout is what package.json (the PI package manifest) says the package holds: the skills to place (the optional
-// ones are left out of it), the agent folders and the PI extension files.
+// ones are left out of it) and the agent folders.
 type Layout struct {
-	Skills     []string // folders, relative to the package
-	AgentDirs  []string
-	Extensions []string
+	Skills    []string // folders, relative to the package
+	AgentDirs []string
 }
 
 // ReadLayout reads package.json of a fetched package.
@@ -215,9 +214,8 @@ func ReadLayout(dir string) (Layout, error) {
 	}
 	var manifest struct {
 		Pi struct {
-			Skills     []string `json:"skills"`
-			Extensions []string `json:"extensions"`
-			Subagents  struct {
+			Skills    []string `json:"skills"`
+			Subagents struct {
 				Agents []string `json:"agents"`
 			} `json:"subagents"`
 		} `json:"pi"`
@@ -229,7 +227,7 @@ func ReadLayout(dir string) (Layout, error) {
 	if len(pi.Skills) == 0 || len(pi.Subagents.Agents) == 0 {
 		return Layout{}, fmt.Errorf("package.json names no skills or no agents")
 	}
-	return Layout{Skills: pi.Skills, AgentDirs: pi.Subagents.Agents, Extensions: pi.Extensions}, nil
+	return Layout{Skills: pi.Skills, AgentDirs: pi.Subagents.Agents}, nil
 }
 
 // renameDir is os.Rename; a test gives one that refuses.
