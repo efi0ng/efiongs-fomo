@@ -58,6 +58,7 @@ type jobServer struct {
 	issued      map[string]issuedJob
 	events      map[string]recordedEvent // the last written event relayed for each key (Decision 7); lost with a restart
 	reports     map[string]storedReport  // the last report of each job; lost with a restart
+	progressOn  bool                     // [serve] progress: the relay stores entries; off, it refuses them
 }
 
 type issuedJob struct {
@@ -98,7 +99,7 @@ func (s *jobServer) folderOf(kind, id string) (string, bool) {
 func (s *jobServer) start() error {
 	for subject, handler := range map[string]nats.MsgHandler{
 		subjectCallout: s.callout, subjectTokenRequest: s.tokenRequest, subjectJobLink: s.link, subjectJobWritten: s.written, subjectLookup: s.lookup,
-		subjectJobReport: s.report, subjectReports: s.listReports,
+		subjectJobReport: s.report, subjectReports: s.listReports, subjectJobProgress: s.progress,
 	} {
 		if _, err := s.nc.Subscribe(subject, handler); err != nil {
 			return err
@@ -427,6 +428,7 @@ func (a *app) serveUntil(ctx context.Context, args []string) error {
 	defer nc.Close()
 	s := newJobServer(nc, issuer, sv.FolderPrefix, sv.Kinds, sv.ReportKinds, sv.PodTag, signing, bucket, keys)
 	s.logf = func(format string, args ...any) { fmt.Fprintf(a.errs, "cistore serve: "+format+"\n", args...) }
+	s.progressOn = sv.Progress
 	if a.now != nil {
 		s.now = a.now
 	}

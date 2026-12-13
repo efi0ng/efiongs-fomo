@@ -16,8 +16,16 @@
 # (it may wait up to 60 s to type an answer). While the last good run, at most three runs old, says a question is open, the
 # pod is kept for NEEDS_KEEP_S instead of IDLE_S; when it says none is open, the idle clock starts again at that run. A run
 # that fails or hangs counts as nothing: after three missed runs the idle rule is the only one.
+#
+# SPOOL (a folder the work user writes) is where the session leaves progress entries, one JSON file each (names start with a
+# digit; dot names are files being written). Oldest first, the guard reads each as the work user (at most PROGRESS_MAX bytes),
+# scans it with gitleaks, and sends the scanned bytes through `cistore progress`; a sent file is deleted. Nothing is sent when
+# the scan cannot run or fails (no gitleaks, a failed run, a timeout): the file stays and is tried again. A file that is
+# over the size, that the scan finds a secret in, or that the relay refuses (exit 3) moves to SPOOL/refused and never holds
+# the pod. Files still unsent hold the lease marker for at most PROGRESS_HOLD_S after the pod would otherwise be idle, then the
+# guard clears it anyway: entries still unsent then go with the pod. The report counts the unsent and the refused files.
 # Settings come from the environment: IDLE_S, WORK_USER, REPOS, IGNORE, IGNORE_CHILDREN (words), CISTORE, STATUS, NEEDS_CMD,
-# NEEDS_EVERY, NEEDS_S and NEEDS_KEEP_S, and for tests DIR, TICK, PROC_DIR, WORK_UID, WORK_EXEC, LOOK_S, STATUS_S, REPORT_S,
+# NEEDS_EVERY, NEEDS_S and NEEDS_KEEP_S, SPOOL and GITLEAKS, and for tests DIR, TICK, PROC_DIR, WORK_UID, WORK_EXEC, LOOK_S, STATUS_S, REPORT_S,
 # KILL_S and the cadences.
 DIR=${DIR:-/var/lib/pod-pool}
 TICK=${TICK:-30}
@@ -31,6 +39,11 @@ NEEDS_EVERY=${NEEDS_EVERY:-60}
 NEEDS_S=${NEEDS_S:-120}
 NEEDS_KEEP_S=${NEEDS_KEEP_S:-43200}
 REPORT_EVERY=${REPORT_EVERY:-60}
+GITLEAKS=${GITLEAKS:-gitleaks}
+PROGRESS_MAX=${PROGRESS_MAX:-32768} # an entry's file: its text (16 KB at most), JSON-escaped, and its key
+PROGRESS_HOLD_S=${PROGRESS_HOLD_S:-1800}
+PROGRESS_S=${PROGRESS_S:-60}        # one send; the scan has SCAN_S
+SCAN_S=${SCAN_S:-20}
 LOOK_IDLE_EVERY=${LOOK_IDLE_EVERY:-60}
 LOOK_WORK_EVERY=${LOOK_WORK_EVERY:-300}
 RDIR=${RDIR:-$DIR/dev-report} # root's: the job token, and what the guard keeps for its reports
@@ -166,7 +179,7 @@ report_step() {
   fi
   removing=false; [ -z "$cleared" ] || removing=true
   if ! OUT=$RDIR/report.json STATE=$state IDLE_FOR=$idle_for UNPUSHED=$unpushed GOES_IN=$goes_in REMOVING=$removing EVERY_S=$REPORT_EVERY \
-    DETAIL_FILE=$RDIR/detail STATUS_FILE=$RDIR/status.out timeout -k "$KILL_S" 10 sh "$REPORT_SH" >/dev/null 2>&1 </dev/null; then
+    DETAIL_FILE=$RDIR/detail STATUS_FILE=$RDIR/status.out PROGRESS_UNSENT=${SPOOL:+$unsent} PROGRESS_REFUSED=${SPOOL:+$refused} timeout -k "$KILL_S" 10 sh "$REPORT_SH" >/dev/null 2>&1 </dev/null; then
     [ -n "$noted_build" ] || { echo "not reporting: the report could not be built (jq missing?)"; noted_build=1; }
     return 0
   fi
@@ -206,6 +219,55 @@ needs_step() {
     rm -f "$RDIR/needs.busy") >/dev/null 2>&1 </dev/null &
 }
 
+# files_in DIR: how many entry files wait there (regular files, not links; a name that starts with a digit).
+files_in() {
+  n=0
+  for f in "$1"/[0-9]*; do
+    if [ -f "$f" ] && [ ! -L "$f" ]; then n=$((n + 1)); fi
+  done
+  echo "$n"
+}
+
+# progress_state: the counts the report shows; files still unsent push the removal back by PROGRESS_HOLD_S (the limit that
+# needs_state set), so a note written in the last minute of the session has time to go.
+progress_state() {
+  [ -n "$SPOOL" ] || return 0
+  unsent=$(files_in "$SPOOL")
+  refused=$(files_in "$SPOOL/refused")
+  if [ "$unsent" -gt 0 ]; then limit=$((limit + PROGRESS_HOLD_S)); fi
+}
+
+# refuse FILE: moves the file to SPOOL/refused, as the work user (the folder is the work user's).
+refuse() { as_work sh -c 'mkdir -p "$1/refused" && mv "$2" "$1/refused/"' refuse "$SPOOL" "$1"; }
+
+progress_running() { [ -f "$RDIR/progress.busy" ] && [ "$(cat "$RDIR/progress.busy" 2>/dev/null)" -gt "$(now)" ] 2>/dev/null; }
+
+# progress_send: each file in turn, oldest first (the names start with a UTC time). The file is copied (as the work user, so
+# only what that user can read) and the copy is what is scanned and what is sent: the bytes sent are the bytes scanned.
+# A scan that cannot say stops the run: the file and those after it wait for the next one.
+progress_send() {
+  cur=$RDIR/progress.cur
+  for f in "$SPOOL"/[0-9]*.json; do
+    { [ -f "$f" ] && [ ! -L "$f" ]; } || continue
+    echo $(($(now) + PROGRESS_S + SCAN_S + 3 * KILL_S + 10)) >"$RDIR/progress.busy"
+    as_work sh -c 'head -c "$1" <"$2"' copy $((PROGRESS_MAX + 1)) "$f" >"$cur" 2>/dev/null || continue
+    if [ "$(wc -c <"$cur")" -gt "$PROGRESS_MAX" ]; then refuse "$f"; continue; fi
+    timeout -k "$KILL_S" "$SCAN_S" "$GITLEAKS" stdin --redact --no-banner --exit-code 2 <"$cur" >/dev/null 2>&1
+    case $? in 0) ;; 2) refuse "$f"; continue ;; *) break ;; esac
+    CISTORE_JOB_FILE=$JOB_FILE timeout -k "$KILL_S" "$PROGRESS_S" "$CISTORE" progress "$cur" >/dev/null 2>&1
+    case $? in 0) as_work rm -f "$f" ;; 3) refuse "$f" ;; *) break ;; esac
+  done
+  rm -f "$cur" "$RDIR/progress.busy"
+}
+
+# progress_step: starts a send in the background when files wait, never two at once and never waited for.
+progress_step() {
+  [ -n "$SPOOL" ] && [ "$unsent" -gt 0 ] && [ -n "$CISTORE" ] && [ -x "$CISTORE" ] && [ -f "$JOB_FILE" ] || return 0
+  progress_running && return 0
+  echo $(($(now) + PROGRESS_S + SCAN_S + 3 * KILL_S + 10)) >"$RDIR/progress.busy"
+  (progress_send) >/dev/null 2>&1 </dev/null &
+}
+
 # guard_step: one look at the session. The clock restarts at any work; the marker is cleared (once) after the whole idle
 # time with a look, taken in that very step, that found nothing unpushed. The look runs every LOOK_IDLE_EVERY seconds while idle
 # (at once when the session has just gone idle), every LOOK_WORK_EVERY while working.
@@ -217,6 +279,7 @@ guard_step() {
   # What `list` reads (see probe): the state of this step and when it was made.
   if [ -n "$working" ]; then echo "working $t" >"$RDIR/state"; else echo "idle $t" >"$RDIR/state"; fi
   needs_state
+  progress_state
   every=$LOOK_IDLE_EVERY; [ -z "$working" ] || every=$LOOK_WORK_EVERY
   due=
   if [ -z "$last_look" ] || [ $((t - last_look)) -ge "$every" ] || { [ -z "$working" ] && [ -z "$idle_looked" ]; }; then due=1; fi
@@ -228,6 +291,7 @@ guard_step() {
     cleared=1
   fi
   needs_step
+  progress_step
   report_step
 }
 

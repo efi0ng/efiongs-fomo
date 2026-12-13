@@ -1,0 +1,2 @@
+MINOR
+The guard sends progress entries: with `[progress] spool` in the project file (and `[report]`) it scans each spooled file with gitleaks and sends it through `cistore progress`, oldest first; a send that cannot be made keeps the file and holds the lease marker for at most 30 minutes past idle. A file with a secret, over 32 KB or refused by the relay moves to `refused/`. The report gains `progress_unsent` and `progress_refused`. The pod needs `gitleaks`.

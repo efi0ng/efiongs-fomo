@@ -148,6 +148,7 @@ issuer_seed_file = %q
 folder_prefix = "ci-logs"
 kinds = ["runs", "scheduled"]
 report_kinds = ["dev"]
+progress = true
 token_key_file = %q
 pod_tag = %q
 tailscale_api = %q

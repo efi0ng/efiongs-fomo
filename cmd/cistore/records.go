@@ -140,13 +140,21 @@ func (k *recordKeeper) store(ctx context.Context, r pool.Record) error {
 	if err != nil {
 		return err
 	}
-	if _, err := b.Head(ctx, key); err == nil {
-		return nil
-	} else if !errors.Is(err, s3.ErrNotFound) {
-		return err
+	_, err = putOnce(ctx, b, key, data)
+	return err
+}
+
+// putOnce stores data at key unless the key holds an object already, and then returns that object and writes nothing. A
+// Head error other than "not found" is an error: it never goes on to write.
+func putOnce(ctx context.Context, b bucketAPI, key string, data []byte) (existing *s3.Object, err error) {
+	switch obj, err := b.Head(ctx, key); {
+	case err == nil:
+		return &obj, nil
+	case !errors.Is(err, s3.ErrNotFound):
+		return nil, err
 	}
 	sha, sum := sha256.Sum256(data), md5.Sum(data)
-	return b.Put(ctx, key, bytes.NewReader(data), int64(len(data)), hex.EncodeToString(sha[:]), base64.StdEncoding.EncodeToString(sum[:]))
+	return nil, b.Put(ctx, key, bytes.NewReader(data), int64(len(data)), hex.EncodeToString(sha[:]), base64.StdEncoding.EncodeToString(sum[:]))
 }
 
 // reportOf is the last report serve holds for the job of that name.

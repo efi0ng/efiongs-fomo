@@ -15,6 +15,7 @@ cistore wait KEY --timeout SECONDS
 cistore serve
 cistore token --kind KIND --job ID --out FILE [--ttl DURATION]
 cistore report FILE
+cistore progress FILE [--token-file FILE]
 cistore end
 ```
 
@@ -45,6 +46,7 @@ issuer_seed_file = "PATH/cistore-issuer.seed"  # the auth callout's issuer key, 
 folder_prefix    = "FOLDER"                    # a job writes under FOLDER/<kind>/<id>/
 kinds            = ["KIND_A", "KIND_B"]        # the job kinds served; any other is refused
 report_kinds     = ["KIND_C"]                  # optional: kinds that only report; their tokens hold no folder and get no upload link
+progress         = true                        # optional: store the progress entries jobs send (below); unset: they are refused
 token_key_file   = "PATH/cistore-token.key"    # optional: where the token-signing key rests (made, mode 0600, when missing)
 pod_tag          = "tag:POD_TAG"               # the Tailscale tag of the one key each job gets
 tailscale_api    = "https://api.tailscale.com" # optional
@@ -119,6 +121,17 @@ values; lines end at CR, CRLF or LF only. A line outside the format is refused b
     `written` requests, and `serve` would refuse them too. Replies `{"ok":true}`, or a refusal when the report is not an object with `"v":1` and a `kind`, or is over 8 KB; a
     refused report leaves the last good one in place. This rests on the broker's grant, not on serve's list of issued
     tokens, which a restart empties.
+  * `cistore.job.<id>.progress`, `{"key","text"}`: one note of a plan's log. With `progress = true`, stored as the object
+    `<folder_prefix>/<key>` holding `text`, only for a key of the form `progress/<slug>/entries/<name>.md`, where `<slug>`
+    is `[a-z0-9][a-z0-9-]*` and `<name>` is `[A-Za-z0-9][A-Za-z0-9-]*` (each 100 characters at most), with `text` non-empty UTF-8
+    of at most 16 KB and the whole message at most 32 KB. Nothing is overwritten: a key that holds an object is refused,
+    unless the object is the same text (a retry after a lost reply is `ok`). Replies `{"ok":true}` only after the object is
+    stored; a bucket that cannot be reached or checked, or refuses the put, is a refusal with a one-line reason and nothing
+    is stored. Every job token may publish it, a `report_kinds` token included (its grant is `.report` and `.progress`, no
+    more); the job is the id in the subject and `serve` checks the key's form, not that the plan is the job's own. It rests
+    on the broker's grant, not on serve's list of issued tokens, so it works after a restart. With `progress` unset it
+    refuses every entry. The broker's configuration (`pod-pool broker-config`) must allow `serve` to subscribe to
+    `cistore.job.*.progress`: regenerate it when this is first turned on.
   * `cistore.reports` (the monitor login only), `{"v":1}`: replies `{"ok":true,"reports":[{"job","kind","received_s","report"}]}`,
     the last report of each job received in the past 12 h, `received_s` seconds ago, `report` the object as sent.
   Replies carry a one-line reason when refused. `serve` logs the reasons, never a token, a key or a link.
@@ -158,6 +171,13 @@ older than a few times that as lost). `cistore` reads `v` and `kind` only and pa
 some seconds). A session of a report-only job also keeps retrying when its first connection fails: its Tailscale key is
 spent by the first join, so a session that ended then could not start again. A session ends on `cistore end` or at its
 token's expiry, never for being idle.
+
+`cistore progress FILE [--token-file F]` sends FILE, one entry (`{"key","text"}`, the message at most 32 KB), as
+`cistore.job.<id>.progress`, and exits 0 only when the relay answered `ok`. Through the job's session by default (client
+mode, as `report`). With `--token-file F` it connects straight to the broker named in F (a job file, of which only `token`
+and `broker` are read) with no session and no tailnet join, for a machine that is on the broker's network but cannot use
+the session's socket (its caller check is Linux's only). A file that is not an entry is refused before any connection.
+Exit 1: not delivered (try again); exit 3: refused for good (not an entry, or the relay said no); exit 2: usage.
 
 `cistore needs-you [--open-file F] -- COMMAND...` is for a dev pod's guard, run as root. It starts COMMAND, which is the work
 user's `needs-you sync --bus-stdio` (the `dev-pod` guard runs it as that user), and answers the requests the command writes on

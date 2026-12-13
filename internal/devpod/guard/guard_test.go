@@ -248,7 +248,7 @@ func drive(t *testing.T, repo string, steps string, extra ...string) string {
 	dir := t.TempDir()
 	for name, text := range map[string]string{"guard.sh": guard.GuardScript(), "look.sh": guard.LookScript(), "report.sh": guard.ReportScript(),
 		// `cistore needs-you --open-file F -- ...` runs the test's own stub (NEEDS_STUB), with those arguments.
-		"cistore": "#!/bin/sh\nif [ \"$1\" = needs-you ]; then echo ran >>\"$SENT.needs\"; exec sh \"$NEEDS_STUB\" \"$@\"; fi\nmkdir -p \"$SENT\" && cp \"$2\" \"$SENT/last.json\" && echo \"$CISTORE_JOB_FILE\" >>\"$SENT/jobs\"\n"} {
+		"cistore": "#!/bin/sh\nif [ \"$1\" = needs-you ]; then echo ran >>\"$SENT.needs\"; exec sh \"$NEEDS_STUB\" \"$@\"; fi\nif [ \"$1\" = progress ]; then cat \"$2\" >>\"$SENT.progress\"; echo >>\"$SENT.progress\"; [ ! -f \"$DIR/progress-rc\" ] || exit $(cat \"$DIR/progress-rc\"); exit 0; fi\nmkdir -p \"$SENT\" && cp \"$2\" \"$SENT/last.json\" && echo \"$CISTORE_JOB_FILE\" >>\"$SENT/jobs\"\n"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -259,7 +259,7 @@ now() { echo "$T"; }
 as_work() { "$@"; }
 proc() { mkdir -p "$PROC_DIR/$1"; printf 'Name:\t%s\nState:\t%s\nUid:\t%s\t%s\t%s\t%s\n' "$2" "$3" "$4" "$4" "$4" "$4" >"$PROC_DIR/$1/status"; }
 # settle: waits for the report in flight and the sync in flight; NOSETTLE=needs leaves the sync alone, NOSETTLE=1 both.
-settle() { n=0; while { { [ -f "$RDIR/busy" ] && [ "$NOSETTLE" != 1 ]; } || { [ -f "$RDIR/needs.busy" ] && [ -z "$NOSETTLE" ]; }; } && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n+1)); done; }
+settle() { n=0; while { { [ -f "$RDIR/busy" ] && [ "$NOSETTLE" != 1 ]; } || [ -f "$RDIR/progress.busy" ] || { [ -f "$RDIR/needs.busy" ] && [ -z "$NOSETTLE" ]; }; } && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n+1)); done; }
 # drain: the guard sends its report and runs its sync in the background and never waits for them; the test ends with them
 # (each is bounded by its own timeout) so none writes into its folder while it is removed.
 drain() { wait; }
@@ -307,6 +307,8 @@ type bodyOf struct {
 	Detail   []string        `json:"unpushed_detail"`
 	GoesInS  *int            `json:"goes_in_s"`
 	Removing bool            `json:"removing"`
+	Unsent   *int            `json:"progress_unsent"`
+	Refused  *int            `json:"progress_refused"`
 	Status   json.RawMessage `json:"status"`
 }
 
@@ -811,4 +813,99 @@ func TestAPodWithAQuestionOpenIsKeptAndAFailingOrHungSyncKeepsNoPodAndNeverHolds
 			}
 		}
 	})
+}
+
+// spool is the settings of a guard with a progress spool (the folder the test fills), the real gitleaks and the fake cistore,
+// which keeps what `progress` is sent in $SENT.progress and exits with the status in $DIR/progress-rc when that file exists.
+// The removal is after 300 s idle.
+func spool(t *testing.T, extra ...string) []string {
+	t.Helper()
+	tool(t, "gitleaks")
+	return append(reporting(t, ""), append([]string{"SPOOL=@dir@/spool", "IDLE_S=300", "KILL_S=1"}, extra...)...)
+}
+
+// The literal file the sender writes: the key and the text of one entry (a placeholder slug).
+const spoolFile = `{"key": "progress/demo-1-sample/entries/1797178599972-STEP-1-executor-67c523.md", "text": "## 2026-12-13T16:16:39.972Z | step STEP-1 | executor\nsession proc-1 | harness unknown | model unknown | head 83bb9ad791b8\n\na clean note\n"}`
+
+// inSpool puts the files (name and content) in the spool, as the work user would.
+func inSpool(files map[string]string) string {
+	script := `mkdir -p "$DIR/spool"; `
+	for name, text := range files {
+		script += `printf '%s' '` + text + `' >"$DIR/spool/` + name + `"; `
+	}
+	return script
+}
+
+// spoolState prints what is left in the spool, what is in refused/ and what the fake cistore was sent.
+const spoolState = `printf 'spool: %s\n' "$(ls -A "$DIR/spool" | tr '\n' ' ')"; printf 'refused: %s\n' "$(ls -A "$DIR/spool/refused" 2>/dev/null | tr '\n' ' ')"; printf 'sent: %s\n' "$(cat "$SENT.progress" 2>/dev/null | tr '\n' '~')"`
+
+// Claims 3 and 5: the guard reads the literal spool file, scans it and sends it oldest first, then deletes it; a file with a
+// secret in it, one over the size and one the relay refuses (exit 3) move to refused/, are counted and never hold the pod;
+// a file in the making (a dot name) is left alone.
+func TestTheGuardScansAndSendsEachSpoolFileOldestFirstAndSetsAsideWhatIsRefused(t *testing.T) {
+	work := clone(t)
+	secret := "token AKIA" + "IOSFODNN7ABCDEFG" // built here: the repository's own scan must not find it in this file
+	older := `{"key":"progress/demo-1-sample/entries/1-STEP-1-executor-000000.md","text":"older"}`
+	cases := map[string]struct {
+		setup, wantSpool, wantRefused string
+		wantSent                      []string
+		files                         int // what the first report counts as unsent
+	}{
+		"clean files": {inSpool(map[string]string{"1797178599972-STEP-1-executor-67c523.json": spoolFile, "1797178599900-STEP-1-executor-000000.json": older, ".1797178599999-x.part": "x"}),
+			".1797178599999-x.part ", "", []string{older, spoolFile}, 2},
+		"a secret":            {inSpool(map[string]string{"1-S-executor-000000.json": secret}), "refused ", "1-S-executor-000000.json ", nil, 1},
+		"over the size":       {`mkdir -p "$DIR/spool"; head -c 40000 /dev/zero | tr '\0' x >"$DIR/spool/2-S-executor-000000.json"; `, "refused ", "2-S-executor-000000.json ", nil, 1},
+		"the relay's refusal": {`echo 3 >"$DIR/progress-rc"; ` + inSpool(map[string]string{"3-S-executor-000000.json": older}), "refused ", "3-S-executor-000000.json ", []string{older}, 1},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			out := drive(t, work, c.setup+"step 0; step 300; "+spoolState, spool(t)...)
+			reports := reportsIn(t, out)
+			sent := ""
+			for _, s := range c.wantSent {
+				sent += s + "~"
+			}
+			if !strings.Contains(out, "\nspool: "+c.wantSpool+"\n") || !strings.Contains(out, "\nrefused: "+c.wantRefused+"\n") || !strings.HasSuffix(out, strings.TrimRight("\nsent: "+sent, " ")) {
+				t.Fatalf("the spool after two steps:\n%s", out)
+			}
+			// the first report counts what waited; the guard never held the pod for a file it set aside
+			refused := strings.Count(c.wantRefused, "json")
+			if len(reports) != 2 || *reports[0].Body.Unsent != c.files || !strings.Contains(out, "300 cleared") || *reports[1].Body.Refused != refused || *reports[1].Body.Unsent != 0 {
+				t.Fatalf("reports %s", out)
+			}
+		})
+	}
+	s := guard.Settings{Idle: 30 * time.Minute, WorkUser: "agent", Repos: []string{"/r"}, Cistore: "/usr/local/bin/cistore", Spool: "/var/spool/p", Gitleaks: "/opt/gitleaks"}
+	if cmd := s.InstallCommand(); !strings.Contains(cmd, "SPOOL='/var/spool/p'") || !strings.Contains(cmd, "GITLEAKS='/opt/gitleaks'") {
+		t.Errorf("the guard's command: %s", cmd)
+	}
+}
+
+// Claims 3 and 4: with no scanner, a failed run or a send that fails, nothing is sent (or nothing is deleted) and the file
+// stays; the files hold the marker for 30 minutes past the idle time and no longer, and the report counts them.
+func TestUnsentSpoolFilesHoldTheMarkerFor30MinutesPastIdleAndNoLonger(t *testing.T) {
+	work := clone(t)
+	for name, c := range map[string]struct {
+		extra     []string
+		sendFails bool
+	}{
+		"no scanner":        {[]string{"GITLEAKS=/nonexistent/gitleaks"}, false},
+		"a send that fails": {nil, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setup := ""
+			if c.sendFails {
+				setup = `echo 1 >"$DIR/progress-rc"; `
+			}
+			out := drive(t, work, setup+inSpool(map[string]string{"1797178599972-STEP-1-executor-67c523.json": spoolFile})+
+				"step 0; step 300; step 2099; step 2100; "+spoolState, spool(t, c.extra...)...)
+			reports := reportsIn(t, out)
+			if !strings.Contains(out, "\n300 kept") || !strings.Contains(out, "\n2099 kept") || !strings.Contains(out, "\n2100 cleared") || !strings.Contains(out, "spool: 1797178599972-STEP-1-executor-67c523.json") {
+				t.Fatalf("the marker or the file:\n%s", out)
+			}
+			if c.sendFails == !strings.Contains(out, "sent: {") || len(reports) < 2 || reports[1].Body.Unsent == nil || *reports[1].Body.Unsent != 1 || *reports[1].Body.Refused != 0 {
+				t.Fatalf("what was sent, or the count:\n%s", out)
+			}
+		})
+	}
 }
