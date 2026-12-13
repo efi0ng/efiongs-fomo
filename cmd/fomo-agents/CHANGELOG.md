@@ -1,5 +1,9 @@
 # fomo-agents changelog
 
+## 1.1.0
+
+OpenCode, the interactive app included, now starts its `build` and `plan` agents on `[agents.opencode] model` when started with `fomo-agents run opencode`: the placed plugin sets it from `agents.json` (new `primary_model` field). `run opencode` no longer adds `--model` (nor the stderr note that it could not). OpenCode's own default model and subagents without a model of their own are left alone. A project whose `opencode.json` sets `model`, or that defines `build` or `plan` itself, keeps its own. The tree layout number is now 2: an existing `.fomo/` is placed again by the next `run` or `install`. A model after `--` still reaches OpenCode untouched. `[agents.opencode.models]` now also takes OpenCode's built-in subagents `explore` and `general`: the plugin sets that model on them (without a line they run on OpenCode's own default model, not the orchestrator's); any other name that is not a package agent still gets a `note:`. A project that defines `explore` or `general` itself keeps its own. Claude Code and PI are unchanged.
+
 ## 1.0.0
 
 `fomo-agents` has one mode, the project's `.fomo/` folder; the home-folder mode is removed, so `install` and `check` are project mode with or without `--project` (still accepted, and does nothing). Nothing is placed in the user's own harness folders any more, and the home-folder record `~/.fomo-agents/placed.json`, the PI extension entry and the deny-paths copy are no longer written or taken back. `--ref` stays refused (exit 2), and with the home mode gone there is no way to place an unreleased package until a branch or ref can be placed into `.fomo/`.
