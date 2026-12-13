@@ -39,6 +39,9 @@ type Request struct {
 	Layout  agentpkg.Layout
 	Config  agentconf.Config
 	Fold    bool // compare paths without case (Windows and macOS)
+	// UserSettings says the orchestrator models are written into the work user's own settings by the caller, so no
+	// note says they are not applied.
+	UserSettings bool
 	// Rename moves a folder; nil is os.Rename. A test gives one that refuses.
 	Rename func(oldPath, newPath string) error
 }
@@ -186,7 +189,9 @@ func (r Request) noteModels(agents []agentplace.Agent, res *Result) {
 		c := r.Config.Harness[h]
 		if c.Model != "" {
 			res.Entries = append(res.Entries, agentcheck.Entry{Harness: h, Model: c.Model})
-			res.Notes = append(res.Notes, fmt.Sprintf("%s: the orchestrator model %s is not applied in project mode (it writes no settings); start the session with %s --model %s", h, c.Model, h, c.Model))
+			if !r.UserSettings {
+				res.Notes = append(res.Notes, fmt.Sprintf("%s: the orchestrator model %s is not applied in project mode (it writes no settings; --user-settings writes it into the work user's own); start the session with %s --model %s", h, c.Model, h, c.Model))
+			}
 		}
 		names := make([]string, 0, len(c.Models))
 		for name := range c.Models {

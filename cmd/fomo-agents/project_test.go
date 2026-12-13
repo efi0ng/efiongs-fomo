@@ -224,3 +224,92 @@ func (s setup) runIn(args ...string) (string, string, int) {
 	code := run(append(append(append([]string{}, args[:n]...), "--repo", s.repo), args[n]), &out, &errs, s.e)
 	return out.String(), errs.String(), code
 }
+
+const modelConfig = `[agents]
+package = "1.0.0"
+[agents.claude]
+model = "opus"
+[agents.opencode]
+model = "openai/good"
+[agents.pi]
+model = "openai/good"
+`
+
+func TestUserSettingsWritesOnlyTheModelsAndASecondRunWritesNothing(t *testing.T) {
+	s := newSetup(t, modelConfig, agentpkgtest.Commit{Tag: "v1.0.0", Files: release(nil)})
+	gitProject(t, s)
+	os.MkdirAll(filepath.Join(s.home, ".claude"), 0o755)
+	os.WriteFile(filepath.Join(s.home, ".claude", "settings.json"), []byte(`{"theme":"dark"}`), 0o644)
+
+	out, errs, code := s.run("install", "--project", "--user-settings")
+	if code != 0 {
+		t.Fatalf("exit %d\n%s%s", code, out, errs)
+	}
+	for _, want := range []string{"note: claude: set the default model opus in ", "note: pi: set the default model openai/good in ",
+		"note: claude: the project's own settings set model sonnet", "placed 2 skills"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "is not applied in project mode") {
+		t.Errorf("a note says the model is not applied:\n%s", out)
+	}
+	if c := s.file(t, ".claude/settings.json"); !strings.Contains(c, `"theme": "dark"`) || !strings.Contains(c, `"model": "opus"`) {
+		t.Errorf("claude settings:\n%s", c)
+	}
+	if !strings.Contains(s.file(t, ".config/opencode/opencode.json"), `"model": "openai/good"`) || !strings.Contains(s.file(t, ".pi/agent/settings.json"), `"defaultModel": "openai/good"`) {
+		t.Error("opencode or pi default model not set")
+	}
+	if s.exists(".claude", "skills") || s.exists(".pi", "agent", "skills") || strings.Contains(s.file(t, ".pi/agent/settings.json"), "extensions") {
+		t.Error("more than the model was written into the user's folders")
+	}
+	if got := gitIn(t, s.project, "status", "--porcelain"); got != "" {
+		t.Errorf("the project changed:\n%s", got)
+	}
+	files := []string{".claude/settings.json", ".config/opencode/opencode.json", ".pi/agent/settings.json"}
+	before := make([]string, len(files))
+	for i, f := range files {
+		before[i] = s.file(t, f)
+	}
+	out, errs, code = s.run("install", "--project", "--user-settings")
+	if code != 0 || strings.Contains(out, "set the default model") {
+		t.Errorf("second run: exit %d\n%s%s", code, out, errs)
+	}
+	for i, f := range files {
+		if s.file(t, f) != before[i] {
+			t.Errorf("%s changed on the second run", f)
+		}
+	}
+}
+
+func TestUserSettingsRefusesAnInvalidFileAndStillPlacesTheRest(t *testing.T) {
+	s := newSetup(t, modelConfig, agentpkgtest.Commit{Tag: "v1.0.0", Files: release(nil)})
+	gitProject(t, s)
+	os.MkdirAll(filepath.Join(s.home, ".pi", "agent"), 0o755)
+	os.WriteFile(filepath.Join(s.home, ".pi", "agent", "settings.json"), []byte(`{"broken":`), 0o644)
+
+	_, errs, code := s.run("install", "--project", "--user-settings")
+	if code != 3 || !strings.Contains(errs, "is not valid JSON, left as it is") {
+		t.Fatalf("exit %d\n%s", code, errs)
+	}
+	if s.file(t, ".pi/agent/settings.json") != `{"broken":` || !strings.Contains(s.file(t, ".claude/settings.json"), `"model": "opus"`) || !fileExists(s.fomo("skills")) {
+		t.Error("the invalid file changed, or the other models or .fomo were not placed")
+	}
+}
+
+func TestWithoutUserSettingsNoUserFileIsTouchedAndTheFlagNeedsProject(t *testing.T) {
+	s := newSetup(t, modelConfig, agentpkgtest.Commit{Tag: "v1.0.0", Files: release(nil)})
+	gitProject(t, s)
+	out, errs, code := s.run("install", "--project")
+	if code != 0 || !strings.Contains(out, "--user-settings") || s.exists(".claude") || s.exists(".config") || s.exists(".pi") {
+		t.Errorf("exit %d, a user file exists or the note lacks the flag\n%s%s", code, out, errs)
+	}
+	if _, _, code := s.run("install", "--user-settings"); code != 2 {
+		t.Errorf("--user-settings outside --project: exit %d, want 2", code)
+	}
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}

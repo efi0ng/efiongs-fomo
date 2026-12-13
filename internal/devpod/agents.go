@@ -31,7 +31,8 @@ const (
 
 // agents places the workflow package into each repository whose factory.toml (at its root) has an [agents] table: it runs
 // after the set-up and the update, so the clones exist and --latest has updated the harness. Each placing is
-// `fomo-agents install --project` in that clone as the work user, and there is no home-folder install as well. A
+// `fomo-agents install --project --user-settings` in that clone as the work user (the orchestrator model goes into the work
+// user's own settings, the project's tracked settings are never written), and there is no home-folder install as well. A
 // repository without the table is left exactly as it was. Anything that keeps the package off the pod but not the work
 // going is a warning in the result; a failing install fails the stage.
 func (b *bringing) agents(ctx context.Context) error {
@@ -71,7 +72,7 @@ func (b *bringing) agents(ctx context.Context) error {
 		return b.fail("%s could not be set for the work user (%v)", syncPluginVar, err)
 	}
 	for _, s := range placing {
-		out, err := b.command(ctx, "the workflow package install in "+s.repo, agentsBinary+" install --project --config "+podssh.Quote(s.file)+" "+podssh.Quote(s.repo), agentsSeconds)
+		out, err := b.command(ctx, "the workflow package install in "+s.repo, agentsBinary+" install --project --user-settings --config "+podssh.Quote(s.file)+" "+podssh.Quote(s.repo), agentsSeconds)
 		b.read(out)
 		if err != nil {
 			return err
@@ -88,16 +89,16 @@ const (
 	syncPluginInstall = "grep -qx '" + syncPluginVar + "=1' /etc/environment || echo '" + syncPluginVar + "=1' >> /etc/environment"
 )
 
-// chooseModel keeps the orchestrator model the session is started with: the project mode writes no setting, so the
-// session's own flag is how [agents.<harness>] model is applied. A harness the repository does not list gets none.
+// chooseModel notes the orchestrator model an install wrote into the work user's settings (--user-settings), and warns
+// when a later repository names another one: its install overwrote the earlier. A harness the repository does not list
+// gets none.
 func (b *bringing) chooseModel(s agentsRepo) {
 	model := s.models[b.q.Harness]
 	if model == "" || (len(s.harnesses) > 0 && !slices.Contains(s.harnesses, b.q.Harness)) {
 		return
 	}
 	if b.model != "" && b.model != model {
-		b.warn("warning: %s names the model %s for %s, but %s was chosen first: the session is started with %s", s.file, model, b.q.Harness, b.model, b.model)
-		return
+		b.warn("warning: %s names the model %s for %s, replacing %s from an earlier repository in the work user's settings", s.file, model, b.q.Harness, b.model)
 	}
 	b.model = model
 }

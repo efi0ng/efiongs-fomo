@@ -12,6 +12,7 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/agentcheck"
 	"github.com/efi0ng/efiongs-fomo/internal/agentpkg"
+	"github.com/efi0ng/efiongs-fomo/internal/agentplace"
 	"github.com/efi0ng/efiongs-fomo/internal/agentproject"
 )
 
@@ -90,9 +91,14 @@ func installProject(o options, dir string, out io.Writer, e env) error {
 		return err
 	}
 	defer lock.Release()
-	req := agentproject.Request{Root: root, Config: cfg, Fold: e.foldCase}
+	req := agentproject.Request{Root: root, Config: cfg, Fold: e.foldCase, UserSettings: o.userSettings}
 	if err := req.Recover(); err != nil {
 		return err
+	}
+	var modelNotes []string
+	var modelErr error
+	if o.userSettings {
+		modelNotes, modelErr = agentplace.SetModels(agentplace.DefaultDirs(e.home, e.xdgConfig), cfg, root)
 	}
 	// Before the swap, so git never sees .fomo.new or .fomo.old.
 	exclNote, err := agentproject.Exclude(root)
@@ -110,12 +116,12 @@ func installProject(o options, dir string, out io.Writer, e env) error {
 			return err
 		}
 		fmt.Fprintf(out, "package: %s (kept)\nwarning: %v; keeping %s at %s, which meets the requirement\n", rec.Package, err, agentproject.Dir, rec.Package)
-		return nil
+		notes(out, modelNotes)
+		return modelErr
 	}
 	fmt.Fprintln(out, describe(pkg.Ref, latest))
-	for _, n := range res.Notes {
-		fmt.Fprintln(out, "note: "+n)
-	}
+	notes(out, res.Notes)
+	notes(out, modelNotes)
 	warn(out, res.Warnings)
 	if exclNote != "" {
 		fmt.Fprintln(out, "note: "+exclNote)
@@ -126,7 +132,13 @@ func installProject(o options, dir string, out io.Writer, e env) error {
 	}
 	fmt.Fprintf(out, "%s %d skills and %d agents in %s\n", state, res.Skills, res.Agents, filepath.Join(root, agentproject.Dir))
 	warn(out, agentcheck.Check(res.Entries, e.lister))
-	return nil
+	return modelErr
+}
+
+func notes(out io.Writer, lines []string) {
+	for _, n := range lines {
+		fmt.Fprintln(out, "note: "+n)
+	}
 }
 
 func placeProject(o options, req agentproject.Request) (res agentproject.Result, pkg agentpkg.Package, latest bool, err error) {

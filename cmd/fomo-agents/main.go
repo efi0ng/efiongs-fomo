@@ -2,7 +2,7 @@
 // sets the models a project's factory.toml chooses. See README.md.
 //
 //	fomo-agents install [--config F] [--ref REF] [--repo URL] [--cache DIR]
-//	fomo-agents install --project [--config F] [--repo URL] [--cache DIR] [DIR]
+//	fomo-agents install --project [--user-settings] [--config F] [--repo URL] [--cache DIR] [DIR]
 //	fomo-agents check   [--config F] [--repo URL]
 //	fomo-agents check   --project [--config F] [DIR]
 package main
@@ -26,7 +26,7 @@ import (
 )
 
 const usage = `usage: fomo-agents install [--config F] [--ref REF] [--repo URL] [--cache DIR]
-       fomo-agents install --project [--config F] [--repo URL] [--cache DIR] [DIR]
+       fomo-agents install --project [--user-settings] [--config F] [--repo URL] [--cache DIR] [DIR]
        fomo-agents check [--config F] [--repo URL]
        fomo-agents check --project [--config F] [DIR]
        fomo-agents --version`
@@ -68,7 +68,7 @@ const lockWait = 5 * time.Minute
 
 type options struct {
 	config, ref, repo, cache string
-	project                  bool
+	project, userSettings    bool
 }
 
 func run(args []string, out, errs io.Writer, e env) int {
@@ -94,7 +94,10 @@ func run(args []string, out, errs io.Writer, e env) int {
 		flags.StringVar(&o.cache, "cache", e.cache, "the folder the package is cloned into")
 	}
 	flags.BoolVar(&o.project, "project", false, "install: place into the project's .fomo folder instead of the work user's folders; check: check the project's pointers to it")
-	if err := flags.Parse(args[1:]); err != nil || flags.NArg() > 1 || (flags.NArg() == 1 && !o.project) || (o.project && o.ref != "") {
+	if args[0] == "install" {
+		flags.BoolVar(&o.userSettings, "user-settings", false, "install --project: also write the orchestrator models into the work user's own settings")
+	}
+	if err := flags.Parse(args[1:]); err != nil || flags.NArg() > 1 || (flags.NArg() == 1 && !o.project) || (o.project && o.ref != "") || (o.userSettings && !o.project) {
 		fmt.Fprintf(errs, "fomo-agents: wrong arguments\n%s\n", usage)
 		return exitUsage
 	}

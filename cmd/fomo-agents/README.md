@@ -4,7 +4,7 @@ Places the Factory's workflow package (its skills and agents, published as `efi0
 
 ```
 fomo-agents install [--config F] [--ref REF] [--repo URL] [--cache DIR]
-fomo-agents install --project [--config F] [--repo URL] [--cache DIR] [DIR]
+fomo-agents install --project [--user-settings] [--config F] [--repo URL] [--cache DIR] [DIR]
 fomo-agents check   [--config F] [--repo URL]
 fomo-agents check   --project [--config F] [DIR]
 ```
@@ -71,7 +71,9 @@ A second `install` removes what the first placed and the new package lacks (the 
 .fomo/placed.json                the release, its commit and the SHA-256 of every file
 ```
 
-The agents carry the models and read-only limits of `[agents]`, as above. OpenCode gets them as `agents.json` in OpenCode 2's own form (system prompt, `provider`/`id` model, a permission list) and a fixed plugin that adds them; the package's Claude-only keys never reach it, and an agent id the project already defines is left to the project. The orchestrator's `[agents.<harness>] model` writes no setting here: a `note:` line names it and the harness's `--model` flag. The three harnesses find `.fomo/` through settings the project tracks itself; `install` never writes them (the values are under "Pointer settings").
+The agents carry the models and read-only limits of `[agents]`, as above. OpenCode gets them as `agents.json` in OpenCode 2's own form (system prompt, `provider`/`id` model, a permission list) and a fixed plugin that adds them; the package's Claude-only keys never reach it, and an agent id the project already defines is left to the project. The orchestrator's `[agents.<harness>] model` writes no setting by default: a `note:` line names it, the harness's `--model` flag and `--user-settings`. The project's tracked settings are never written, with or without the flag. The three harnesses find `.fomo/` through settings the project tracks itself; `install` never writes them (the values are under "Pointer settings").
+
+`install --project --user-settings` also writes each listed harness's `[agents.<harness>] model` into the work user's own settings file, as home mode does: `~/.claude/settings.json` `model`, `~/.config/opencode/opencode.json` `model` (under `$XDG_CONFIG_HOME` when set), `~/.pi/agent/settings.json` `defaultModel`. Only that key is written; the file is merged and its other keys stay, and nothing else (no skills, agents or PI extension) goes into the user's folders. A model the file already holds is not written again, and a project that sets its own model in its settings wins (a `note:` says so). A settings file that is not valid JSON is left as it is: the rest is placed, then the run exits 3. A model a later `factory.toml` no longer names is left in the user's file (nothing is recorded or removed). The project's tracked settings are never written. The flag is a usage error (exit 2) without `--project`: home mode sets the models by itself. Each model written is a `note:` line.
 
 The new tree is built beside `.fomo/` and swapped in whole (`.fomo/` to `.fomo.old/`, `.fomo.new/` to `.fomo/`: Windows cannot rename over a folder), under an operating-system lock on a file in the cache folder that a killed run never leaves held. A run that finds the same release and the same content writes nothing; a changed or damaged tree is rebuilt. A swap killed between its renames is put right by the next run. When the release cannot be fetched or the swap is refused and the `.fomo/` that is there is whole and meets `package`, it is kept with a `warning:` line (exit 0); otherwise the run exits 3, and `.fomo/` is never removed or left partial.
 
@@ -99,7 +101,7 @@ opencode.json           {"skills": ["./.fomo/skills"], "plugins": ["./.fomo/open
 
 * Claude Code and PI read a project's settings only once the folder is trusted. With trust, `CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1` in the `env` above makes Claude Code load the plugin at its first start (checked on Claude Code 2.1.337; without it a fresh Claude Code home loads nothing at the first start).
 * One Claude Code home holds one `fomo` entry in `known_marketplaces.json`, so a checkout with no `.fomo/` can load another checkout's. Run `install --project` before starting a session.
-* The orchestrator model is not set here; start the session with the harness's own flag (`claude --model M`, `opencode --model M`, `pi --model M`), as the `note:` line says. `dev-pod up` does it for a pod.
+* The orchestrator model is not set here unless `--user-settings` is given (see "Project mode"); otherwise start the session with the harness's own flag (`claude --model M`, `opencode --model M`, `pi --model M`), as the `note:` line says. `dev-pod up` passes `--user-settings` on a pod.
 
 ## Version forms
 
