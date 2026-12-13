@@ -2,6 +2,7 @@
 // sets the models a project's factory.toml chooses. See README.md.
 //
 //	fomo-agents install [--config F] [--ref REF] [--repo URL] [--cache DIR]
+//	fomo-agents install --project [--config F] [--repo URL] [--cache DIR] [DIR]
 //	fomo-agents check   [--config F] [--repo URL]
 package main
 
@@ -11,8 +12,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"sort"
+	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/agentcheck"
 	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
@@ -21,6 +24,7 @@ import (
 )
 
 const usage = `usage: fomo-agents install [--config F] [--ref REF] [--repo URL] [--cache DIR]
+       fomo-agents install --project [--config F] [--repo URL] [--cache DIR] [DIR]
        fomo-agents check [--config F] [--repo URL]
        fomo-agents --version`
 
@@ -37,13 +41,14 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, environment())) }
 type env struct {
 	cwd, home, xdgConfig, cache string
 	lister                      agentcheck.Lister
+	foldCase                    bool // paths compare without case: the file system has none (Windows, macOS)
 }
 
 func environment() env {
 	cwd, _ := os.Getwd()
 	home, _ := os.UserHomeDir()
 	cache, _ := os.UserCacheDir()
-	return env{cwd: cwd, home: home, xdgConfig: os.Getenv("XDG_CONFIG_HOME"), cache: filepath.Join(cache, "fomo-agents"), lister: agentcheck.Exec(agentcheck.ListTimeout)}
+	return env{cwd: cwd, home: home, xdgConfig: os.Getenv("XDG_CONFIG_HOME"), cache: filepath.Join(cache, "fomo-agents"), lister: agentcheck.Exec(agentcheck.ListTimeout), foldCase: runtime.GOOS == "windows" || runtime.GOOS == "darwin"}
 }
 
 func versionLine() string {
@@ -55,7 +60,13 @@ func versionLine() string {
 	return fmt.Sprintf("fomo-agents v%s (efiongs-fomo %s)", Version, suite)
 }
 
-type options struct{ config, ref, repo, cache string }
+// lockWait is how long a run waits for another run in the same project before it gives up.
+const lockWait = 5 * time.Minute
+
+type options struct {
+	config, ref, repo, cache string
+	project                  bool
+}
 
 func run(args []string, out, errs io.Writer, e env) int {
 	if len(args) == 0 {
@@ -78,13 +89,16 @@ func run(args []string, out, errs io.Writer, e env) int {
 	if args[0] == "install" {
 		flags.StringVar(&o.ref, "ref", "", "place this ref instead of a release (to try an unreleased package)")
 		flags.StringVar(&o.cache, "cache", e.cache, "the folder the package is cloned into")
+		flags.BoolVar(&o.project, "project", false, "place into the project's .fomo folder instead of the work user's folders")
 	}
-	if err := flags.Parse(args[1:]); err != nil || flags.NArg() > 0 {
+	if err := flags.Parse(args[1:]); err != nil || flags.NArg() > 1 || (flags.NArg() == 1 && !o.project) || (o.project && o.ref != "") {
 		fmt.Fprintf(errs, "fomo-agents: wrong arguments\n%s\n", usage)
 		return exitUsage
 	}
 	var err error
-	if args[0] == "install" {
+	if args[0] == "install" && o.project {
+		err = installProject(o, flags.Arg(0), out, e)
+	} else if args[0] == "install" {
 		err = install(o, out, e)
 	} else {
 		err = check(o, out, e)
@@ -110,7 +124,7 @@ func check(o options, out io.Writer, e env) error {
 	if err != nil {
 		return err
 	}
-	tag, latest, err := agentpkg.Resolve(o.repo, cfg.Package)
+	tag, latest, err := agentpkg.Resolve(o.repo, cfg.Require())
 	if err != nil {
 		return err
 	}
@@ -124,16 +138,18 @@ func install(o options, out io.Writer, e env) error {
 	if err != nil {
 		return err
 	}
+	var pkg agentpkg.Package
 	ref, latest := o.ref, false
 	if ref != "" {
 		fmt.Fprintf(out, "warning: placing ref %s, which is not a release; only a vX.Y.Z tag is meant for a pod\n", ref)
-	} else if ref, latest, err = agentpkg.Resolve(o.repo, cfg.Package); err != nil {
-		return err
+		pkg, err = agentpkg.Fetch(o.repo, ref, o.cache)
+	} else {
+		pkg, latest, err = fetchRelease(o, cfg.Require())
 	}
-	pkg, err := agentpkg.Fetch(o.repo, ref, o.cache)
 	if err != nil {
 		return err
 	}
+	ref = pkg.Ref
 	layout, err := agentpkg.ReadLayout(pkg.Dir)
 	if err != nil {
 		return err
@@ -155,6 +171,21 @@ func install(o options, out io.Writer, e env) error {
 	fmt.Fprintf(out, "placed %d skills and %d agents (for %d harnesses)\n", res.Skills, res.Agents, len(agentconf.Harnesses))
 	warn(out, agentcheck.Check(res.Entries, e.lister))
 	return err
+}
+
+// fetchRelease gets the highest release meeting req. An exact version already in the cache needs no network.
+func fetchRelease(o options, req agentconf.Requirement) (pkg agentpkg.Package, latest bool, err error) {
+	if tag, ok := req.Exact(); ok {
+		if pkg, ok := agentpkg.Cached(o.repo, tag, o.cache); ok {
+			return pkg, false, nil
+		}
+	}
+	tag, latest, err := agentpkg.Resolve(o.repo, req)
+	if err != nil {
+		return pkg, false, err
+	}
+	pkg, err = agentpkg.Fetch(o.repo, tag, o.cache)
+	return pkg, latest, err
 }
 
 func describe(tag string, latest bool) string {

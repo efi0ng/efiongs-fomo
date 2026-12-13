@@ -4,6 +4,7 @@ Places the Factory's workflow package (its skills and agents, published as `efi0
 
 ```
 fomo-agents install [--config F] [--ref REF] [--repo URL] [--cache DIR]
+fomo-agents install --project [--config F] [--repo URL] [--cache DIR] [DIR]
 fomo-agents check   [--config F] [--repo URL]
 ```
 
@@ -15,7 +16,8 @@ Only the `[agents]` table is read; every other key and table of the file is igno
 
 ```toml
 [agents]
-package = "v1.2.0"            # a release tag vX.Y.Z; absent: the latest release, and the output says which
+package = "v1.2.0"            # an exact version (1.2.0 or v1.2.0) or a range (^1.2.0, ~1.2.0, >=1.2.0) by npm's rules: the highest matching release; absent: the latest release. The output says which
+optional = ["efiongs-fomo-pm"] # project mode only: package skills outside the package's own list to place too
 harnesses = ["claude", "pi"]  # the harnesses the project supports; absent: all. `dev-pod up --harness H` warns for any other H
 
 [agents.claude]
@@ -32,7 +34,7 @@ An agent the table does not name is placed exactly as the package ships it, on t
 
 ## Package
 
-Only a release is placed: the tag the file names (refused when the repository has no such tag), or the highest `vX.Y.Z` (compared by number) when it names none. A branch or `main` is refused. `install --ref REF` is the one way to try an unreleased package: a command-line option, never in `factory.toml`, and it prints a warning. The clone is anonymous (`git clone --depth 1 --branch <tag>`; no credential helper, no prompt) and a release already in the cache is reused.
+Only a release is placed: the highest `vX.Y.Z` (compared by number) that meets `package` (refused, naming the releases, when none does), or the highest of all when it names none. A branch, `main` or a partial version such as `1.x` is refused before anything is fetched. An exact version already in the cache needs no network. `install --ref REF` is the one way to try an unreleased package: a command-line option, never in `factory.toml`, and it prints a warning. The clone is anonymous (`git clone --depth 1 --branch <tag>`; no credential helper, no prompt) and a release already in the cache is reused.
 
 ## What `install` places
 
@@ -56,10 +58,26 @@ Where the project defines an agent of the same name (`.claude/agents/`, `.openco
 
 A second `install` removes what the first placed and the new package lacks (the paths are recorded in `~/.fomo-agents/placed.json`, and only paths inside the harness folders are ever removed). A PI extension entry stays in the settings.
 
+## Project mode
+
+`install --project [DIR]` (DIR comes after the flags; the git top level of the current folder) places the package into `DIR/.fomo/` instead of the work user's folders, so the project's own `.claude/`, `.opencode/` and `.pi/` stay its developers'. It writes nothing in the project but `.fomo/` and, when no ignore rule covers `.fomo`, one line `/.fomo` in the clone's exclude file (`git rev-parse --git-path info/exclude`, right in a worktree). `--ref` is not available.
+
+```
+.fomo/skills/<skill>/            every harness reads this one tree: the package's skills, plus [agents] optional
+.fomo/.claude-plugin/marketplace.json, .fomo/agents/    Claude Code
+.fomo/pi/agents/                 PI
+.fomo/opencode/agents.json, .fomo/opencode/plugin/index.js    OpenCode 2
+.fomo/placed.json                the release, its commit and the SHA-256 of every file
+```
+
+The agents carry the models and read-only limits of `[agents]`, as above. OpenCode gets them as `agents.json` in OpenCode 2's own form (system prompt, `provider`/`id` model, a permission list) and a fixed plugin that adds them; the package's Claude-only keys never reach it, and an agent id the project already defines is left to the project. The orchestrator's `[agents.<harness>] model` writes no setting here: a `note:` line names it and the harness's `--model` flag. The three harnesses find `.fomo/` through settings the project tracks itself; `install` never writes them.
+
+The new tree is built beside `.fomo/` and swapped in whole (`.fomo/` to `.fomo.old/`, `.fomo.new/` to `.fomo/`: Windows cannot rename over a folder), under an operating-system lock on a file in the cache folder that a killed run never leaves held. A run that finds the same release and the same content writes nothing; a changed or damaged tree is rebuilt. A swap killed between its renames is put right by the next run. When the release cannot be fetched or the swap is refused and the `.fomo/` that is there is whole and meets `package`, it is kept with a `warning:` line (exit 0); otherwise the run exits 3, and `.fomo/` is never removed or left partial.
+
 ## check
 
 `check` (also run at the end of `install`) lists the models the project chose and warns, naming the harness, the agent and the model, for each the harness does not take; the harness's default model is then used. OpenCode and PI are asked (`opencode models`, `pi --list-models`, about 20 seconds each; a timeout or failure is one warning that the models were not checked). Claude Code cannot list: a model is checked against its aliases (`opus`, `sonnet`, `haiku`, `opusplan`, `best`, `default`, `inherit`) and the full-name form `claude-...` (optionally `[1m]`).
 
 ## Exit codes
 
-0 done, with or without warnings; 2 a wrong command line; 3 a bad `factory.toml`, an unknown tag, a ref that cannot be cloned, or a write failure (including a settings file that would not be merged). A model a harness does not take never fails the command. Only names are printed; no credential is read.
+0 done, with or without warnings; 2 a wrong command line; 3 a bad `factory.toml`, a requirement no release meets, a ref that cannot be cloned, or a write failure (including a settings file that would not be merged). A model a harness does not take never fails the command. Only names are printed; no credential is read.
