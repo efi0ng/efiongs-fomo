@@ -119,7 +119,7 @@ func TestRunPlacesOnceChecksOneHarnessAndNeverTouchesStdout(t *testing.T) {
 	if !slices.Equal(listed, []string{"pi"}) {
 		t.Errorf("models asked of %v, want pi alone", listed)
 	}
-	if len(st.calls) != 1 || !st.calls[0].lockFree || st.calls[0].program != "/bin/pi" ||
+	if len(st.calls) != 1 || !st.calls[0].lockFree || st.calls[0].program != filepath.Join("/bin", "pi") ||
 		!slices.Equal(st.calls[0].args, []string{"pre", "--model", "openai/good:high", "-p", "ok"}) {
 		t.Errorf("starts: %+v", st.calls)
 	}
@@ -133,9 +133,17 @@ func TestRunPlacesOnceChecksOneHarnessAndNeverTouchesStdout(t *testing.T) {
 	if code != 0 || out != "" || errs != "" || len(listed) != 0 || len(st.calls) != 2 || s.fomoFile(t, "placed.json") != before {
 		t.Errorf("second start: exit %d, stdout %q, stderr %q, listed %v, starts %d", code, out, errs, listed, len(st.calls))
 	}
-	if got := st.calls[1].args; len(got) < 2 || got[0] != "--plugin-dir" || got[1] != s.fomo() {
+	if got := st.calls[1].args; len(got) < 2 || got[0] != "--plugin-dir" || !samePath(got[1], s.fomo()) {
 		t.Errorf("claude was started with %q", got)
 	}
+}
+
+// samePath reports whether a and b name the same existing file: on Windows a temporary folder can be named in its short
+// (8.3) form by the test and in its long form by git, so the strings differ.
+func samePath(a, b string) bool {
+	ia, errA := os.Stat(a)
+	ib, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(ia, ib)
 }
 
 // Claims 4 and 5: the harness's own status comes back; nothing starts when .fomo cannot be placed, when the harness is
