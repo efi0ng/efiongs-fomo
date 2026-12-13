@@ -20,6 +20,14 @@ var Harnesses = []string{"claude", "opencode", "pi"}
 // TagRe is the only form of a package release: vMAJOR.MINOR.PATCH.
 var TagRe = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 
+var skillNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
+// Require is the release the file asks for; Parse has already checked it.
+func (c Config) Require() Requirement {
+	r, _ := ParseRequirement(c.Package)
+	return r
+}
+
 // Harness is the choice for one harness. Model is the orchestrator's, the harness's default model; Models maps an
 // agent name to its model.
 type Harness struct {
@@ -27,9 +35,11 @@ type Harness struct {
 	Models map[string]string `toml:"models"`
 }
 
-// Config is the [agents] table. Package is a tag, or empty for the latest release.
+// Config is the [agents] table. Package is a version requirement (see Requirement), or empty for the latest release;
+// Optional names package skills outside the package's own list that project mode places too.
 type Config struct {
-	Package string
+	Package  string
+	Optional []string
 	// Harnesses are the harnesses the project supports; empty means all of them. A harness outside the list is placed with
 	// the package's defaults: its [agents.<harness>] choices are dropped and named in Unlisted.
 	Harnesses []string
@@ -40,6 +50,7 @@ type Config struct {
 type file struct {
 	Agents struct {
 		Package   string   `toml:"package"`
+		Optional  []string `toml:"optional"`
 		Harnesses []string `toml:"harnesses"`
 		Claude    Harness  `toml:"claude"`
 		Opencode  Harness  `toml:"opencode"`
@@ -60,15 +71,20 @@ func Parse(text string) (Config, error) {
 		}
 	}
 	a := f.Agents
-	if a.Package != "" && !TagRe.MatchString(a.Package) {
-		return Config{}, fmt.Errorf("factory.toml: agents.package %q is not a release tag vX.Y.Z", a.Package)
+	if _, err := ParseRequirement(a.Package); err != nil {
+		return Config{}, fmt.Errorf("factory.toml: %w", err)
+	}
+	for _, name := range a.Optional {
+		if !skillNameRe.MatchString(name) {
+			return Config{}, fmt.Errorf("factory.toml: agents.optional names %q, which is not a skill folder name", name)
+		}
 	}
 	for _, h := range a.Harnesses {
 		if !slices.Contains(Harnesses, h) {
 			return Config{}, fmt.Errorf("factory.toml: agents.harnesses names %q, which is not one of %s", h, strings.Join(Harnesses, ", "))
 		}
 	}
-	cfg := Config{Package: a.Package, Harnesses: a.Harnesses, Harness: map[string]Harness{"claude": a.Claude, "opencode": a.Opencode, "pi": a.Pi}}
+	cfg := Config{Package: a.Package, Optional: a.Optional, Harnesses: a.Harnesses, Harness: map[string]Harness{"claude": a.Claude, "opencode": a.Opencode, "pi": a.Pi}}
 	if len(a.Harnesses) > 0 {
 		for _, h := range Harnesses {
 			c := cfg.Harness[h]

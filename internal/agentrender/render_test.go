@@ -1,6 +1,7 @@
 package agentrender
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -33,5 +34,40 @@ func TestRenderPerHarness(t *testing.T) {
 	got, _ = Render(readOnly, Options{Harness: "pi", Model: "m"})
 	if got != strings.Replace(readOnly, "---\n\nBody", "model: m\n---\n\nBody", 1) {
 		t.Errorf("pi adds only the model:\n%s", got)
+	}
+}
+
+func TestRenderOpenCodeIsOpenCodesOwnForm(t *testing.T) {
+	a, err := RenderOpenCode(readOnly, Options{Model: "openai/gpt-6"}, ".fomo/skills/map/scripts/tools.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.ID != "x-checker" || a.Description != "d: with colon" || a.Mode != "subagent" || a.System != "Body" {
+		t.Errorf("header read wrong: %+v", a)
+	}
+	if a.Model == nil || a.Model.ProviderID != "openai" || a.Model.ID != "gpt-6" {
+		t.Errorf("model must be provider and id: %+v", a.Model)
+	}
+	want := []OpenCodePermission{{"edit", "*", "deny"}, {"bash", "*", "deny"}, {"bash", "git *", "allow"}}
+	for i, p := range want {
+		if a.Permissions[i] != p {
+			t.Errorf("permission %d = %+v, want %+v (a later rule wins, so the deny-all comes first)", i, a.Permissions[i], p)
+		}
+	}
+	last := a.Permissions[len(a.Permissions)-1]
+	if last.Resource != "python3 .fomo/skills/map/scripts/tools.py run map-check lookup *" || last.Effect != "allow" {
+		t.Errorf("the map lookup is not allowed: %+v", last)
+	}
+	data, _ := json.Marshal(a)
+	for _, key := range []string{"inheritSkills", "disallowedTools"} {
+		if strings.Contains(string(data), key) {
+			t.Errorf("the Claude-only key %s reached the OpenCode form", key)
+		}
+	}
+	if w, _ := RenderOpenCode(writer, Options{}); len(w.Permissions) != 1 || w.Model != nil {
+		t.Errorf("a writing agent gets only its own permission and the default model: %+v", w)
+	}
+	if _, err := RenderOpenCode(writer, Options{Model: "gpt-6"}); err == nil {
+		t.Error("a model that is not provider/model was accepted")
 	}
 }

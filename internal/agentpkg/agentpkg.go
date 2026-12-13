@@ -35,6 +35,7 @@ type Package struct {
 	Ref      string // the tag or ref it is at
 	Released bool   // Ref is a vX.Y.Z release
 	Latest   bool   // the release was picked because no tag was named
+	Commit   string // the commit the ref points at
 }
 
 // git runs git with no credential helper and no prompt: the clone is anonymous, so a private or missing repository
@@ -81,53 +82,103 @@ func number(tag string) []int {
 	return n
 }
 
-// Resolve names the tag to place: want when given (refused when repo has no such release), else the latest.
-func Resolve(repo, want string) (tag string, latest bool, err error) {
+// Resolve names the tag to place: the highest release meeting req, which is the highest release when req asks for any.
+// A requirement nothing meets is refused with the releases the repository has.
+func Resolve(repo string, req agentconf.Requirement) (tag string, latest bool, err error) {
 	tags, err := Tags(repo)
 	if err != nil {
 		return "", false, err
 	}
-	if want == "" {
-		if len(tags) == 0 {
-			return "", false, fmt.Errorf("the package repository has no release tag vX.Y.Z yet")
-		}
-		return tags[len(tags)-1], true, nil
-	}
-	if !agentconf.TagRe.MatchString(want) {
-		return "", false, fmt.Errorf("%q is not a release tag vX.Y.Z", want)
-	}
-	for _, t := range tags {
-		if t == want {
-			return want, false, nil
+	for i := len(tags) - 1; i >= 0; i-- {
+		if req.Matches(tags[i]) {
+			return tags[i], req.Latest(), nil
 		}
 	}
-	return "", false, fmt.Errorf("unknown package tag %s (releases: %s)", want, strings.Join(tags, ", "))
+	list := strings.Join(tags, ", ")
+	if want, exact := req.Exact(); exact {
+		return "", false, fmt.Errorf("unknown package tag %s (releases: %s)", want, list)
+	}
+	if req.Latest() {
+		return "", false, fmt.Errorf("the package repository has no release tag vX.Y.Z yet")
+	}
+	return "", false, fmt.Errorf("no package release meets %s (releases: %s)", req, list)
 }
 
-// Fetch clones repo at ref into cache/<short hash of repo>-<ref>, so another repository with the same tag is not mixed up. A release tag already cloned is reused (a tag does not move); any other
-// ref is cloned afresh.
+// cacheDir is where repo at ref is cloned: cache/<short hash of repo>-<ref>, so another repository with the same tag
+// is not mixed up.
+func cacheDir(repo, ref, cache string) string {
+	sum := sha256.Sum256([]byte(repo))
+	return filepath.Join(cache, hex.EncodeToString(sum[:4])+"-"+strings.ReplaceAll(ref, "/", "_"))
+}
+
+// Cached returns a release already cloned into cache, with no network call. A release is cloned into a temporary
+// folder and renamed when complete, so a folder under its final name is whole.
+func Cached(repo, tag, cache string) (Package, bool) {
+	dir := cacheDir(repo, tag, cache)
+	if _, err := os.Stat(filepath.Join(dir, "package.json")); err != nil {
+		return Package{}, false
+	}
+	return Package{Dir: dir, Ref: tag, Released: true, Commit: headCommit(dir)}, true
+}
+
+func headCommit(dir string) string {
+	out, err := git(dir, "rev-parse", "HEAD")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// Fetch clones repo at ref into the cache. A release tag already cloned is reused (a tag does not move); any other
+// ref is cloned afresh. The clone goes into a temporary folder that is renamed when git has finished, so a fetch cut
+// off leaves nothing a later run takes for a release.
 func Fetch(repo, ref, cache string) (Package, error) {
 	released := agentconf.TagRe.MatchString(ref)
 	if !released && !refRe.MatchString(ref) {
 		return Package{}, fmt.Errorf("%q is not a usable ref", ref)
 	}
-	sum := sha256.Sum256([]byte(repo))
-	dir := filepath.Join(cache, hex.EncodeToString(sum[:4])+"-"+strings.ReplaceAll(ref, "/", "_"))
 	if released {
-		if _, err := os.Stat(filepath.Join(dir, "package.json")); err == nil {
-			return Package{Dir: dir, Ref: ref, Released: true}, nil
+		if pkg, ok := Cached(repo, ref, cache); ok {
+			return pkg, nil
+		}
+	}
+	dir := cacheDir(repo, ref, cache)
+	if err := os.MkdirAll(cache, 0o755); err != nil {
+		return Package{}, err
+	}
+	removeStaleFetches(cache)
+	tmp, err := os.MkdirTemp(cache, ".fetch-")
+	if err != nil {
+		return Package{}, err
+	}
+	defer os.RemoveAll(tmp)
+	clone := filepath.Join(tmp, "clone")
+	if _, err := git("", "clone", "--quiet", "--depth", "1", "--branch="+ref, repo, clone); err != nil {
+		return Package{}, err
+	}
+	if released {
+		// Another run may have finished while this one cloned; a complete release is the same whoever placed it.
+		if pkg, ok := Cached(repo, ref, cache); ok {
+			return pkg, nil
 		}
 	}
 	if err := os.RemoveAll(dir); err != nil {
 		return Package{}, err
 	}
-	if err := os.MkdirAll(cache, 0o755); err != nil {
+	if err := os.Rename(clone, dir); err != nil {
 		return Package{}, err
 	}
-	if _, err := git("", "clone", "--quiet", "--depth", "1", "--branch="+ref, repo, dir); err != nil {
-		return Package{}, err
+	return Package{Dir: dir, Ref: ref, Released: released, Commit: headCommit(dir)}, nil
+}
+
+// removeStaleFetches clears the temporary folders of fetches that were killed; a running fetch is far younger.
+func removeStaleFetches(cache string) {
+	old, _ := filepath.Glob(filepath.Join(cache, ".fetch-*"))
+	for _, d := range old {
+		if info, err := os.Stat(d); err == nil && time.Since(info.ModTime()) > time.Hour {
+			os.RemoveAll(d)
+		}
 	}
-	return Package{Dir: dir, Ref: ref, Released: released}, nil
 }
 
 // Layout is what package.json (the PI package manifest) says the package holds: the skills to place (the optional

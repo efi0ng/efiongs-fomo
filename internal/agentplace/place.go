@@ -64,7 +64,7 @@ func Install(r Request) (Result, error) {
 	var settingsErrs []error
 	prev := loadState(r.Dirs)
 	settings := map[string]setState{}
-	agents, err := readAgents(r.PackageDir, r.Layout)
+	agents, err := ReadAgents(r.PackageDir, r.Layout)
 	if err != nil {
 		return res, err
 	}
@@ -81,22 +81,22 @@ func Install(r Request) (Result, error) {
 		launcher := filepath.Join(h.skills(), mapSkill, "scripts", "tools.py")
 		known := map[string]bool{}
 		for _, a := range agents {
-			known[a.name] = true
-			model := cfg.Models[a.name]
-			text, err := agentrender.Render(a.text, agentrender.Options{Harness: h.name, Model: model, MapLauncher: launcher})
+			known[a.Name] = true
+			model := cfg.Models[a.Name]
+			text, err := agentrender.Render(a.Text, agentrender.Options{Harness: h.name, Model: model, MapLauncher: launcher})
 			if err != nil {
-				return res, fmt.Errorf("%s: %w", a.file, err)
+				return res, fmt.Errorf("%s: %w", a.File, err)
 			}
-			dst := filepath.Join(h.agents(), a.file)
+			dst := filepath.Join(h.agents(), a.File)
 			if err := writeFile(dst, []byte(text), 0o644); err != nil {
 				return res, err
 			}
 			placed = append(placed, dst)
 			if model != "" {
-				res.Entries = append(res.Entries, agentcheck.Entry{Harness: h.name, Agent: a.name, Model: model})
+				res.Entries = append(res.Entries, agentcheck.Entry{Harness: h.name, Agent: a.Name, Model: model})
 			}
-			if projectHas(r.Project, h.projectAgents, a.file) {
-				res.Notes = append(res.Notes, fmt.Sprintf("%s: the project defines agent %s itself; the project's wins", h.name, a.name))
+			if projectHas(r.Project, h.projectAgents, a.File) {
+				res.Notes = append(res.Notes, fmt.Sprintf("%s: the project defines agent %s itself; the project's wins", h.name, a.Name))
 			}
 		}
 		for _, name := range sortedKeys(cfg.Models) {
@@ -172,10 +172,12 @@ func settle(r Request, h harness, cfg agentconf.Harness, prev setState, res *Res
 	return placed, now, nil
 }
 
-type agent struct{ file, name, text string }
+// Agent is one agent file of the package: its file name, its frontmatter name and its text.
+type Agent struct{ File, Name, Text string }
 
-func readAgents(pkg string, l agentpkg.Layout) ([]agent, error) {
-	var agents []agent
+// ReadAgents reads the agent files of the package's agent folders, in file order.
+func ReadAgents(pkg string, l agentpkg.Layout) ([]Agent, error) {
+	var agents []Agent
 	for _, dir := range l.AgentDirs {
 		files, err := filepath.Glob(filepath.Join(pkg, dir, "*.md"))
 		if err != nil {
@@ -190,7 +192,7 @@ func readAgents(pkg string, l agentpkg.Layout) ([]agent, error) {
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", filepath.Base(f), err)
 			}
-			agents = append(agents, agent{filepath.Base(f), name, string(data)})
+			agents = append(agents, Agent{filepath.Base(f), name, string(data)})
 		}
 	}
 	return agents, nil

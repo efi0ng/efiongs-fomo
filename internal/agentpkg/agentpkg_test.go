@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
 	"github.com/efi0ng/efiongs-fomo/internal/agentpkg/agentpkgtest"
 )
 
@@ -17,18 +18,29 @@ func standIn(t *testing.T) string {
 		agentpkgtest.Commit{Tag: "v1.2.0", Branch: "dev", Files: map[string]string{"package.json": pkg["package.json"], "unreleased": "x"}})
 }
 
+func req(t *testing.T, text string) agentconf.Requirement {
+	t.Helper()
+	r, err := agentconf.ParseRequirement(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
 func TestResolve(t *testing.T) {
 	repo := standIn(t)
-	tag, latest, err := Resolve(repo, "")
+	tag, latest, err := Resolve(repo, req(t, ""))
 	if err != nil || tag != "v1.10.0" || !latest {
 		t.Fatalf("latest = %q %v %v; want v1.10.0 by number, not by text", tag, latest, err)
 	}
-	if tag, latest, err = Resolve(repo, "v1.2.0"); err != nil || tag != "v1.2.0" || latest {
-		t.Fatalf("named = %q %v %v", tag, latest, err)
+	for text, want := range map[string]string{"v1.2.0": "v1.2.0", "1.9.0": "v1.9.0", "^1.2.0": "v1.10.0", "~1.9.0": "v1.9.0", ">=1.9.0": "v1.10.0"} {
+		if tag, latest, err := Resolve(repo, req(t, text)); err != nil || tag != want || latest {
+			t.Errorf("%s = %q %v %v; want the highest match %s", text, tag, latest, err, want)
+		}
 	}
-	for _, bad := range []string{"v9.9.9", "main", "dev", "1.2.0"} {
-		if _, _, err := Resolve(repo, bad); err == nil {
-			t.Errorf("%q was accepted; only an existing vX.Y.Z tag may be placed", bad)
+	for _, bad := range []string{"v9.9.9", "^2.0.0", "~1.3.0"} {
+		if _, _, err := Resolve(repo, req(t, bad)); err == nil || !strings.Contains(err.Error(), "v1.10.0") {
+			t.Errorf("%q was accepted, or the error names no release: %v", bad, err)
 		}
 	}
 }
@@ -56,5 +68,35 @@ func TestFetchTagAndRefusedRef(t *testing.T) {
 	}
 	if _, err := Fetch(repo, "v9.9.9", cache); err == nil || !strings.Contains(err.Error(), "v9.9.9") {
 		t.Errorf("an unknown tag was fetched: %v", err)
+	}
+}
+
+func TestCachedReleaseNeedsNoNetworkAndACutOffFetchIsNotReused(t *testing.T) {
+	repo, cache := standIn(t), t.TempDir()
+	if _, err := Fetch(repo, "v1.9.0", cache); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(repo); err != nil {
+		t.Fatal(err)
+	}
+	pkg, ok := Cached(repo, "v1.9.0", cache)
+	if !ok || len(pkg.Commit) != 40 {
+		t.Fatalf("a fetched release is not served from the cache with its commit: %+v %v", pkg, ok)
+	}
+	// What a clone killed part-way leaves: a folder under the temporary name, and one without the manifest.
+	os.MkdirAll(filepath.Join(cache, ".fetch-dead", "clone"), 0o755)
+	fresh := standIn(t)
+	half := cacheDir(fresh, "v1.10.0", cache)
+	os.MkdirAll(half, 0o755)
+	os.WriteFile(filepath.Join(half, "README"), []byte("half"), 0o644)
+	if _, ok := Cached(fresh, "v1.10.0", cache); ok {
+		t.Error("a cut-off clone was taken for a complete release")
+	}
+	got, err := Fetch(fresh, "v1.10.0", cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(got.Dir, "package.json")); err != nil {
+		t.Error("the release was not fetched afresh")
 	}
 }
