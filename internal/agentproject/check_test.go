@@ -89,3 +89,21 @@ func TestCheckProjectNamesProjectSkillsAndAgentsThatShadowFomo(t *testing.T) {
 		t.Errorf("unexpected warnings:\n%s", got)
 	}
 }
+
+func TestCheckProjectReadsACommentedOpenCodeJsoncAndSeesItsAgents(t *testing.T) {
+	root := cleanProject(t)
+	os.Remove(filepath.Join(root, "opencode.json"))
+	put(t, root, "opencode.jsonc", `{
+  // the pointers
+  "skills": ["./.fomo/skills"], /* block */
+  "plugins": ["./.fomo/opencode/plugin",],
+  "agent": {"x-reader": {"description": "a // not a comment, nor /* this */ \" quote"},},
+}`)
+	got := CheckProject(root)
+	if len(got) != 1 || !strings.Contains(got[0], "opencode.jsonc agent.x-reader has the name of the agent x-reader") {
+		t.Errorf("want only the shadow warning, got %v", got)
+	}
+	if text := string(stripJSONC([]byte(`{"a":"x // y /* z */ \\","b":[1,],} // c`))); text != `{"a":"x // y /* z */ \\","b":[1]}`+" \n" {
+		t.Errorf("strip = %q", text)
+	}
+}

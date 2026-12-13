@@ -9,14 +9,41 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const agentFolders = [".opencode/agents", ".opencode/agent", ".claude/agents"];
 const configFiles = ["opencode.json", "opencode.jsonc", ".opencode/opencode.json"];
 
+// Plain JSON from JSON with comments, as OpenCode reads its config: no // or /* */ comments (outside strings), no
+// comma before } or ].
+function stripJsonc(text) {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
+      out += text.slice(i, j + 1);
+      i = j;
+    } else if (c === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i++;
+      out += "\n";
+    } else if (c === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      i = end < 0 ? text.length : end + 1;
+      out += " ";
+    } else if (c === "}" || c === "]") {
+      out = out.replace(/,\s*$/, "") + c;
+    } else {
+      out += c;
+    }
+  }
+  return out;
+}
+
 function projectDefines(dir, id) {
   if (agentFolders.some((f) => existsSync(path.join(dir, f, id + ".md")))) return true;
   for (const file of configFiles) {
     try {
-      const config = JSON.parse(readFileSync(path.join(dir, file), "utf8"));
+      const config = JSON.parse(stripJsonc(readFileSync(path.join(dir, file), "utf8")));
       if ([config.agents, config.agent].some((table) => table && typeof table === "object" && id in table)) return true;
     } catch {
-      // no such file, or not plain JSON: it names no agent we can read
+      // no such file, or not JSON: it names no agent we can read
     }
   }
   return false;

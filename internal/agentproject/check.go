@@ -85,7 +85,7 @@ func CheckProject(root string) []string {
 	for _, file := range files {
 		path, shown := filepath.Join(root, filepath.FromSlash(file)), file
 		if _, err := os.Stat(path); file == "opencode.json" && err != nil {
-			// OpenCode also reads opencode.jsonc. Its comments are not parsed here: with some, the pointers are not checked.
+			// OpenCode also reads opencode.jsonc.
 			if _, err := os.Stat(path + "c"); err == nil {
 				shown, path = file+"c", path+"c"
 			}
@@ -104,7 +104,8 @@ func CheckProject(root string) []string {
 	return append(warns, shadows(root)...)
 }
 
-// readJSON reads a settings file: nil with no problem when it does not exist.
+// readJSON reads a settings file, comments allowed (OpenCode reads them in .json and .jsonc alike): nil with no
+// problem when it does not exist.
 func readJSON(path string) (map[string]any, string) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -114,7 +115,7 @@ func readJSON(path string) (map[string]any, string) {
 		return nil, "could not be read (" + err.Error() + ")"
 	}
 	var v map[string]any
-	if err := json.Unmarshal(data, &v); err != nil || v == nil {
+	if err := json.Unmarshal(stripJSONC(data), &v); err != nil || v == nil {
 		return nil, "is not a valid JSON object"
 	}
 	return v, ""
