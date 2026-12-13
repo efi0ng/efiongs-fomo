@@ -36,9 +36,14 @@ func resolveProgram(found string, windows bool, lookPath func(string) (string, e
 	return "", nil, fmt.Errorf("%s is not a program fomo-agents can start (it reads an npm shim, nothing else that is a script); give the program itself with --exe, and --exe-arg for its first arguments", found)
 }
 
-// parseShim reads the last line of an npm shim that passes its arguments on (%*): `"%dp0%\prog.exe"  %*` or, for a
-// script, `"%_prog%"  "%dp0%\script.js"  %*`, where _prog is node.exe beside the shim when it is there and node
-// otherwise. ok is false when the text is no such shim or the program it names is not there.
+// shimTailRe is the end of a shim's last line before %*: an optional bare `node`, then one or more quoted words.
+var shimTailRe = regexp.MustCompile(`(?i)(?:^|[\s&(])(node(?:\.exe)?\s+)?((?:"[^"]*"\s*)+)$`)
+
+// parseShim reads the last line of an npm shim that passes its arguments on (%*). Three forms are known:
+// `"%dp0%\prog.exe"  %*` (npm 7 and later, a native program), `"%_prog%"  "%dp0%\script.js"  %*` (the same, a script;
+// _prog is node.exe beside the shim when it is there and node otherwise) and `node  "%~dp0\script.js"  %*` (npm 6 and
+// pnpm). Anything else, such as a script as the program, is no shim: ok is false, and so it is when the program or the
+// script it names is not there.
 func parseShim(text, dir string, lookPath func(string) (string, error)) (program string, before []string, ok bool) {
 	var line string
 	for _, l := range strings.Split(text, "\n") {
@@ -46,27 +51,42 @@ func parseShim(text, dir string, lookPath func(string) (string, error)) (program
 			line = l
 		}
 	}
-	var tokens []string
-	for _, m := range quotedRe.FindAllStringSubmatch(line, -1) {
-		tokens = append(tokens, expandShimPath(m[1], dir))
-	}
-	if len(tokens) == 0 {
+	head, _, _ := strings.Cut(line, "%*")
+	m := shimTailRe.FindStringSubmatch(strings.TrimSpace(head))
+	if m == nil {
 		return "", nil, false
 	}
-	if strings.EqualFold(tokens[0], "%_prog%") {
-		if len(tokens) < 2 {
-			return "", nil, false
-		}
-		node := filepath.Join(dir, "node.exe")
-		if !isFile(node) {
-			var err error
-			if node, err = lookPath("node"); err != nil {
-				return "", nil, false
-			}
-		}
-		return node, []string{tokens[1]}, isFile(tokens[1])
+	var tokens []string
+	for _, q := range quotedRe.FindAllStringSubmatch(m[2], -1) {
+		tokens = append(tokens, expandShimPath(q[1], dir))
 	}
-	return tokens[0], nil, isFile(tokens[0])
+	node := func() (string, bool) {
+		if p := filepath.Join(dir, "node.exe"); isFile(p) {
+			return p, true
+		}
+		p, err := lookPath("node")
+		return p, err == nil
+	}
+	switch {
+	case m[1] != "": // node "script"
+		program, found := node()
+		return program, tokens, found && allFiles(tokens)
+	case strings.EqualFold(tokens[0], "%_prog%"):
+		program, found := node()
+		return program, tokens[1:], found && len(tokens) > 1 && allFiles(tokens[1:])
+	case strings.HasSuffix(strings.ToLower(tokens[0]), ".exe"):
+		return tokens[0], tokens[1:], isFile(tokens[0]) && allFiles(tokens[1:])
+	}
+	return "", nil, false
+}
+
+func allFiles(paths []string) bool {
+	for _, p := range paths {
+		if !isFile(p) {
+			return false
+		}
+	}
+	return true
 }
 
 // expandShimPath puts the shim's folder in for %dp0% and uses this system's separator.

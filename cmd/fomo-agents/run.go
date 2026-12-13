@@ -83,8 +83,8 @@ func runHarness(o options, harness, exe string, exeArgs, passed []string, errs i
 	if err != nil {
 		return 0, err
 	}
-	if rec, whole := agentproject.Current(root, e.foldCase); !whole || !cfg.Require().Matches(rec.Package) {
-		if err := placeInto(o, root, cfg, harness, errs, e); err != nil { // the lock is free again when it returns
+	if !agentproject.Meets(root, cfg, e.foldCase) {
+		if err := placeInto(o, root, cfg, harness, true, errs, e); err != nil { // the lock is free again when it returns
 			return 0, err
 		}
 	}

@@ -66,3 +66,18 @@ func TestRenderOpenCodeIsOpenCodesOwnForm(t *testing.T) {
 		t.Error("a model that is not provider/model was accepted")
 	}
 }
+
+// OpenCode reads a thinking level only as the model's variant: ":high" left in the id is an unknown model, which the
+// agent silently answers with the default one.
+func TestRenderOpenCodeWritesALevelAsAVariant(t *testing.T) {
+	for model, want := range map[string]OpenCodeModel{
+		"openai/gpt-6:high": {ProviderID: "openai", ID: "gpt-6", Variant: "high"},
+		"or/x:free":         {ProviderID: "or", ID: "x:free"},
+		"openai/gpt-6":      {ProviderID: "openai", ID: "gpt-6"},
+	} {
+		a, err := RenderOpenCode(writer, Options{Model: model})
+		if err != nil || a.Model == nil || *a.Model != want {
+			t.Errorf("%s: got %+v (%v), want %+v", model, a.Model, err, want)
+		}
+	}
+}

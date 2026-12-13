@@ -43,6 +43,7 @@ type env struct {
 	lister     agentcheck.Lister
 	foldCase   bool // paths compare without case: the file system has none (Windows, macOS)
 	launch     launchEnv
+	beforeLock func() // a test's hook, run before the install lock is taken
 }
 
 func environment() env {

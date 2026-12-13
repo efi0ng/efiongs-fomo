@@ -5,11 +5,8 @@ import (
 	"strings"
 
 	"github.com/efi0ng/efiongs-fomo/internal/agentproject"
+	"github.com/efi0ng/efiongs-fomo/internal/agentrender"
 )
-
-// thinkingLevels are the ":level" suffixes a model may carry (agentcheck accepts any suffix; these are the levels the
-// harnesses name).
-var thinkingLevels = map[string]bool{"off": true, "none": true, "minimal": true, "low": true, "medium": true, "high": true, "xhigh": true, "max": true}
 
 // openCodeSubcommands are the OpenCode commands that take --model: OpenCode 2's root command has no such flag and
 // refuses it ("Unrecognized flag: --model in command opencode"), so the flag goes after the subcommand.
@@ -53,8 +50,8 @@ func passesModel(harness string, args []string) bool {
 // openCodeModel writes a model's thinking level as OpenCode takes it: provider/model#variant. A ":level" suffix is
 // refused there as an unknown model; PI and Claude Code take the model as written.
 func openCodeModel(model string) string {
-	if i := strings.LastIndex(model, ":"); i >= 0 && thinkingLevels[model[i+1:]] {
-		return model[:i] + "#" + model[i+1:]
+	if base, level := agentrender.SplitLevel(model); level != "" {
+		return base + "#" + level
 	}
 	return model
 }

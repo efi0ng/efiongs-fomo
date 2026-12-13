@@ -27,6 +27,10 @@ const (
 	// LockFile is the install lock, beside Dir in the project's root; never inside it.
 	LockFile   = ".fomo.lock"
 	recordFile = "placed.json"
+	// LayoutVersion numbers the shape of the placed tree (which files, and what they say). Raise it when a release of
+	// fomo-agents places a tree an older one cannot be used as: a tree with a lower number is placed again.
+	// 1: plugin.json in place of marketplace.json.
+	LayoutVersion = 1
 	mapSkill   = "efiongs-fomo-map"
 )
 
@@ -207,7 +211,7 @@ func (r Request) Place() (Result, error) {
 	if err != nil {
 		return res, err
 	}
-	record, err := t.record(r.Package.Ref, r.Package.Commit)
+	record, err := t.record(r.Package.Ref, r.Package.Commit, ConfigHash(r.Config))
 	if err != nil {
 		return res, err
 	}

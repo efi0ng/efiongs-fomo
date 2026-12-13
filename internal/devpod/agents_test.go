@@ -214,8 +214,8 @@ func twoRepos(files map[string]string, rc map[string]int, out map[string]string)
 
 // Decisions 9 and 13 (must catch: two placings, or a placing as root in the clone): of two repositories, the one with
 // [agents] gets the project-mode install alone, as the work user, in its own clone, and no home-folder install; the one
-// without is untouched. The variable is written for the work user's logins, a warning of the install reaches the
-// result, and the install is not asked to write anything in the work user's settings (no --user-settings).
+// without is untouched. `up` writes no environment variable and no settings, a warning of the install reaches the result,
+// and the install is not asked to write anything in the work user's settings (no --user-settings).
 func TestAgentsProjectModeIsForTheRepositoryWithAgentsAlone(t *testing.T) {
 	binary := []byte("b")
 	url, _ := releases(t, binary, sum(binary), "fomo-agents")
@@ -238,7 +238,7 @@ func TestAgentsProjectModeIsForTheRepositoryWithAgentsAlone(t *testing.T) {
 		t.Fatalf("the install runs are %+v", runs)
 	}
 	if len(r.pod.with(func(c call) bool { return strings.Contains(c.command, "/etc/environment") })) != 0 {
-		t.Error("up wrote /etc/environment; the variable comes from the project's tracked settings")
+		t.Error("up wrote /etc/environment; it writes no environment variable and no settings")
 	}
 	if up.Package != "v1.4.0" || len(up.Warnings) != 1 || up.Warnings[0] != "warning: kept the placed .fomo" {
 		t.Errorf("up is %+v", up)

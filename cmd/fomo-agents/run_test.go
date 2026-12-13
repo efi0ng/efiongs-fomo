@@ -2,7 +2,10 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -218,5 +221,116 @@ func TestRunStartsWhatAnNpmShimNamesAndRefusesOtherScripts(t *testing.T) {
 	if _, _, code := s.runCmd("opencode", "--exe", "my.cmd", "--exe-arg", "e1", "--exe-arg", "e2", "--", "run"); code != 0 || len(st.calls) != 3 ||
 		!slices.Equal(st.calls[2].args[:3], []string{"e1", "e2", "run"}) {
 		t.Errorf("--exe: exit %d, %+v", code, st.calls)
+	}
+}
+
+func (s setup) writeFactory(t *testing.T, text string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(s.project, "factory.toml"), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A .fomo placed by fomo-agents 0.3.0 (marketplace.json, a record without a layout or a config) is whole by its hashes
+// but is not a plugin folder: run places it again, and the next start leaves it.
+func TestRunPlacesAnOldLayoutAgain(t *testing.T) {
+	s := placedProject(t, threeModels)
+	st := &starts{}
+	s.fakeLaunch(filepath.Join(s.project, agentproject.LockFile), st)
+	if _, errs, code := s.run("install"); code != 0 {
+		t.Fatalf("install: %d %s", code, errs)
+	}
+	market := []byte(`{"name":"fomo"}`)
+	os.Remove(s.fomo(".claude-plugin", "plugin.json"))
+	os.WriteFile(s.fomo(".claude-plugin", "marketplace.json"), market, 0o644)
+	var rec map[string]any
+	json.Unmarshal([]byte(s.fomoFile(t, "placed.json")), &rec)
+	files := rec["files"].(map[string]any)
+	delete(files, ".claude-plugin/plugin.json")
+	files[".claude-plugin/marketplace.json"] = fmt.Sprintf("%x", sha256.Sum256(market))
+	delete(rec, "layout")
+	delete(rec, "config")
+	data, _ := json.Marshal(rec)
+	os.WriteFile(s.fomo("placed.json"), data, 0o644)
+	if _, whole := agentproject.Current(s.project, false); !whole {
+		t.Fatal("the 0.3.0-style tree should be whole by its hashes")
+	}
+
+	if _, errs, code := s.runCmd("claude"); code != 0 || !strings.Contains(errs, "placed 2 skills") {
+		t.Fatalf("exit %d, stderr %q: the old layout was not placed again", code, errs)
+	}
+	if !pathExists(s.fomo(".claude-plugin", "plugin.json")) || pathExists(s.fomo(".claude-plugin", "marketplace.json")) || len(st.calls) != 1 {
+		t.Error("after run: plugin.json is missing, marketplace.json is still there, or the harness did not start")
+	}
+	if _, errs, code := s.runCmd("claude"); code != 0 || errs != "" {
+		t.Errorf("second start: exit %d, stderr %q; the new layout should be left alone", code, errs)
+	}
+}
+
+// Edits to [agents] (here an agent's model) reach the next run without an install; an unchanged table places nothing.
+func TestRunPlacesAgainWhenTheAgentsTableChanged(t *testing.T) {
+	const models = "[agents]\npackage = \"1.0.0\"\n[agents.claude.models]\nx-reader = \"%s\"\n"
+	s := placedProject(t, fmt.Sprintf(models, "opus"))
+	st := &starts{}
+	s.fakeLaunch(filepath.Join(s.project, agentproject.LockFile), st)
+	if _, errs, code := s.runCmd("claude"); code != 0 || !strings.Contains(s.fomoFile(t, "agents", "x-reader.md"), "opus") {
+		t.Fatalf("first start: exit %d, %s", code, errs)
+	}
+	if _, errs, _ := s.runCmd("claude"); errs != "" {
+		t.Errorf("an unchanged table placed again: %q", errs)
+	}
+	s.writeFactory(t, fmt.Sprintf(models, "sonnet"))
+	if _, errs, code := s.runCmd("claude"); code != 0 || !strings.Contains(s.fomoFile(t, "agents", "x-reader.md"), "sonnet") {
+		t.Errorf("the edited model did not reach .fomo: exit %d, %s", code, errs)
+	}
+}
+
+// Two runs in one checkout: the one that gets the lock second finds a .fomo that meets factory.toml by then, and does
+// not place (here the package repository is gone, so a second placing would fail).
+func TestRunDoesNotPlaceAgainWhenAnotherRunDidWhileItWaitedForTheLock(t *testing.T) {
+	s := placedProject(t, "[agents]\npackage = \"^1.0.0\"\n")
+	st := &starts{}
+	s.fakeLaunch(filepath.Join(s.project, agentproject.LockFile), st)
+	s.e.beforeLock = func() {
+		e := s.e
+		e.beforeLock = nil
+		s.e = e
+		if _, errs, code := s.run("install"); code != 0 {
+			t.Errorf("the other run: %d %s", code, errs)
+		}
+		os.RemoveAll(s.repo)
+	}
+	if _, errs, code := s.runCmd("claude"); code != 0 || errs != "" || len(st.calls) != 1 {
+		t.Errorf("exit %d, stderr %q, starts %d; want a start with no placing", code, errs, len(st.calls))
+	}
+}
+
+// parseShim reads the forms npm and pnpm write and no script as a program.
+func TestParseShimForms(t *testing.T) {
+	dir := t.TempDir()
+	for _, f := range []string{"tool.exe", "cli.js"} {
+		os.WriteFile(filepath.Join(dir, f), nil, 0o755)
+	}
+	lookNode := func(string) (string, error) { return "/usr/bin/node", nil }
+	node, tool, js := "/usr/bin/node", filepath.Join(dir, "tool.exe"), filepath.Join(dir, "cli.js")
+	cases := []struct {
+		name, text, program string
+		before              []string
+		ok                  bool
+	}{
+		{"npm 7 exe", "@ECHO off\r\n\"%dp0%\\tool.exe\"   %*\r\n", tool, nil, true},
+		{"npm 7 node script", "IF EXIST \"%dp0%\\node.exe\" (\r\n)\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\cli.js\" %*\r\n", node, []string{js}, true},
+		{"npm 6", "@IF EXIST \"%~dp0\\node.exe\" (\r\n  \"%~dp0\\node.exe\"  \"%~dp0\\cli.js\" %*\r\n) ELSE (\r\n  SETLOCAL\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n  node  \"%~dp0\\cli.js\" %*\r\n)", node, []string{js}, true},
+		{"pnpm", "@SETLOCAL\r\n@IF EXIST \"%~dp0\\node.exe\" (\r\n  @SET \"_prog=%~dp0\\node.exe\"\r\n) ELSE (\r\n  @SET \"_prog=node\"\r\n)\r\n@endLocal & @goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\" \"%~dp0\\cli.js\" %*\r\n", node, []string{js}, true},
+		{"a script as the program", "\"%dp0%\\cli.js\" %*\r\n", "", nil, false},
+		{"no arguments passed on", "@echo off\r\necho hi\r\n", "", nil, false},
+		{"the program is not there", "\"%dp0%\\gone.exe\" %*\r\n", "", nil, false},
+		{"the script is not there", "node \"%dp0%\\gone.js\" %*\r\n", "", nil, false},
+	}
+	for _, c := range cases {
+		program, before, ok := parseShim(c.text, dir, lookNode)
+		if ok != c.ok || (ok && (program != c.program || !slices.Equal(before, c.before))) {
+			t.Errorf("%s: got %q %q %v, want %q %q %v", c.name, program, before, ok, c.program, c.before, c.ok)
+		}
 	}
 }

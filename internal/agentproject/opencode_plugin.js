@@ -61,7 +61,7 @@ export default {
           w.system = a.system;
           if (a.description) w.description = a.description;
           if (a.mode) w.mode = a.mode;
-          if (a.model) w.model = { providerID: a.model.providerID, id: a.model.id };
+          if (a.model) w.model = { providerID: a.model.providerID, id: a.model.id, variant: a.model.variant };
           for (const p of a.permissions ?? []) w.permissions.push({ action: p.action, resource: p.resource, effect: p.effect });
         });
       }

@@ -81,24 +81,31 @@ func installProject(o options, dir string, out io.Writer, e env) error {
 	if err != nil {
 		return err
 	}
-	return placeInto(o, root, cfg, "", out, e)
+	return placeInto(o, root, cfg, "", false, out, e)
 }
 
 // placeInto places the package into root/.fomo. When the release cannot be got, or the file system refuses the swap,
 // and a whole .fomo that meets the requirement is there, it is kept with a warning. Any other error (a package that
 // lacks a skill the config asks for, a bad manifest) fails the run, with .fomo as it was. Only the models of harness
-// are checked when it is not empty. The lock is released on return.
-func placeInto(o options, root string, cfg agentconf.Config, harness string, out io.Writer, e env) error {
+// are checked when it is not empty. With recheck, a .fomo that meets cfg by the time the lock is held (another run
+// placed it) is left as it is. The lock is released on return.
+func placeInto(o options, root string, cfg agentconf.Config, harness string, recheck bool, out io.Writer, e env) error {
 	// Before the lock file exists and before the swap, so git never sees .fomo.lock, .fomo.new or .fomo.old.
 	exclNote, err := agentproject.Exclude(root)
 	if err != nil {
 		return err
+	}
+	if e.beforeLock != nil {
+		e.beforeLock()
 	}
 	lock, err := agentproject.AcquireLock(filepath.Join(root, agentproject.LockFile), lockWait)
 	if err != nil {
 		return err
 	}
 	defer lock.Release()
+	if recheck && agentproject.Meets(root, cfg, e.foldCase) {
+		return nil
+	}
 	req := agentproject.Request{Root: root, Config: cfg, Fold: e.foldCase}
 	if err := req.Recover(); err != nil {
 		return err
@@ -109,10 +116,10 @@ func placeInto(o options, root string, cfg agentconf.Config, harness string, out
 		if !errors.As(err, &k) && !agentproject.IsRefused(err) {
 			return err
 		}
-		rec, whole := agentproject.Current(root, e.foldCase)
-		if !whole || !cfg.Require().Matches(rec.Package) {
+		if !agentproject.Meets(root, cfg, e.foldCase) {
 			return err
 		}
+		rec, _ := agentproject.Current(root, e.foldCase)
 		fmt.Fprintf(out, "package: %s (kept)\nwarning: %v; keeping %s at %s, which meets the requirement\n", rec.Package, err, agentproject.Dir, rec.Package)
 		return nil
 	}

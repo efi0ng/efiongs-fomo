@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
 	"io/fs"
 	"os"
 	"path"
@@ -23,9 +24,13 @@ type tree map[string]file
 // Record is placed.json: the release placed and the SHA-256 of every other file in the tree, so a later run can tell
 // a whole tree from a damaged one without the package.
 type Record struct {
-	Package string            `json:"package"`
-	Commit  string            `json:"commit"`
-	Files   map[string]string `json:"files"`
+	Package string `json:"package"`
+	Commit  string `json:"commit"`
+	// Layout is LayoutVersion when placed; a record without it is from before there was one.
+	Layout int `json:"layout,omitempty"`
+	// Config is ConfigHash of the [agents] table the tree was rendered from.
+	Config string            `json:"config,omitempty"`
+	Files  map[string]string `json:"files"`
 }
 
 func sum(data []byte) string {
@@ -44,8 +49,8 @@ func PathKey(p string, fold bool) string {
 }
 
 // record returns the placed.json of t, the tree without it.
-func (t tree) record(pkg, commit string) ([]byte, error) {
-	rec := Record{Package: pkg, Commit: commit, Files: map[string]string{}}
+func (t tree) record(pkg, commit, config string) ([]byte, error) {
+	rec := Record{Package: pkg, Commit: commit, Layout: LayoutVersion, Config: config, Files: map[string]string{}}
 	for p, f := range t {
 		rec.Files[p] = sum(f.data)
 	}
@@ -157,4 +162,21 @@ func (t tree) write(dir string) error {
 		}
 	}
 	return nil
+}
+
+// ConfigHash is the SHA-256 of what placing takes from the [agents] table besides the release: the models, optional
+// skills and harnesses. A tree rendered from other choices is out of date.
+func ConfigHash(cfg agentconf.Config) string {
+	data, _ := json.Marshal(struct {
+		Optional, Harnesses []string
+		Harness             map[string]agentconf.Harness
+	}{cfg.Optional, cfg.Harnesses, cfg.Harness}) // map keys are written sorted
+	return sum(data)
+}
+
+// Meets reports whether the placed .fomo of root is whole, in the current layout, rendered from cfg's choices and of a
+// release cfg's requirement accepts. It reads nothing from the network.
+func Meets(root string, cfg agentconf.Config, fold bool) bool {
+	rec, whole := Current(root, fold)
+	return whole && rec.Layout >= LayoutVersion && rec.Config == ConfigHash(cfg) && cfg.Require().Matches(rec.Package)
 }

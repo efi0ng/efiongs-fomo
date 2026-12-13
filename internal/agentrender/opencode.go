@@ -21,6 +21,22 @@ type OpenCodeAgent struct {
 type OpenCodeModel struct {
 	ProviderID string `json:"providerID"`
 	ID         string `json:"id"`
+	// Variant is the thinking level of a model written provider/model:level. OpenCode reads a level only here (an id
+	// with a ":level" suffix is an unknown model, and the agent silently keeps the default one).
+	Variant string `json:"variant,omitempty"`
+}
+
+// thinkingLevels are the ":level" suffixes a model may carry (agentcheck accepts any suffix; these are the levels the
+// harnesses name).
+var thinkingLevels = map[string]bool{"off": true, "none": true, "minimal": true, "low": true, "medium": true, "high": true, "xhigh": true, "max": true}
+
+// SplitLevel returns model without a final ":level" and the level. A suffix that is no thinking level stays in the
+// model: ids such as "x:free" hold a colon.
+func SplitLevel(model string) (base, level string) {
+	if i := strings.LastIndex(model, ":"); i >= 0 && thinkingLevels[model[i+1:]] {
+		return model[:i], model[i+1:]
+	}
+	return model, ""
 }
 
 // OpenCodePermission is one rule: an action (edit, bash), a resource pattern and allow, deny or ask.
@@ -51,7 +67,8 @@ func RenderOpenCode(text string, o Options, launchers ...string) (OpenCodeAgent,
 		if !found || provider == "" || id == "" {
 			return a, fmt.Errorf("model %q is not provider/model", model)
 		}
-		a.Model = &OpenCodeModel{ProviderID: provider, ID: id}
+		id, level := SplitLevel(id)
+		a.Model = &OpenCodeModel{ProviderID: provider, ID: id, Variant: level}
 	}
 	for _, p := range nested["permission"] {
 		a.Permissions = append(a.Permissions, OpenCodePermission{Action: p[0], Resource: "*", Effect: p[1]})
