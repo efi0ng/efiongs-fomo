@@ -7,7 +7,6 @@ import (
 	"testing"
 )
 
-const goodClaude = `{"extraKnownMarketplaces":{"fomo":{"source":{"source":"directory","path":"./.fomo"}}},"enabledPlugins":{"fomo@fomo":true},"env":{"CLAUDE_CODE_SYNC_PLUGIN_INSTALL":"1"}}`
 const goodOpenCode = `{"skills":["./.fomo/skills"],"plugins":["./.fomo/opencode/plugin"]}`
 const goodPI = `{"skills":["../.fomo/skills"],"subagents":{"agentScanDirs":[".fomo/pi/agents"]},"extensions":["../.fomo/skills/efiongs-fomo-linear/pi-extension/deny-paths.ts"]}`
 
@@ -24,7 +23,6 @@ func put(t *testing.T, root, rel, text string) {
 
 func cleanProject(t *testing.T) string {
 	root := t.TempDir()
-	put(t, root, ".claude/settings.json", goodClaude)
 	put(t, root, "opencode.json", goodOpenCode)
 	put(t, root, ".pi/settings.json", goodPI)
 	put(t, root, ".fomo/skills/s-map/SKILL.md", "map")
@@ -34,14 +32,10 @@ func cleanProject(t *testing.T) string {
 
 func TestCheckProjectNamesEachMissingOrWrongPointerAndStaysQuietWhenClean(t *testing.T) {
 	root := cleanProject(t)
-	put(t, root, ".claude/settings.json", `{"model":"opus","enabledPlugins":{"other@x":true}}`)                  // others stay, ours missing
 	put(t, root, "opencode.json", `{"skills":["./.fomo/skill"],"plugins":["./.fomo/opencode/plugin","./mine"]}`) // wrong value; extra entry is fine
 	os.Remove(filepath.Join(root, ".pi", "settings.json"))
 	got := strings.Join(CheckProject(root), "\n")
 	for _, want := range []string{
-		"warning: .claude/settings.json: extraKnownMarketplaces.fomo must hold",
-		"warning: .claude/settings.json: enabledPlugins must hold",
-		"warning: .claude/settings.json: env.CLAUDE_CODE_SYNC_PLUGIN_INSTALL must hold",
 		"warning: opencode.json: skills must hold",
 		"warning: .pi/settings.json: skills must hold", "warning: .pi/settings.json: subagents.agentScanDirs must hold", "warning: .pi/settings.json: extensions must hold",
 	} {
@@ -49,26 +43,46 @@ func TestCheckProjectNamesEachMissingOrWrongPointerAndStaysQuietWhenClean(t *tes
 			t.Errorf("no %q in:\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "opencode.json: plugins") || len(CheckProject(root)) != 7 {
-		t.Errorf("warnings differ from the seven expected:\n%s", got)
+	if strings.Contains(got, "opencode.json: plugins") || len(CheckProject(root)) != 4 {
+		t.Errorf("warnings differ from the four expected:\n%s", got)
 	}
 
 	// An invalid file is one warning, not a crash, and its pointers are not reported as missing.
-	put(t, root, ".claude/settings.json", `{not json`)
+	put(t, root, "opencode.json", `{not json`)
 	got = strings.Join(CheckProject(root), "\n")
-	if !strings.Contains(got, "warning: .claude/settings.json is not a valid JSON object") || strings.Contains(got, ".claude/settings.json: ") {
+	if !strings.Contains(got, "warning: opencode.json is not a valid JSON object") || strings.Contains(got, "opencode.json: ") {
 		t.Errorf("invalid JSON:\n%s", got)
 	}
 
-	// A different value counts as missing.
-	other := cleanProject(t)
-	put(t, other, ".claude/settings.json", strings.Replace(goodClaude, `"1"`, `"0"`, 1))
-	if w := CheckProject(other); len(w) != 1 || !strings.Contains(w[0], "env.CLAUDE_CODE_SYNC_PLUGIN_INSTALL must hold") {
-		t.Errorf("env 0: %v", w)
+	// A project with no pointer file names the five OpenCode and PI pointers, and none for Claude Code.
+	bare := t.TempDir()
+	got = strings.Join(CheckProject(bare), "\n")
+	if n := len(CheckProject(bare)); n != 5 || strings.Contains(got, ".claude") {
+		t.Errorf("want the five OpenCode and PI pointers only, got %d:\n%s", n, got)
 	}
 
 	if clean := CheckProject(cleanProject(t)); len(clean) != 0 {
 		t.Errorf("a clean project warns: %v", clean)
+	}
+}
+
+func TestCheckProjectWarnsWhileTheOldClaudeCodePluginSourceIsTracked(t *testing.T) {
+	for _, c := range []struct{ file, text, want string }{
+		{".claude/settings.json", `{"extraKnownMarketplaces":{"fomo":{"source":{"source":"directory","path":"./.fomo"}}}}`, "extraKnownMarketplaces.fomo"},
+		{".claude/settings.json", `{"enabledPlugins":{"other@x":true,"fomo@fomo":true}}`, `enabledPlugins["fomo@fomo"]`},
+		{".claude/settings.local.json", `{"enabledPlugins":{"fomo@fomo":false}}`, `enabledPlugins["fomo@fomo"]`},
+		{".claude/settings.local.json", `{"extraKnownMarketplaces":{"fomo":{}}}`, "extraKnownMarketplaces.fomo"},
+	} {
+		root := cleanProject(t)
+		put(t, root, c.file, c.text)
+		if w := CheckProject(root); len(w) != 1 || !strings.Contains(w[0], c.file+": "+c.want+" is the old Claude Code plugin source") {
+			t.Errorf("%s %s: %v", c.file, c.want, w)
+		}
+	}
+	root := cleanProject(t)
+	put(t, root, ".claude/settings.json", `{"model":"opus","enabledPlugins":{"other@x":true},"extraKnownMarketplaces":{"other":{}}}`)
+	if w := CheckProject(root); len(w) != 0 {
+		t.Errorf("another plugin source warned: %v", w)
 	}
 }
 

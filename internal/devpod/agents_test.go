@@ -214,8 +214,8 @@ func twoRepos(files map[string]string, rc map[string]int, out map[string]string)
 
 // Decisions 9 and 13 (must catch: two placings, or a placing as root in the clone): of two repositories, the one with
 // [agents] gets the project-mode install alone, as the work user, in its own clone, and no home-folder install; the one
-// without is untouched. The variable is written for the work user's logins, a warning of the install reaches the
-// result, and the install is asked to write the orchestrator model into the work user's settings.
+// without is untouched. `up` writes no environment variable and no settings, a warning of the install reaches the result,
+// and the install is not asked to write anything in the work user's settings (no --user-settings).
 func TestAgentsProjectModeIsForTheRepositoryWithAgentsAlone(t *testing.T) {
 	binary := []byte("b")
 	url, _ := releases(t, binary, sum(binary), "fomo-agents")
@@ -233,34 +233,15 @@ func TestAgentsProjectModeIsForTheRepositoryWithAgentsAlone(t *testing.T) {
 		return strings.Contains(c.command, "/usr/local/bin/fomo-agents") && strings.Contains(c.command, "install")
 	})
 	if len(runs) != 1 || runs[0].role != devpod.AsPool || !strings.Contains(runs[0].command, "setpriv --reuid=agent") ||
-		!strings.Contains(runs[0].command, "install --project --user-settings --config ") || !strings.Contains(runs[0].command, repoA+"/factory.toml") ||
+		!strings.Contains(runs[0].command, "install --project --config ") || strings.Contains(runs[0].command, "--user-settings") || !strings.Contains(runs[0].command, repoA+"/factory.toml") ||
 		strings.Contains(runs[0].command, repoB) || strings.Contains(runs[0].command, "install --config") {
 		t.Fatalf("the install runs are %+v", runs)
 	}
 	if len(r.pod.with(func(c call) bool { return strings.Contains(c.command, "/etc/environment") })) != 0 {
-		t.Error("up wrote /etc/environment; the variable comes from the project's tracked settings")
+		t.Error("up wrote /etc/environment; it writes no environment variable and no settings")
 	}
 	if up.Package != "v1.4.0" || len(up.Warnings) != 1 || up.Warnings[0] != "warning: kept the placed .fomo" {
 		t.Errorf("up is %+v", up)
-	}
-}
-
-// Two repositories naming different orchestrator models: the later install overwrites the earlier in the work user's
-// settings, and a warning says so.
-func TestAgentsDifferentModelsOfTwoRepositoriesAreWarnedAbout(t *testing.T) {
-	binary := []byte("b")
-	url, _ := releases(t, binary, sum(binary), "fomo-agents")
-	r := newRig()
-	r.cfg.Repos = []string{repoA, repoB}
-	r.pod.on = twoRepos(map[string]string{repoA: "[agents.claude]\nmodel = \"opus\"\n[agents]\n", repoB: "[agents]\n[agents.claude]\nmodel = \"sonnet\"\n"}, nil, nil)
-	d := r.deps()
-	d.Suite, d.ReleasesURL = suiteTag, url
-	up, err := bringWith(r, "claude", false, d)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if joined := strings.Join(up.Warnings, "\n"); !strings.Contains(joined, "names the model sonnet for claude, replacing opus") {
-		t.Errorf("warnings %v", up.Warnings)
 	}
 }
 

@@ -1,6 +1,6 @@
 // Package agentproject places the workflow package into a project's own .fomo folder: one skills tree every harness
-// reads, agents rendered per harness with the models the project's factory.toml names, an OpenCode plugin that adds
-// those agents, and a record. It writes nothing else in the project except the lock file .fomo.lock and entries in the git exclude file, and never
+// reads, agents rendered per harness with the models the project's factory.toml names, a Claude Code plugin manifest,
+// an OpenCode plugin that adds those agents, and a record. It writes nothing else in the project except the lock file .fomo.lock and entries in the git exclude file, and never
 // the project's own .claude, .opencode or .pi. The new tree is built beside .fomo and swapped in whole, so a session
 // never reads a partial one.
 package agentproject
@@ -18,7 +18,6 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/agentcheck"
 	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
 	"github.com/efi0ng/efiongs-fomo/internal/agentpkg"
-	"github.com/efi0ng/efiongs-fomo/internal/agentplace"
 	"github.com/efi0ng/efiongs-fomo/internal/agentrender"
 )
 
@@ -28,6 +27,10 @@ const (
 	// LockFile is the install lock, beside Dir in the project's root; never inside it.
 	LockFile   = ".fomo.lock"
 	recordFile = "placed.json"
+	// LayoutVersion numbers the shape of the placed tree (which files, and what they say). Raise it when a release of
+	// fomo-agents places a tree an older one cannot be used as: a tree with a lower number is placed again.
+	// 1: plugin.json in place of marketplace.json.
+	LayoutVersion = 1
 	mapSkill   = "efiongs-fomo-map"
 )
 
@@ -41,9 +44,6 @@ type Request struct {
 	Layout  agentpkg.Layout
 	Config  agentconf.Config
 	Fold    bool // compare paths without case (Windows and macOS)
-	// UserSettings says the orchestrator models are written into the work user's own settings by the caller, so no
-	// note says they are not applied.
-	UserSettings bool
 	// Rename moves a folder; nil is os.Rename. A test gives one that refuses.
 	Rename func(oldPath, newPath string) error
 }
@@ -101,7 +101,7 @@ func (r Request) build(res *Result) (tree, error) {
 	}
 	sort.Strings(placed)
 	res.Skills = len(placed)
-	agents, err := agentplace.ReadAgents(r.Package.Dir, r.Layout)
+	agents, err := ReadAgents(r.Package.Dir, r.Layout)
 	if err != nil {
 		return nil, err
 	}
@@ -109,22 +109,20 @@ func (r Request) build(res *Result) (tree, error) {
 	if err := r.addAgents(t, agents, res); err != nil {
 		return nil, err
 	}
-	if err := r.addMarketplace(t, placed, agents); err != nil {
-		return nil, err
-	}
+	addPlugin(t)
 	t["opencode/plugin/index.js"] = file{data: openCodePlugin}
 	r.noteModels(agents, res)
 	return t, nil
 }
 
-func (r Request) addAgents(t tree, agents []agentplace.Agent, res *Result) error {
+func (r Request) addAgents(t tree, agents []Agent, res *Result) error {
 	launcher := ".fomo/skills/" + mapSkill + "/scripts/tools.py"
 	absLauncher := filepath.ToSlash(filepath.Join(r.Root, Dir, "skills", mapSkill, "scripts", "tools.py"))
 	var openCode []agentrender.OpenCodeAgent
 	for _, a := range agents {
 		for _, h := range []struct{ name, dir string }{{"claude", "agents"}, {"pi", "pi/agents"}} {
 			model := r.Config.Harness[h.name].Models[a.Name]
-			text, err := agentrender.Render(a.Text, agentrender.Options{Harness: h.name, Model: model})
+			text, err := agentrender.Render(a.Text, agentrender.Options{Model: model})
 			if err != nil {
 				return fmt.Errorf("%s: %w", a.File, err)
 			}
@@ -156,33 +154,15 @@ func (r Request) addAgents(t tree, agents []agentplace.Agent, res *Result) error
 	return nil
 }
 
-// addMarketplace writes the Claude Code marketplace that lists the placed skills and agents as one plugin, loaded in
-// place from .fomo.
-func (r Request) addMarketplace(t tree, skills []string, agents []agentplace.Agent) error {
-	var skillPaths, agentPaths []string
-	for _, s := range skills {
-		skillPaths = append(skillPaths, "./skills/"+s)
-	}
-	for _, a := range agents {
-		agentPaths = append(agentPaths, "./agents/"+a.File)
-	}
-	data, err := json.MarshalIndent(map[string]any{
-		"name":        "fomo",
-		"owner":       map[string]string{"name": "efi0ng"},
-		"description": "The Factory workflow package",
-		"plugins": []map[string]any{{
-			"name": "fomo", "source": "./", "strict": false,
-			"description": "The Factory workflow: skills and agents that refine, orchestrate, build, review and land plans tracked in Linear.",
-			"author":      map[string]string{"name": "efi0ng"},
-			"skills":      skillPaths, "agents": agentPaths,
-		}},
-	}, "", "  ")
-	t[".claude-plugin/marketplace.json"] = file{data: append(data, '\n')}
-	return err
+// addPlugin writes the Claude Code plugin manifest, so `claude --plugin-dir .fomo` loads the placed skills and agents
+// as fomo:<name> and registers nothing in the Claude Code home. Its folders hold them by Claude Code's own layout.
+func addPlugin(t tree) {
+	t[".claude-plugin/plugin.json"] = file{data: []byte("{\n  \"name\": \"fomo\"\n}\n")}
 }
 
-// noteModels names what the config chose that project mode cannot apply, or that matches nothing.
-func (r Request) noteModels(agents []agentplace.Agent, res *Result) {
+// noteModels records the orchestrator models for the model check, and names each agent model that matches no agent of
+// the package. The orchestrator model reaches a harness through `fomo-agents run`; nothing here writes it anywhere.
+func (r Request) noteModels(agents []Agent, res *Result) {
 	known := map[string]bool{}
 	for _, a := range agents {
 		known[a.Name] = true
@@ -191,9 +171,6 @@ func (r Request) noteModels(agents []agentplace.Agent, res *Result) {
 		c := r.Config.Harness[h]
 		if c.Model != "" {
 			res.Entries = append(res.Entries, agentcheck.Entry{Harness: h, Model: c.Model})
-			if !r.UserSettings {
-				res.Notes = append(res.Notes, fmt.Sprintf("%s: the orchestrator model %s is not applied in project mode (it writes no settings; --user-settings writes it into the work user's own); start the session with %s --model %s", h, c.Model, h, c.Model))
-			}
 		}
 		names := make([]string, 0, len(c.Models))
 		for name := range c.Models {
@@ -234,7 +211,7 @@ func (r Request) Place() (Result, error) {
 	if err != nil {
 		return res, err
 	}
-	record, err := t.record(r.Package.Ref, r.Package.Commit)
+	record, err := t.record(r.Package.Ref, r.Package.Commit, ConfigHash(r.Config))
 	if err != nil {
 		return res, err
 	}

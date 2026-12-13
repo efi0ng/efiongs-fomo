@@ -1,0 +1,58 @@
+//go:build windows
+
+package main
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"syscall"
+)
+
+var setConsoleCtrlHandler = syscall.NewLazyDLL("kernel32.dll").NewProc("SetConsoleCtrlHandler")
+
+// setCtrlHandler adds or removes handler for this process's console events.
+func setCtrlHandler(handler uintptr, add bool) error {
+	var flag uintptr
+	if add {
+		flag = 1
+	}
+	if ok, _, err := setConsoleCtrlHandler.Call(handler, flag); ok == 0 {
+		return err
+	}
+	return nil
+}
+
+// Console control events that end a console process: Ctrl-C, Ctrl-Break and the console closing.
+const (
+	ctrlC     = 0
+	ctrlBreak = 1
+	ctrlClose = 2
+)
+
+// startHarness runs the harness as a child on this console with the real standard handles, and waits for it. While it
+// waits, a console control handler reports Ctrl-C, Ctrl-Break and close as handled, so Windows does not end this
+// process: the harness gets the same event (it shares the console), deals with it as it chooses, and its exit status
+// becomes this process's. Windows has no way to replace a process, which is why this differs from the Unix start.
+func startHarness(program string, args, environ []string) (int, error) {
+	handler := syscall.NewCallback(func(event uint32) uintptr {
+		switch event {
+		case ctrlC, ctrlBreak, ctrlClose:
+			return 1
+		}
+		return 0
+	})
+	if err := setCtrlHandler(handler, true); err != nil {
+		return 0, err
+	}
+	defer setCtrlHandler(handler, false)
+	cmd := exec.Command(program, args...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	cmd.Env = environ
+	err := cmd.Run()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return exit.ExitCode(), nil
+	}
+	return 0, err
+}

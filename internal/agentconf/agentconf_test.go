@@ -22,7 +22,7 @@ model = "opus"
 efiongs-fomo-step-executor = "sonnet"
 `, Config{Package: "v1.2.3", Harness: map[string]Harness{"claude": {Model: "opus", Models: map[string]string{"efiongs-fomo-step-executor": "sonnet"}}}}},
 		"harness list": {"[agents]\nharnesses = [\"claude\"]\n[agents.claude]\nmodel = \"opus\"\n[agents.pi]\nmodel = \"openai/m\"\n",
-			Config{Harnesses: []string{"claude"}, Unlisted: []string{"pi"}, Harness: map[string]Harness{"claude": {Model: "opus"}}}},
+			Config{Harnesses: []string{"claude"}, Harness: map[string]Harness{"claude": {Model: "opus"}}}},
 	}
 	for name, c := range cases {
 		got, err := Parse(c.text)
@@ -34,8 +34,8 @@ efiongs-fomo-step-executor = "sonnet"
 				t.Errorf("%s: %s = %+v, want %+v", name, h, got.Harness[h], c.want.Harness[h])
 			}
 		}
-		if !reflect.DeepEqual(got.Unlisted, c.want.Unlisted) || !reflect.DeepEqual(got.Harnesses, c.want.Harnesses) {
-			t.Errorf("%s: harnesses %v, unlisted %v", name, got.Harnesses, got.Unlisted)
+		if !reflect.DeepEqual(got.Harnesses, c.want.Harnesses) {
+			t.Errorf("%s: harnesses %v", name, got.Harnesses)
 		}
 		if got.Package != c.want.Package {
 			t.Errorf("%s: package %q", name, got.Package)

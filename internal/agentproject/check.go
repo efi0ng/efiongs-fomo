@@ -11,7 +11,8 @@ import (
 	"strings"
 )
 
-// pointer is one setting the project tracks so a harness finds .fomo. Only these are checked, never written.
+// pointer is one setting the project tracks so a harness finds .fomo. Only these are checked, never written. Claude
+// Code needs none: it loads .fomo with --plugin-dir.
 type pointer struct {
 	file string // relative to the project's root
 	path string // the setting, for the message
@@ -20,21 +21,27 @@ type pointer struct {
 }
 
 var pointers = []pointer{
-	{".claude/settings.json", "extraKnownMarketplaces.fomo", `a directory source "./.fomo"`, func(r map[string]any) bool {
-		src, _ := dig(r, "extraKnownMarketplaces", "fomo", "source").(map[string]any)
-		return src["source"] == "directory" && src["path"] == "./.fomo"
-	}},
-	{".claude/settings.json", "enabledPlugins", `"fomo@fomo": true`, func(r map[string]any) bool {
-		return dig(r, "enabledPlugins", "fomo@fomo") == true
-	}},
-	{".claude/settings.json", "env.CLAUDE_CODE_SYNC_PLUGIN_INSTALL", `"1" (Claude Code loads the plugin at its first start)`, func(r map[string]any) bool {
-		return dig(r, "env", "CLAUDE_CODE_SYNC_PLUGIN_INSTALL") == "1"
-	}},
 	{"opencode.json", "skills", `"./.fomo/skills"`, listHas("./.fomo/skills", "skills")},
 	{"opencode.json", "plugins", `"./.fomo/opencode/plugin"`, listHas("./.fomo/opencode/plugin", "plugins")},
 	{".pi/settings.json", "skills", `"../.fomo/skills"`, listHas("../.fomo/skills", "skills")},
 	{".pi/settings.json", "subagents.agentScanDirs", `".fomo/pi/agents"`, listHas(".fomo/pi/agents", "subagents", "agentScanDirs")},
 	{".pi/settings.json", "extensions", `"../.fomo/skills/efiongs-fomo-linear/pi-extension/deny-paths.ts"`, listHas("../.fomo/skills/efiongs-fomo-linear/pi-extension/deny-paths.ts", "extensions")},
+}
+
+// staleSources are the settings files that may still register .fomo as a Claude Code plugin source, and the registration:
+// it lands in the user's home, one fomo entry for every checkout, so a checkout without .fomo loads another's.
+var staleSources = []string{".claude/settings.json", ".claude/settings.local.json"}
+
+func staleSource(settings map[string]any) []string {
+	var found []string
+	if dig(settings, "extraKnownMarketplaces", "fomo") != nil {
+		found = append(found, "extraKnownMarketplaces.fomo")
+	}
+	enabled, _ := dig(settings, "enabledPlugins").(map[string]any)
+	if _, set := enabled["fomo@fomo"]; set {
+		found = append(found, `enabledPlugins["fomo@fomo"]`)
+	}
+	return found
 }
 
 func dig(m map[string]any, keys ...string) any {
@@ -99,6 +106,15 @@ func CheckProject(root string) []string {
 			if settings == nil || !p.ok(settings) {
 				warns = append(warns, fmt.Sprintf("warning: %s: %s must hold %s so the harness finds %s", shown, p.path, p.want, Dir))
 			}
+		}
+	}
+	for _, file := range staleSources {
+		settings, problem := readJSON(filepath.Join(root, filepath.FromSlash(file)))
+		if problem != "" {
+			warns = append(warns, fmt.Sprintf("warning: %s %s; it was not checked for a stale %s plugin source", file, problem, Dir))
+		}
+		for _, key := range staleSource(settings) {
+			warns = append(warns, fmt.Sprintf("warning: %s: %s is the old Claude Code plugin source for %s; remove it, since it registers one fomo plugin in the user's home for every checkout (start Claude Code with --plugin-dir %s instead)", file, key, Dir, Dir))
 		}
 	}
 	return append(warns, shadows(root)...)

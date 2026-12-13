@@ -1,5 +1,5 @@
 // Package agentrender turns one agent file of the package into the file a harness reads: the package's own text plus
-// that harness's keys (the model, and for a read-only agent the harness's tool limits). The body is never touched.
+// that harness's keys (the model). The body is never touched.
 package agentrender
 
 import (
@@ -16,10 +16,7 @@ type Agent struct {
 
 // Options say what to add for one harness.
 type Options struct {
-	Harness string // "claude", "opencode" or "pi"
-	Model   string // empty: the harness's default model, no key
-	// MapLauncher is the placed path of the map skill's launcher; OpenCode's bash allowlist names its lookup command.
-	MapLauncher string
+	Model string // empty: the harness's default model, no key
 }
 
 var (
@@ -27,7 +24,8 @@ var (
 	nameRe  = regexp.MustCompile(`(?m)^name:\s*"?([^"\n]+?)"?\s*$`)
 )
 
-// ReadOnly allowlist for OpenCode: the commands a reader of the repository needs, and the map's lookup.
+// openCodeBash is OpenCode's read-only allowlist: the commands a reader of the repository needs (RenderOpenCode adds the
+// map's lookup).
 var openCodeBash = []string{"git", "rg", "fd", "grep", "ls", "cat"}
 
 // Name returns the agent's frontmatter name.
@@ -94,7 +92,6 @@ func Render(text string, o Options) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("agent file has no frontmatter")
 	}
-	readOnly := IsReadOnly(text)
 	var out []string
 	for _, line := range head {
 		if o.Model != "" && strings.HasPrefix(line, "model:") {
@@ -105,33 +102,5 @@ func Render(text string, o Options) (string, error) {
 	if o.Model != "" {
 		out = append(out, "model: "+Scalar(o.Model))
 	}
-	if readOnly && o.Harness == "opencode" {
-		out = withBash(out, o.MapLauncher)
-	}
 	return "---\n" + strings.Join(out, "\n") + "\n" + rest, nil
-}
-
-// withBash adds a bash rule to the end of the permission map: everything denied but the allowlist.
-func withBash(head []string, launcher string) []string {
-	rules := []string{`    "*": deny`}
-	for _, c := range openCodeBash {
-		rules = append(rules, fmt.Sprintf(`    "%s *": allow`, c))
-	}
-	if launcher != "" {
-		for _, py := range []string{"python", "python3"} {
-			rules = append(rules, fmt.Sprintf(`    "%s %s run map-check lookup *": allow`, py, launcher))
-		}
-	}
-	block := append([]string{"  bash:"}, rules...)
-	for i, line := range head {
-		if !strings.HasPrefix(line, "permission:") {
-			continue
-		}
-		end := i + 1
-		for end < len(head) && strings.HasPrefix(head[end], " ") {
-			end++
-		}
-		return append(append(append([]string{}, head[:end]...), block...), head[end:]...)
-	}
-	return head
 }

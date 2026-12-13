@@ -78,10 +78,16 @@ func TestPlaceThenUnchangedThenANewerReleaseThenADamagedTree(t *testing.T) {
 	if !res.Changed || res.Skills != 2 || res.Agents != 2 {
 		t.Fatalf("first place: %+v", res)
 	}
-	for _, p := range []string{"skills/s-map/scripts/tools.py", "agents/x-reader.md", "pi/agents/x-writer.md", "opencode/agents.json", "opencode/plugin/index.js", ".claude-plugin/marketplace.json", "placed.json"} {
+	for _, p := range []string{"skills/s-map/scripts/tools.py", "agents/x-reader.md", "pi/agents/x-writer.md", "opencode/agents.json", "opencode/plugin/index.js", ".claude-plugin/plugin.json", "placed.json"} {
 		if _, err := os.Stat(filepath.Join(r.Root, Dir, filepath.FromSlash(p))); err != nil {
 			t.Errorf("not placed: %s", p)
 		}
+	}
+	if got := read(t, r, ".claude-plugin/plugin.json"); !strings.Contains(got, `"name": "fomo"`) {
+		t.Errorf("plugin.json must name the plugin fomo:\n%s", got)
+	}
+	if _, err := os.Stat(filepath.Join(r.Root, Dir, ".claude-plugin", "marketplace.json")); err == nil {
+		t.Error("a marketplace file was placed")
 	}
 	if _, err := os.Stat(filepath.Join(r.Root, Dir, "skills", "s-opt")); err == nil {
 		t.Error("an optional skill nothing asked for was placed")
@@ -102,6 +108,7 @@ func TestPlaceThenUnchangedThenANewerReleaseThenADamagedTree(t *testing.T) {
 
 	older := read(t, r, "skills/s-map/SKILL.md")
 	os.WriteFile(filepath.Join(r.Root, Dir, "stale.txt"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(r.Root, Dir, ".claude-plugin", "marketplace.json"), []byte("{}"), 0o644) // an earlier release's
 	r.Package = pkgDir(t, "2")
 	r.Package.Ref = "v1.1.0"
 	if res := place(t, r); !res.Changed || read(t, r, "skills/s-map/SKILL.md") == older {
@@ -109,6 +116,9 @@ func TestPlaceThenUnchangedThenANewerReleaseThenADamagedTree(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(r.Root, Dir, "stale.txt")); err == nil {
 		t.Error("the swap kept a file the new tree does not have")
+	}
+	if _, err := os.Stat(filepath.Join(r.Root, Dir, ".claude-plugin", "marketplace.json")); err == nil {
+		t.Error("the swap kept an earlier release's marketplace.json")
 	}
 	if _, err := os.Stat(filepath.Join(r.Root, Dir+".old")); err == nil {
 		t.Error("the old tree was left beside .fomo")
@@ -149,9 +159,6 @@ x-reader = "openai/small"
 	if read(t, r, "skills/s-opt/SKILL.md") != "optional" || res.Skills != 3 {
 		t.Errorf("the optional skill was not placed: %+v", res)
 	}
-	if !strings.Contains(read(t, r, ".claude-plugin/marketplace.json"), "./skills/s-opt") {
-		t.Error("the marketplace does not list the optional skill")
-	}
 	if got := read(t, r, "agents/x-writer.md"); !strings.Contains(got, "model: sonnet\n---") {
 		t.Errorf("claude writer lacks its model:\n%s", got)
 	}
@@ -186,7 +193,7 @@ x-reader = "openai/small"
 		t.Error("the plugin is not the embedded file")
 	}
 	all := strings.Join(append(res.Notes, res.Warnings...), "\n")
-	for _, want := range []string{"claude: the orchestrator model opus is not applied in project mode", "claude --model opus", "models names agent x-nobody", `agent x-writer: model "gpt-6" is not provider/model`} {
+	for _, want := range []string{"models names agent x-nobody", `agent x-writer: model "gpt-6" is not provider/model`} {
 		if !strings.Contains(all, want) {
 			t.Errorf("no line says %q:\n%s", want, all)
 		}

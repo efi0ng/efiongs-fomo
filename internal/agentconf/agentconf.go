@@ -41,9 +41,8 @@ type Config struct {
 	Package  string
 	Optional []string
 	// Harnesses are the harnesses the project supports; empty means all of them. A harness outside the list is placed with
-	// the package's defaults: its [agents.<harness>] choices are dropped and named in Unlisted.
+	// the package's defaults: its [agents.<harness>] choices are dropped.
 	Harnesses []string
-	Unlisted  []string
 	Harness   map[string]Harness
 }
 
@@ -89,7 +88,6 @@ func Parse(text string) (Config, error) {
 		for _, h := range Harnesses {
 			c := cfg.Harness[h]
 			if !slices.Contains(a.Harnesses, h) && (c.Model != "" || len(c.Models) > 0) {
-				cfg.Unlisted = append(cfg.Unlisted, h)
 				cfg.Harness[h] = Harness{}
 			}
 		}
