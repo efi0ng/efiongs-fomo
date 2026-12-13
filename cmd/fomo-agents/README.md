@@ -3,8 +3,9 @@
 Places the Factory's workflow package (its skills and agents, published as `efi0ng/efiongs-fomo-agents`) into a project's own `.fomo/` folder for the three harnesses a pod runs, with the models the project chooses. It has one mode, the project's; the home-folder mode of earlier releases is gone. It runs as the work user on a dev pod, or on any machine that wants the package.
 
 ```
-fomo-agents install [--user-settings] [--config F] [--repo URL] [--cache DIR] [DIR]
+fomo-agents install [--config F] [--repo URL] [--cache DIR] [DIR]
 fomo-agents check   [--config F] [DIR]
+fomo-agents run     claude|opencode|pi [--exe PATH] [--exe-arg A]... [--config F] [--repo URL] [--cache DIR] [-- args...]
 ```
 
 `--project` is still accepted and does nothing: `install` and `check` are project mode with or without it. `--ref` is refused (exit 2): with no home mode there is no way to place an unreleased package.
@@ -55,11 +56,19 @@ The package is cloned into the cache folder under a short hash of `--repo` and t
 .fomo/placed.json                the release, its commit and the SHA-256 of every file
 ```
 
-The agents carry the models and read-only limits of `[agents]`, as above. OpenCode gets them as `agents.json` in OpenCode 2's own form (system prompt, `provider`/`id` model, a permission list) and a fixed plugin that adds them; the package's Claude-only keys never reach it, and an agent id the project already defines is left to the project. The orchestrator's `[agents.<harness>] model` writes no setting by default: a `note:` line names it, the harness's `--model` flag and `--user-settings`. The project's tracked settings are never written, with or without the flag. OpenCode and PI find `.fomo/` through settings the project tracks itself; `install` never writes them (the values are under "Pointer settings"). Claude Code is started with `claude --plugin-dir .fomo`, which registers nothing in the Claude Code home.
-
-`install --user-settings` also writes each listed harness's `[agents.<harness>] model` into the work user's own settings file: `~/.claude/settings.json` `model`, `~/.config/opencode/opencode.json` `model` (under `$XDG_CONFIG_HOME` when set), `~/.pi/agent/settings.json` `defaultModel`. Only that key is written; the file is merged and its other keys stay, and nothing else (no skills, agents or PI extension) goes into the user's folders. A model the file already holds is not written again, and a project that sets its own model in its settings wins (a `note:` says so). A settings file that is not valid JSON is left as it is: the rest is placed, then the run exits 3. A model a later `factory.toml` no longer names is left in the user's file (nothing is recorded or removed). The project's tracked settings are never written. The models are written only after `.fomo/` is placed (or a whole one is kept); a run that fails placing leaves the settings files alone. The install lock guards `.fomo/` only: the settings files are written by atomic rename, so two runs in different checkouts at the same moment can each write the model key, and the last wins. Each model written is a `note:` line.
+The agents carry the models and read-only limits of `[agents]`, as above. OpenCode gets them as `agents.json` in OpenCode 2's own form (system prompt, `provider`/`id` model, a permission list) and a fixed plugin that adds them; the package's Claude-only keys never reach it, and an agent id the project already defines is left to the project. `install` writes the orchestrator's `[agents.<harness>] model` nowhere: `run` gives it to the harness on its command line. The project's tracked settings and the work user's own are never written. OpenCode and PI find `.fomo/` through settings the project tracks itself; `install` never writes them (the values are under "Pointer settings"). Claude Code is started with `claude --plugin-dir .fomo`, which registers nothing in the Claude Code home.
 
 The new tree is built beside `.fomo/` and swapped in whole (`.fomo/` to `.fomo.old/`, `.fomo.new/` to `.fomo/`: Windows cannot rename over a folder), under an operating-system lock on `.fomo.lock` in the project's root that a killed run never leaves held. A run that finds the same release and the same content writes nothing; a changed or damaged tree is rebuilt. A swap killed between its renames is put right by the next run. When the release cannot be fetched or the swap is refused and the `.fomo/` that is there is whole and meets `package`, it is kept with a `warning:` line (exit 0); otherwise the run exits 3, and `.fomo/` is never removed or left partial.
+
+## Run
+
+`run HARNESS [flags] [-- args...]` starts a session of `claude`, `opencode` or `pi` in the current project (the git top level of the current folder) with `.fomo/` loaded and the orchestrator model of `[agents.<harness>] model`, so nobody has to remember the flags. Everything after `--` goes to the harness unchanged, and the project keeps its own flags (permission mode, system prompt, the prompt) in its launcher.
+
+* `.fomo/` is placed first only when it is missing, damaged or no longer meets `package` (read from `placed.json`; no network): the same placing as `install`, but the model check asks only this harness. A `.fomo/` that meets the requirement is started as it is: a new release in range is `install`'s job, so a release never swaps `.fomo/` under sessions already running in the checkout. The install lock is free before the harness starts.
+* Claude Code gets `--plugin-dir <root>/.fomo` and `--model M`. PI gets `--model M` (its `:level` suffix as written). OpenCode gets `--model M` after its `run` or `mini` command, a `:level` suffix as OpenCode's `#variant`; OpenCode 2's root command takes no `--model`, so with no such command the model is left out and a line on stderr says so. A model among the passed arguments (`--model X`, `--model=X`, or OpenCode's `-m X`) wins: none is added. A harness with no model in `factory.toml` gets none.
+* Unix: `run` replaces itself with the harness (same process, same terminal; its exit status is the harness's). Windows: the harness is a child on the same console with the real standard handles, and a console control handler reports Ctrl-C, Ctrl-Break and close as handled while `run` waits, so Ctrl-C reaches the harness and `run` outlives it, then exits with the harness's status.
+* The harness is the first of its name on the PATH. On Windows an npm `.cmd` shim is read and the program it names is started instead (the `.exe`, or `node.exe` on the script, as a shim cuts a multi-line argument at its first line); a `.cmd` that is no npm shim, a `.bat` and a `.ps1` are refused, naming `--exe`. `--exe PATH` starts that program as given; `--exe-arg A` (repeatable) puts arguments before `run`'s own.
+* `run` writes nothing to stdout: its lines (`package:`, `note:`, `warning:` of a placing, and errors) go to stderr, which keeps a harness's own output (`--output-format stream-json`) clean. `--repo` and `--cache` are `install`'s.
 
 ## Model check
 
@@ -67,7 +76,7 @@ The new tree is built beside `.fomo/` and swapped in whole (`.fomo/` to `.fomo.o
 
 ## Exit codes
 
-0 done, with or without warnings; 2 a wrong command line (an unknown option such as `--ref` included); 3 a bad `factory.toml`, a requirement no release meets, or a write failure (including a settings file that would not be merged). A model a harness does not take never fails the command. Only names are printed; no credential is read.
+0 done, with or without warnings; 2 a wrong command line (an unknown option such as `--ref` or the removed `--user-settings` included); 3 a bad `factory.toml`, a requirement no release meets, or a write failure. `run` returns the harness's own status once it has started, and 3 when `.fomo/` cannot be placed or the harness cannot be started. A model a harness does not take never fails the command. Only names are printed; no credential is read.
 
 `check [DIR]` reads the project and writes nothing; it exits 0 with `warning:` lines. It names each pointer setting the project should track and does not (a present setting with a wrong value counts as missing; a pointer file that is not valid JSON is one warning, and its pointers are not checked): in `opencode.json` `skills` (`./.fomo/skills`) and `plugins` (`./.fomo/opencode/plugin`); in `.pi/settings.json` `skills`, `subagents.agentScanDirs` and `extensions` (the linear skill's `deny-paths.ts`). A list setting may hold other entries. It warns while `.claude/settings.json` or `.claude/settings.local.json` still holds `extraKnownMarketplaces.fomo` or `enabledPlugins["fomo@fomo"]`, the old Claude Code plugin source: it registers one `fomo` plugin in the user's home for every checkout, so a checkout with no `.fomo/` can load another checkout's. It also names each project skill (a folder in `.opencode/skills`, `.opencode/skill`, `.claude/skills`, `.agents/skills`, `.pi/skills`) and each project agent (`.opencode/agents`, `.opencode/agent`, `.claude/agents`, `.pi/agents`, or `agents`/`agent` in `opencode.json` or `.opencode/opencode.json`) with the name of one in `.fomo/`: OpenCode and PI take the project's.
 
@@ -83,7 +92,7 @@ opencode.json           {"skills": ["./.fomo/skills"], "plugins": ["./.fomo/open
 
 * Claude Code needs no pointer: start it with `claude --plugin-dir .fomo` (from the project's root), and it loads `.fomo/` as the plugin `fomo` (`fomo:<name>`) and writes nothing in the Claude Code home. Run `install` before starting a session: with no `.fomo/` there is nothing to load.
 * PI reads a project's settings only once the folder is trusted.
-* The orchestrator model is not set here unless `--user-settings` is given (see "What `install` places"); otherwise start the session with the harness's own flag (`claude --model M`, `opencode --model M`, `pi --model M`), as the `note:` line says. `dev-pod up` passes `--user-settings` on a pod.
+* The orchestrator model is the harness's `--model`, which `fomo-agents run` passes (see "Run"); a harness started plainly uses its own default. A pod session loads `.fomo/` only through `run`, `claude --plugin-dir .fomo` or the pointer settings.
 
 ## Version forms
 

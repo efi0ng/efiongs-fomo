@@ -193,7 +193,7 @@ x-reader = "openai/small"
 		t.Error("the plugin is not the embedded file")
 	}
 	all := strings.Join(append(res.Notes, res.Warnings...), "\n")
-	for _, want := range []string{"claude: the orchestrator model opus is not applied in project mode", "claude --model opus", "models names agent x-nobody", `agent x-writer: model "gpt-6" is not provider/model`} {
+	for _, want := range []string{"models names agent x-nobody", `agent x-writer: model "gpt-6" is not provider/model`} {
 		if !strings.Contains(all, want) {
 			t.Errorf("no line says %q:\n%s", want, all)
 		}

@@ -42,7 +42,11 @@ type setup struct {
 func newSetup(t *testing.T, factory string, commits ...agentpkgtest.Commit) setup {
 	t.Helper()
 	s := setup{repo: agentpkgtest.NewRepo(t, commits...), project: t.TempDir(), home: t.TempDir()}
-	s.e = env{cwd: s.project, home: s.home, cache: t.TempDir(), lister: func(h string) ([]string, error) {
+	// The tool reads no home folder; pointing every spelling of it at an empty one lets a test see any write there.
+	for _, v := range []string{"HOME", "USERPROFILE"} {
+		t.Setenv(v, s.home)
+	}
+	s.e = env{cwd: s.project, cache: t.TempDir(), lister: func(h string) ([]string, error) {
 		return []string{"openai/good"}, nil
 	}}
 	os.WriteFile(filepath.Join(s.project, "factory.toml"), []byte(factory), 0o644)
@@ -53,15 +57,6 @@ func (s setup) run(args ...string) (string, string, int) {
 	var out, errs bytes.Buffer
 	code := run(append(args, "--repo", s.repo), &out, &errs, s.e)
 	return out.String(), errs.String(), code
-}
-
-func (s setup) file(t *testing.T, parts ...string) string {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(append([]string{s.home}, parts...)...))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
 }
 
 func (s setup) exists(parts ...string) bool {

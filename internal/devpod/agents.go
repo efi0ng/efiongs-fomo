@@ -31,9 +31,9 @@ const (
 
 // agents places the workflow package into each repository whose factory.toml (at its root) has an [agents] table: it runs
 // after the set-up and the update, so the clones exist and --latest has updated the harness. Each placing is
-// `fomo-agents install --project --user-settings` in that clone as the work user (the orchestrator model goes into the work
-// user's own settings, the project's tracked settings are never written), and there is no home-folder install as well. A
-// repository without the table is left exactly as it was. Anything that keeps the package off the pod but not the work
+// `fomo-agents install --project` in that clone as the work user (nothing is written in the work user's own settings or
+// the project's tracked ones; a session gets .fomo and the orchestrator model through `fomo-agents run`). A repository
+// without the table is left exactly as it was. Anything that keeps the package off the pod but not the work
 // going is a warning in the result; a failing install fails the stage.
 func (b *bringing) agents(ctx context.Context) error {
 	var placing []agentsRepo
@@ -69,39 +69,23 @@ func (b *bringing) agents(ctx context.Context) error {
 		return err
 	}
 	for _, s := range placing {
-		out, err := b.command(ctx, "the workflow package install in "+s.repo, agentsBinary+" install --project --user-settings --config "+podssh.Quote(s.file)+" "+podssh.Quote(s.repo), agentsSeconds)
+		out, err := b.command(ctx, "the workflow package install in "+s.repo, agentsBinary+" install --project --config "+podssh.Quote(s.file)+" "+podssh.Quote(s.repo), agentsSeconds)
 		b.read(out)
 		if err != nil {
 			return err
 		}
-		b.chooseModel(s)
 	}
 	return nil
-}
-
-// chooseModel notes the orchestrator model an install wrote into the work user's settings (--user-settings), and warns
-// when a later repository names another one: its install overwrote the earlier. A harness the repository does not list
-// gets none.
-func (b *bringing) chooseModel(s agentsRepo) {
-	model := s.models[b.q.Harness]
-	if model == "" || (len(s.harnesses) > 0 && !slices.Contains(s.harnesses, b.q.Harness)) {
-		return
-	}
-	if b.model != "" && b.model != model {
-		b.warn("warning: %s names the model %s for %s, replacing %s from an earlier repository in the work user's settings", s.file, model, b.q.Harness, b.model)
-	}
-	b.model = model
 }
 
 // agentsRepo is what one repository's factory.toml says in [agents].
 type agentsRepo struct {
 	repo, file string
 	harnesses  []string
-	models     map[string]string // harness -> [agents.<harness>] model
 }
 
 // agentsTable is whether the file has an [agents] table, parsed as TOML so that a comment or a string holding the words
-// does not count, with the harnesses and the orchestrator models the table names.
+// does not count, with the harnesses the table names.
 func agentsTable(text string) (section agentsRepo, has bool, err error) {
 	var f struct {
 		Agents map[string]any `toml:"agents"`
@@ -116,14 +100,6 @@ func agentsTable(text string) (section agentsRepo, has bool, err error) {
 	for _, h := range list {
 		if s, ok := h.(string); ok {
 			section.harnesses = append(section.harnesses, s)
-		}
-	}
-	section.models = map[string]string{}
-	for h, v := range f.Agents {
-		if t, ok := v.(map[string]any); ok {
-			if m, ok := t["model"].(string); ok {
-				section.models[h] = m
-			}
 		}
 	}
 	return section, true, nil

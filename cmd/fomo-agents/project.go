@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	"github.com/efi0ng/efiongs-fomo/internal/agentcheck"
+	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
 	"github.com/efi0ng/efiongs-fomo/internal/agentpkg"
-	"github.com/efi0ng/efiongs-fomo/internal/agentplace"
 	"github.com/efi0ng/efiongs-fomo/internal/agentproject"
 )
 
@@ -70,9 +70,7 @@ func checkProject(o options, dir string, out io.Writer, e env) error {
 	return nil
 }
 
-// installProject places the package into DIR/.fomo. When the release cannot be got, or the file system refuses the
-// swap, and a whole .fomo that meets the requirement is there, it is kept with a warning. Any other error (a package
-// that lacks a skill the config asks for, a bad manifest) fails the run, with .fomo as it was.
+// installProject places the package into DIR/.fomo; see placeInto.
 func installProject(o options, dir string, out io.Writer, e env) error {
 	root, err := projectRoot(dir, e)
 	if err != nil {
@@ -83,6 +81,14 @@ func installProject(o options, dir string, out io.Writer, e env) error {
 	if err != nil {
 		return err
 	}
+	return placeInto(o, root, cfg, "", out, e)
+}
+
+// placeInto places the package into root/.fomo. When the release cannot be got, or the file system refuses the swap,
+// and a whole .fomo that meets the requirement is there, it is kept with a warning. Any other error (a package that
+// lacks a skill the config asks for, a bad manifest) fails the run, with .fomo as it was. Only the models of harness
+// are checked when it is not empty. The lock is released on return.
+func placeInto(o options, root string, cfg agentconf.Config, harness string, out io.Writer, e env) error {
 	// Before the lock file exists and before the swap, so git never sees .fomo.lock, .fomo.new or .fomo.old.
 	exclNote, err := agentproject.Exclude(root)
 	if err != nil {
@@ -93,16 +99,9 @@ func installProject(o options, dir string, out io.Writer, e env) error {
 		return err
 	}
 	defer lock.Release()
-	req := agentproject.Request{Root: root, Config: cfg, Fold: e.foldCase, UserSettings: o.userSettings}
+	req := agentproject.Request{Root: root, Config: cfg, Fold: e.foldCase}
 	if err := req.Recover(); err != nil {
 		return err
-	}
-	// The user's settings are written only once the placing has succeeded or a whole .fomo is kept.
-	setModels := func() (notes []string, err error) {
-		if !o.userSettings {
-			return nil, nil
-		}
-		return agentplace.SetModels(agentplace.DefaultDirs(e.home, e.xdgConfig), cfg, root)
 	}
 	res, pkg, latest, err := placeProject(o, req)
 	if err != nil {
@@ -115,14 +114,10 @@ func installProject(o options, dir string, out io.Writer, e env) error {
 			return err
 		}
 		fmt.Fprintf(out, "package: %s (kept)\nwarning: %v; keeping %s at %s, which meets the requirement\n", rec.Package, err, agentproject.Dir, rec.Package)
-		modelNotes, modelErr := setModels()
-		notes(out, modelNotes)
-		return modelErr
+		return nil
 	}
-	modelNotes, modelErr := setModels()
 	fmt.Fprintln(out, describe(pkg.Ref, latest))
 	notes(out, res.Notes)
-	notes(out, modelNotes)
 	warn(out, res.Warnings)
 	warn(out, agentpkg.Prune(o.repo, o.cache, pkg.Dir, cacheKeep))
 	if exclNote != "" {
@@ -133,8 +128,22 @@ func installProject(o options, dir string, out io.Writer, e env) error {
 		state = "unchanged:"
 	}
 	fmt.Fprintf(out, "%s %d skills and %d agents in %s\n", state, res.Skills, res.Agents, filepath.Join(root, agentproject.Dir))
-	warn(out, agentcheck.Check(res.Entries, e.lister))
-	return modelErr
+	warn(out, agentcheck.Check(entriesOf(res.Entries, harness), e.lister))
+	return nil
+}
+
+// entriesOf keeps the entries of harness, or all of them when harness is empty.
+func entriesOf(entries []agentcheck.Entry, harness string) []agentcheck.Entry {
+	if harness == "" {
+		return entries
+	}
+	var kept []agentcheck.Entry
+	for _, en := range entries {
+		if en.Harness == harness {
+			kept = append(kept, en)
+		}
+	}
+	return kept
 }
 
 func notes(out io.Writer, lines []string) {

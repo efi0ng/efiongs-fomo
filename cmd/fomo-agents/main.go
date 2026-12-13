@@ -1,8 +1,9 @@
 // fomo-agents places the Factory's workflow package (skills and agents) into a project's own .fomo folder, with the
 // models the project's factory.toml chooses. See README.md.
 //
-//	fomo-agents install [--project] [--user-settings] [--config F] [--repo URL] [--cache DIR] [DIR]
+//	fomo-agents install [--project] [--config F] [--repo URL] [--cache DIR] [DIR]
 //	fomo-agents check   [--project] [--config F] [DIR]
+//	fomo-agents run     claude|opencode|pi [--exe PATH] [--exe-arg A]... [--config F] [--repo URL] [--cache DIR] [-- args...]
 package main
 
 import (
@@ -21,11 +22,13 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/agentpkg"
 )
 
-const usage = `usage: fomo-agents install [--project] [--user-settings] [--config F] [--repo URL] [--cache DIR] [DIR]
+const usage = `usage: fomo-agents install [--project] [--config F] [--repo URL] [--cache DIR] [DIR]
        fomo-agents check [--project] [--config F] [DIR]
+       fomo-agents run claude|opencode|pi [--exe PATH] [--exe-arg A]... [--config F] [--repo URL] [--cache DIR] [-- args...]
        fomo-agents --version`
 
-// Exit statuses: 0 done (warnings included), 2 a wrong command line, 3 a bad config, an unknown tag or a write failure.
+// Exit statuses: 0 done (warnings included), 2 a wrong command line, 3 a bad config, an unknown tag, a write failure or
+// a harness that cannot be started. `run` exits with the harness's own status once it has started.
 const (
 	exitDone   = 0
 	exitUsage  = 2
@@ -36,16 +39,16 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, environment())) }
 
 // env is what the tool reads from the machine, so a test can give its own.
 type env struct {
-	cwd, home, xdgConfig, cache string
-	lister                      agentcheck.Lister
-	foldCase                    bool // paths compare without case: the file system has none (Windows, macOS)
+	cwd, cache string
+	lister     agentcheck.Lister
+	foldCase   bool // paths compare without case: the file system has none (Windows, macOS)
+	launch     launchEnv
 }
 
 func environment() env {
 	cwd, _ := os.Getwd()
-	home, _ := os.UserHomeDir()
 	cache, _ := os.UserCacheDir()
-	return env{cwd: cwd, home: home, xdgConfig: os.Getenv("XDG_CONFIG_HOME"), cache: filepath.Join(cache, "fomo-agents"), lister: agentcheck.Exec(agentcheck.ListTimeout), foldCase: runtime.GOOS == "windows" || runtime.GOOS == "darwin"}
+	return env{cwd: cwd, cache: filepath.Join(cache, "fomo-agents"), lister: agentcheck.Exec(agentcheck.ListTimeout), foldCase: runtime.GOOS == "windows" || runtime.GOOS == "darwin", launch: systemLaunch()}
 }
 
 func versionLine() string {
@@ -65,7 +68,6 @@ const cacheKeep = 3
 
 type options struct {
 	config, repo, cache string
-	userSettings        bool
 }
 
 func run(args []string, out, errs io.Writer, e env) int {
@@ -77,19 +79,18 @@ func run(args []string, out, errs io.Writer, e env) int {
 		fmt.Fprintln(out, versionLine())
 		return exitDone
 	}
+	if args[0] == "run" {
+		return runCommand(args[1:], errs, e) // its own lines go to stderr: a harness's output is parsed from stdout
+	}
 	if args[0] != "install" && args[0] != "check" {
 		fmt.Fprintf(errs, "fomo-agents: unknown command %q\n%s\n", args[0], usage)
 		return exitUsage
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	var o options
-	flags.StringVar(&o.config, "config", "", "the project's factory.toml (default: the nearest one upward)")
-	flags.StringVar(&o.repo, "repo", agentpkg.DefaultRepo, "the package repository")
-	flags.Bool("project", true, "accepted and ignored: project mode is the only mode")
+	o := commonFlags(flags, e)
 	if args[0] == "install" {
-		flags.StringVar(&o.cache, "cache", e.cache, "the folder the package is cloned into")
-		flags.BoolVar(&o.userSettings, "user-settings", false, "also write the orchestrator models into the work user's own settings")
+		cacheFlag(flags, o, e)
 	}
 	if err := flags.Parse(args[1:]); err != nil || flags.NArg() > 1 {
 		fmt.Fprintf(errs, "fomo-agents: wrong arguments\n%s\n", usage)
@@ -97,9 +98,9 @@ func run(args []string, out, errs io.Writer, e env) int {
 	}
 	var err error
 	if args[0] == "install" {
-		err = installProject(o, flags.Arg(0), out, e)
+		err = installProject(*o, flags.Arg(0), out, e)
 	} else {
-		err = checkProject(o, flags.Arg(0), out, e)
+		err = checkProject(*o, flags.Arg(0), out, e)
 	}
 	if err != nil {
 		fmt.Fprintf(errs, "fomo-agents: %v\n", err)
@@ -110,6 +111,19 @@ func run(args []string, out, errs io.Writer, e env) int {
 		return exitFailed
 	}
 	return exitDone
+}
+
+// commonFlags declares the flags every command takes; install and run add --cache with cacheFlag. --project is still accepted: project mode is the only mode.
+func commonFlags(flags *flag.FlagSet, e env) *options {
+	o := &options{}
+	flags.StringVar(&o.config, "config", "", "the project's factory.toml (default: the nearest one upward)")
+	flags.StringVar(&o.repo, "repo", agentpkg.DefaultRepo, "the package repository")
+	flags.Bool("project", true, "accepted and ignored: project mode is the only mode")
+	return o
+}
+
+func cacheFlag(flags *flag.FlagSet, o *options, e env) {
+	flags.StringVar(&o.cache, "cache", e.cache, "the folder the package is cloned into")
 }
 
 func loadConfig(o options, e env) (agentconf.Config, string, error) {
