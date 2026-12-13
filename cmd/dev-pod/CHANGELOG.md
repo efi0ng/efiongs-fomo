@@ -1,5 +1,9 @@
 # dev-pod changelog
 
+## 1.0.0
+
+`dev-pod up` no longer passes `--user-settings` to `fomo-agents install`, which has no such flag any more (it comes with this suite's `fomo-agents` 1.0.0, the one `up` downloads): a pod no longer gets the orchestrator model `[agents.<harness>] model` in the work user's own settings, and the warning about two repositories naming different models is gone. Changes to know: a pod session loads `.fomo/` and gets that model only through `fomo-agents run <harness>`; started plainly, a harness uses its default model, and `claude` needs `--plugin-dir .fomo` to load `.fomo/`.
+
 ## 0.9.0
 
 `dev-pod up` reads the `factory.toml` of every repository in `repos` (it read the first only). Each one with an `[agents]` table gets `fomo-agents install --project` run as the work user in its clone, and no home-folder install; the other repositories are untouched. It writes no environment variable (Claude Code's first start needs the project's tracked `.claude/settings.json` to carry `env.CLAUDE_CODE_SYNC_PLUGIN_INSTALL` = `"1"`; `fomo-agents check --project` warns without it) and passes `--user-settings`, so the orchestrator model `[agents.<harness>] model` is written into the work user's settings and pod sessions start with it. A project-mode exit 3 fails `up` at the set-up stage; a `warning:` line of an exit 0 reaches the output. Needs a suite release whose `fomo-agents` has `--project`. The new `windows` CI job is a separate change.
