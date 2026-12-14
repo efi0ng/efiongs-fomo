@@ -1,0 +1,2 @@
+MINOR
+Where PI is signed in with a ChatGPT login only (provider `openai-codex`, no `openai`), `install` and `run pi` give PI `openai-codex/<id>` for each `openai/<id>` that `factory.toml` names for it: in the placed PI agents and in `run pi`'s `--model`. With an `openai` login, or when `pi --list-models` fails, the names stay as written. `factory.toml` still names each model once, as `openai/<id>`. The placed layout is now 3, so the first `run` or `install` after upgrading places `.fomo/` again.
