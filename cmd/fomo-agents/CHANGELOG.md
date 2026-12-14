@@ -1,5 +1,9 @@
 # fomo-agents changelog
 
+## 1.2.0
+
+Where PI is signed in with a ChatGPT login only (provider `openai-codex`, no `openai`), `install` and `run pi` give PI `openai-codex/<id>` for each `openai/<id>` that `factory.toml` names for it: in the placed PI agents and in `run pi`'s `--model`. With an `openai` login, or when `pi --list-models` fails, the names stay as written. `factory.toml` still names each model once, as `openai/<id>`. The placed layout is now 3, so the first `run` or `install` after upgrading places `.fomo/` again.
+
 ## 1.1.2
 
 The model check no longer calls a model wrong when the harness has no login for its provider: it warns once per harness and provider that those models are not checked because the harness lists none for that provider (not logged in), and an empty listing says the harness is not logged in to any provider.
