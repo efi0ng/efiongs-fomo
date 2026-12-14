@@ -214,7 +214,9 @@ jobs:
             --verify-tag --notes-file "$RUNNER_TEMP/notes.md" --title "efiongs-fomo $TAG"
 
       # A separate token: the one above covers only this repository. A failure here fails only this step; the Release above stays published.
+      # Only on the push that made the tag: a hand-run republish of an older tag must not move the pin back.
       - id: agents-app
+        if: github.event_name == 'push'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
@@ -224,6 +226,7 @@ jobs:
           permission-contents: write
 
       - name: Tell efiongs-fomo-agents to pin the new suite
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ steps.agents-app.outputs.token }}
         run: |
