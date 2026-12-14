@@ -34,7 +34,7 @@ Every tool's source change; [commit-hooks](commit-hooks.md) supplies the denylis
 * The release commit and tag are pushed together with `--atomic`; if `main` moved, both are refused and the change files stay for the next run.
 * The release commit's own push runs the workflow again and finds no change files, so it makes nothing.
 * The build runs in a clean checkout of the tag with its output outside it, so build info carries the tag rather than "modified".
-* A failed dispatch shows only as a red run (the Release stays published); run the pin workflow by hand in `efiongs-fomo-agents` with the tag to recover it.
+* A failed dispatch shows only as a red run (the Release stays published); run the pin workflow by hand in `efiongs-fomo-agents` with the tag to recover it. A pin that stops after the dispatch opens one issue in `efiongs-fomo-agents` for that tag, not a failure here.
 * A change file for a name that is not a folder under `cmd/` refuses the release.
 
 ## Avoid
