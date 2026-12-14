@@ -19,3 +19,8 @@ One card per mechanism this repository owns, each listing the files it describes
 * [agent-image](agent-image.md): the pod image holding the three coding agents.
 * [release](release.md): change files, the change check and the release workflow.
 * [commit-hooks](commit-hooks.md): the commit hooks, the denylist and the workflows' scans.
+
+## Standing rules
+
+* [quality-profile](quality-profile.md): the owner's ranking, the checks and what only the owner checks.
+* [principles](principles.md): the owner's nine standing principles.

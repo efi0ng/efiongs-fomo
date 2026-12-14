@@ -1,10 +1,10 @@
 # Agent rules for FOMO plans
 
-For a FOMO plan, each rule here replaces the starting checkout's rule on the same topic; that checkout's own submit, checks, map, release and landing rules do not apply here.
+For a FOMO plan, each rule here replaces the starting checkout's rule on the same topic; that checkout's own quality profile, principles, submit, checks, map, release and landing rules do not apply here. The Factory's are the [quality profile](docs/map/quality-profile.md) and [principles](docs/map/principles.md).
 
 ## Start
 
-A session starts in a checkout of the private project that carries the synced `linear-factory-*` skills, the Linear client and `tools.github_app`, with this repository's clone beside it. This lasts until the Factory is installable as a package. `tools.github_app` and the Linear client run from the starting checkout's root with that checkout's interpreter (its App and Linear login come from that checkout's settings); `--checkout` takes the worktree's absolute path.
+A session starts in a checkout of the private project that carries the synced `linear-factory-*` skills, the Linear client and `tools.github_app`, with this repository's clone beside it. The package is installable, but a session still starts there for the GitHub App, the Linear login and the progress command. `tools.github_app` and the Linear client run from the starting checkout's root with that checkout's interpreter (its App and Linear login come from that checkout's settings); `--checkout` takes the worktree's absolute path.
 
 ## Team and slugs
 
@@ -28,13 +28,13 @@ The log goes where the skills say, never on the branch. Where they name the proj
 
 ## Verification
 
-The `check` workflow runs `go vet ./...`, `go test -race ./...`, `govulncheck`, the cross-compile, the change-file check, `sh .github/scripts/hooks-test.sh`, `sh .github/scripts/denylist-scan-test.sh`, a secret scan of the full history and a denylist scan of the full history; the last two are the ones a prose commit can fail. Tool source changes carry a change file, as `CONTRIBUTING.md` says.
+The checks, the test levels and what only the owner checks are on the [quality profile](docs/map/quality-profile.md). Tool source changes carry a change file, as `CONTRIBUTING.md` says.
 
 ## Closing
 
-There is no map here: lasting facts go in the plan's Linear issue. The closing commit, if there is one, goes on the branch before the pull request is opened and readied. After the merge, the worktree and the branch are removed from the clone, by whoever next works in the clone if the session has ended (for example a dev pod that went away).
+Lasting facts go on the cards in `docs/map/`. The map steward closes the plan on its branch; then `go run ./cmd/map-check check` and `go run ./cmd/map-check coupling --base origin/main` pass, and a card a change leaves unedited is named in a `Card-checked: docs/map/<card>.md` line. No commit carries `Card-reviewed:`. The closing commit goes on the branch before the pull request is opened and readied. After the merge, the worktree and the branch are removed from the clone, by whoever next works in the clone if the session has ended (for example a dev pod that went away).
 
-A step of another project's plan whose branch lands here keeps its step key in the branch name, and its merge moves none of that project's issues.
+A step of another project's plan whose branch lands here keeps its step key in the branch name, and its merge moves none of that project's issues. Before `ready`, that branch updates the cards for the paths it changes, or names them in a `Card-checked:` line.
 
 ## Landing
 
