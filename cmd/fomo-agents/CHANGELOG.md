@@ -1,5 +1,9 @@
 # fomo-agents changelog
 
+## 1.1.1
+
+`install` and `run` no longer place `.fomo/` again because Python wrote bytecode beside the placed scripts: `__pycache__/` folders and `*.pyc` files are left out of the check that the tree is whole and unchanged, and are never placed from the package. Importing the placed `tools.py` or `linear.py` with plain Python is safe; the `sys.dont_write_bytecode` workaround is no longer needed. Any other extra or changed file still makes the next run place the tree again.
+
 ## 1.1.0
 
 OpenCode, the interactive app included, now starts its `build` and `plan` agents on `[agents.opencode] model` when started with `fomo-agents run opencode`: the placed plugin sets it from `agents.json` (new `primary_model` field). `run opencode` no longer adds `--model` (nor the stderr note that it could not). OpenCode's own default model and subagents without a model of their own are left alone. A project whose `opencode.json` sets `model`, or that defines `build` or `plan` itself, keeps its own. The tree layout number is now 2: an existing `.fomo/` is placed again by the next `run` or `install`. A model after `--` still reaches OpenCode untouched. `[agents.opencode.models]` now also takes OpenCode's built-in subagents `explore` and `general`: the plugin sets that model on them (without a line they run on OpenCode's own default model, not the orchestrator's); any other name that is not a package agent still gets a `note:`. A project that defines `explore` or `general` itself keeps its own. Claude Code and PI are unchanged.
