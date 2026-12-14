@@ -21,7 +21,8 @@ type Entry struct {
 // ListTimeout bounds a harness's model listing.
 const ListTimeout = 20 * time.Second
 
-// Lister returns the models a harness lists. A nil slice with a nil error means the harness cannot list them.
+// Lister returns the models a harness lists, as provider/model (PI's also as the bare model). An empty list with a nil
+// error means the harness lists none: it is logged in to no provider, or it cannot list them.
 type Lister func(harness string) ([]string, error)
 
 var (
@@ -29,11 +30,14 @@ var (
 	claudeFullRe  = regexp.MustCompile(`^claude-[a-z0-9][a-z0-9.-]*(\[1m\])?$`)
 )
 
-// Check returns one warning for each entry the harness does not take, and one for each harness whose listing failed.
+// Check returns one warning for each entry the harness does not take, one for each harness whose listing failed or
+// was empty, and one for each harness and provider it lists no model of. A harness lists only the providers it is
+// logged in to, so a model of an unlisted provider is not checked rather than called wrong.
 func Check(entries []Entry, list Lister) []string {
 	var warnings []string
 	listed := map[string][]string{}
 	failed := map[string]bool{}
+	unlisted := map[string]bool{}
 	for _, e := range entries {
 		var known bool
 		if e.Harness == "claude" {
@@ -42,16 +46,25 @@ func Check(entries []Entry, list Lister) []string {
 			models, seen := listed[e.Harness]
 			if !seen && !failed[e.Harness] {
 				var err error
-				if models, err = list(e.Harness); err != nil || models == nil {
+				models, err = list(e.Harness)
+				switch {
+				case err != nil:
 					failed[e.Harness] = true
-					if err == nil {
-						err = fmt.Errorf("it lists no models")
-					}
 					warnings = append(warnings, fmt.Sprintf("warning: %s: could not list its models (%v); the chosen models are not checked", e.Harness, err))
+				case len(models) == 0:
+					failed[e.Harness] = true
+					warnings = append(warnings, fmt.Sprintf("warning: %s: the chosen models are not checked: %s lists no models (not logged in to any provider)", e.Harness, e.Harness))
 				}
 				listed[e.Harness] = models
 			}
 			if failed[e.Harness] {
+				continue
+			}
+			if provider, _, ok := strings.Cut(e.Model, "/"); ok && !hasProvider(models, provider) {
+				if key := e.Harness + "\x00" + provider; !unlisted[key] {
+					unlisted[key] = true
+					warnings = append(warnings, fmt.Sprintf("warning: %s: models of provider %q are not checked: %s lists none for that provider (not logged in to it)", e.Harness, provider, e.Harness))
+				}
 				continue
 			}
 			known = Listed(models, e.Model)
@@ -61,6 +74,16 @@ func Check(entries []Entry, list Lister) []string {
 		}
 	}
 	return warnings
+}
+
+// hasProvider reports whether models holds a provider/model of provider.
+func hasProvider(models []string, provider string) bool {
+	for _, m := range models {
+		if strings.HasPrefix(m, provider+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 func who(e Entry) string {
