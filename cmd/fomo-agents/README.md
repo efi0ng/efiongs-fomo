@@ -74,7 +74,7 @@ The new tree is built beside `.fomo/` and swapped in whole (`.fomo/` to `.fomo.o
 
 ## Model check
 
-`install` ends with a check that lists the models the project chose and warns, naming the harness, the agent and the model, for each the harness does not take; the harness's default model is then used. OpenCode and PI are asked (`opencode models`, `pi --list-models`, about 20 seconds each; a timeout or failure is one warning that the models were not checked). Claude Code cannot list: a model is checked against its aliases (`opus`, `sonnet`, `haiku`, `opusplan`, `best`, `default`, `inherit`) and the full-name form `claude-...` (optionally `[1m]`).
+`install` ends with a check that lists the models the project chose and warns, naming the harness, the agent and the model, for each the harness does not take; the harness's default model is then used. OpenCode and PI are asked (`opencode models`, `pi --list-models`, about 20 seconds each; a timeout or failure is one warning that the models were not checked). A harness lists only the providers it is logged in to: a `provider/model` whose provider it lists nothing for is not checked, with one warning per provider saying it is not logged in to it, and an empty listing is one warning that nothing was checked. Claude Code cannot list: a model is checked against its aliases (`opus`, `sonnet`, `haiku`, `opusplan`, `best`, `default`, `inherit`) and the full-name form `claude-...` (optionally `[1m]`).
 
 ## Exit codes
 

@@ -39,6 +39,47 @@ func TestListingTimeoutIsOnlyAWarning(t *testing.T) {
 	}
 }
 
+func TestUnlistedProviderIsNotCheckedNorCalledWrong(t *testing.T) {
+	list := func(h string) ([]string, error) { return []string{"anthropic/a", "a"}, nil }
+	got := Check([]Entry{
+		{"opencode", "c", "openai/gpt-x"}, {"opencode", "d", "openai/gpt-y:high"}, {"opencode", "e", "anthropic/bad"},
+		{"pi", "", "openai/gpt-x"},
+	}, list)
+	if len(got) != 3 {
+		t.Fatalf("warnings = %q; want one per harness and unlisted provider, and one for the wrong model", got)
+	}
+	for i, h := range []string{"opencode", "", "pi"} {
+		if i == 1 {
+			continue
+		}
+		if w := got[i]; !strings.Contains(w, h+`: models of provider "openai" are not checked`) || !strings.Contains(w, "not logged in") || strings.Contains(w, "gpt-") {
+			t.Errorf("warning %d = %q; want the provider unchecked for %s, no model named", i, w, h)
+		}
+	}
+	if !strings.Contains(got[1], `model "anthropic/bad" is not one opencode takes`) {
+		t.Errorf("warning 1 = %q; a listed provider's unknown model is still wrong", got[1])
+	}
+}
+
+func TestEmptyListingSaysNotLoggedIn(t *testing.T) {
+	for _, models := range [][]string{nil, {}} {
+		got := Check([]Entry{{"pi", "", "openai/gpt-x"}, {"pi", "a", "gpt-y"}}, func(string) ([]string, error) { return models, nil })
+		if len(got) != 1 || !strings.Contains(got[0], "pi lists no models (not logged in") || strings.Contains(got[0], "gpt-") {
+			t.Errorf("listing %#v: warnings = %q; want one saying nothing is checked, no model named", models, got)
+		}
+	}
+}
+
+func TestPIWithNoLoginListsNothing(t *testing.T) {
+	bin := t.TempDir()
+	os.WriteFile(filepath.Join(bin, "pi"), []byte("#!/bin/sh\necho 'provider model context max-out thinking images'\n"), 0o755)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	got := Check([]Entry{{"pi", "a", "openai/gpt-x"}}, Exec(5*time.Second))
+	if len(got) != 1 || !strings.Contains(got[0], "not logged in") {
+		t.Errorf("warnings = %q; want the not-logged-in warning", got)
+	}
+}
+
 func TestPIModelFollowsPIsOpenAILogin(t *testing.T) {
 	codex := []string{"openai-codex/gpt-6", "gpt-6", "anthropic/x", "x"}
 	both := append([]string{"openai/gpt-6", "gpt-6"}, codex...)
