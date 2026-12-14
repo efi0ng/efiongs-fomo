@@ -31,6 +31,7 @@ The pool's broker (a lease for one pod), the pod over SSH as root and as the wor
 * The look needs each repository to be a full clone: in a single-branch clone a branch pushed under another name leaves no remote-tracking branch, so its commits count as unpushed.
 * A look that fails or times out reports "can't tell" (`unpushed` null), never "pushed", and never lets the guard clear the marker.
 * The guard counts a program as work when it is new, its CPU time has risen, or its `/proc` stat cannot be read; programs in `idle_ignore` are no work, and `idle_ignore_children` also leaves out the commands they run.
+* The pod's machine type picks the release asset: `x86_64` is `linux-amd64`, `aarch64` is `linux-arm64`, and the release builds only `linux-amd64`, so an `aarch64` pod gets no package and `up` warns.
 * The pod never holds a bucket key. A report goes through `cistore` as root with the job token `up` puts in a mode-700 folder; the work user cannot read it.
 * A pod without `[report]`, or whose token was refused, is brought up all the same and `up` says it will not report.
 * A hung look, status command or send delays no removal: each runs in turn with the idle check under a time limit and is killed with everything it started.

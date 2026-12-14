@@ -29,6 +29,7 @@ The project's `docs/map/` and, for `message`, its TOML rules file. Git history: 
 * Coupling and `lookup` use no rename detection: a file moved out of a card's path counts as changed there.
 * A `Card-checked:` or `Card-reviewed:` value counts only as one word. Coupling skips a longer line as wrapped prose; `message` refuses it.
 * `message` has no built-in project values: the rules file must give every key (`commitrules.go`), and an unknown or missing key is exit 2, never a looser rule.
+* A probe of `coupling` on a branch that adds the cards passes vacuously: changes under `docs/map/` count as edits. Probe by changing a covered file in a throwaway commit, then drop it.
 * Exit codes: 0 clean, 1 problems found, 2 usage or an unreadable map, rules file or history.
 
 ## Avoid

@@ -39,6 +39,7 @@ The bucket (S3 API), the broker ([pod-pool](pod-pool.md) `broker-config` writes 
 
 ## Avoid
 * A bucket key, token, link or response body in output, logs or errors: errors name the operation and the status only.
+* Committing the built `cmd/cistore/cistore` binary: it is ignored.
 * A bucket credential on a job's pod: client mode reads no config or secrets file.
 
 ## Removed
