@@ -1,0 +1,2 @@
+PATCH
+`install` and `run` no longer place `.fomo/` again because Python wrote bytecode beside the placed scripts: `__pycache__/` folders and `*.pyc` files are left out of the check that the tree is whole and unchanged, and are never placed from the package. Importing the placed `tools.py` or `linear.py` with plain Python is safe; the `sys.dont_write_bytecode` workaround is no longer needed. Any other extra or changed file still makes the next run place the tree again.
