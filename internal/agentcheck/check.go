@@ -138,3 +138,40 @@ func parseTable(out []byte) []string {
 	}
 	return models
 }
+
+// Memo returns a Lister that asks list once per harness and answers again from what it got, error included.
+func Memo(list Lister) Lister {
+	type answer struct {
+		models []string
+		err    error
+	}
+	got := map[string]answer{}
+	return func(harness string) ([]string, error) {
+		a, ok := got[harness]
+		if !ok {
+			a.models, a.err = list(harness)
+			got[harness] = a
+		}
+		return a.models, a.err
+	}
+}
+
+// PIModel is the name PI takes for model, given PI's listing: openai/<id> becomes openai-codex/<id> where PI lists
+// models of openai-codex and none of openai (PI signed in with a ChatGPT login only, which it names openai-codex).
+// Any other model, or listing, leaves model as written.
+func PIModel(models []string, model string) string {
+	id, ok := strings.CutPrefix(model, "openai/")
+	if !ok || hasProvider(models, "openai") || !hasProvider(models, "openai-codex") {
+		return model
+	}
+	return "openai-codex/" + id
+}
+
+func hasProvider(models []string, provider string) bool {
+	for _, m := range models {
+		if strings.HasPrefix(m, provider+"/") {
+			return true
+		}
+	}
+	return false
+}

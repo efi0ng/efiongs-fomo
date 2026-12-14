@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/efi0ng/efiongs-fomo/internal/agentcheck"
 	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
 	"github.com/efi0ng/efiongs-fomo/internal/agentproject"
 )
@@ -83,6 +84,7 @@ func runHarness(o options, harness, exe string, exeArgs, passed []string, errs i
 	if err != nil {
 		return 0, err
 	}
+	e.lister = agentcheck.Memo(e.lister) // PI is listed once for its model names and the model check
 	if !agentproject.Meets(root, cfg, e.foldCase) {
 		if err := placeInto(o, root, cfg, harness, true, errs, e); err != nil { // the lock is free again when it returns
 			return 0, err
@@ -102,7 +104,11 @@ func runHarness(o options, harness, exe string, exeArgs, passed []string, errs i
 	} else if exe, err = l.lookPath(exe); err != nil {
 		return 0, fmt.Errorf("--exe: %v", err)
 	}
-	args := harnessArgs(harness, root, cfg.Harness[harness].Model, passed)
+	model := cfg.Harness[harness].Model
+	if harness == "pi" && !passesModel(harness, passed) {
+		model = piModel(e.lister, model)(model)
+	}
+	args := harnessArgs(harness, root, model, passed)
 	code, err := l.start(exe, append(slices.Clone(exeArgs), args...), l.environ)
 	if err != nil {
 		return 0, fmt.Errorf("cannot start %s: %v", exe, err)

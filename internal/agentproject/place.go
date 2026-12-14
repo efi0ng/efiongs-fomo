@@ -33,7 +33,8 @@ const (
 	// fomo-agents places a tree an older one cannot be used as: a tree with a lower number is placed again.
 	// 1: plugin.json in place of marketplace.json.
 	// 2: agents.json carries primary_model, which the OpenCode plugin sets on build and plan.
-	LayoutVersion = 2
+	// 3: PI's agents name the provider of PI's OpenAI login (Request.PIModel).
+	LayoutVersion = 3
 	mapSkill      = "efiongs-fomo-map"
 )
 
@@ -49,6 +50,16 @@ type Request struct {
 	Fold    bool // compare paths without case (Windows and macOS)
 	// Rename moves a folder; nil is os.Rename. A test gives one that refuses.
 	Rename func(oldPath, newPath string) error
+	// PIModel turns a model of factory.toml into the name this machine's PI takes (agentcheck.PIModel); nil keeps it.
+	PIModel func(model string) string
+}
+
+// model is the model harness is given for one chosen in factory.toml.
+func (r Request) model(harness, model string) string {
+	if harness == "pi" && model != "" && r.PIModel != nil {
+		return r.PIModel(model)
+	}
+	return model
 }
 
 // Result is what happened. Notes and Warnings are lines for the user; Entries are the models chosen, for the model
@@ -124,7 +135,7 @@ func (r Request) addAgents(t tree, agents []Agent, res *Result) error {
 	var openCode []agentrender.OpenCodeAgent
 	for _, a := range agents {
 		for _, h := range []struct{ name, dir string }{{"claude", "agents"}, {"pi", "pi/agents"}} {
-			model := r.Config.Harness[h.name].Models[a.Name]
+			model := r.model(h.name, r.Config.Harness[h.name].Models[a.Name])
 			text, err := agentrender.Render(a.Text, agentrender.Options{Model: model})
 			if err != nil {
 				return fmt.Errorf("%s: %w", a.File, err)
@@ -206,7 +217,7 @@ func (r Request) noteModels(agents []Agent, res *Result) {
 		c := r.Config.Harness[h]
 		builtin := agentconf.BuiltinAgents[h]
 		if c.Model != "" {
-			res.Entries = append(res.Entries, agentcheck.Entry{Harness: h, Model: c.Model})
+			res.Entries = append(res.Entries, agentcheck.Entry{Harness: h, Model: r.model(h, c.Model)})
 		}
 		names := make([]string, 0, len(c.Models))
 		for name := range c.Models {

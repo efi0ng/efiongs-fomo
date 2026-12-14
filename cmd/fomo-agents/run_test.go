@@ -377,3 +377,39 @@ func TestRunPlacesLayoutOneAgain(t *testing.T) {
 		t.Fatalf("exit %d, stderr %q: layout 1 was not placed again", code, errs)
 	}
 }
+
+// FOMO-90: where PI has only its ChatGPT login (openai-codex), run pi places the PI agents and starts PI on
+// openai-codex/<id>, listing PI once; with an openai login both keep openai/<id>.
+func TestRunPIUsesTheProviderOfPIsOpenAILogin(t *testing.T) {
+	const cfg = threeModels + "[agents.pi.models]\nx-reader = \"openai/small\"\n"
+	for _, c := range []struct {
+		name, provider string
+		listing        []string
+	}{
+		{"ChatGPT login only", "openai-codex", []string{"openai-codex/good", "good", "openai-codex/small", "small"}},
+		{"an openai login", "openai", []string{"openai/good", "good", "openai/small", "small", "openai-codex/good", "openai-codex/small"}},
+	} {
+		s := placedProject(t, cfg)
+		st := &starts{}
+		s.fakeLaunch(filepath.Join(s.project, agentproject.LockFile), st)
+		listed := 0
+		s.e.lister = func(h string) ([]string, error) { listed++; return c.listing, nil }
+		_, errs, code := s.runCmd("pi", "--", "-p", "ok")
+		if code != 0 || strings.Contains(errs, "warning") || listed != 1 {
+			t.Fatalf("%s: exit %d, listed %d, stderr %q", c.name, code, listed, errs)
+		}
+		if want := []string{"--model", c.provider + "/good:high", "-p", "ok"}; len(st.calls) != 1 || !slices.Equal(st.calls[0].args, want) {
+			t.Errorf("%s: starts %+v, want %q", c.name, st.calls, want)
+		}
+		if got := s.fomoFile(t, "pi", "agents", "x-reader.md"); !strings.Contains(got, `model: "`+c.provider+`/small"`) {
+			t.Errorf("%s: pi reader:\n%s", c.name, got)
+		}
+		// A placed .fomo that meets factory.toml: PI is listed for the orchestrator model alone; a passed model is not.
+		listed, st.calls = 0, nil
+		s.runCmd("pi")
+		s.runCmd("pi", "--", "--model", "x")
+		if listed != 1 || len(st.calls) != 2 || !slices.Equal(st.calls[0].args, []string{"--model", c.provider + "/good:high"}) || !slices.Equal(st.calls[1].args, []string{"--model", "x"}) {
+			t.Errorf("%s: second runs listed %d, starts %+v", c.name, listed, st.calls)
+		}
+	}
+}
