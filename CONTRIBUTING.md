@@ -9,7 +9,7 @@ git config aft.denylist /path/to/denylist.txt
 
 Do not bypass them with `--no-verify`.
 
-Changes go in through a pull request. It needs the check workflow green and one approval from the repository owner; it is then merged with a merge commit.
+Changes go in through a pull request. It needs the check workflow green and one approval from the repository owner (the one exception is listed on the [quality profile](docs/map/quality-profile.md)); it is then merged with a merge commit.
 
 ## Change files
 
