@@ -1,6 +1,6 @@
 ---
 paths:
-  - factory.toml
+  - docs/map/principles.md
 ---
 # Principles
 
@@ -18,7 +18,7 @@ Refinement's impact scan, the plan challenger and every session that designs a c
 
 ## Gotchas
 * A principle is judged both ways: too loose for quality, and too costly or slow for the plan's purpose.
-* `paths` is `factory.toml` only because every card needs an existing path and this card describes no code; a change to it needs a `Card-checked:` line only if it touches a principle. Never list `AGENTS.md`: every edit of it would touch this card.
+* `paths` is the card itself: it describes no code, and `coupling` skips `docs/map/`, so no code change asks for it. Never list `AGENTS.md` or another file: every edit of it would ask for this card.
 
 ## Avoid
 * Restating a ruling that has a home on another card.

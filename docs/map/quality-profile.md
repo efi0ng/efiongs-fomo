@@ -14,7 +14,7 @@ What matters most about the Factory's code, in the owner's order: **reliability,
 * **Test levels** (`.github/workflows/check.yml`): `go test -race ./...` on Linux; the `windows` job for the placing and fetching packages; `govulncheck` for known vulnerabilities.
 * **The `check` workflow** runs, in order: `go vet ./...`, `go test -race ./...`, `govulncheck`, the cross-compile, the change-file check (pull requests), `map-check check`, `map-check coupling --base origin/<base>` (pull requests), `sh .github/scripts/hooks-test.sh`, `sh .github/scripts/denylist-scan-test.sh`, a secret scan of the full history and a denylist scan of the full history. The last two are the ones a prose commit can fail.
 * Go static checks beyond `go vet` are not yet run.
-* The owner approves each merge. Card-format changes are the owner's (the map skill's rule).
+* The owner approves each merge. Card-format changes are the owner's ([the map skill's rule](https://github.com/efi0ng/efiongs-fomo-agents/blob/main/skills/efiongs-fomo-map/SKILL.md)).
 
 ## Runs on
 GitHub Actions (`ubuntu-latest`, and `windows-latest` for the `windows` job).
