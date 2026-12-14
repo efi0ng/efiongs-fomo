@@ -14,7 +14,7 @@ The one program that talks to a project's CI bucket (any S3-compatible service, 
 * Bucket commands: `put`, `put-dir`, `get`, `list`, `sync`, `presign`, `wait`. `put` sends Content-MD5 and stores the sha256 as object metadata; `get` checks the hash before moving the file into place (`objects.go`).
 * `serve`: the job broker, beside the nats-server `pod-pool broker-config` configures. It is the only holder of the bucket key on that side. It issues job tokens, signs one-job upload links, relays written events as `cistore.written.<key>`, keeps each job's last report, stores progress entries and pod records.
 * `token --kind K --job ID --out FILE`: asks `serve` for a token and a one-use Tailscale key with the driver login; the values go only to FILE (mode 0600).
-* Client mode (a job's pod, when `CISTORE_JOB_FILE` names a file): `put`, `put-dir`, `report`, `progress`, `needs-you` and `end` go through one detached session (`session.go`) that joins the tailnet with the token and holds the broker connection, so the pod holds no bucket credential.
+* Client mode (a job's pod, when `CISTORE_JOB_FILE` names a file): `put`, `put-dir`, `report`, `progress`, `needs-you` and `end` go through one detached session (`session.go`) that joins the tailnet with the token and holds the broker connection, so the pod holds no bucket credential. `report` and `progress` also take `--token-file F` (a job file's `token` and `broker`): a direct broker connection with no session or tailnet, for a machine where the session's socket cannot be used (FOMO-97).
 * `needs-you [--open-file F] -- COMMAND...`: root only; runs a pod's `needs-you sync --bus-stdio` and forwards its requests through the session ([needs-you](needs-you.md)).
 * Shared packages: `jobtoken` is the asking side of tokens (also used by `dev-pod up`); `s3` and `sigv4` are the few S3 calls and their SigV4 signing; `secretfile` reads the dotenv-style secrets files.
 
@@ -35,7 +35,7 @@ The bucket (S3 API), the broker ([pod-pool](pod-pool.md) `broker-config` writes 
 * The session socket's folder is mode 0700 beside the job file: only the job file's owner reaches the session.
 * Turning `progress` on first needs a regenerated broker config that lets `serve` subscribe to `cistore.job.*.progress`.
 * A pod record is stored once: a key that already holds an object is not written again.
-* Exit codes: 0 done (including `exists`), 1 the operation failed, 2 usage, config or a missing key; `progress` exits 3 for a refusal that will not change.
+* Exit codes: 0 done (including `exists`), 1 the operation failed, 2 usage, config or a missing key; `progress` and `report` exit 3 for a refusal that will not change (a file that is not an entry or a report, or `serve` said no).
 
 ## Avoid
 * A bucket key, token, link or response body in output, logs or errors: errors name the operation and the status only.
