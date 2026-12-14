@@ -1,0 +1,51 @@
+---
+paths:
+  - cmd/pod-pool
+  - internal/pool
+  - internal/provider
+  - internal/watchdog
+  - internal/podssh
+  - internal/brokerconf
+---
+# pod-pool
+
+## What it is
+The service that rents pods from GPU/CPU providers, leases each to one holder at a time over NATS and keeps every pod's cost. One program, `cmd/pod-pool`, with a project's TOML file (`--config`; every limit is the project's, none has a default, unknown keys are refused).
+
+* `serve`: the pool service (`internal/pool`). The only writer of its JetStream bucket `pool`; callers use the subjects `pods.request`, `pods.renew`, `pods.mine`, `pods.release` and `pods.list`, all carrying `ProtocolVersion` (`protocol.go`).
+* `list [--json]`: the service's pods, as monitors read them; `list --provider` reads the providers directly, no broker.
+* `sweep`: removes every pod with the pool's name prefix through the providers, for when the service is not there.
+* `broker-config --out DIR`: writes the nats-server config and a login for each role: pool, agent, monitor, `cistore serve`, driver, job service, job caller, needs-you service, the owner and the auth callout's issuer seed (`internal/brokerconf`). It is the one place the broker's accounts and their rights are defined for every service of the suite.
+* Providers (`internal/provider`): `runpod` (Secure Cloud) and `vast`, tried in the file's order; each rents the cheapest allowed card within `max_price_per_hour`, waits until the pod answers over SSH, takes its host key and puts the watchdog on it.
+* `internal/watchdog`: the shell script the pool installs on each pod. One process ends an idle pod, another ends it at the age cap, so a dead idle loop still ends at the cap.
+* `internal/podssh`: the suite's SSH in pure Go (a pod's host key is taken on first contact and any change is refused). Also used by `dev-pod`, `review` and `internal/devpod`.
+* Kinds: review pods (`prefix`), CPU pods (`[cpu]`) and dev pods (`[dev]`, with their own `name_prefix`; a dev request is refused without the table).
+
+## Runs on
+`serve` on the CI box beside the nats-server that `broker-config` configures. `list` and `sweep` on any machine with the provider keys (`sweep` and `list --provider` need no SSH key).
+
+## Used by
+`review` and `dev-pod` request and release leases through `internal/pool/client` and `internal/pool/rounds`. Monitors call `pods.list`. `internal/brokerconf` is imported by `cistore`, `dev-pod`, `job-runner` and `needs-you` for their logins.
+
+## Touches
+The providers' REST APIs (keys read from the variable each provider names in `key_env`, never from the file), the broker, each rented pod over SSH, and with `POD_POOL_RECORDS` set a folder that gets one record file for each gone pod ([cistore](cistore.md) stores them).
+
+## Gotchas
+* Every state change is written to the bucket before the pool's lock is let go, so a restart finds what was held; provider calls are made outside the lock.
+* A pod is removed by its own watchdog first; the service removes an idle pod only after the extra `backstop_minutes`. A recorded pod its provider no longer lists is forgotten, and a listed pod with the pool's prefix and no record is removed (`reconcile`, every 15 s).
+* A provider whose list fails twice in a row (or fails before ever answering) is not used and shows in `pods.list` as failed; it is asked again after a growing pause.
+* A caller that waits for a pod must ask in rounds (`internal/pool/rounds`): the broker refuses a reply later than its export's 2-minute window.
+* `broker-config` makes new logins each run: every earlier credentials file stops working.
+* A dev lease is not renewed like a review lease: its first renew confirms it and extends it to the cap. A dev lease nobody confirms ends and its pod is removed. `sweep` never removes dev pods.
+* A lease id is the only credential: the pool keys leases by its hash and no listing shows it.
+* Only RunPod rents CPU and dev pods; a provider without that API is skipped for them.
+
+## Avoid
+* A provider key, a private key or a token in the config file: keys come from the environment variable named by `key_env`.
+* Calling a provider while holding the pool's lock.
+
+## Removed
+None known.
+
+## Quality
+Not assessed.

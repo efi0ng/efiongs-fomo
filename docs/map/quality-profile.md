@@ -1,0 +1,41 @@
+---
+paths:
+  - .github/workflows/check.yml
+---
+# The quality profile
+
+## What it is
+What matters most about the Factory's code, in the owner's order: **reliability, compatibility, maintainability, performance**. The one place an agent reads the quality rules and the check list before planning, writing or running tests. Principles sit beside the ranking ([principles](principles.md)).
+
+* **Compatibility** means the tools work on Windows, Mac and Linux, and in Claude Code, PI and OpenCode.
+* **Test levels** (`.github/workflows/check.yml`): `go test -race ./...` on Linux; the `windows` job for the placing and fetching packages; `govulncheck` for known vulnerabilities.
+* **The `check` workflow** runs, in order: `go vet ./...`, `go test -race ./...`, `govulncheck`, the cross-compile, the change-file check (pull requests), `map-check check`, `map-check coupling --base origin/<base>` (pull requests), `sh .github/scripts/hooks-test.sh`, `sh .github/scripts/denylist-scan-test.sh`, a secret scan of the full history and a denylist scan of the full history. The last two are the ones a prose commit can fail.
+* Go static checks beyond `go vet` are not yet run.
+* The owner approves each merge. Card-format changes are the owner's ([the map skill's rule](https://github.com/efi0ng/efiongs-fomo-agents/blob/main/skills/efiongs-fomo-map/SKILL.md)).
+
+## Runs on
+GitHub Actions (`ubuntu-latest`, and `windows-latest` for the `windows` job).
+
+## Used by
+Every plan: refinement before proposing steps, executors before writing or running tests; the pull request's `check` is the gate.
+
+## Touches
+[Release](release.md) (the change-file check), [commit-hooks](commit-hooks.md) (the scans), [map-check](map-check.md) (the map and coupling steps).
+
+## Gotchas
+* `coupling` needs the full history (`fetch-depth: 0`), never `--depth`, and reads `base_ref`, which a push to `main` lacks: it runs on pull requests only.
+* A bad `Card-checked:` line fails the pull request's `check`; no commit hook judges it.
+
+## Avoid
+* Listing the checks again in `AGENTS.md`: it points here.
+
+## Removed
+None known.
+
+## Quality
+* **What matters most:** it says what the owner ruled, unchanged, and is where the checks are listed once.
+* **Invariants:**
+  * The ranking, the principles and the owner-check list are the owner's; an agent changes them only from an owner ruling its plan records, and never reorders, adds to or loosens them on its own.
+  * A failing check is fixed, never silenced; skipping, silencing or loosening any check needs the owner first.
+* **Evidence a change needs:** a diff review and `map-check check` and `coupling` with 0 problems; a change to `check.yml` is proved by its own pull request run.
+* **Only the owner checks:** new or changed principles; silencing, skipping or loosening any check; spend outside agreed caps; every merge; card-format changes.

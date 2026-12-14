@@ -8,6 +8,7 @@
 /job-runner
 /needs-you
 /cistore
+/cmd/cistore/cistore
 /pod-check
 /fomo-agents
 /soak-check

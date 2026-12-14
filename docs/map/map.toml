@@ -1,0 +1,2 @@
+# Optional card sections this repository uses (map-check, "Card format").
+sections = ["avoid", "quality"]
