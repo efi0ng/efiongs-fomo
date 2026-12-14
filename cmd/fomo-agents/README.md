@@ -102,4 +102,4 @@ opencode.json           {"skills": ["./.fomo/skills"], "plugins": ["./.fomo/open
 
 ## A fresh machine
 
-Download the suite's release asset `fomo-agents-<os>-<arch>` for the machine (`linux-amd64`, `linux-arm64`, `darwin-arm64`, `windows-amd64`, ...) from `https://github.com/efi0ng/efiongs-fomo/releases`, check its SHA-256 against the entry for the tool and platform in the same release's `manifest.json`, and put it on the path. Where a project already has a `.fomo/`, its launcher runs the tool. `dev-pod up` does this on a pod, from its own suite's release.
+Download the suite's release asset `fomo-agents-<os>-<arch>` for the machine (`windows-amd64`, `linux-amd64` or `darwin-arm64`, the three the release builds) from `https://github.com/efi0ng/efiongs-fomo/releases`, check its SHA-256 against the entry for the tool and platform in the same release's `manifest.json`, and put it on the path. Where a project already has a `.fomo/`, its launcher runs the tool. `dev-pod up` does this on a pod, from its own suite's release.
