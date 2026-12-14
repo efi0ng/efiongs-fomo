@@ -7,10 +7,7 @@ paths:
 ## What it is
 What matters most about the Factory's code, in the owner's order: **reliability, compatibility, maintainability, performance**. The one place an agent reads the quality rules and the check list before planning, writing or running tests. Principles sit beside the ranking ([principles](principles.md)).
 
-* **Reliability**: a tool never damages what it manages (a checkout, a lease, a pod, a release) and fails loudly.
-* **Compatibility**: the tools work on Windows, Mac and Linux, and in Claude Code, PI and OpenCode.
-* **Maintainability**: the simplest design that works, and a map whose cards match the code ([map-check](map-check.md)).
-* **Performance**: checks run only what earns its keep.
+* **Compatibility** means the tools work on Windows, Mac and Linux, and in Claude Code, PI and OpenCode.
 * **Test levels** (`.github/workflows/check.yml`): `go test -race ./...` on Linux; the `windows` job for the placing and fetching packages; `govulncheck` for known vulnerabilities.
 * **The `check` workflow** runs, in order: `go vet ./...`, `go test -race ./...`, `govulncheck`, the cross-compile, the change-file check (pull requests), `map-check check`, `map-check coupling --base origin/<base>` (pull requests), `sh .github/scripts/hooks-test.sh`, `sh .github/scripts/denylist-scan-test.sh`, a secret scan of the full history and a denylist scan of the full history. The last two are the ones a prose commit can fail.
 * Go static checks beyond `go vet` are not yet run.
@@ -38,7 +35,7 @@ None known.
 ## Quality
 * **What matters most:** it says what the owner ruled, unchanged, and is where the checks are listed once.
 * **Invariants:**
-  * The ranking, the principles and the owner-check list are the owner's; an agent never reorders, adds to or loosens them.
+  * The ranking, the principles and the owner-check list are the owner's; an agent changes them only from an owner ruling its plan records, and never reorders, adds to or loosens them on its own.
   * A failing check is fixed, never silenced; skipping, silencing or loosening any check needs the owner first.
 * **Evidence a change needs:** a diff review and `map-check check` and `coupling` with 0 problems; a change to `check.yml` is proved by its own pull request run.
 * **Only the owner checks:** new or changed principles; silencing, skipping or loosening any check; spend outside agreed caps; every merge; card-format changes.

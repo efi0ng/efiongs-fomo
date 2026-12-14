@@ -32,14 +32,22 @@ None known.
   * An agent adds or changes a principle only from an owner ruling its plan records.
   * A principle sits beside the quality ranking, never above it.
 * **The principles:**
-  * **Fast without large quality loss.** Anything run or built without reason is a cost to remove; a check earns its keep and finds the fastest way to show quality is kept.
-  * **The simplest design that works.** Accept a small edge-case loss over machinery.
-  * **Agent context earns its keep.** Skills, cards and prompts hold only the rules in force, briefly, and what to avoid on purpose.
-  * **Cards stay minimal.** A card drops what the code or another card already says and says the rest in fewer words, never saying less.
-  * **Test what changes an outcome.** A wrong release, a blocked release or lost data gets a test; other edge cases are avoided by design or fixed without a new test.
-  * **Trust like a human team.** Guardrails catch what a person might miss; they are not there to be gamed.
-  * **Portable on Windows, Mac and Linux.** Every new change is system-agnostic or supports every system.
-  * **Separate identities hold secrets.** A key kept from agents is used only by a service under another identity, never by a program an agent runs.
-  * **Secrets are kept out of normal work.** What an agent reads can reach its transcript, so secrets live outside every checkout and are never copied into a worktree or printed.
+  * **Fast without large quality loss.** The infrastructure operates fast; anything run or built without reason is a cost to remove. Agents do not default to costly "safe" choices. Quality checks earn their keep and find the fastest way to show quality is kept.
+  * **The simplest design that works.** Derive state from what already exists rather than adding new stores; accept small edge-case losses over machinery.
+  * **Agent context earns its keep.** Every token an agent reads through skills, cards and prompts earns its keep: they hold only the rules in force, succinctly, and what to avoid on purpose ([card format](https://github.com/efi0ng/efiongs-fomo-agents/blob/main/skills/efiongs-fomo-map/references/card-format.md)).
+  * **Cards stay minimal.** The map audit prunes every card it checks on every run, like a gardener trimming leaves as the tree grows, not when a word limit is reached. It drops what the code or another card already says and rewrites a line that uses more words than it needs more simply, never saying less; a line already simple is left alone.
+  * **Test what changes an outcome.** A wrong release, a blocked release or lost data gets a test. Other edge cases are avoided by design or fixed without a new test; their catch tests are thrown away once the fix is proved. Rare, harmless ones are accepted, with one card line.
+  * **Trust like a human team; the merged commit drives its own testing.** Guardrails catch what a person might miss; they are not there to be gamed.
+    * A landing tests the merged commit by the merged commit's own rules; old state (the base branch's files, the tooling release) is only a baseline to compare against.
+    * Each pull request runs a safe minimum of tests and the full suite runs on a schedule: a full run on every change is not worth its cost. A miss in scoped testing is fixed quickly when it shows up.
+    * Testing ahead of approval never gives unreviewed scripts a write credential.
+  * **Portable on Windows, Mac and Linux.** All tooling stays usable on Windows, Mac and Linux. Parts are not portable yet; every new change is system-agnostic, or supports every system.
+  * **Separate identities hold secrets.** Services and agents run as their own system users, never root.
+    * A secret kept from agents is readable only by a deterministic service's identity, never an agent's; a key kept from an agent is used only by a service under another user, never by a program the agent runs; no setuid.
+    * A credential issued to the agent for its own use is the agent's to use and must not be blocked; the floor below still keeps it out of what the agent prints.
+    * Rules out: a daemon, a pod job or an agent run as root.
+  * **Secrets are kept out of normal work.** The floor on every host: what an agent reads can end up in its kept transcript, so secrets live outside every checkout and anything it reads in normal work, are never copied into a worktree and never printed; deny rules are a backstop.
+    * Alone it is not a hard wall: the separate identities add the wall where the host has them.
+    * Rules out: a secret copied into a checkout or printed; a Secret Service or keychain for now.
 * **Evidence a change needs:** a diff review and `map-check check` with 0 problems; no tests.
 * **Only the owner checks:** every new or changed principle.
