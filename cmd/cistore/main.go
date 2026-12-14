@@ -34,7 +34,7 @@ const usage = `usage: cistore <command> [args] [--config FILE] [--secrets-file F
   wait KEY --timeout SECONDS              wait for KEY: prints "event SHA" or "stored SHA" (the bucket's own hash)
   serve                                   run the job broker service on the CI box (see README)
   token --kind KIND --job ID --out FILE [--ttl D]  ask serve for a job's token and Tailscale key, written to FILE (mode 0600)
-  report FILE                             send the job's report (one JSON object, at most 8 KB; see README) through its session
+  report FILE [--token-file F]            send the job's report (one JSON object, at most 8 KB; see README) through its session, or straight to the broker with a token file
   progress FILE [--token-file F]          send one progress entry (a spool file) through the session, or straight to the broker with a token file
   needs-you [--open-file F] -- COMMAND...  run COMMAND (a pod's needs-you sync, as the work user) and forward its needs-you requests through the session; root only
   end                                     end the job's session (the pod script's last call); removes the job file

@@ -10,8 +10,8 @@ import (
 	"github.com/nats-io/nats.go"
 )
 
-// exitRefused is the exit status of `progress` when the entry was refused for good (not an entry, or the relay said no),
-// as against 1: not delivered, try again.
+// exitRefused is the exit status of `progress` or `report` when the message was refused for good (not an entry or a
+// report, or the broker's side said no), as against 1: not delivered, try again.
 const exitRefused = 3
 
 // refusedError is a refusal that a retry cannot change.
@@ -38,7 +38,7 @@ func (a *app) progress(args []string) error {
 		return err
 	}
 	if *tokenFile != "" {
-		err = a.progressDirect(*tokenFile, data)
+		err = sendDirect(*tokenFile, "progress", data)
 	} else {
 		err = a.callSession(job, sessionRequest{Op: "progress", Entry: data})
 	}
@@ -69,8 +69,9 @@ func readEntry(path string) ([]byte, error) {
 	return data, nil
 }
 
-// progressDirect sends the entry on a connection of its own to the broker the token file names, with no tailnet join.
-func (a *app) progressDirect(tokenFile string, entry []byte) error {
+// sendDirect sends one message (a progress entry or a report) as cistore.job.<id>.<what> on a connection of its own to
+// the broker the token file names, with no tailnet join. The token is never printed.
+func sendDirect(tokenFile, what string, msg []byte) error {
 	raw, err := os.ReadFile(tokenFile)
 	var jf jobFile
 	if err != nil || json.Unmarshal(raw, &jf) != nil || jf.Token == "" || jf.Broker == "" {
@@ -88,6 +89,6 @@ func (a *app) progressDirect(tokenFile string, entry []byte) error {
 	ctx, cancel := context.WithTimeout(context.Background(), callLimit)
 	defer cancel()
 	s := &session{job: job, nc: nc}
-	_, err = s.brokerCall(ctx, "progress", json.RawMessage(entry))
+	_, err = s.brokerCall(ctx, what, json.RawMessage(msg))
 	return err
 }

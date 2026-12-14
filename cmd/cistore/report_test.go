@@ -301,8 +301,8 @@ func TestTheMonitorReachesOnlyItsTwoSubjects(t *testing.T) {
 	}
 }
 
-// Claim: `cistore report FILE` sends the file through the job's session; a file over 8 KB or not JSON is refused
-// before any session starts, and with no job file the command is a usage error.
+// Claim: `cistore report FILE` sends the file through the job's session; a file over 8 KB or not JSON is refused for good
+// (exit 3) before any session starts, and with no job file and no token file the command is a usage error.
 func TestReportCommandSendsTheFileThroughTheSession(t *testing.T) {
 	e := newEnv(t)
 	dir := shortDir(t)
@@ -322,7 +322,7 @@ func TestReportCommandSendsTheFileThroughTheSession(t *testing.T) {
 		}}
 	for name, content := range map[string]string{"big.json": `{"v":1,"kind":"dev","body":"` + strings.Repeat("x", reportMax) + `"}`, "text.json": "idle"} {
 		write(t, filepath.Join(dir, name), content)
-		if code := a.run([]string{"report", filepath.Join(dir, name)}); code != 1 || starts != 0 {
+		if code := a.run([]string{"report", filepath.Join(dir, name)}); code != exitRefused || starts != 0 {
 			t.Errorf("%s: exit %d, sessions started %d", name, code, starts)
 		}
 	}
@@ -337,4 +337,81 @@ func TestReportCommandSendsTheFileThroughTheSession(t *testing.T) {
 		t.Errorf("no job file: exit %d, want 2", code)
 	}
 	a.run([]string{"end"})
+}
+
+// Claim (FOMO-97): `cistore report FILE --token-file F` sends the report straight to the broker with a report-only token,
+// with no session and no tailnet, and it is what cistore.reports returns; a file that is no report is refused (exit 3)
+// before any connection; a broker that does not answer is exit 1; the token reaches neither output.
+func TestReportCommandSendsDirectlyWithATokenFile(t *testing.T) {
+	e := newEnv(t)
+	dir := shortDir(t)
+	tok := e.token("dev", "pod-4", 0)
+	if decodeClaims(t, tok.Token).Folder != "" {
+		t.Fatalf("not a report-only token: %+v", tok)
+	}
+	tokenFile := filepath.Join(dir, "token.json")
+	data, _ := json.Marshal(jobFile{Token: tok.Token, Broker: e.srv.ClientURL()})
+	write(t, tokenFile, string(data))
+	file := filepath.Join(dir, "r.json")
+	direct := func(args ...string) (int, string) {
+		a := &app{out: &syncBuffer{}, errs: &syncBuffer{}, home: dir,
+			join: func(context.Context, string, string, string) (network, error) {
+				t.Error("a direct report joined the tailnet")
+				return nil, errors.New("no tailnet")
+			},
+			startSession: func(string) error { t.Error("a direct report started a session"); return errors.New("no session") }}
+		code := a.run(append([]string{"report", file}, args...))
+		out := a.out.(*syncBuffer).String() + a.errs.(*syncBuffer).String()
+		if strings.Contains(out, tok.Token) {
+			t.Errorf("the token was printed: %s", out)
+		}
+		return code, out
+	}
+
+	write(t, file, goodReport)
+	if code, out := direct("--token-file", tokenFile); code != 0 {
+		t.Fatalf("direct report: exit %d %s", code, out)
+	}
+	if got := e.reports(); string(got["pod-4"].Report) != goodReport || got["pod-4"].Kind != "dev" {
+		t.Errorf("reports: %+v", got)
+	}
+
+	// No file reaches the broker that is not a report: the last good one stays.
+	for name, content := range map[string]string{
+		"over 8 KB": `{"v":1,"kind":"dev","body":"` + strings.Repeat("x", reportMax) + `"}`,
+		"not JSON":  "idle",
+		"no kind":   `{"v":1,"body":{}}`,
+		"v 2":       `{"v":2,"kind":"dev"}`,
+	} {
+		write(t, file, content)
+		if code, out := direct("--token-file", tokenFile); code != exitRefused {
+			t.Errorf("%s: exit %d %s", name, code, out)
+		}
+	}
+	if got := e.reports(); string(got["pod-4"].Report) != goodReport {
+		t.Errorf("a refused report replaced the last good one: %+v", got)
+	}
+
+	// A broker that does not answer: try again (exit 1).
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone := "nats://" + ln.Addr().String()
+	ln.Close()
+	data, _ = json.Marshal(jobFile{Token: tok.Token, Broker: gone})
+	write(t, tokenFile, string(data))
+	write(t, file, goodReport)
+	if code, out := direct("--token-file", tokenFile); code != 1 {
+		t.Errorf("no broker: exit %d %s", code, out)
+	}
+
+	// A token file that is not one: exit 1, and no job file and no token file is a usage error.
+	write(t, tokenFile, "not a job file")
+	if code, out := direct("--token-file", tokenFile); code != 1 {
+		t.Errorf("a bad token file: exit %d %s", code, out)
+	}
+	if code, out := direct(); code != 2 {
+		t.Errorf("no job and no token file: exit %d %s", code, out)
+	}
 }

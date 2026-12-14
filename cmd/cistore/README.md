@@ -14,7 +14,7 @@ cistore presign put|get KEY --ttl DURATION [--sha256 HEX] [--md5 BASE64]
 cistore wait KEY --timeout SECONDS
 cistore serve
 cistore token --kind KIND --job ID --out FILE [--ttl DURATION]
-cistore report FILE
+cistore report FILE [--token-file FILE]
 cistore progress FILE [--token-file FILE]
 cistore end
 ```
@@ -159,8 +159,11 @@ the session, so tests that run as another user cannot use it. The folder holding
 token's expiry is the hard stop (the session ends itself). A session that could not come up leaves the job file, so the next
 call tries again. Limits: joining the tailnet and connecting 60 s, an upload 120 s; a failure is one line and exit 1.
 
-`cistore report FILE` sends FILE through the same session as one report. FILE is one JSON object of at most 8 KB; anything
-else is refused before a session starts. Send it about every `every_s` seconds. The envelope, the same for every sender:
+`cistore report FILE [--token-file F]` sends FILE through the same session as one report, or with `--token-file F`
+straight to the broker, as `progress` does (below): no session, no tailnet join; a report-only (`report_kinds`) token
+will do. FILE is one JSON object of at most 8 KB with `"v":1` and a `kind`; anything else is refused before a session
+starts or a connection opens. Exit 0: sent; 1: not delivered (try again); 3: refused for good (not a report, or `serve`
+said no); 2: usage. The token is never printed. Send it about every `every_s` seconds. The envelope, the same for every sender:
 
 ```json
 {"v":1,"kind":"dev","every_s":60,"body":{}}

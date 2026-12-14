@@ -50,7 +50,7 @@ type sessionReply struct {
 	OK    bool            `json:"ok"`
 	Error string          `json:"error,omitempty"`
 	Data  json.RawMessage `json:"data,omitempty"` // needsyou: the service's reply
-	// Refused: the broker answered and said no (progress), as against a call that did not get through.
+	// Refused: the broker answered and said no (progress, report), as against a call that did not get through.
 	Refused bool `json:"refused,omitempty"`
 }
 
@@ -240,7 +240,8 @@ func (s *session) handle(ctx context.Context, conn net.Conn) {
 		}
 		callCtx, cancel := context.WithTimeout(ctx, callLimit)
 		if _, err := s.brokerCall(callCtx, "report", req.Report); err != nil {
-			rep.Error = err.Error()
+			var refused refusedError
+			rep.Error, rep.Refused = err.Error(), errors.As(err, &refused)
 		} else {
 			rep.OK = true
 		}

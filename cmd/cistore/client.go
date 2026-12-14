@@ -99,15 +99,18 @@ func (a *app) putViaSession(jobPath, key, file string) error {
 
 // report sends the job's report through its session (client mode only). The file is read here, so a refusal costs no
 // session start and no tailnet join.
+// report sends one report through the job's session (client mode) or, with --token-file, straight to the broker with
+// that token, as `progress` does. The file is checked first, so a refusal costs no session start and no connection.
 func (a *app) report(args []string) error {
 	fs, _ := newFlags("report")
+	tokenFile := fs.String("token-file", "", "")
 	pos, err := parse(fs, args, 1, 0)
 	if err != nil {
 		return err
 	}
 	job := a.jobFileOf()
-	if job == "" {
-		return usageErr("report: needs a job's session (CISTORE_JOB_FILE names the job file)")
+	if job == "" && *tokenFile == "" {
+		return usageErr("report: needs a job's session (CISTORE_JOB_FILE names the job file) or --token-file")
 	}
 	f, err := os.Open(pos[0])
 	if err != nil {
@@ -119,9 +122,18 @@ func (a *app) report(args []string) error {
 		return errors.New("report: cannot read " + pos[0])
 	}
 	if _, why := checkReport(data); why != "" {
-		return errors.New("report: " + why)
+		return refusedError{"report: " + why}
 	}
-	if err := a.callSession(job, sessionRequest{Op: "report", Report: data}); err != nil {
+	if *tokenFile != "" {
+		err = sendDirect(*tokenFile, "report", data)
+	} else {
+		err = a.callSession(job, sessionRequest{Op: "report", Report: data})
+	}
+	if err != nil {
+		var refused refusedError
+		if errors.As(err, &refused) {
+			return refusedError{"report: " + err.Error()}
+		}
 		return fmt.Errorf("report: %w", err)
 	}
 	return nil
