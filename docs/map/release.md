@@ -1,0 +1,47 @@
+---
+paths:
+  - internal/release
+  - internal/changecheck
+  - internal/sourcehash
+  - internal/manifest
+  - .github/workflows/release.yml
+---
+# Release and change files
+
+## What it is
+How a merge to `main` becomes a release of the whole suite, and how a pull request is made to ask for one.
+
+* A change file is `changes/<tool>/<name>.md`: the first line `MAJOR`, `MINOR` or `PATCH`, then the notes for whoever installs the tool. A pull request that changes a tool's source, or a package it imports, adds one for each such tool (`CONTRIBUTING.md`).
+* `internal/changecheck` (`go run ./internal/changecheck --base REF`, run by the `check` workflow on pull requests): hashes each tool's source at the merge base and at `HEAD` and names every tool whose hash differs, or that is new, with no change file added by the branch.
+* `internal/sourcehash`: the one source hash, used by the change check and the release manifest. It covers the tool's main package and every package of this module it imports (`go list -deps`): `.go` files except tests, files a build constraint leaves out, cgo, C, header, assembly and embedded files, minus every `version.go` and `CHANGELOG.md`. `go.mod`, `go.sum` and the toolchain are not hashed.
+* `internal/release` (`prepare`, `build`, `manifest`; run by `release.yml`): `prepare` raises each tool with change files by the largest bump, writes its `version.go` and `CHANGELOG.md`, deletes the change files and writes the commit and tag messages; the tag is `v0.YYYYMMDD.N`, N one more than the day's highest, from 0. `build` compiles every tool for `windows-amd64`, `linux-amd64` and `darwin-arm64` (`CGO_ENABLED=0`, `-trimpath`). `manifest` prints `manifest.json`.
+* `internal/manifest`: the shape of `manifest.json` (suite tag; for each tool its version, source hash and each platform's file name and sha256). `dev-pod` reads it to check the `fomo-agents` it puts on a pod ([dev-pod](dev-pod.md)).
+* `release.yml`: on a push to `main` with change files, the release job (as the release App) runs `prepare`, scans the commit and tag for secrets and denylist terms and pushes commit and tag together; the publish job builds from the tag, checks every Linux binary reports the tag as its suite version, builds a second time and warns on a difference, scans the binaries, makes the manifest and publishes the GitHub Release with the tag's message as notes. Run by hand with a tag, it only publishes that existing tag.
+
+## Runs on
+GitHub Actions (`ubuntu-latest`); the Go code also runs locally.
+
+## Used by
+Every tool's source change; [commit-hooks](commit-hooks.md) supplies the denylist scan the release job runs. Tools read their own version from `version.go` and print the suite version from build info (`<tool> --version`).
+
+## Touches
+`cmd/<tool>/version.go` and `CHANGELOG.md`, `changes/`, git tags, the GitHub Release, the release App's key, the `DENYLIST` secret.
+
+## Gotchas
+* A change to a package several tools import changes each of their hashes, so every one needs a change file.
+* `version.go` and `CHANGELOG.md` are not part of a tool's source: do not edit them by hand, the release does.
+* A release is never made twice: an existing tag, a version already in a changelog or a Release that exists is refused. If the build or publish fails after the tag is pushed, `gh workflow run release.yml -f tag=<tag>` publishes that tag.
+* The release commit and tag are pushed together with `--atomic`; if `main` moved, both are refused and the change files stay for the next run.
+* The release commit's own push runs the workflow again and finds no change files, so it makes nothing.
+* The build runs in a clean checkout of the tag with its output outside it, so build info carries the tag rather than "modified".
+* A change file for a name that is not a folder under `cmd/` refuses the release.
+
+## Avoid
+* A session writing or tagging a release: only `release.yml` does.
+* A card path of `changes/`: change files come and go with every pull request ([map-check](map-check.md)).
+
+## Removed
+None known.
+
+## Quality
+Not assessed.

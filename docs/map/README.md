@@ -1,0 +1,21 @@
+# System map
+
+One card per mechanism this repository owns, each listing the files it describes (`paths`). `map-check` checks the format and, at a pull request, that a change under a card's paths comes with its card.
+
+## Tools
+
+* [map-check](map-check.md): checks a project's map, couples changes to cards, judges commit messages.
+* [fomo-agents](fomo-agents.md): places the workflow package into a project's `.fomo/` and starts a harness on it.
+* [pod-pool](pod-pool.md): rents pods and leases them one holder at a time; writes the broker's config and logins.
+* [review](review.md): a code review of a branch on a leased pod.
+* [dev-pod](dev-pod.md): brings up, lists and drops a pod for one agent session, with its idle guard.
+* [job-runner](job-runner.md): runs a project's long jobs as child processes and keeps their state.
+* [needs-you](needs-you.md): one list of what waits on the owner, and the answers carried back.
+* [cistore](cistore.md): the CI bucket and job broker: uploads, job tokens, reports.
+* [pod-check and soak-check](pod-check.md): a host load reading, and a refusal of untested counted files.
+
+## Build and release
+
+* [agent-image](agent-image.md): the pod image holding the three coding agents.
+* [release](release.md): change files, the change check and the release workflow.
+* [commit-hooks](commit-hooks.md): the commit hooks, the denylist and the workflows' scans.
