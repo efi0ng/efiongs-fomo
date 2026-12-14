@@ -141,6 +141,36 @@ func TestPlaceThenUnchangedThenANewerReleaseThenADamagedTree(t *testing.T) {
 	}
 }
 
+func TestPythonBytecodeBesideThePlacedScriptsChangesNothing(t *testing.T) {
+	r := request(t, "")
+	// The package's own bytecode is not placed.
+	os.MkdirAll(filepath.Join(r.Package.Dir, "skills", "s-map", "scripts", "__pycache__"), 0o755)
+	os.WriteFile(filepath.Join(r.Package.Dir, "skills", "s-map", "scripts", "__pycache__", "tools.cpython-312.pyc"), []byte("pkg"), 0o644)
+	place(t, r)
+	if _, err := os.Stat(filepath.Join(r.Root, Dir, "skills", "s-map", "scripts", "__pycache__")); err == nil {
+		t.Error("the package's __pycache__ was placed")
+	}
+	// What importing the placed scripts writes: a __pycache__ folder, and a .pyc beside a script (Python 2's layout).
+	scripts := filepath.Join(r.Root, Dir, "skills", "s-map", "scripts")
+	os.MkdirAll(filepath.Join(scripts, "__pycache__"), 0o755)
+	os.WriteFile(filepath.Join(scripts, "__pycache__", "tools.cpython-312.pyc"), []byte("bytecode"), 0o644)
+	os.WriteFile(filepath.Join(scripts, "tools.pyc"), []byte("bytecode"), 0o644)
+	if _, whole := Current(r.Root, false); !whole {
+		t.Error("bytecode beside the scripts made the tree not whole")
+	}
+	if res := place(t, r); res.Changed {
+		t.Error("bytecode beside the scripts made the next run place .fomo again")
+	}
+	if _, err := os.Stat(filepath.Join(scripts, "__pycache__", "tools.cpython-312.pyc")); err != nil {
+		t.Error("an unchanged run removed the bytecode")
+	}
+	// Any other extra file still counts.
+	os.WriteFile(filepath.Join(scripts, "extra.py"), []byte("x"), 0o644)
+	if res := place(t, r); !res.Changed {
+		t.Error("an extra file beside the scripts was reported as unchanged")
+	}
+}
+
 func TestHarnessModelsLimitsOptionalSkillsAndNotes(t *testing.T) {
 	r := request(t, `[agents]
 optional = ["s-opt"]

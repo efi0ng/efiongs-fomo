@@ -58,16 +58,30 @@ func (t tree) record(pkg, commit, config string) ([]byte, error) {
 	return append(data, '\n'), err
 }
 
-// readTree reads a folder into the tree under prefix, skipping .git; it copies file contents, never links.
+// bytecode reports whether a file or folder is Python's compiled bytecode (a __pycache__ folder, a .pyc file), which
+// importing a placed script writes beside it. Neither the tree nor its comparison with the disk counts it, so an
+// import does not make the next run place .fomo again.
+func bytecode(e fs.DirEntry) bool {
+	if e.IsDir() {
+		return e.Name() == "__pycache__"
+	}
+	return strings.HasSuffix(e.Name(), ".pyc")
+}
+
+// readTree reads a folder into the tree under prefix, skipping .git and Python bytecode; it copies file contents,
+// never links.
 func (t tree) readTree(src, prefix string) error {
 	return filepath.WalkDir(src, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if e.IsDir() {
-			if e.Name() == ".git" {
+			if e.Name() == ".git" || bytecode(e) {
 				return filepath.SkipDir
 			}
+			return nil
+		}
+		if bytecode(e) {
 			return nil
 		}
 		rel, _ := filepath.Rel(src, p)
@@ -84,12 +98,21 @@ func (t tree) readTree(src, prefix string) error {
 	})
 }
 
-// diskHashes reads the hash of every file under dir, by PathKey.
+// diskHashes reads the hash of every file under dir, by PathKey, leaving out Python bytecode.
 func diskHashes(dir string, fold bool) (map[string]string, error) {
 	got := map[string]string{}
 	err := filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
-		if err != nil || e.IsDir() {
+		if err != nil {
 			return err
+		}
+		if bytecode(e) {
+			if e.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if e.IsDir() {
+			return nil
 		}
 		data, err := os.ReadFile(p)
 		if err != nil {
