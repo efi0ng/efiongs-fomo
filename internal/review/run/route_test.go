@@ -18,11 +18,11 @@ import (
 )
 
 const (
-	paidSentinel  = "SENTINEL-paid-0010"
-	subA   = "SENTINEL-sub-A-0011"
-	subB   = "SENTINEL-sub-B-0012"
-	subC   = "SENTINEL-sub-C-0013"
-	limitMsg = `{"error":{"code":"` + modellogin.LimitCode + `","message":"limit"}}`
+	paidSentinel = "SENTINEL-paid-0010"
+	subA         = "SENTINEL-sub-A-0011"
+	subB         = "SENTINEL-sub-B-0012"
+	subC         = "SENTINEL-sub-C-0013"
+	limitMsg     = `{"error":{"code":"` + modellogin.LimitCode + `","message":"limit"}}`
 )
 
 // loginRig is a rig whose model comes from a stub Monitor (answers in turn, the last one repeating) and a stub OpenAI.
