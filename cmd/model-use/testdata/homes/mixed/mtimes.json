@@ -1,0 +1,9 @@
+{
+ "default": 1796126400.0,
+ "files": {
+  ".pi/agent/sessions/--w--/s.jsonl": 1796126500.0,
+  ".claude/projects/p/s.jsonl": 1796126450.0,
+  ".claude/sessions/1.json": 1796126450.0,
+  ".local/share/opencode/opencode.db": 1796126410.0
+ }
+}

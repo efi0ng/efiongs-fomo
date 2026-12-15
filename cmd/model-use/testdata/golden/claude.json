@@ -1,0 +1,1 @@
+{"turn":"over","tests":false,"stopped":null,"plan":true,"model":{"usd":49.3975,"unpriced":["claude-new-9"],"providers":{"anthropic":{"usd":49.3975,"unpriced":true,"plan":true}},"days":{"2026-12-10":{"anthropic":{"usd":0.1975,"unpriced":false,"plan":true}},"2026-12-11":{"anthropic":{"usd":47.2,"unpriced":true,"plan":true}}},"harness":"claude"}}

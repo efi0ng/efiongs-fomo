@@ -128,7 +128,7 @@ func (b *bringing) prepare(ctx context.Context) error {
 	steps := []struct {
 		name string
 		run  func(context.Context) error
-	}{{"login", b.login}, {"keys", b.keysStage}, {"secrets", b.secrets}, {"set-up", b.setup}, {"update", b.update}, {"set-up", b.agents}, {"report", b.report}, {"guard", b.guard}, {"confirm", b.confirm}, {"record", b.record}}
+	}{{"login", b.login}, {"keys", b.keysStage}, {"secrets", b.secrets}, {"set-up", b.setup}, {"update", b.update}, {"set-up", b.agents}, {"usage", b.usage}, {"report", b.report}, {"guard", b.guard}, {"confirm", b.confirm}, {"record", b.record}}
 	for _, s := range steps {
 		b.stage = s.name
 		if err := s.run(ctx); err != nil {
@@ -306,7 +306,7 @@ func (b *bringing) guard(ctx context.Context) error {
 	}
 	s := guard.Settings{Idle: b.c.Idle(), WorkUser: b.c.WorkUser, Repos: b.c.Repos, Ignore: b.c.IdleIgnore, IgnoreChildren: b.c.IdleIgnoreChildren}
 	if b.c.Report != nil && b.reportNote == "" {
-		s.Cistore, s.Status = b.c.Report.CistorePath(), b.c.Report.Status
+		s.Cistore, s.Status, s.Usage = b.c.Report.CistorePath(), b.c.Report.Status, b.c.Report.Usage
 		if p := b.c.Progress; p != nil {
 			s.Spool, s.Gitleaks = p.Spool, p.Gitleaks
 		}

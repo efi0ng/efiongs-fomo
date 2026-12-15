@@ -38,7 +38,7 @@ type Try struct {
 }
 
 // Record is a pod's whole life, written once when it has gone (or its rental failed): a hand-over to whatever keeps the
-// records. It holds no address, key or lease id. Report is the pod's last report, added by the keeper, never the pool.
+// records. It holds no address, key or lease id. Report and Usage are the pod's last report and usage message, added by the keeper, never the pool.
 type Record struct {
 	V            int             `json:"v"`
 	Pod          string          `json:"pod"`
@@ -55,6 +55,7 @@ type Record struct {
 	Tries        []Try           `json:"tries,omitempty"`
 	Uses         []RecordUse     `json:"uses,omitempty"`
 	Report       json.RawMessage `json:"report,omitempty"`
+	Usage        json.RawMessage `json:"usage,omitempty"` // the pod's last usage message, added by the keeper
 }
 
 // RecordUse is one lease on the pod.

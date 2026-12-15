@@ -166,7 +166,7 @@ func TestUpConfirmsTheLeaseOnceAndPutsTheCallersKeyOnRootAndTheWorkUser(t *testi
 	if !has(r.pod.calls, devpod.AsPool, "update-claude") || !has(r.pod.calls, devpod.AsPool, "setpriv --reuid=agent") {
 		t.Error("the set-up and the update do not run as the work user")
 	}
-	if !has(r.pod.calls, devpod.AsPool, "IDLE_S=1800 WORK_USER='agent' REPOS='/home/agent/project' IGNORE='bash sshd' IGNORE_CHILDREN='' CISTORE='' STATUS='' setsid nohup sh") {
+	if !has(r.pod.calls, devpod.AsPool, "IDLE_S=1800 WORK_USER='agent' REPOS='/home/agent/project' IGNORE='bash sshd' IGNORE_CHILDREN='' CISTORE='' STATUS='' USAGE='' setsid nohup sh") {
 		t.Error("the guard was not started with the project's idle time")
 	}
 	if got := r.state["dev-pod-1"]; got.Address != "203.0.113.5" || got.HostKey == "" {
@@ -207,7 +207,7 @@ const jobText = `{"token":"tok-xyzzy","ts_auth_key":"tskey-xyzzy","broker":"nats
 // and no other upload; the guard is started with cistore's path and the project's status command.
 func TestUpPutsTheJobTokenWhereOnlyRootCanReadItAndInNoCommand(t *testing.T) {
 	r := newRig()
-	r.cfg.Report = &config.Report{Broker: "nats://100.64.0.1:4222", DriverCredentialsFile: "/c/driver.json", Kind: "dev-pod", Status: "git -C /w status -sb | head -1"}
+	r.cfg.Report = &config.Report{Broker: "nats://100.64.0.1:4222", DriverCredentialsFile: "/c/driver.json", Kind: "dev-pod", Status: "git -C /w status -sb | head -1", Usage: "model-use usage"}
 	k := &tokens{text: jobText}
 	d := r.deps()
 	d.Tokens = k
@@ -242,7 +242,7 @@ func TestUpPutsTheJobTokenWhereOnlyRootCanReadItAndInNoCommand(t *testing.T) {
 	if !(0 <= made && made < uploaded && uploaded < closed) {
 		t.Errorf("the folder is made (call %d) before the token is written (%d) and the file closed to others (%d)", made, uploaded, closed)
 	}
-	if !has(r.pod.calls, devpod.AsPool, "CISTORE='/usr/local/bin/cistore' STATUS='git -C /w status -sb | head -1' setsid nohup sh") || len(r.pod.with(func(c call) bool { return c.command == "upload /var/lib/pod-pool/report.sh" })) != 1 {
+	if !has(r.pod.calls, devpod.AsPool, "CISTORE='/usr/local/bin/cistore' STATUS='git -C /w status -sb | head -1' USAGE='model-use usage' setsid nohup sh") || len(r.pod.with(func(c call) bool { return c.command == "upload /var/lib/pod-pool/report.sh" })) != 1 {
 		t.Error("the guard was not given cistore's path, the status command and the report script")
 	}
 }
@@ -274,7 +274,7 @@ func TestUpGoesOnAndSaysSoWhenNoTokenIsGranted(t *testing.T) {
 			if err != nil || up.Reports || !strings.Contains(up.ReportNote, c.note) || strings.Contains(up.ReportNote, "xyzzy") {
 				t.Fatalf("%+v, %v", up, err)
 			}
-			if !has(r.pod.calls, devpod.AsPool, "CISTORE='' STATUS='' setsid nohup sh") || len(r.pool.releases) != 0 || r.pool.renews != 1 {
+			if !has(r.pod.calls, devpod.AsPool, "CISTORE='' STATUS='' USAGE='' setsid nohup sh") || len(r.pool.releases) != 0 || r.pool.renews != 1 {
 				t.Error("the pod was not brought up as one that does not report")
 			}
 		})

@@ -1,0 +1,14 @@
+{
+ "per_million_usd": {
+  "claude-opus-5-5": {
+   "input": 100,
+   "output": 100,
+   "cache_read": 100,
+   "cache_write_5m": 100,
+   "cache_write_1h": 100
+  },
+  "gpt-6.2-sol": {
+   "input": 1
+  }
+ }
+}

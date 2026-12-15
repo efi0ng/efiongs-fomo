@@ -248,7 +248,7 @@ func drive(t *testing.T, repo string, steps string, extra ...string) string {
 	dir := t.TempDir()
 	for name, text := range map[string]string{"guard.sh": guard.GuardScript(), "look.sh": guard.LookScript(), "report.sh": guard.ReportScript(),
 		// `cistore needs-you --open-file F -- ...` runs the test's own stub (NEEDS_STUB), with those arguments.
-		"cistore": "#!/bin/sh\nif [ \"$1\" = needs-you ]; then echo ran >>\"$SENT.needs\"; exec sh \"$NEEDS_STUB\" \"$@\"; fi\nif [ \"$1\" = progress ]; then cat \"$2\" >>\"$SENT.progress\"; echo >>\"$SENT.progress\"; [ ! -f \"$DIR/progress-rc\" ] || exit $(cat \"$DIR/progress-rc\"); exit 0; fi\nmkdir -p \"$SENT\" && cp \"$2\" \"$SENT/last.json\" && echo \"$CISTORE_JOB_FILE\" >>\"$SENT/jobs\"\n"} {
+		"cistore": "#!/bin/sh\nif [ \"$1\" = needs-you ]; then echo ran >>\"$SENT.needs\"; exec sh \"$NEEDS_STUB\" \"$@\"; fi\nif [ \"$1\" = progress ]; then cat \"$2\" >>\"$SENT.progress\"; echo >>\"$SENT.progress\"; [ ! -f \"$DIR/progress-rc\" ] || exit $(cat \"$DIR/progress-rc\"); exit 0; fi\nif grep -q '\"kind\":\"usage\"' \"$2\"; then cat \"$2\" >>\"$SENT.usage\"; exit 0; fi\nmkdir -p \"$SENT\" && cp \"$2\" \"$SENT/last.json\" && echo \"$CISTORE_JOB_FILE\" >>\"$SENT/jobs\"\n"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -259,7 +259,7 @@ now() { echo "$T"; }
 as_work() { "$@"; }
 proc() { mkdir -p "$PROC_DIR/$1"; printf 'Name:\t%s\nState:\t%s\nUid:\t%s\t%s\t%s\t%s\n' "$2" "$3" "$4" "$4" "$4" "$4" >"$PROC_DIR/$1/status"; }
 # settle: waits for the report in flight and the sync in flight; NOSETTLE=needs leaves the sync alone, NOSETTLE=1 both.
-settle() { n=0; while { { [ -f "$RDIR/busy" ] && [ "$NOSETTLE" != 1 ]; } || [ -f "$RDIR/progress.busy" ] || { [ -f "$RDIR/needs.busy" ] && [ -z "$NOSETTLE" ]; }; } && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n+1)); done; }
+settle() { n=0; while { ls "$RDIR"/usage.*.busy >/dev/null 2>&1 || { { [ -f "$RDIR/busy" ] && [ "$NOSETTLE" != 1 ]; } || [ -f "$RDIR/progress.busy" ] || { [ -f "$RDIR/needs.busy" ] && [ -z "$NOSETTLE" ]; }; }; } && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n+1)); done; }
 # drain: the guard sends its report and runs its sync in the background and never waits for them; the test ends with them
 # (each is bounded by its own timeout) so none writes into its folder while it is removed.
 drain() { wait; }

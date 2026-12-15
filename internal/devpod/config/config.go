@@ -68,6 +68,7 @@ type Report struct {
 	Kind                  string `toml:"kind"`                    // a report-only kind of cistore serve
 	Cistore               string `toml:"cistore"`                 // cistore on the pod; DefaultCistore when empty
 	Status                string `toml:"status"`                  // optional: a command that prints one JSON line, run as the work user
+	Usage                 string `toml:"usage"`                   // optional: a command that prints one JSON line of kind usage, run as the work user and sent apart from the report
 }
 
 // NeedsYou is how a pod's guard keeps the owner's list of what waits on them: it runs `needs-you sync` as the work user, its

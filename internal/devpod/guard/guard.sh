@@ -10,6 +10,12 @@
 # command or sends a report; the report is sent in the background, one at a time, through `cistore report` (CISTORE is its
 # path; no CISTORE, or no job file, no report). The guard goes on after it clears the marker, and keeps reporting.
 #
+# USAGE (the project's usage command, run as the work user within STATUS_S like STATUS) is the pod's tokens by model. Its first
+# line is sent through `cistore report` as a message of kind usage, apart from the report, only when it is one JSON object of
+# kind usage within the 8 KB limit and differs from the last one sent; the command runs at the first step and then at most every
+# USAGE_EVERY seconds, and once, sent whether changed or not, in the step that clears the marker. A run that fails, hangs or prints
+# no such line sends nothing and holds nothing up; a send still running for the report does not stop it.
+#
 # NEEDS_CMD (the work user's `needs-you sync`, as words) is the pod's list of questions for the owner. Every NEEDS_EVERY
 # seconds it runs in the background, never two at once and never waited for, through `cistore needs-you`: root's relay, the
 # only one that reaches the broker, so the work user never holds the token. It is killed with what it started after NEEDS_S
@@ -24,7 +30,7 @@
 # timeout): the file stays and is tried again. A file that is over the size (the text as sent, 16 KB), is no entry, or that the
 # relay refuses (exit 3) moves to SPOOL/refused and never holds the pod. A secret found never moves a file: it is redacted. Files still unsent hold the lease marker for at most PROGRESS_HOLD_S after the pod would otherwise be idle, then the
 # guard clears it anyway: entries still unsent then go with the pod. The report counts the unsent and the refused files and the secrets redacted.
-# Settings come from the environment: IDLE_S, WORK_USER, REPOS, IGNORE, IGNORE_CHILDREN (words), CISTORE, STATUS, NEEDS_CMD,
+# Settings come from the environment: IDLE_S, WORK_USER, REPOS, IGNORE, IGNORE_CHILDREN (words), CISTORE, STATUS, USAGE, USAGE_EVERY, NEEDS_CMD,
 # NEEDS_EVERY, NEEDS_S and NEEDS_KEEP_S, SPOOL and GITLEAKS, and for tests DIR, TICK, PROC_DIR, WORK_UID, WORK_EXEC, LOOK_S, STATUS_S, REPORT_S,
 # KILL_S and the cadences.
 DIR=${DIR:-/var/lib/pod-pool}
@@ -39,6 +45,8 @@ NEEDS_EVERY=${NEEDS_EVERY:-60}
 NEEDS_S=${NEEDS_S:-120}
 NEEDS_KEEP_S=${NEEDS_KEEP_S:-43200}
 REPORT_EVERY=${REPORT_EVERY:-60}
+USAGE_EVERY=${USAGE_EVERY:-600}
+USAGE_MAX=8192 # a usage message has the report limit
 GITLEAKS=${GITLEAKS:-gitleaks}
 PROGRESS_MAX=${PROGRESS_MAX:-32768} # an entry's file: its text, JSON-escaped, and its key
 PROGRESS_TEXT_MAX=${PROGRESS_TEXT_MAX:-16384} # the text as it is sent
@@ -188,6 +196,37 @@ report_step() {
   (CISTORE_JOB_FILE=$JOB_FILE timeout -k "$KILL_S" "$REPORT_S" "$CISTORE" report "$RDIR/report.json"; rm -f "$RDIR/busy") >/dev/null 2>&1 </dev/null &
 }
 
+# usage_run: the usage command as the work user, within STATUS_S; leaves its first line in $RDIR/usage.next, compacted, when that
+# is one JSON object of kind usage within USAGE_MAX bytes. Returns 1 otherwise.
+usage_run() {
+  rm -f "$RDIR/usage.next"
+  as_work timeout -k "$KILL_S" "$STATUS_S" bash -c 'cd "$HOME" || exit 1; eval "$1"' usage "$USAGE" >"$RDIR/usage.raw" 2>/dev/null </dev/null || return 1
+  head -c $((USAGE_MAX + 1)) "$RDIR/usage.raw" | head -n 1 | tr -d '\n' >"$RDIR/usage.line"
+  [ "$(wc -c <"$RDIR/usage.line")" -le "$USAGE_MAX" ] || return 1
+  jq -sc 'if length == 1 and (.[0] | type == "object") and .[0].kind == "usage" then .[0] else empty end' <"$RDIR/usage.line" >"$RDIR/usage.next" 2>/dev/null || return 1
+  [ -s "$RDIR/usage.next" ] && [ "$(wc -c <"$RDIR/usage.next")" -le "$USAGE_MAX" ]
+}
+
+# usage_step: runs the usage command when it is due and sends what it printed in the background. Each send has its own file
+# and marker (TAG), so the removing send never waits for another. $RDIR/usage.sent is the last one sent.
+usage_step() {
+  [ -n "$USAGE" ] && [ -n "$CISTORE" ] && [ -x "$CISTORE" ] && [ -f "$JOB_FILE" ] || return 0
+  tag=due
+  if [ -n "$cleared" ]; then
+    [ -z "$usage_final" ] || return 0
+    usage_final=1 tag=final
+  elif [ -n "$last_usage" ] && [ $((t - last_usage)) -lt "$USAGE_EVERY" ]; then
+    return 0
+  fi
+  last_usage=$t
+  usage_run || return 0
+  if [ "$tag" = due ] && cmp -s "$RDIR/usage.next" "$RDIR/usage.sent"; then return 0; fi
+  mv "$RDIR/usage.next" "$RDIR/usage.$tag.json"
+  echo $((t + REPORT_S + KILL_S)) >"$RDIR/usage.$tag.busy"
+  (CISTORE_JOB_FILE=$JOB_FILE timeout -k "$KILL_S" "$REPORT_S" "$CISTORE" report "$RDIR/usage.$tag.json" && cp "$RDIR/usage.$tag.json" "$RDIR/usage.sent"
+    rm -f "$RDIR/usage.$tag.busy") >/dev/null 2>&1 </dev/null &
+}
+
 # needs_state: whether the pod keeps a question for the owner: the last good run is recent and the last list it sent held
 # one. needs_open is 1 then; $limit is the idle time that removes the pod. A question answered (a good run that sees the list
 # empty) starts the idle clock again; a run that stopped working does not.
@@ -317,6 +356,7 @@ guard_step() {
   needs_step
   progress_step
   report_step
+  usage_step
 }
 
 # probe: what `list` prints: the guard's own state when its last step is at most STATE_S old; nothing ("can't tell") when

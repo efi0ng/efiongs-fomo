@@ -1,0 +1,61 @@
+{
+ "read": "2026-12-10",
+ "sources": {
+  "anthropic": "https://platform.claude.com/docs/en/about-claude/pricing",
+  "openai": "https://developers.openai.com/api/docs/pricing"
+ },
+ "notes": "USD per million tokens, standard prices read from the provider's page on 2026-12-10. OpenAI: short context (up to 272K input tokens); cache writes have no price there, so a model with cache-write tokens is unpriced. Haiku 5.5 over 100,000 prompt tokens: the long_prompt prices.",
+ "per_million_usd": {
+  "claude-fable-5-2": {
+   "input": 8,
+   "cache_write_5m": 10,
+   "cache_write_1h": 16,
+   "cache_read": 0.2,
+   "output": 40
+  },
+  "claude-opus-5-5": {
+   "input": 4,
+   "cache_write_5m": 5,
+   "cache_write_1h": 8,
+   "cache_read": 0.2,
+   "output": 20
+  },
+  "claude-sonnet-5-5": {
+   "input": 2,
+   "cache_write_5m": 2.5,
+   "cache_write_1h": 4,
+   "cache_read": 0.1,
+   "output": 10
+  },
+  "claude-haiku-5-5": {
+   "input": 0.1,
+   "cache_write_5m": 0.125,
+   "cache_write_1h": 0.2,
+   "cache_read": 0.01,
+   "output": 0.5,
+   "long_prompt": {
+    "over_tokens": 100000,
+    "input": 0.5,
+    "cache_write_5m": 0.625,
+    "cache_write_1h": 1,
+    "cache_read": 0.05,
+    "output": 2.5
+   }
+  },
+  "gpt-6.2-sol": {
+   "input": 2,
+   "cache_read": 0.1,
+   "output": 10
+  },
+  "gpt-6-astra": {
+   "input": 10,
+   "cache_read": 1,
+   "output": 50
+  },
+  "gpt-6-luna": {
+   "input": 0.1,
+   "cache_read": 0.01,
+   "output": 0.5
+  }
+ }
+}

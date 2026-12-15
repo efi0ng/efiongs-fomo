@@ -1,0 +1,42 @@
+---
+paths:
+  - cmd/model-use
+---
+# model-use
+
+## What it is
+Reports what the model harnesses on a machine (Claude Code, PI, OpenCode) have used, read from the files each keeps under a home folder. One program, `cmd/model-use`, three commands:
+
+* `status`: one short JSON line for a pod guard's report (`status.go`).
+* `sessions`: each top-level session for an account reader, with `models` and `model_days` (`sessions.go`).
+* `usage`: one JSON line `{"v":1,"kind":"usage","models","days","unreadable"}`: input, output, cache-read and cache-written counts and `usd`, by model and by UTC day (`usage.go`).
+
+Flags name the project's files (`--harness-file`, `--paid-env-file` with `--paid-key`, `--process`, `--known`, `--held`, `--home`); a flag left out means "not known". `--known` and `--held` read files: a missing file is empty, an unparsable one exits 1. The price list is built in (`prices.json`); `--prices` replaces it.
+
+## Runs on
+A pod (Linux; `up` places it at `/usr/local/bin/model-use`) and an account machine. Pure Go, no cgo: OpenCode's database is read through `modernc.org/sqlite`. `processRuns` reads `/proc` and is false off Linux.
+
+## Used by
+The pod guard's `[report] usage` and `status` commands ([dev-pod](dev-pod.md)); its `usage` line is kept and stored by [cistore](cistore.md).
+
+## Touches
+The harnesses' session files and OpenCode's database, read only.
+
+## Gotchas
+* A read-only open of a live WAL database can write only the rebuildable `-shm` index, never the database or its `-wal`.
+* `-race` needs cgo, so the race run is in CI only; the `platform` job runs this package ([quality-profile](quality-profile.md)).
+* An unreadable `--prices` gives an empty list: every model is unpriced, never a false 0.
+* The `usage` line is capped at 8000 bytes (the guard drops past 8192): past it `days` is emptied with `"days_dropped":true`, then `models` with `"models_dropped":true`.
+
+## Avoid
+* A price of 0 for a model with no price: it is `null` and listed in `unpriced`.
+
+## Removed
+None known.
+
+## Quality
+* **Invariants:**
+  * A harness that ran and cannot be read gives null `usd`, never 0 (FOMO-124).
+  * Each Claude message id counts once across project folders and resumed transcripts, against `known` owners too (FOMO-124).
+  * Reading OpenCode's database changes neither the database nor its `-wal` (FOMO-124).
+  * A model's `usd` in `usage` and `sessions` is null exactly when the model is in `unpriced`; counts are always kept (FOMO-124).

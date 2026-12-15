@@ -4,8 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -35,13 +35,37 @@ func agentsPod(toml string, installRC int, installOut string) func(call) (int, s
 	}
 }
 
-// releases is a stand-in for the suite's release downloads on 127.0.0.1: a manifest and a binary. It counts requests.
+// releases is a stand-in for the suite's release downloads on 127.0.0.1: a manifest and a binary. It counts requests. The
+// manifest lists the named tool with manifestSHA, and model-use (which `up` places on every pod) with the binary's own sum
+// unless it is the named tool; every file is the binary. requests counts the downloads of the named tool's own file alone:
+// model-use's and the manifest's do not count, as `up` fetches those on every pod.
 func releases(t *testing.T, binary []byte, manifestSHA string, tool string) (url string, requests *atomic.Int32) {
 	requests = new(atomic.Int32)
-	manifest := fmt.Sprintf(`{"suite":%q,"tools":{%q:{"version":"1.0.0","files":{"linux-amd64":{"name":"fomo-agents-linux-amd64","sha256":%q}}}}}`, suiteTag, tool, manifestSHA)
+	type file struct {
+		Name   string `json:"name"`
+		SHA256 string `json:"sha256"`
+	}
+	type entry struct {
+		Version string          `json:"version"`
+		Files   map[string]file `json:"files"`
+	}
+	tools := map[string]entry{}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/download/"+suiteTag+"/manifest.json", func(w http.ResponseWriter, _ *http.Request) { requests.Add(1); w.Write([]byte(manifest)) })
-	mux.HandleFunc("/download/"+suiteTag+"/fomo-agents-linux-amd64", func(w http.ResponseWriter, _ *http.Request) { requests.Add(1); w.Write(binary) })
+	add := func(name, sha string) {
+		tools[name] = entry{"1.0.0", map[string]file{"linux-amd64": {name + "-linux-amd64", sha}}}
+		mux.HandleFunc("/download/"+suiteTag+"/"+name+"-linux-amd64", func(w http.ResponseWriter, _ *http.Request) {
+			if name == tool {
+				requests.Add(1)
+			}
+			w.Write(binary)
+		})
+	}
+	add(tool, manifestSHA)
+	if tool != "model-use" {
+		add("model-use", sum(binary))
+	}
+	manifest, _ := json.Marshal(map[string]any{"suite": suiteTag, "tools": tools})
+	mux.HandleFunc("/download/"+suiteTag+"/manifest.json", func(w http.ResponseWriter, _ *http.Request) { w.Write(manifest) })
 	s := httptest.NewServer(mux)
 	t.Cleanup(s.Close)
 	return s.URL, requests
@@ -104,7 +128,7 @@ func TestAgentsToolRunsAfterSetupAndUpdateAndItsWarningsReachTheResult(t *testin
 }
 
 // Claim 3 (must catch): only a real [agents] table starts the tool. A comment, a string, a table with a similar name and
-// a missing file leave the pod's set-up as it was today: nothing is downloaded, put on the pod or run.
+// a missing file leave the pod's set-up as it was today: fomo-agents is not downloaded, put on the pod or run.
 func TestAgentsToolIsOnlyForARealAgentsTable(t *testing.T) {
 	for name, c := range map[string]struct {
 		toml string
@@ -129,7 +153,7 @@ func TestAgentsToolIsOnlyForARealAgentsTable(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if ran := len(installs(r)) == 1; ran != c.runs || (!c.runs && (requests.Load() != 0 || up.Package != "" || len(up.Warnings) != 0 || has(r.pod.calls, devpod.AsPool, "uname"))) {
+			if ran := len(installs(r)) == 1; ran != c.runs || (!c.runs && (requests.Load() != 0 || up.Package != "" || len(up.Warnings) != 0 || len(r.pod.with(func(c call) bool { return c.command == "upload /usr/local/bin/fomo-agents" })) != 0)) {
 				t.Errorf("the tool ran %v (want %v), %d downloads, up %+v", ran, c.runs, requests.Load(), up)
 			}
 		})
@@ -184,7 +208,7 @@ func TestAgentsToolIsRefusedForALocalBuild(t *testing.T) {
 	d := r.deps()
 	d.Suite, d.ReleasesURL = "(devel)", url
 	up, err := bringWith(r, "claude", false, d)
-	if err != nil || requests.Load() != 0 || len(installs(r)) != 0 || len(up.Warnings) != 1 || !strings.Contains(up.Warnings[0], "local build (devel)") {
+	if err != nil || requests.Load() != 0 || len(installs(r)) != 0 || len(up.Warnings) != 2 || !strings.Contains(up.Warnings[0], "local build (devel)") || !strings.Contains(up.Warnings[1], "model-use was not placed") {
 		t.Errorf("up %+v, err %v, %d downloads", up, err, requests.Load())
 	}
 }
@@ -259,6 +283,71 @@ func TestAgentsProjectModeExit3FailsTheStage(t *testing.T) {
 	if err == nil || !errors.As(err, &stage) || stage.Stage != "set-up" || !strings.Contains(err.Error(), "no release meets") || len(r.pool.releases) != 1 ||
 		len(r.pod.with(func(c call) bool { return strings.Contains(c.command, "install --project") })) != 1 {
 		t.Errorf("error %v, releases %v", err, r.pool.releases)
+	}
+}
+
+// model-use is placed on every pod, with or without [agents] or [report], as a download whose sha256 the manifest vouches
+// for; a bad sha256 or a local build places nothing and `up` warns and goes on.
+func TestUpPlacesModelUseAfterAGoodSHA256AndNotAfterABadOne(t *testing.T) {
+	binary := []byte("usage-reader")
+	placed := func(r *rig) []call {
+		return r.pod.with(func(c call) bool { return c.command == "upload /usr/local/bin/model-use" })
+	}
+	for name, c := range map[string]struct {
+		sha    string
+		placed bool
+	}{"a good sha256": {sum(binary), true}, "a bad sha256": {sum([]byte("other")), false}} {
+		t.Run(name, func(t *testing.T) {
+			url, _ := releases(t, binary, c.sha, "model-use")
+			r := newRig()
+			r.pod.on = agentsPod("", 0, "")
+			d := r.deps()
+			d.Suite, d.ReleasesURL = suiteTag, url
+			up, err := bringWith(r, "claude", false, d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := placed(r)
+			if c.placed {
+				if len(got) != 1 || string(got[0].stdin) != string(binary) || !has(r.pod.calls, devpod.AsPool, "chmod 755 '/usr/local/bin/model-use'") || len(up.Warnings) != 0 {
+					t.Errorf("model-use was not placed and made runnable: %+v, up %+v", got, up)
+				}
+			} else if len(got) != 0 || len(up.Warnings) != 1 || !strings.Contains(up.Warnings[0], "model-use was not placed") || !strings.Contains(up.Warnings[0], "its sha256 is") {
+				t.Errorf("model-use was placed, or `up` did not warn: %+v, up %+v", got, up)
+			}
+		})
+	}
+}
+
+// model-use is never a reason for `up` to fail: a failed machine-type read, upload or chmod is a warning and the pod comes up
+// without it (decision 10), while fomo-agents's own failures still fail the stage.
+func TestUpWarnsAndGoesOnWhenModelUseCannotBePlaced(t *testing.T) {
+	binary := []byte("usage-reader")
+	for name, fails := range map[string]func(c call) (int, string, error){
+		"the machine type": func(c call) (int, string, error) { return 1, "no", nil },
+		"the upload":       func(c call) (int, string, error) { return 0, "", errors.New("link down") },
+		"the chmod":        func(c call) (int, string, error) { return 1, "read-only", nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			url, _ := releases(t, binary, sum(binary), "model-use")
+			r := newRig()
+			base := agentsPod("", 0, "")
+			r.pod.on = func(c call) (int, string, error) {
+				switch {
+				case name == "the machine type" && c.command == "uname -m",
+					name == "the upload" && c.command == "upload /usr/local/bin/model-use",
+					name == "the chmod" && strings.HasPrefix(c.command, "chmod 755 '/usr/local/bin/model-use'"):
+					return fails(c)
+				}
+				return base(c)
+			}
+			d := r.deps()
+			d.Suite, d.ReleasesURL = suiteTag, url
+			up, err := bringWith(r, "claude", false, d)
+			if err != nil || len(r.pool.releases) != 0 || len(up.Warnings) != 1 || !strings.Contains(up.Warnings[0], "model-use was not placed") {
+				t.Errorf("up %+v, err %v, releases %v", up, err, r.pool.releases)
+			}
+		})
 	}
 }
 

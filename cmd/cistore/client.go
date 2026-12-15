@@ -121,7 +121,7 @@ func (a *app) report(args []string) error {
 	if err != nil {
 		return errors.New("report: cannot read " + pos[0])
 	}
-	if _, why := checkReport(data); why != "" {
+	if _, _, why := checkReport(data); why != "" {
 		return refusedError{"report: " + why}
 	}
 	if *tokenFile != "" {

@@ -56,9 +56,14 @@ type jobServer struct {
 	logf        func(format string, args ...any)
 	mu          sync.Mutex
 	issued      map[string]issuedJob
-	events      map[string]recordedEvent // the last written event relayed for each key (Decision 7); lost with a restart
-	reports     map[string]storedReport  // the last report of each job; lost with a restart
-	progressOn  bool                     // [serve] progress: the relay stores entries; off, it refuses them
+	events      map[string]recordedEvent   // the last written event relayed for each key (Decision 7); lost with a restart
+	reports     map[string]storedReport    // the last report of each job; lost with a restart
+	usages      map[string]storedReport    // the last usage message of each job, apart from its last report
+	usageOn     bool                       // serve has a records folder to store a job's usage beside
+	usageNoted  bool                       // "no records folder" was logged
+	usageQueue  map[string]json.RawMessage // a non-pod job's usage waiting to be stored
+	usageDone   map[string]time.Time       // jobs whose usage is stored or left to a pod record: never again; pruned after a token's life
+	progressOn  bool                       // [serve] progress: the relay stores entries; off, it refuses them
 }
 
 type issuedJob struct {
@@ -71,7 +76,8 @@ type issuedJob struct {
 func newJobServer(nc *nats.Conn, issuer nkeys.KeyPair, prefix string, kinds, reportKinds []string, tag string, priv ed25519.PrivateKey, bucket func() (bucketAPI, error), keys authKeyMaker) *jobServer {
 	s := &jobServer{nc: nc, prefix: strings.Trim(prefix, "/"), kinds: map[string]bool{}, reportKinds: map[string]bool{}, tag: tag, issuer: issuer,
 		pub: priv.Public().(ed25519.PublicKey), priv: priv, bucket: bucket, keys: keys, now: time.Now, logf: func(string, ...any) {},
-		issued: map[string]issuedJob{}, events: map[string]recordedEvent{}, reports: map[string]storedReport{}}
+		issued: map[string]issuedJob{}, events: map[string]recordedEvent{}, reports: map[string]storedReport{},
+		usages: map[string]storedReport{}, usageQueue: map[string]json.RawMessage{}, usageDone: map[string]time.Time{}}
 	for _, k := range kinds {
 		s.kinds[k] = true
 	}
@@ -432,6 +438,7 @@ func (a *app) serveUntil(ctx context.Context, args []string) error {
 	if a.now != nil {
 		s.now = a.now
 	}
+	s.usageOn = recordsDir != ""
 	if err := s.start(); err != nil {
 		return fmt.Errorf("serve: cannot subscribe")
 	}
@@ -440,7 +447,7 @@ func (a *app) serveUntil(ctx context.Context, args []string) error {
 	}
 	kept := make(chan struct{})
 	if recordsDir != "" {
-		keeper := &recordKeeper{dir: recordsDir, prefix: recordsFolder, bucket: bucket, report: s.reportOf, logf: s.logf, every: a.recordsEvery, logged: map[string]bool{}}
+		keeper := &recordKeeper{dir: recordsDir, prefix: recordsFolder, bucket: bucket, report: s.reportOf, podUsage: s.usageOf, usage: s.usageWaiting, usageStored: s.usageStored, now: s.now, logf: s.logf, every: a.recordsEvery, logged: map[string]bool{}}
 		if keeper.every <= 0 {
 			keeper.every = recordsEvery
 		}

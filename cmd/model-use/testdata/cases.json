@@ -1,0 +1,199 @@
+{
+ "now": "2026-12-11T15:00:00Z",
+ "cases": [
+  {
+   "name": "claude",
+   "home": "claude",
+   "command": "status"
+  },
+  {
+   "name": "claude-custom-prices",
+   "home": "claude",
+   "command": "status",
+   "prices": "prices-custom.json"
+  },
+  {
+   "name": "claude-damaged",
+   "home": "claude-damaged",
+   "command": "status"
+  },
+  {
+   "name": "claude-many-models",
+   "home": "claude-many-models",
+   "command": "status"
+  },
+  {
+   "name": "pi",
+   "home": "pi",
+   "command": "status"
+  },
+  {
+   "name": "pi-running",
+   "home": "pi-running",
+   "command": "status"
+  },
+  {
+   "name": "pi-cut",
+   "home": "pi-cut",
+   "command": "status"
+  },
+  {
+   "name": "pi-login",
+   "home": "pi-login",
+   "command": "status"
+  },
+  {
+   "name": "pi-limit",
+   "home": "pi-limit",
+   "command": "status"
+  },
+  {
+   "name": "opencode",
+   "home": "opencode",
+   "command": "status"
+  },
+  {
+   "name": "opencode-asking",
+   "home": "opencode-asking",
+   "command": "status"
+  },
+  {
+   "name": "opencode-running",
+   "home": "opencode-running",
+   "command": "status"
+  },
+  {
+   "name": "opencode-login",
+   "home": "opencode-login",
+   "command": "status"
+  },
+  {
+   "name": "opencode-limit",
+   "home": "opencode-limit",
+   "command": "status"
+  },
+  {
+   "name": "opencode-other-newest",
+   "home": "opencode-other-newest",
+   "command": "status"
+  },
+  {
+   "name": "opencode-badrow",
+   "home": "opencode-badrow",
+   "command": "status"
+  },
+  {
+   "name": "opencode-v1",
+   "home": "opencode-v1",
+   "command": "status"
+  },
+  {
+   "name": "opencode-unused",
+   "home": "opencode-unused",
+   "command": "status"
+  },
+  {
+   "name": "opencode-notdb",
+   "home": "opencode-notdb",
+   "command": "status"
+  },
+  {
+   "name": "empty",
+   "home": "empty",
+   "command": "status"
+  },
+  {
+   "name": "mixed-named-paid",
+   "home": "mixed",
+   "command": "status",
+   "settings": true
+  },
+  {
+   "name": "mixed-flags-left-out",
+   "home": "mixed",
+   "command": "status"
+  },
+  {
+   "name": "account-all",
+   "home": "account",
+   "command": "sessions",
+   "since": 0
+  },
+  {
+   "name": "account-since-7",
+   "home": "account",
+   "command": "sessions",
+   "since": 1796126407
+  },
+  {
+   "name": "account-since-60",
+   "home": "account",
+   "command": "sessions",
+   "since": 1796126460
+  },
+  {
+   "name": "account-paid",
+   "home": "account",
+   "command": "sessions",
+   "since": 0,
+   "settings": true
+  },
+  {
+   "name": "resumed-all",
+   "home": "resumed",
+   "command": "sessions",
+   "since": 0
+  },
+  {
+   "name": "resumed-known",
+   "home": "resumed",
+   "command": "sessions",
+   "since": 0,
+   "known": {
+    "b-new": [
+     "a",
+     "c"
+    ]
+   }
+  },
+  {
+   "name": "resumed-held",
+   "home": "resumed",
+   "command": "sessions",
+   "since": 1796126450,
+   "held": {
+    "claude": 0
+   }
+  },
+  {
+   "name": "unreadable",
+   "home": "unreadable",
+   "command": "sessions",
+   "since": 0
+  },
+  {
+   "name": "days",
+   "home": "days",
+   "command": "sessions",
+   "since": 0
+  },
+  {
+   "name": "opencode-sessions",
+   "home": "opencode-sessions",
+   "command": "sessions",
+   "since": 1796126410
+  },
+  {
+   "name": "sessions-opencode-notdb",
+   "home": "opencode-notdb",
+   "command": "sessions",
+   "since": 0
+  },
+  {
+   "name": "sessions-empty",
+   "home": "empty",
+   "command": "sessions",
+   "since": 0
+  }
+ ]
+}

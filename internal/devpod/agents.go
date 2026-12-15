@@ -24,7 +24,9 @@ const (
 	// DefaultReleases is where the suite's releases are downloaded from.
 	DefaultReleases = "https://github.com/efi0ng/efiongs-fomo/releases"
 	agentsTool      = "fomo-agents"
-	agentsBinary    = "/usr/local/bin/" + agentsTool
+	agentsBinary    = toolDir + agentsTool
+	toolDir         = "/usr/local/bin/"
+	usageTool       = "model-use"
 	agentsSeconds   = 300
 	maxDownload     = 256 << 20
 )
@@ -60,7 +62,7 @@ func (b *bringing) agents(ctx context.Context) error {
 			b.warn("warning: %s is not one of the harnesses in agents.harnesses of %s (%s): it gets the package's defaults", b.q.Harness, s.file, strings.Join(s.harnesses, ", "))
 		}
 	}
-	if err := b.putTool(ctx); err != nil {
+	if err := b.putTool(ctx, agentsTool); err != nil {
 		var refused toolRefused
 		if errors.As(err, &refused) {
 			b.warn("warning: the workflow package was not placed: %v", err)
@@ -129,9 +131,19 @@ type toolRefused struct{ reason string }
 
 func (e toolRefused) Error() string { return e.reason }
 
-// putTool downloads fomo-agents from this tool's own suite release, checks it against that release's manifest and puts
-// it on the pod for the platform the pod reports.
-func (b *bringing) putTool(ctx context.Context) error {
+// usage places model-use, which the guard's usage command runs, on every pod. Like fomo-agents it comes from this tool's own
+// suite release. It never fails `up`: whatever keeps it off the pod (a refused download, a failed upload or chmod) is a
+// warning, and the pod goes on without it.
+func (b *bringing) usage(ctx context.Context) error {
+	if err := b.putTool(ctx, usageTool); err != nil {
+		b.warn("warning: %s was not placed, so the pod's usage is not read: %v", usageTool, err)
+	}
+	return nil
+}
+
+// putTool downloads the named tool from this tool's own suite release, checks it against that release's manifest and puts
+// it in /usr/local/bin on the pod for the platform the pod reports.
+func (b *bringing) putTool(ctx context.Context, tool string) error {
 	arch, err := b.root(ctx, "uname -m", nil)
 	if err != nil {
 		return b.fail("the pod's machine type could not be read (%v)", err)
@@ -141,22 +153,22 @@ func (b *bringing) putTool(ctx context.Context) error {
 	if base == "" {
 		base = DefaultReleases
 	}
-	data, err := downloadTool(ctx, http.DefaultClient, base, b.d.Suite, platform)
+	data, err := downloadTool(ctx, http.DefaultClient, base, b.d.Suite, platform, tool)
 	if err != nil {
 		return toolRefused{err.Error()}
 	}
-	if err := b.d.Dial(AsPool, b.access()).Upload(ctx, agentsBinary, data); err != nil {
-		return b.fail("%s could not be put on the pod (%v)", agentsTool, err)
+	if err := b.d.Dial(AsPool, b.access()).Upload(ctx, toolDir+tool, data); err != nil {
+		return b.fail("%s could not be put on the pod (%v)", tool, err)
 	}
-	_, err = b.root(ctx, "chmod 755 "+podssh.Quote(agentsBinary), nil)
-	return b.wrap(err, agentsTool+" could not be made runnable")
+	_, err = b.root(ctx, "chmod 755 "+podssh.Quote(toolDir+tool), nil)
+	return b.wrap(err, tool+" could not be made runnable")
 }
 
-// downloadTool is the binary of fomo-agents for the platform in the suite's release: the release's manifest is read first
+// downloadTool is the binary of the named tool for the platform in the suite's release: the release's manifest is read first
 // and the binary is refused unless its sha256 is the manifest's. A local build has no release to download from.
-func downloadTool(ctx context.Context, c *http.Client, base, suite, platform string) ([]byte, error) {
+func downloadTool(ctx context.Context, c *http.Client, base, suite, platform, tool string) ([]byte, error) {
 	if suite == "" || suite == "(devel)" {
-		return nil, errors.New("this dev-pod is a local build (devel), so it has no release to download " + agentsTool + " from")
+		return nil, errors.New("this dev-pod is a local build (devel), so it has no release to download " + tool + " from")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
@@ -184,13 +196,13 @@ func downloadTool(ctx context.Context, c *http.Client, base, suite, platform str
 	if err != nil {
 		return nil, fmt.Errorf("%smanifest.json is not a suite manifest (%v)", dir, err)
 	}
-	tool, ok := m.Tools[agentsTool]
+	entry, ok := m.Tools[tool]
 	if !ok {
-		return nil, fmt.Errorf("suite %s has no %s", suite, agentsTool)
+		return nil, fmt.Errorf("suite %s has no %s", suite, tool)
 	}
-	file, ok := tool.Files[platform]
+	file, ok := entry.Files[platform]
 	if !ok {
-		return nil, fmt.Errorf("suite %s has no %s binary for the pod's platform %q", suite, agentsTool, platform)
+		return nil, fmt.Errorf("suite %s has no %s binary for the pod's platform %q", suite, tool, platform)
 	}
 	data, err := get(dir + file.Name)
 	if err != nil {
