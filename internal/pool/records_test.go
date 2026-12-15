@@ -36,15 +36,6 @@ func (r *rig) saved() map[string]pool.Record {
 	return out
 }
 
-func (r *rig) why(pod string) string {
-	r.t.Helper()
-	rec, ok := r.saved()[pod]
-	if !ok {
-		r.t.Fatalf("no record for %s", pod)
-	}
-	return rec.Why
-}
-
 // Claims: every way a pod ends leaves one record with its reason; a lease released for removal leaves its ran and trial
 // mark and its origin; a request with no origin, or one pod's "by" nobody knows, is granted and reads "unknown".
 func TestEachWayAPodEndsLeavesOneRecordWithItsReason(t *testing.T) {

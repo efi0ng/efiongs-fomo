@@ -53,6 +53,10 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      # gofmt names each file to format; staticcheck runs at the version internal/gostyle pins. plan submit runs it too.
+      - name: Format and staticcheck
+        run: go run ./internal/gostyle
+
       - name: Test
         run: go test -race ./...
 

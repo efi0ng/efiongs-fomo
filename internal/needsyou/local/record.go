@@ -34,17 +34,6 @@ func SameText(a, b string) bool { return norm(a) == norm(b) }
 
 func norm(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n")) }
 
-// lastEnds is the text of the last message of the agent, and whether the record ends there: nothing after it is a
-// prompt. i is its index.
-func lastMessage(events []Event) (i int, ok bool) {
-	for i = len(events) - 1; i >= 0; i-- {
-		if !events[i].Prompt {
-			return i, true
-		}
-	}
-	return -1, false
-}
-
 // sameDir compares folders as the harnesses and hc spell them: slash style and, on Windows, case do not matter.
 func sameDir(a, b string) bool {
 	f := func(s string) string {

@@ -6,8 +6,12 @@ linear_team = "FOMO"
 # - no bot keys: the commit identity is in AGENTS.md.
 # A reader that requires the label or the bot keys must accept their absence before it reads this file.
 
-# `plan new` and `plan submit` read this table. Worktrees sit beside the clone; there is no .env key, no copied file and no
-# command before the push (the checks run in CI). No `[plan.pr]`: `plan submit` writes `Closes <KEY>-<n>` itself.
+# `plan new` and `plan submit` read this table. Worktrees sit beside the clone; there is no .env key and no copied file.
+# The other checks run in CI. No `[plan.pr]`: `plan submit` writes `Closes <KEY>-<n>` itself.
 [plan]
 worktrees = "../efiongs-fomo-worktrees"
 base = "main"
+
+# gofmt and the pinned staticcheck, as the check workflow runs them, so a session learns before GitHub does.
+[[plan.submit]]
+run = ["go", "run", "./internal/gostyle"]

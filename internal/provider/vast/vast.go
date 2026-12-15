@@ -131,7 +131,7 @@ func (a *API) Create(ctx context.Context, o provider.Offer, s provider.Spec) (st
 		return "", err
 	}
 	if out.Contract == 0 {
-		return "", errors.New("Vast.ai made an instance but gave no id")
+		return "", errors.New("no instance id from Vast.ai for the instance it made")
 	}
 	id := strconv.Itoa(out.Contract)
 	for _, key := range s.PublicKeys {
