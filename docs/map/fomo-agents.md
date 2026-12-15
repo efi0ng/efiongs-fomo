@@ -20,7 +20,7 @@ Places the workflow package (skills and agents, `agentpkg.DefaultRepo`) into a p
 * The placed tree: `.fomo/skills` (every harness), `.fomo/agents` with `.claude-plugin` (Claude Code), `.fomo/pi/agents`, `.fomo/opencode/` (`agents.json` and a fixed plugin) and `placed.json` (release, commit, hash of every file).
 
 ## Runs on
-The work user on a dev pod, or any machine that wants the package; Linux, macOS and Windows (the `windows` job of `check.yml` tests the placing and fetching packages, which rename folders, hold an OS file lock and compare paths without case, and an install while a launcher runs).
+The work user on a dev pod, or any machine that wants the package; Linux, macOS and Windows (the `platform` job's Windows leg of `check.yml` tests the placing and fetching packages, which rename folders, hold an OS file lock and compare paths without case, and an install while a launcher runs).
 
 ## Used by
 `dev-pod up` downloads it from its own suite's release and runs `install` in each repository whose `factory.toml` has an `[agents]` table ([dev-pod](dev-pod.md)). A project's launcher runs `run`.
