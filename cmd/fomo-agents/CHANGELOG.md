@@ -1,5 +1,9 @@
 # fomo-agents changelog
 
+## 1.3.1
+
+Rebuilt only: the module's `go.mod` and `go.sum` gained `modernc.org/sqlite` for `model-use`, and both are part of every tool's source hash. Nothing changes in this tool.
+
 ## 1.3.0
 
 `install` places the pinned suite's `fomo` for the machine at `.fomo-bin/fomo` (`fomo.exe` on Windows) in the project, checked against the pin's sha256, beside `.fomo/` and never inside it: a launcher that is running is renamed aside, so the swap of `.fomo/` never meets a running program on Windows. `.fomo-bin` gets the same git exclude line as `.fomo`. A package whose pin has no `fomo` yet is installed with a note and no launcher. `GIT_DIR`, `GIT_INDEX_FILE` and `GIT_WORK_TREE` are cleared at start, so a run from a git hook acts on the project it names.

@@ -1,5 +1,9 @@
 # linear changelog
 
+## 0.1.1
+
+Rebuilt only: the module's `go.mod` and `go.sum` gained `modernc.org/sqlite` for `model-use`, and both are part of every tool's source hash. Nothing changes in this tool.
+
 ## 0.1.0
 
 New tool `linear`, the Linear client in Go, run as `.fomo-bin/fomo linear` once the pin names it. This first version reads: `team`, `check-setup`, `show`, `list` and `milestones`, with the same options, text and `--json` as the Python client it replaces. It finds its login as that client does (environment, the files SECRETS_FILES names, the file SETTINGS_FILE names, `.env` in the current folder) and shares its token cache. Output is UTF-8 on every system.

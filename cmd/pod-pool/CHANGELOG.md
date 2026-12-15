@@ -1,5 +1,9 @@
 # pod-pool changelog
 
+## 0.12.1
+
+The shared pod `Record` gains an optional `usage` field (the pod's last usage message), omitted when empty; no change in behaviour for the pool.
+
 ## 0.12.0
 
 `broker-config` now also exports the `models.login` service: the MONITOR account serves it to the AGENT account only (the owner's Monitor answers `review`'s request for the ChatGPT login), and an agent login may ask for it but not subscribe to it. No other login gets it. A lease's `ran` record (`pods.release`) takes an optional `route` ("subscription" or "paid") that an older pool ignores. Re-run `broker-config` and restart the broker to get the service; every earlier credentials file stops working, as always.

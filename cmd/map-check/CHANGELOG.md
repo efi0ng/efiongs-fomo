@@ -1,5 +1,9 @@
 # map-check changelog
 
+## 1.8.1
+
+Rebuilt only: the module's `go.mod` and `go.sum` gained `modernc.org/sqlite` for `model-use`, and both are part of every tool's source hash. Nothing changes in this tool.
+
 ## 1.8.0
 
 `cards --json` lists each card's invariants (the sub-bullets under `* **Invariants:**` in Quality) and takes `--ref REF` to read the cards as they are at a git ref instead of on disk.

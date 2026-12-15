@@ -1,5 +1,9 @@
 # plan changelog
 
+## 0.1.5
+
+Rebuilt only: the module's `go.mod` and `go.sum` gained `modernc.org/sqlite` for `model-use`, and both are part of every tool's source hash. Nothing changes in this tool.
+
 ## 0.1.4
 
 The shared GitHub App client's comment listing also gives each comment's time (used by `review ask`); `plan` itself behaves as before.

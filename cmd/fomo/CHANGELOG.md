@@ -1,5 +1,9 @@
 # fomo changelog
 
+## 0.1.2
+
+Rebuilt only: the module's `go.mod` and `go.sum` gained `modernc.org/sqlite` for `model-use`, and both are part of every tool's source hash. Nothing changes in this tool.
+
 ## 0.1.1
 
 `fomo --version` ends with the suite the binary was built from, `(efiongs-fomo <tag>)`, as every tool's does; the pinned suite, when a pin is beside it, comes before as `, pinned suite <tag>`. The first release with `fomo` failed to publish because the line lacked it.

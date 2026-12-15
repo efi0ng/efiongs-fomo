@@ -1,5 +1,9 @@
 # review changelog
 
+## 0.9.1
+
+Rebuilt with the shared pod `Record` that gained an optional `usage` field; no change in behaviour.
+
 ## 0.9.0
 
 `review ask --config F --pr N --plan P --head SHA --result FILE` asks the answering service for a pull request's review, for a machine with no pool login (a dev pod), and keeps the result and record as a local run does. The config gains an optional `[store]` table (the names of the variables holding the bucket's endpoint, name and read key, and the records' folder) that `ask` needs, and `[github]` now also names the exchange's markers (`<marker>-request`, `-started`, `-notrun`). `review ask --config F --fetch RUN_ID --result FILE` reads a run's record again. `run --pr` also refuses (exit 3) a head the service has marked started. A cost marker now also says whether the run ran (`"ran"`). The format, the waits (30 minutes to start, 90 to answer) and the exit statuses are in the README.

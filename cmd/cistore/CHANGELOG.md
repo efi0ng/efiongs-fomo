@@ -1,5 +1,9 @@
 # cistore changelog
 
+## 0.7.0
+
+A report of kind `usage` (sent with `cistore report`, the same subject and token) is kept by `serve` in a slot of its own per job: it never replaces the job's last report and `reports` does not list it. A pod's record gains the field `usage` beside `report`. A job with no pod record has its last usage stored once when it ends (a report with `"final":true`, or its reports dropped for silence), under `<parent of the records folder>/usage/<yyyy-mm>/<job>.json` (write-once put; a pod's job is told by the `dev` kind of its last report); with no records folder set, nothing is stored and `serve` logs that once.
+
 ## 0.6.1
 
 No change in what it does: it is rebuilt because the shared secrets-file package gained a lookup used by `review`.
