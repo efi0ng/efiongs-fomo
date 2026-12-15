@@ -1,5 +1,9 @@
 # pod-pool changelog
 
+## 0.11.1
+
+The error when Vast.ai makes an instance but returns no id now reads "no instance id from Vast.ai for the instance it made" (Go style: an error starts lowercase).
+
 ## 0.11.0
 
 `broker-config` lets serve subscribe to cistore.job.*.progress (the progress relay of cistore serve). Regenerate and reload the broker configuration before turning `[serve] progress` on.
