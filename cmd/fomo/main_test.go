@@ -243,13 +243,18 @@ func TestRefusalsExitTwoAndStartNothing(t *testing.T) {
 		t.Errorf("a broken pin: exit %d, started %v\n%s", code, started, errs)
 	}
 
-	os.Remove(pinPath) // a program just downloaded, with no .fomo yet: the newest suite
+	os.Remove(pinPath) // a program just downloaded, with no .fomo yet: the newest suite, for fomo-agents only
+	bootPin := fmt.Sprintf(`{"suite":"v0.1.0","tools":{"tool":{"version":"1.0.0","files":{"linux-amd64":{"name":"tool-linux-amd64","sha256":%q}}},"fomo-agents":{"version":"1.0.0","files":{"linux-amd64":{"name":"fomo-agents-linux-amd64","sha256":%q}}}}}`, sum([]byte(good)), sum([]byte(good)))
 	e.src = srv(t, map[string]string{
-		"/latest/download/manifest.json":    pin,
-		"/download/v0.1.0/tool-linux-amd64": good,
+		"/latest/download/manifest.json":           bootPin,
+		"/download/v0.1.0/tool-linux-amd64":        good,
+		"/download/v0.1.0/fomo-agents-linux-amd64": good,
 	})
-	if _, errs, code := runIn(t, e, "tool", "a"); code != 0 || len(started) != 1 || !strings.Contains(errs, "no pin beside") {
-		t.Errorf("no pin: exit %d, started %v\n%s", code, started, errs)
+	if _, errs, code := runIn(t, e, "tool", "a"); code != 2 || len(started) != 0 || !strings.Contains(errs, "fomo fomo-agents install") {
+		t.Errorf("no pin, another tool: exit %d, started %v\n%s", code, started, errs)
+	}
+	if _, errs, code := runIn(t, e, "fomo-agents", "install"); code != 0 || len(started) != 1 || !strings.Contains(errs, "no pin beside") {
+		t.Errorf("no pin, fomo-agents: exit %d, started %v\n%s", code, started, errs)
 	}
 }
 

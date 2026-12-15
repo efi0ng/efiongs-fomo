@@ -14,7 +14,7 @@ The Factory's launcher, one Go program with no Python: `fomo <tool> [args...]` r
 * `fomo pin [--manifest FILE] latest|<tag>`: rewrites the pin whole from that release's `manifest.json` (default file: the one beside the executable) and prints a line for the suite and one per tool, a MAJOR move marked. The lines match the Python launcher's `pin`, whose text the package's pin check quotes.
 * `fomo --version`: the launcher's version, and the pinned suite when a pin is there.
 * Starting (`internal/startproc`): on Mac and Linux `fomo` replaces itself with the tool (`syscall.Exec`: same process id, the harness gets the signals, the status is the tool's). On Windows it runs the tool as a child, ignores Ctrl-C, Ctrl-Break and console close while it runs, and returns its status. `fomo-agents run` starts a harness the same way.
-* A program with no `.fomo/` beside it, which is how the first-download line of the package's joining guide starts a fresh clone, takes the newest suite's manifest (a note on stderr). A pin that is there but unreadable is refused.
+* A program with no `.fomo/` beside it, which is how the first-download line of the package's joining guide starts a fresh clone, takes the newest suite's manifest (a note on stderr) for `fomo-agents` only: any other tool exits 2 and says to run `fomo fomo-agents install`. A pin that is there but unreadable is refused.
 * Exit 2 for every refusal: no binary for this machine, a sha256 that is not the pin's (nothing is kept or run), a failed download, no such tool in the suite, an unreadable pin, a wrong command line.
 
 ## Runs on

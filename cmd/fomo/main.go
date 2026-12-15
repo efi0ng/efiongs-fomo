@@ -101,13 +101,19 @@ func pin(args []string, out io.Writer, e env) (int, error) {
 	return exitDone, nil
 }
 
+// bootstrapTool is the only tool a program with no pin runs: it places the .fomo that holds the pin.
+const bootstrapTool = "fomo-agents"
+
 // runTool runs tool of the pinned suite with args, unchanged. The pin is the .fomo beside this program, never the
-// current folder's; a program with none (the one just downloaded, which places .fomo) takes the newest suite's.
+// current folder's; a program with none (the one just downloaded) takes the newest suite's for bootstrapTool only.
 func runTool(tool string, args []string, errs io.Writer, e env) (int, error) {
 	pin, err := launcher.LoadPin(launcher.PinPath(e.exe))
 	if err != nil {
 		if _, statErr := os.Stat(launcher.PinPath(e.exe)); !errors.Is(statErr, os.ErrNotExist) {
 			return 0, err
+		}
+		if tool != bootstrapTool {
+			return 0, launcher.Refusal{Msg: fmt.Sprintf("fomo: no pin beside %s, so %s is not run: run `fomo %s install` (or the package's first-download line) first", e.exe, tool, bootstrapTool)}
 		}
 		fmt.Fprintf(errs, "fomo: no pin beside %s; using the newest suite\n", e.exe)
 		if pin, _, err = e.src.Manifest("latest"); err != nil {
