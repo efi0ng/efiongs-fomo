@@ -165,3 +165,13 @@ func TestKeysComeFromTheEnvironmentThenSecretsFilesThenTheDeployKeyFile(t *testi
 		t.Errorf("a missing deploy key: %v", err)
 	}
 }
+
+// A config without [github] cannot take --pr: a usage error before anything is read or leased.
+func TestPRNeedsTheConfigsGitHubTable(t *testing.T) {
+	r := newRefusalRig(t)
+	var out, errs bytes.Buffer
+	code := runMain(append(r.args("review.toml", "0123456"), "--pr", "3"), &out, &errs)
+	if code != 2 || !strings.Contains(errs.String(), "--pr needs a [github] table") {
+		t.Errorf("exit %d: %s", code, errs.String())
+	}
+}

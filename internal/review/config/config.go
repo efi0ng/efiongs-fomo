@@ -33,6 +33,7 @@ type Config struct {
 	Tests        []Test       `toml:"tests"`          // the test entries, instead of catch_dir and commands.test
 	SecretFiles  []SecretFile `toml:"secret_files"`   // `review session` only: further keys uploaded as files for the after command
 	Pool         Pool         `toml:"pool"`
+	GitHub       GitHub       `toml:"github"`
 	Git          Git          `toml:"git"`
 	Commands     Commands     `toml:"commands"`
 	Limits       Limits       `toml:"limits"`
@@ -66,6 +67,13 @@ type SecretFile struct {
 type Pool struct {
 	URL             string `toml:"url"`
 	CredentialsFile string `toml:"credentials_file"` // the agent login `pod-pool broker-config` wrote
+}
+
+// GitHub is what `review run --pr` needs: the logins whose comments count (the App that posts the marker and any other that
+// may have paid for the head) and the marker's name (`<!-- <marker>: {...} -->`). Left out, `--pr` is refused.
+type GitHub struct {
+	Logins []string `toml:"logins"`
+	Marker string   `toml:"marker"`
 }
 
 // Git is the repository and where records go.
@@ -177,6 +185,9 @@ func (c Config) validate(session bool) error {
 	}
 	if c.Git.RecordRef == "" && (c.RecordDir == "" || c.Git.RecordFolder != "") {
 		return errors.New("record_dir is needed (with no git.record_ref, nothing is pushed), and git.record_folder is only for a record_ref")
+	}
+	if err := c.GitHub.validate(); err != nil {
+		return err
 	}
 	if c.WorkUser != "" && !SafeName(c.WorkUser) {
 		return errors.New("work_user is a user name: letters, digits, . _ -")
@@ -305,3 +316,26 @@ func (c Config) WithAbsRecordDir() (Config, error) {
 	c.RecordDir = abs
 	return c, err
 }
+
+var markerRe = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+
+// validate holds [github], when given, to a marker name and at least one login, each a plain GitHub login or App bot name.
+func (g GitHub) validate() error {
+	if g.Marker == "" && len(g.Logins) == 0 {
+		return nil
+	}
+	if !markerRe.MatchString(g.Marker) {
+		return errors.New("github.marker is needed: lower-case letters, digits and - (the name in <!-- name: {...} -->)")
+	}
+	if len(g.Logins) == 0 {
+		return errors.New("github.logins is needed with github.marker")
+	}
+	for _, l := range g.Logins {
+		if !loginRe.MatchString(l) {
+			return fmt.Errorf("github.logins: %q is not a GitHub login", l)
+		}
+	}
+	return nil
+}
+
+var loginRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*(\[bot\])?$`)

@@ -1,0 +1,149 @@
+package prmarker_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
+	"github.com/efi0ng/efiongs-fomo/internal/review/findings"
+	"github.com/efi0ng/efiongs-fomo/internal/review/prmarker"
+	"github.com/efi0ng/efiongs-fomo/internal/review/result"
+)
+
+const head = "0123456789abcdef0123456789abcdef01234567"
+
+var marker = prmarker.Marker{Name: "example-catching", Logins: []string{"session-app[bot]", "answering-app[bot]"}}
+
+type fakePR struct {
+	comments []githubapp.Comment
+	listErr  error
+	postErr  error
+	posted   []string
+}
+
+func (f *fakePR) ListComments(context.Context, int) ([]githubapp.Comment, error) {
+	return f.comments, f.listErr
+}
+
+func (f *fakePR) PostComment(_ context.Context, _ int, body string) error {
+	if f.postErr != nil {
+		return f.postErr
+	}
+	f.posted = append(f.posted, body)
+	return nil
+}
+
+func markerLine(h string) string {
+	return `<!-- example-catching: {"run_id":"r1","cost_usd":0.4,"head":"` + h + `"} -->`
+}
+
+// Claim 1: a marker for another head does not refuse; one by the answering service's login does, also after a full page
+// of other comments; one by a login outside the config, or not the last line, is not read.
+func TestRefusalReadsOnlyTheConfigsLoginsAndTheHeadsMarker(t *testing.T) {
+	filler := make([]githubapp.Comment, 100)
+	for i := range filler {
+		filler[i] = githubapp.Comment{Login: "person", Body: "text"}
+	}
+	for name, c := range map[string]struct {
+		comment githubapp.Comment
+		refused bool
+	}{
+		"another head":        {githubapp.Comment{Login: "session-app[bot]", Body: "x\n\n" + markerLine("ffffffffffffffffffffffffffffffffffffffff")}, false},
+		"answering login":     {githubapp.Comment{Login: "answering-app[bot]", Body: "x\n\n" + markerLine(head)}, true},
+		"login not in config": {githubapp.Comment{Login: "person", Body: "x\n\n" + markerLine(head)}, false},
+		"not the last line":   {githubapp.Comment{Login: "session-app[bot]", Body: markerLine(head) + "\nquoted?"}, false},
+	} {
+		pr := &fakePR{comments: append(append([]githubapp.Comment{}, filler...), c.comment)}
+		why := marker.Refusal(context.Background(), pr, 7, head[:9])
+		if (why != "") != c.refused {
+			t.Errorf("%s: refusal %q, want refused=%v", name, why, c.refused)
+		}
+	}
+	if why := marker.Refusal(context.Background(), &fakePR{listErr: errors.New("boom")}, 7, head); why == "" {
+		t.Error("comments that cannot be read must refuse: a paid run could repeat one")
+	}
+}
+
+func ranResult() result.Result {
+	r := result.Result{RunID: "run-1", Head: head, Model: "m", Ran: true, Published: true,
+		Counts: result.Counts{Confirmed: 1, Correctness: 2, EvidenceShown: 3, EvidenceGaps: 1, PushBack: 4},
+		Cost:   result.Cost{ChargedUSD: 0.31, ModelUSD: 0.9}}
+	return r
+}
+
+func write(t *testing.T, r result.Result) string {
+	t.Helper()
+	data, _ := json.Marshal(r)
+	path := filepath.Join(t.TempDir(), "result.json")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// Claim 3 and the step's "one comment with the marker": a run posts exactly one comment whose last line is the marker
+// with the cost and counts; a run that leased a pod and failed posts one too; no result file (nothing leased) posts none.
+func TestPostLeavesOneMarkerOfARunAndOfAPaidFailureAndNothingWhenNothingLeased(t *testing.T) {
+	pr := &fakePR{}
+	if posted, note := marker.Post(context.Background(), pr, 7, write(t, ranResult())); !posted || note != "" || len(pr.posted) != 1 {
+		t.Fatalf("a run: %v %q %d", posted, note, len(pr.posted))
+	}
+	comment := pr.posted[0]
+	last := comment[strings.LastIndex(comment, "\n")+1:]
+	var fields map[string]any
+	inner := strings.TrimSuffix(strings.TrimPrefix(last, "<!-- example-catching: "), " -->")
+	if err := json.Unmarshal([]byte(inner), &fields); err != nil {
+		t.Fatalf("last line %q: %v", last, err)
+	}
+	for k, want := range map[string]any{"run_id": "run-1", "head": head, "cost_usd": 0.31, "model_usd": 0.9, "harness": "pi", "model": "m", "confirmed": 1.0, "push_back": 4.0} {
+		if fields[k] != want {
+			t.Errorf("marker %s = %v, want %v", k, fields[k], want)
+		}
+	}
+	if marker.Paid([]githubapp.Comment{{Login: "session-app[bot]", Body: comment}}, head) != "run-1" {
+		t.Error("the comment a run posts is not read back as its marker")
+	}
+
+	failed := &fakePR{}
+	r := ranResult()
+	r.Ran, r.NotRun = false, "the harness failed (exit 1)"
+	if posted, _ := marker.Post(context.Background(), failed, 7, write(t, r)); !posted || len(failed.posted) != 1 || !strings.Contains(failed.posted[0], `"cost_usd":0.31`) {
+		t.Errorf("a failure after leasing: %v", failed.posted)
+	}
+
+	none := &fakePR{}
+	if posted, note := marker.Post(context.Background(), none, 7, filepath.Join(t.TempDir(), "absent.json")); posted || note != "" || len(none.posted) != 0 {
+		t.Errorf("no result file: %v %q %v", posted, note, none.posted)
+	}
+}
+
+// Claim 4: the comment holds the headline, counts, cost and marker only: no finding, path, plan, branch, link or output.
+func TestCommentHoldsNoPromptPlanFindingPathOrLink(t *testing.T) {
+	r := ranResult()
+	r.Plan, r.Branch, r.Record = "SENTINEL-plan", "wip/SENTINEL-branch", "/SENTINEL/record/path"
+	r.FailureOutput, r.PublishNote, r.RecordNote, r.Published = "SENTINEL-output", "SENTINEL-publish", "SENTINEL-record", false
+	r.ReleaseError, r.FailedTests = "SENTINEL-release https://example.com/x", []string{"SENTINEL-test"}
+	r.Confirmed = []findings.Confirmed{{}}
+	r.Confirmed[0].Title = "SENTINEL-finding"
+	comment := marker.Comment(r)
+	if strings.Contains(comment, "SENTINEL") || strings.Contains(comment, "http") {
+		t.Errorf("private text in the comment:\n%s", comment)
+	}
+	if strings.Count(comment, "\n- ") != 2 || !strings.HasPrefix(comment, "**Review: no findings written") {
+		t.Errorf("headline or notes: %s", comment)
+	}
+}
+
+// Claim 5: a failed post is said, and is not an error the caller must act on.
+func TestFailedPostIsSaid(t *testing.T) {
+	pr := &fakePR{postErr: errors.New("403 forbidden")}
+	posted, note := marker.Post(context.Background(), pr, 7, write(t, ranResult()))
+	if posted || !strings.Contains(note, "not posted on PR #7") || !strings.Contains(note, "403") {
+		t.Errorf("posted %v, note %q", posted, note)
+	}
+}

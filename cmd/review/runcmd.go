@@ -10,12 +10,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 	"github.com/efi0ng/efiongs-fomo/internal/pool/client"
 	"github.com/efi0ng/efiongs-fomo/internal/review/config"
 	"github.com/efi0ng/efiongs-fomo/internal/review/preflight"
+	"github.com/efi0ng/efiongs-fomo/internal/review/prmarker"
 	"github.com/efi0ng/efiongs-fomo/internal/review/publish"
 	"github.com/efi0ng/efiongs-fomo/internal/review/run"
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
@@ -28,6 +30,7 @@ func runCommand(args []string, out, errs io.Writer) (int, error) {
 		q.commonFlags(f)
 		f.StringVar(&q.prompt, "prompt", "", "the review prompt")
 		f.StringVar(&q.triagePrompt, "triage-prompt", "", "the triage prompt")
+		f.IntVar(&q.pr, "pr", 0, "optional: the pull request to guard and comment on (needs [github] in the config): a head with a marker there is not run again, and a run that leased a pod leaves its cost marker")
 	}, "config", "plan", "branch", "head", "prompt", "triage-prompt", "result"); err != nil {
 		return 0, err
 	}
@@ -56,6 +59,7 @@ type request struct {
 	configFile, plan, branch, head, resultPath, heartbeatPath string
 	prompt, triagePrompt                                      string // files
 	poolLogin, settingsFrom, deployKeyFile                    string
+	pr                                                        int
 	trial, session                                            bool
 	afterArgs                                                 []string
 	origin                                                    func() (*pool.Origin, error)
@@ -86,6 +90,10 @@ func launch(q request, errs io.Writer) (int, error) {
 	}
 	if cfg, err = cfg.WithAbsRecordDir(); err != nil {
 		return run.ExitRefused, err
+	}
+	marker := prmarker.Marker{Name: cfg.GitHub.Marker, Logins: cfg.GitHub.Logins}
+	if q.pr != 0 && marker.Name == "" {
+		return 0, usageError("--pr needs a [github] table (marker and logins) in the config")
 	}
 	asked, err := q.origin()
 	if err != nil {
@@ -130,9 +138,19 @@ func launch(q request, errs io.Writer) (int, error) {
 	}
 	ctx, stop := interrupt.Context()
 	defer stop()
+	var gh prmarker.PR
 	if !q.session { // before the broker is touched
 		if err := q.preflight(ctx, cfg, errs); err != nil {
 			return run.ExitRefused, err
+		}
+		if q.pr != 0 {
+			gh, err = q.connect(ctx)
+			if err != nil {
+				return run.ExitRefused, err
+			}
+			if why := marker.Refusal(ctx, gh, q.pr, q.head); why != "" {
+				return run.ExitRefused, errors.New(why)
+			}
 		}
 	}
 	nc, err := client.Connect(login.URL, login.CredentialsFile, "review")
@@ -152,6 +170,14 @@ func launch(q request, errs io.Writer) (int, error) {
 	code := run.Run(ctx, deps, run.Job{Config: cfg, Plan: q.plan, Branch: q.branch, Head: q.head, Prompt: text["prompt"], TriagePrompt: text["triage prompt"],
 		ModelKey: modelKey, DeployKey: deployKey, ResultPath: q.resultPath, HeartbeatPath: q.heartbeatPath, Trial: q.trial, Origin: asked,
 		Session: q.session, AfterArgs: q.afterArgs, Secrets: secrets})
+	if gh != nil {
+		postCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second) // an interrupted run still leaves its marker
+		_, note := marker.Post(postCtx, gh, q.pr, q.resultPath)
+		cancel()
+		if note != "" {
+			fmt.Fprintln(errs, "review: "+note)
+		}
+	}
 	if code != run.ExitRan && code != run.ExitNotRun && code != run.ExitRefused {
 		return code, errors.New("the review did not finish")
 	}
@@ -204,4 +230,22 @@ func (q request) preflight(ctx context.Context, cfg config.Config, errs io.Write
 		fmt.Fprintln(errs, "review: caps not compared: "+skipped)
 	}
 	return preflight.Head(ctx, ".", q.branch, q.head)
+}
+
+// connect is the PR calls as the GitHub App whose settings the settings checkout holds, for the repository origin names.
+func (q request) connect(ctx context.Context) (prmarker.PR, error) {
+	from := q.settingsFrom
+	if from == "" {
+		from = "."
+	}
+	home, _ := os.UserHomeDir()
+	s, err := githubapp.LoadSettings(from, os.Environ(), home)
+	if err != nil {
+		return nil, err
+	}
+	repo, err := githubapp.OriginRepo(ctx, ".")
+	if err != nil {
+		return nil, err
+	}
+	return &githubapp.Client{ClientID: s.ClientID, KeyFile: s.KeyFile, Repo: repo, Permissions: githubapp.ReadWrite}, nil
 }

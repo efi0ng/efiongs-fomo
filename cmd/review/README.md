@@ -19,13 +19,15 @@ lost broker connection) exits 1 and writes no result: the pool may already have 
 read it as "nothing was paid".
 
 ```
-review run --config F --plan P --branch B --head SHA --prompt FILE --triage-prompt FILE --result FILE [--heartbeat FILE] [--trial] [--asked-by BY] [--asked-for WHAT] [--pool-login DIR] [--settings-from CHECKOUT] [--deploy-key-file FILE]
+review run --config F --plan P --branch B --head SHA --prompt FILE --triage-prompt FILE --result FILE [--heartbeat FILE] [--trial] [--pr N] [--asked-by BY] [--asked-for WHAT] [--pool-login DIR] [--settings-from CHECKOUT] [--deploy-key-file FILE]
 review session --config F --plan P --branch B --head SHA --prompt FILE --result FILE [--heartbeat FILE] [--trial] [--asked-by BY] [--asked-for WHAT] [--pool-login DIR] [--settings-from CHECKOUT] [--deploy-key-file FILE] [--after-arg ARG]...
 review needed --base REF --exclude GLOBS --min-lines N [--count-deleted] [--repo DIR]
 review rate --records DIR
 ```
 
 ## run
+
+`--pr N` (needs `[github] marker` and `logins` in the config; the repository is `origin`'s, the App is the settings checkout's): before any lease `run` also refuses (exit 3) when a comment on PR N by one of the logins ends with `<!-- <marker>: {json} -->` for this head, or when the comments cannot be read; after a run that leased a pod (it ran, or failed after leasing) it posts one comment: the headline, the cost and counts, and that marker (`run_id`, `head`, `cost_usd`, `model_usd`, `harness`, `model`, the counts). A failed post is said and does not change the exit status. The comment holds no prompt, plan text, finding text, path or link.
 
 Refuses (exit 3, nothing leased, no result) when `--result` exists (one paid run per head: the caller names the file
 after the head), a key is not found, a pool login file is missing, `origin`'s branch is not at `--head` (`git ls-remote origin`, run in the
