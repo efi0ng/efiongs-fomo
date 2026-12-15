@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -111,4 +112,39 @@ func Load(paths []string) (map[string]string, error) {
 		}
 	}
 	return merged, nil
+}
+
+// Lookup finds a named value in the process environment, else in the files SECRETS_FILES names. That pointer is read
+// from the environment, else from the .env of checkout (a file that is not there adds nothing). The returned function
+// gives "" for a name that is nowhere; a refusal names a file and a line, never a value.
+func Lookup(checkout string, environ []string, home string) (func(name string) string, error) {
+	env := map[string]string{}
+	for _, kv := range environ {
+		if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
+			env[k] = v
+		}
+	}
+	pointer, ok := env["SECRETS_FILES"]
+	if !ok {
+		own := filepath.Join(checkout, ".env")
+		data, err := os.ReadFile(own)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("read %s: %w", own, errors.Unwrap(err))
+		}
+		values, err := Parse(string(data), own)
+		if err != nil {
+			return nil, err
+		}
+		pointer = values["SECRETS_FILES"]
+	}
+	merged, err := Load(Paths(pointer, environ, home))
+	if err != nil {
+		return nil, err
+	}
+	return func(name string) string {
+		if v := env[name]; v != "" {
+			return v
+		}
+		return merged[name]
+	}, nil
 }

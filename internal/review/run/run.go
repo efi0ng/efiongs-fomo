@@ -197,8 +197,10 @@ func Run(ctx context.Context, d Deps, j Job) int {
 
 func refusal(j Job) string {
 	switch {
-	case scrub.Clean(j.ModelKey) == "" || scrub.Clean(j.DeployKey) == "":
-		return "the model key and the deploy key must both be set"
+	case scrub.Clean(j.ModelKey) == "":
+		return "the model key must be set"
+	case j.Config.NeedsDeployKey() && scrub.Clean(j.DeployKey) == "":
+		return "the deploy key must be set for a repo_url that is not https"
 	case emptySecret(j.Secrets):
 		return "a secret file's key is empty"
 	case !config.SafeName(j.Plan) || !headRe.MatchString(j.Head):

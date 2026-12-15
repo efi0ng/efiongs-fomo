@@ -3,7 +3,7 @@
 //
 //	review run --config F --plan P --branch B --head SHA --prompt FILE --triage-prompt FILE --result FILE [--heartbeat FILE] [--trial]
 //	review session --config F --plan P --branch B --head SHA --prompt FILE --result FILE [--heartbeat FILE] [--trial] [--after-arg ARG]...
-//	review needed --base REF --exclude GLOBS --min-lines N [--repo DIR]
+//	review needed --base REF --exclude GLOBS --min-lines N [--count-deleted] [--repo DIR]
 //	review rate --records DIR
 package main
 
@@ -20,7 +20,7 @@ import (
 
 const usage = `usage: review run --config F --plan P --branch B --head SHA --prompt FILE --triage-prompt FILE --result FILE [--heartbeat FILE] [--trial]
        review session --config F --plan P --branch B --head SHA --prompt FILE --result FILE [--heartbeat FILE] [--trial] [--after-arg ARG]...
-       review needed --base REF --exclude GLOBS --min-lines N [--repo DIR]
+       review needed --base REF --exclude GLOBS --min-lines N [--count-deleted] [--repo DIR]
        review rate --records DIR
        review --version`
 

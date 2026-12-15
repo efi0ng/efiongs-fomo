@@ -11,7 +11,8 @@ import (
 	"strings"
 )
 
-// Git pushes records. DeployKey is the repository's deploy key (its text); it is written to a private temporary file
+// Git pushes records. DeployKey is the repository's deploy key (its text; empty for an https repository, which is
+// pushed with the caller's own git credentials); it is written to a private temporary file
 // for the push and removed after, and named only by path in git's ssh command.
 type Git struct {
 	RepoURL, Ref, AuthorName, AuthorEmail string

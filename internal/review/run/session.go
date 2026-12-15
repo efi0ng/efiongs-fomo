@@ -71,8 +71,11 @@ func (s *session) facts() result.Facts {
 func (s *session) env() string {
 	cfg := s.j.Config
 	pairs := [][2]string{{"REVIEW_ROOT", s.root}, {"REVIEW_REPO", s.repo()}, {"REVIEW_OUT", s.dir("out")}, {"REVIEW_MODEL", cfg.Model},
-		{"REVIEW_MODEL_KEY_FILE", s.dir("keys/model_key")}, {"REVIEW_DEPLOY_KEY_FILE", s.dir("keys/deploy_key")},
+		{"REVIEW_MODEL_KEY_FILE", s.dir("keys/model_key")},
 		{"REVIEW_CATCH_DIR", cfg.Entries()[0].Dir}, {"REVIEW_BASE", "origin/" + cfg.BaseBranch}, {"REVIEW_BRANCH", s.j.Branch}, {"REVIEW_HEAD", s.j.Head}}
+	if cfg.NeedsDeployKey() {
+		pairs = append(pairs, [2]string{"REVIEW_DEPLOY_KEY_FILE", s.dir("keys/deploy_key")})
+	}
 	var b strings.Builder
 	for _, p := range pairs {
 		b.WriteString("export " + p[0] + "=" + podssh.Quote(p[1]) + "; ")
@@ -168,7 +171,10 @@ func (s *session) work(ctx context.Context) {
 
 func (s *session) stages(ctx context.Context) string {
 	cfg := s.j.Config
-	files := map[string]string{s.dir("keys/model_key"): s.j.ModelKey, s.dir("keys/deploy_key"): s.j.DeployKey + "\n", s.out("prompt.md"): s.j.Prompt}
+	files := map[string]string{s.dir("keys/model_key"): s.j.ModelKey, s.out("prompt.md"): s.j.Prompt}
+	if cfg.NeedsDeployKey() {
+		files[s.dir("keys/deploy_key")] = s.j.DeployKey + "\n"
+	}
 	for _, sec := range s.j.Secrets {
 		files[sec.File] = sec.Value + "\n"
 	}
@@ -194,10 +200,16 @@ func (s *session) prepare(ctx context.Context, files map[string]string) string {
 		}
 	}
 	s.say("review: cloning and setting up")
-	clone := fmt.Sprintf(`for t in git ssh; do command -v $t >/dev/null || { echo "Error: $t is not installed on the pod image (it must provide git and an ssh client)"; exit 127; }; done; `+
-		`export GIT_SSH_COMMAND=%s; rm -rf %s && git clone -q --branch %s %s %s && cd %s && git fetch -q origin +refs/heads/%s:refs/remotes/origin/%s && `+
+	// an https clone (a public repository) uses no key: nothing is uploaded and git is given no ssh command
+	tools, sshCommand := "git", ""
+	if cfg.NeedsDeployKey() {
+		tools = "git ssh"
+		sshCommand = "export GIT_SSH_COMMAND=" + podssh.Quote("ssh -i "+s.dir("keys/deploy_key")+" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new") + "; "
+	}
+	clone := fmt.Sprintf(`for t in %s; do command -v $t >/dev/null || { echo "Error: $t is not installed on the pod image (it must provide git and an ssh client)"; exit 127; }; done; `+
+		`%srm -rf %s && git clone -q --branch %s %s %s && cd %s && git fetch -q origin +refs/heads/%s:refs/remotes/origin/%s && `+
 		`{ [ "$(git rev-parse HEAD)" = %s ] || { echo "head moved: origin has $(git rev-parse HEAD)"; exit 3; }; } && %s`,
-		podssh.Quote("ssh -i "+s.dir("keys/deploy_key")+" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"), podssh.Quote(s.repo()),
+		tools, sshCommand, podssh.Quote(s.repo()),
 		podssh.Quote(s.j.Branch), podssh.Quote(cfg.Git.RepoURL), podssh.Quote(s.repo()), podssh.Quote(s.repo()),
 		podssh.Quote(cfg.BaseBranch), podssh.Quote(cfg.BaseBranch), podssh.Quote(s.j.Head), cfg.Commands.Setup)
 	if _, _, why := s.run(ctx, "clone and setup", cfg.Limits.SetupS, "mkdir -p "+podssh.Quote(s.dir("out"))+"; "+limited(cfg.Limits.SetupS, clone)+" 2>&1 | tee "+podssh.Quote(s.out(setupOut))); why != "" {

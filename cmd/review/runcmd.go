@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
@@ -13,8 +15,10 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 	"github.com/efi0ng/efiongs-fomo/internal/pool/client"
 	"github.com/efi0ng/efiongs-fomo/internal/review/config"
+	"github.com/efi0ng/efiongs-fomo/internal/review/preflight"
 	"github.com/efi0ng/efiongs-fomo/internal/review/publish"
 	"github.com/efi0ng/efiongs-fomo/internal/review/run"
+	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
 )
 
 // runCommand reviews a branch's pushed head on a leased pod. The exit status is run's: 0 ran, 1 not run, 3 refused (the pool said there is no pod).
@@ -51,6 +55,7 @@ func sessionCommand(args []string, out, errs io.Writer) (int, error) {
 type request struct {
 	configFile, plan, branch, head, resultPath, heartbeatPath string
 	prompt, triagePrompt                                      string // files
+	poolLogin, settingsFrom, deployKeyFile                    string
 	trial, session                                            bool
 	afterArgs                                                 []string
 	origin                                                    func() (*pool.Origin, error)
@@ -64,6 +69,9 @@ func (q *request) commonFlags(f *flag.FlagSet) {
 	f.StringVar(&q.resultPath, "result", "", "where the result goes; a head whose result exists is not run again")
 	f.StringVar(&q.heartbeatPath, "heartbeat", "", "optional: a JSON file replaced once a minute and at each stage change")
 	f.BoolVar(&q.trial, "trial", false, "mark the record a trial: the rates leave it out")
+	f.StringVar(&q.poolLogin, "pool-login", os.Getenv("POD_POOL_LOGIN"), "the folder with this machine's pool login (pod-pool.toml, agent.json, agent_ssh_key); default $POD_POOL_LOGIN; then the config has no [pool] or ssh_key_file")
+	f.StringVar(&q.settingsFrom, "settings-from", "", "the checkout whose .env names the secrets files the model key (and deploy key) may come from; default the working repository")
+	f.StringVar(&q.deployKeyFile, "deploy-key-file", "", "a file holding the deploy key of an ssh repo_url, when neither the environment nor the secrets files have it")
 	q.origin = pool.OriginFlags(f)
 }
 
@@ -76,12 +84,19 @@ func launch(q request, errs io.Writer) (int, error) {
 	if err != nil {
 		return 0, usageError(err.Error())
 	}
+	if cfg, err = cfg.WithAbsRecordDir(); err != nil {
+		return run.ExitRefused, err
+	}
 	asked, err := q.origin()
 	if err != nil {
 		return 0, usageError(err.Error())
 	}
+	login, err := cfg.Login(q.poolLogin)
+	if err != nil {
+		return run.ExitRefused, err
+	}
 	text := map[string]string{}
-	files := map[string]string{"prompt": q.prompt, "ssh key": cfg.SSHKeyFile}
+	files := map[string]string{"prompt": q.prompt, "ssh key": login.SSHKeyFile}
 	if !q.session {
 		files["triage prompt"] = q.triagePrompt
 	}
@@ -96,9 +111,9 @@ func launch(q request, errs io.Writer) (int, error) {
 	if err != nil {
 		return run.ExitRefused, err
 	}
-	modelKey, deployKey := os.Getenv(cfg.ModelKeyEnv), os.Getenv(cfg.DeployKeyEnv)
-	if modelKey == "" || deployKey == "" {
-		return run.ExitRefused, fmt.Errorf("%s and %s must both be set", cfg.ModelKeyEnv, cfg.DeployKeyEnv)
+	modelKey, deployKey, err := q.keys(cfg)
+	if err != nil {
+		return run.ExitRefused, err
 	}
 	var secrets []run.Secret
 	if q.session {
@@ -115,7 +130,12 @@ func launch(q request, errs io.Writer) (int, error) {
 	}
 	ctx, stop := interrupt.Context()
 	defer stop()
-	nc, err := client.Connect(cfg.Pool.URL, cfg.Pool.CredentialsFile, "review")
+	if !q.session { // before the broker is touched
+		if err := q.preflight(ctx, cfg, errs); err != nil {
+			return run.ExitRefused, err
+		}
+	}
+	nc, err := client.Connect(login.URL, login.CredentialsFile, "review")
 	if err != nil {
 		return run.ExitRefused, err
 	}
@@ -142,3 +162,46 @@ type realClock struct{}
 
 func (realClock) Now() time.Time                         { return time.Now() }
 func (realClock) After(d time.Duration) <-chan time.Time { return time.After(d) }
+
+// keys reads the model key, and the deploy key of an ssh repo_url, from the environment, else from the secrets files
+// of the settings checkout's .env; the deploy key then from --deploy-key-file. A refusal names a variable, never a value.
+func (q request) keys(cfg config.Config) (modelKey, deployKey string, err error) {
+	from := q.settingsFrom
+	if from == "" {
+		from = "."
+	}
+	home, _ := os.UserHomeDir()
+	lookup, err := secretfile.Lookup(from, os.Environ(), home)
+	if err != nil {
+		return "", "", err
+	}
+	if modelKey = lookup(cfg.ModelKeyEnv); modelKey == "" {
+		return "", "", fmt.Errorf("%s (the model key) is set neither in the environment nor in the secrets files of %s", cfg.ModelKeyEnv, from)
+	}
+	if !cfg.NeedsDeployKey() {
+		return modelKey, "", nil
+	}
+	if deployKey = lookup(cfg.DeployKeyEnv); deployKey == "" && q.deployKeyFile != "" {
+		data, rerr := os.ReadFile(q.deployKeyFile)
+		if rerr != nil {
+			return "", "", fmt.Errorf("the deploy key file cannot be read: %w", rerr)
+		}
+		deployKey = string(data)
+	}
+	if strings.TrimSpace(deployKey) == "" {
+		return "", "", fmt.Errorf("%s (the deploy key) is set neither in the environment, the secrets files of %s nor --deploy-key-file", cfg.DeployKeyEnv, from)
+	}
+	return modelKey, deployKey, nil
+}
+
+// preflight is `run`'s refusals before any lease: caps above the base branch's, and a head origin does not have.
+func (q request) preflight(ctx context.Context, cfg config.Config, errs io.Writer) error {
+	skipped, err := preflight.Caps(ctx, q.configFile, cfg)
+	if err != nil {
+		return err
+	}
+	if skipped != "" {
+		fmt.Fprintln(errs, "review: the caps were not compared with the base branch's: "+skipped)
+	}
+	return preflight.Head(ctx, ".", q.branch, q.head)
+}

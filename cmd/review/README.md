@@ -19,19 +19,23 @@ lost broker connection) exits 1 and writes no result: the pool may already have 
 read it as "nothing was paid".
 
 ```
-review run --config F --plan P --branch B --head SHA --prompt FILE --triage-prompt FILE --result FILE [--heartbeat FILE] [--trial] [--asked-by BY] [--asked-for WHAT]
-review session --config F --plan P --branch B --head SHA --prompt FILE --result FILE [--heartbeat FILE] [--trial] [--asked-by BY] [--asked-for WHAT] [--after-arg ARG]...
-review needed --base REF --exclude GLOBS --min-lines N [--repo DIR]
+review run --config F --plan P --branch B --head SHA --prompt FILE --triage-prompt FILE --result FILE [--heartbeat FILE] [--trial] [--asked-by BY] [--asked-for WHAT] [--pool-login DIR] [--settings-from CHECKOUT] [--deploy-key-file FILE]
+review session --config F --plan P --branch B --head SHA --prompt FILE --result FILE [--heartbeat FILE] [--trial] [--asked-by BY] [--asked-for WHAT] [--pool-login DIR] [--settings-from CHECKOUT] [--deploy-key-file FILE] [--after-arg ARG]...
+review needed --base REF --exclude GLOBS --min-lines N [--count-deleted] [--repo DIR]
 review rate --records DIR
 ```
 
 ## run
 
 Refuses (exit 3, nothing leased, no result) when `--result` exists (one paid run per head: the caller names the file
-after the head), a key variable is empty, or no pod is granted. Otherwise, on the pod, in a folder of its own for this
+after the head), a key is not found, a pool login file is missing, `origin`'s branch is not at `--head` (`git ls-remote origin`, run in the
+working repository: an unpushed head would pay for a pod that stops on "head moved"), a cap is above the config file's own on
+`origin/<base_branch>` (`model_cap_usd`, `pod_cap_usd`, `limits.harness_seconds`: a branch never raises the caps of its
+own paid run, a raise is a change the owner approves; a config the base branch lacks is refused, one outside a git work
+tree or with no `origin/<base_branch>` is not compared, and that is said), or no pod is granted. Otherwise, on the pod, in a folder of its own for this
 run under `work_dir`:
 
-1. uploads the model key and the repository's deploy key as files (mode 600; never on a command line) and the prompts;
+1. uploads the model key and, for an ssh `repo_url`, the repository's deploy key as files (mode 600; never on a command line) and the prompts;
 2. clones `branch`, fetches `origin/<base_branch>`, checks the head is `--head`, runs `commands.setup`;
 3. runs `commands.install` then `commands.check` (fails here, before the model is called, when the harness is not the one
    wanted), then `commands.run` with the prompt on stdin; the catching tests go in the folders of the test entries (see below);
@@ -44,6 +48,12 @@ run under `work_dir`:
 The pod's image must provide `git` and an ssh client (the run needs them before any setup; nothing is bootstrapped): a pod
 without them fails the run with "git is not installed on the pod image". Locally, `git` and `ssh` must be on the PATH for
 the push of the record; on Windows the key file's path is given to ssh with forward slashes.
+
+A `git.repo_url` that starts with `https://` (a public repository) is cloned with no key: `deploy_key_env` may be left out, no deploy key file goes up, `GIT_SSH_COMMAND` is not set and `REVIEW_DEPLOY_KEY_FILE` is not defined; the pod then needs only `git`. A record pushed with `git.record_ref` to an https repository uses the caller's own git credentials. An ssh `repo_url` still needs `deploy_key_env` and its key.
+
+Where the keys come from (never printed, never on a command line): the model key, and an ssh config's deploy key, are read from the process environment (the variable `model_key_env` / `deploy_key_env` names), else from the secrets files that `SECRETS_FILES` names (that variable from the environment, else from the `.env` of the settings checkout: `--settings-from CHECKOUT`, else the working repository); the deploy key else from `--deploy-key-file FILE`.
+
+Pool login: `--pool-login DIR` (default the environment variable `POD_POOL_LOGIN`) is a folder holding `pod-pool.toml` (`[broker] url`), `agent.json` (the agent login `pod-pool broker-config` wrote) and `agent_ssh_key` (this machine's private key). With it the config leaves out `[pool]` and `ssh_key_file` (giving both is an error); without it the config must have them. A missing file is refused, named, before any lease. `record_dir` may be relative: it resolves against the working folder the command is run in.
 
 With `work_user` (optional, a user name that exists on the pod once `setup` has run) every command after `install`
 and `check` runs as that user (`setpriv`, its own groups and home): both passes, `report`, `test`, the triage's git
@@ -100,9 +110,9 @@ pool said there is no pod, nothing leased).
 
 ```toml
 model = "model-id"                 # told to the commands as $REVIEW_MODEL
-ssh_key_file = "/home/me/.ssh/pod"   # its public key is in the pool's rental.public_keys
+ssh_key_file = "/home/me/.ssh/pod"   # its public key is in the pool's rental.public_keys; leave out with --pool-login
 model_key_env = "MODEL_API_KEY"
-deploy_key_env = "REPO_DEPLOY_KEY"   # holds the key's text
+deploy_key_env = "REPO_DEPLOY_KEY"   # holds the key's text; leave out with an https repo_url
 wait_minutes = 20
 # refuse_if_full = true            # optional: a full pool says "no pod" at once, final (exit 3); a pool with room is still waited for, up to wait_minutes
 renew_minutes = 5
@@ -114,7 +124,7 @@ base_branch = "main"
 work_user = "worker"               # optional
 record_dir = "/home/me/records"    # with no git.record_ref: where each run's record goes, as <record_dir>/<run id>/
 
-[pool]
+[pool]                            # leave out with --pool-login
 url = "nats://100.64.0.1:4222"
 credentials_file = "/path/agent.json"
 
@@ -237,8 +247,8 @@ after_seconds = 300
 
 `review needed --base origin/main --exclude 'docs/,*.md,test/' --min-lines 30` prints `yes N` or `no N`: N is the added
 lines of `git diff --numstat <base>...HEAD` in files no pattern excludes (a pattern ending in `/` is a folder from the
-root, one with no `/` matches a file's name, others the whole path). Only added lines count: deleting code never needs a
-review.
+root, one with no `/` matches a file's name, others the whole path). Only added lines count, unless `--count-deleted` is
+given: then deleted lines count too, so a branch that only deletes code still needs a review.
 
 ## rate
 

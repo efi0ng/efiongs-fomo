@@ -430,3 +430,35 @@ func TestTheRulesOfTheRetiredPythonCatchingRunStillHold(t *testing.T) {
 		})
 	}
 }
+
+// Claim 1: an https repo_url clones with no deploy key: no key file goes up and git is given no ssh command; an ssh
+// repo_url with no deploy key is refused before the pool is asked.
+func TestAnHttpsCloneUsesNoKeyAndAnSSHCloneWithoutOneIsRefused(t *testing.T) {
+	t.Run("https", func(t *testing.T) {
+		r := newRig(t)
+		r.job.Config.Git.RepoURL, r.job.Config.DeployKeyEnv, r.job.DeployKey = "https://example.com/o/r.git", "", ""
+		if code, _ := r.run(); code != run.ExitRan {
+			t.Fatalf("exit %d: %s", code, r.output())
+		}
+		for path := range r.pod.uploads {
+			if strings.HasSuffix(path, "deploy_key") {
+				t.Errorf("a deploy key was uploaded: %s", path)
+			}
+		}
+		for _, cmd := range r.pod.cmds {
+			if strings.Contains(cmd, "GIT_SSH_COMMAND") || strings.Contains(cmd, "REVIEW_DEPLOY_KEY_FILE") {
+				t.Fatalf("an https clone is given an ssh command or a key file: %.300s", cmd)
+			}
+		}
+		if setup := r.pod.cmds[0]; !strings.Contains(setup, "git clone") || !strings.Contains(setup, "https://example.com/o/r.git") {
+			t.Errorf("not the https clone: %.300s", setup)
+		}
+	})
+	t.Run("ssh without a key", func(t *testing.T) {
+		r := newRig(t)
+		r.job.DeployKey = ""
+		if code := run.Run(context.Background(), r.deps(), r.job); code != run.ExitRefused || len(r.pool.requests) != 0 || !strings.Contains(r.output(), "deploy key") {
+			t.Fatalf("exit %d, requests %d: %s", code, len(r.pool.requests), r.output())
+		}
+	})
+}

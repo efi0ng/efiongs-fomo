@@ -17,9 +17,9 @@ import (
 // Config is the review file.
 type Config struct {
 	Model        string       `toml:"model"`          // told to the commands as $REVIEW_MODEL and named in the result
-	SSHKeyFile   string       `toml:"ssh_key_file"`   // this machine's private key; the pool puts its public key on every pod
+	SSHKeyFile   string       `toml:"ssh_key_file"`   // this machine's private key; the pool puts its public key on every pod. Left out with a login folder (--pool-login)
 	ModelKeyEnv  string       `toml:"model_key_env"`  // the variable holding the model key
-	DeployKeyEnv string       `toml:"deploy_key_env"` // the variable holding the repository's deploy key (its text)
+	DeployKeyEnv string       `toml:"deploy_key_env"` // the variable holding the repository's deploy key (its text); only a non-https repo_url needs it
 	WaitMinutes  int          `toml:"wait_minutes"`   // how long to wait for a pod
 	RefuseIfFull bool         `toml:"refuse_if_full"` // optional: a full pool (no idle pod, max_pods reached) says "no pod" at once, and that is final (exit 3)
 	RenewMinutes int          `toml:"renew_minutes"`  // how often the lease is renewed
@@ -62,7 +62,7 @@ type SecretFile struct {
 	File string `toml:"file"` // an absolute path on the pod
 }
 
-// Pool is how to reach the pod pool's broker.
+// Pool is how to reach the pod pool's broker. Left out with a login folder (--pool-login).
 type Pool struct {
 	URL             string `toml:"url"`
 	CredentialsFile string `toml:"credentials_file"` // the agent login `pod-pool broker-config` wrote
@@ -134,9 +134,8 @@ func (c Config) ValidateSession() error { return c.validate(true) }
 
 func (c Config) validate(session bool) error {
 	strs := map[string]string{
-		"model": c.Model, "ssh_key_file": c.SSHKeyFile, "model_key_env": c.ModelKeyEnv, "deploy_key_env": c.DeployKeyEnv,
+		"model": c.Model, "model_key_env": c.ModelKeyEnv,
 		"work_dir": c.WorkDir, "base_branch": c.BaseBranch,
-		"pool.url": c.Pool.URL, "pool.credentials_file": c.Pool.CredentialsFile,
 		"git.repo_url":    c.Git.RepoURL,
 		"git.author_name": c.Git.AuthorName, "git.author_email": c.Git.AuthorEmail,
 		"commands.setup": c.Commands.Setup, "commands.install": c.Commands.Install, "commands.check": c.Commands.Check,
@@ -160,6 +159,12 @@ func (c Config) validate(session bool) error {
 		if v <= 0 {
 			return fmt.Errorf("%s is needed and must be above 0", name)
 		}
+	}
+	if c.NeedsDeployKey() && c.DeployKeyEnv == "" {
+		return errors.New("deploy_key_env is needed for a repo_url that is not https")
+	}
+	if (c.Pool.URL == "") != (c.Pool.CredentialsFile == "") {
+		return errors.New("pool.url and pool.credentials_file are given together or not at all")
 	}
 	if err := c.validateInactive(); err != nil {
 		return err
@@ -286,3 +291,17 @@ func (c Config) Inactive() time.Duration { return time.Duration(c.InactiveMinute
 
 // SafeName is whether a plan or branch can be part of a path and a shell word on the pod.
 func SafeName(s string) bool { return nameRe.MatchString(s) }
+
+// NeedsDeployKey is whether the clone needs a deploy key: any repo_url but an https one (a public repository's).
+func (c Config) NeedsDeployKey() bool { return !strings.HasPrefix(c.Git.RepoURL, "https://") }
+
+// WithAbsRecordDir resolves a relative record_dir against the caller's working folder, so the record's place does not
+// depend on where the process later runs.
+func (c Config) WithAbsRecordDir() (Config, error) {
+	if c.RecordDir == "" || filepath.IsAbs(c.RecordDir) {
+		return c, nil
+	}
+	abs, err := filepath.Abs(c.RecordDir)
+	c.RecordDir = abs
+	return c, err
+}
