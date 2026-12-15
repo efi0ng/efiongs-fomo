@@ -19,6 +19,8 @@ const (
 	subjectReports   = "cistore.reports"
 	reportMax        = 8 * 1024
 	reportLife       = 12 * time.Hour
+	kindUsage        = "usage" // a message kept apart from the last report and never listed
+	kindPod          = "dev"   // the kind only a dev pod's guard sends
 )
 
 type storedReport struct {
@@ -28,21 +30,22 @@ type storedReport struct {
 }
 
 // checkReport says why data is not a report, or "".
-func checkReport(data []byte) (kind, why string) {
+func checkReport(data []byte) (kind string, final bool, why string) {
 	if len(data) > reportMax {
-		return "", "the report is over 8 KB"
+		return "", false, "the report is over 8 KB"
 	}
 	var env struct {
-		V    int    `json:"v"`
-		Kind string `json:"kind"`
+		V     int    `json:"v"`
+		Kind  string `json:"kind"`
+		Final bool   `json:"final"`
 	}
 	if !json.Valid(data) || json.Unmarshal(data, &env) != nil {
-		return "", "the report is not a JSON object"
+		return "", false, "the report is not a JSON object"
 	}
 	if env.V != 1 || env.Kind == "" {
-		return "", `the report needs "v":1 and a kind`
+		return "", false, `the report needs "v":1 and a kind`
 	}
-	return env.Kind, ""
+	return env.Kind, env.Final, ""
 }
 
 // report keeps a job's last report. The job is the one in the subject, never one the body names: the broker lets a
@@ -54,7 +57,7 @@ func (s *jobServer) report(msg *nats.Msg) {
 		s.respond(msg, refusal("not a job subject"))
 		return
 	}
-	kind, why := checkReport(msg.Data)
+	kind, final, why := checkReport(msg.Data)
 	if why != "" {
 		s.logf("report refused for job %q: %s", parts[2], why)
 		s.respond(msg, refusal("%s", why))
@@ -62,16 +65,38 @@ func (s *jobServer) report(msg *nats.Msg) {
 	}
 	s.mu.Lock()
 	s.pruneReports()
-	s.reports[parts[2]] = storedReport{kind: kind, at: s.now(), raw: append(json.RawMessage(nil), msg.Data...)}
+	sr := storedReport{kind: kind, at: s.now(), raw: append(json.RawMessage(nil), msg.Data...)}
+	if kind == kindUsage {
+		s.usages[parts[2]] = sr
+	} else {
+		s.reports[parts[2]] = sr
+	}
+	if final {
+		s.finish(parts[2])
+	}
 	s.mu.Unlock()
 	s.respond(msg, reply{OK: true})
 }
 
+// pruneReports drops what is older than reportLife; a silent job's last usage is queued to be stored (a crash). Called
+// with s.mu held.
 func (s *jobServer) pruneReports() {
 	now := s.now()
 	for id, r := range s.reports {
 		if now.Sub(r.at) >= reportLife {
+			s.finish(id)
 			delete(s.reports, id)
+		}
+	}
+	for id, u := range s.usages {
+		if now.Sub(u.at) >= reportLife {
+			s.finish(id)
+			delete(s.usages, id)
+		}
+	}
+	for id, at := range s.usageDone {
+		if now.Sub(at) >= maxTokenLife {
+			delete(s.usageDone, id)
 		}
 	}
 }

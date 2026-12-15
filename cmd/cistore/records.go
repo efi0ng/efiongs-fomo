@@ -9,7 +9,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -30,8 +32,12 @@ type recordKeeper struct {
 	dir, prefix string
 	bucket      func() (bucketAPI, error)
 	report      func(pod string) json.RawMessage // the pod's last report, nil if serve holds none
+	podUsage    func(pod string) json.RawMessage // the pod's last usage message, nil if serve holds none
 	logf        func(format string, args ...any)
 	every       time.Duration
+	usage       func() map[string]json.RawMessage // non-pod jobs' usage waiting to be stored
+	usageStored func(job string)                  // a job's usage is stored, or left to its pod record
+	now         func() time.Time
 	logged      map[string]bool // files already named as not records
 	failure     string          // the last bucket failure logged, so an outage is one line
 }
@@ -56,6 +62,11 @@ func (k *recordKeeper) run(ctx context.Context) {
 
 // pass stores every record in the folder. It stops at the first bucket failure: the files stay for the next pass.
 func (k *recordKeeper) pass(ctx context.Context) {
+	k.passRecords(ctx)
+	k.passUsage(ctx)
+}
+
+func (k *recordKeeper) passRecords(ctx context.Context) {
 	entries, err := os.ReadDir(k.dir)
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
@@ -85,6 +96,7 @@ func (k *recordKeeper) pass(ctx context.Context) {
 			return
 		}
 		k.failure = ""
+		k.usageStored(r.Pod)
 		if err := os.Remove(path); err != nil {
 			k.logf("record %s stored but its file cannot be removed: %v", name, err)
 		}
@@ -123,6 +135,7 @@ func removing(report json.RawMessage) bool {
 // store puts the record, with its report, under its key unless the key holds an object already: an overwrite would add a
 // version to a locked bucket, so a key is written once.
 func (k *recordKeeper) store(ctx context.Context, r pool.Record) error {
+	r.Usage = k.podUsage(r.Pod)
 	if rep := k.report(r.Pod); len(rep) > 0 {
 		r.Report = rep
 		// A pod that was removing itself when the pool lost it went by its own idle watchdog.
@@ -181,4 +194,73 @@ func (a *app) recordsSettings() (dir, folder string, err error) {
 		return "", "", usageErr("CISTORE_POD_RECORDS and CISTORE_POD_RECORDS_FOLDER are set together or not at all")
 	}
 	return dir, folder, nil
+}
+
+// passUsage stores each queued job's usage once, under the usage folder beside the records one. A failed put stays queued
+// for the next pass; putOnce keeps a restart from adding a second object.
+func (k *recordKeeper) passUsage(ctx context.Context) {
+	base := path.Dir(k.prefix)
+	if base == "." {
+		base = ""
+	} else {
+		base += "/"
+	}
+	for job, data := range k.usage() {
+		if ctx.Err() != nil {
+			return
+		}
+		key := base + "usage/" + k.now().UTC().Format("2006-01") + "/" + job + ".json"
+		b, err := k.bucket()
+		if err == nil {
+			_, err = putOnce(ctx, b, key, data)
+		}
+		if err != nil {
+			if msg := err.Error(); msg != k.failure && ctx.Err() == nil {
+				k.failure = msg
+				k.logf("a job's usage is kept for the next try: %v", err)
+			}
+			return
+		}
+		k.failure = ""
+		k.usageStored(job)
+	}
+}
+
+// finish queues the job's last usage to be stored, once, when the job ends: at its final report or when its reports
+// are dropped. A pod's job is left to its record: the pool's record file appears only after the harness has exited, so
+// a pod is told by the kind of its last report, not by the folder. Called with s.mu held.
+func (s *jobServer) finish(job string) {
+	u, ok := s.usages[job]
+	if _, done := s.usageDone[job]; !ok || done || s.reports[job].kind == kindPod {
+		return
+	}
+	if !s.usageOn {
+		if !s.usageNoted {
+			s.usageNoted = true
+			s.logf("no records folder is set: a job's usage is not stored")
+		}
+		return
+	}
+	s.usageQueue[job] = u.raw
+}
+
+func (s *jobServer) usageWaiting() map[string]json.RawMessage {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return maps.Clone(s.usageQueue)
+}
+
+func (s *jobServer) usageStored(job string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.usageQueue, job)
+	s.usageDone[job] = s.now()
+}
+
+// usageOf is the last usage message serve holds for the pod's job.
+func (s *jobServer) usageOf(job string) json.RawMessage {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruneReports()
+	return s.usages[job].raw
 }
