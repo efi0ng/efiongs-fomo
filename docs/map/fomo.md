@@ -1,0 +1,44 @@
+---
+paths:
+  - cmd/fomo
+  - internal/launcher
+  - internal/startproc
+---
+# fomo
+
+## What it is
+The Factory's launcher, one Go program with no Python: `fomo <tool> [args...]` runs the tool the project's pin names, and `fomo pin` moves the pin. A project has it as `.fomo-bin/fomo` (`fomo.exe` on Windows), placed by `fomo-agents install` ([fomo-agents](fomo-agents.md)); the optional PATH install is not built (FOMO-108).
+
+* `fomo <tool> [args...]` (`cmd/fomo`): reads the pin, takes the tool's binary for this machine from the per-user cache (`AFT_CACHE`, else `%LOCALAPPDATA%\efiongs-fomo` on Windows, `~/.cache/efiongs-fomo`), downloads it from the suite's release when it is missing, checks its sha256 against the pin on every use, then starts it with the arguments unchanged (`internal/launcher`).
+* The pin is the package's tools manifest, `.fomo/skills/efiongs-fomo-map/scripts/tools-manifest.json`, in the `.fomo/` beside the executable's folder (`<exe dir>/../.fomo/...`), never the current folder's: it works from a worktree or a clone with no `.fomo/`.
+* `fomo pin [--manifest FILE] latest|<tag>`: rewrites the pin whole from that release's `manifest.json` (default file: the one beside the executable) and prints a line for the suite and one per tool, a MAJOR move marked. The lines match the Python launcher's `pin`, whose text the package's pin check quotes.
+* `fomo --version`: the launcher's version, and the pinned suite when a pin is there.
+* Starting (`internal/startproc`): on Mac and Linux `fomo` replaces itself with the tool (`syscall.Exec`: same process id, the harness gets the signals, the status is the tool's). On Windows it runs the tool as a child, ignores Ctrl-C, Ctrl-Break and console close while it runs, and returns its status; with no console to set the handler on (a credential helper started by a GUI git client or a remote shell) it runs the tool anyway. `fomo-agents run` starts a harness the same way.
+* A program with no `.fomo/` beside it, which is how the first-download line of the package's joining guide starts a fresh clone, takes the newest suite's manifest (a note on stderr) for `fomo-agents` only: any other tool exits 2 and says to run `fomo fomo-agents install`. A pin that is there but unreadable is refused.
+* Exit 2 for every refusal: no binary for this machine, a sha256 that is not the pin's (nothing is kept or run), a failed download, no such tool in the suite, an unreadable pin, a wrong command line.
+
+## Runs on
+Windows, Mac and Linux. The check workflow runs its tests on all three (Linux with `-race`, Mac with `-race`, Windows plain).
+
+## Used by
+Every project's sessions and scripts (`fomo plan ...`, `fomo map-check ...`, `fomo fomo-agents ...`); the package's pin workflow (`fomo pin`); the plan tools' git credential helper (`.fomo-bin/fomo plan credential`).
+
+## Touches
+The release assets on GitHub (read only), the per-user cache, and the pin file for `pin`. It writes no project file otherwise; placing `.fomo-bin/fomo` is `fomo-agents`'s.
+
+## Gotchas
+* The launcher is not in `.fomo/`: on Windows a folder holding a running program cannot be renamed, and `install` swaps `.fomo/` by renaming it.
+* The package's Python `tools.py` (efiongs-fomo-agents) stays for the landing's callers and as the fallback of checkouts that have no `.fomo-bin/fomo` yet; every caller this plan moved uses `fomo`.
+* The cache check reads the whole file on every use: a binary swapped in the cache is replaced by a fresh download, never run.
+* Windows cannot replace a cached binary that is running: that is fine when the file there already has the pinned sha256.
+
+## Avoid
+* Reading the pin from the current folder: a worktree or a fresh clone has none.
+* Running a binary whose sha256 was not checked in this run, or a download kept before its check.
+* Project names or paths in the code: a project's facts come from its own pin and files.
+
+## Removed
+None known.
+
+## Quality
+* **What matters most:** a tool that runs is the one the pin names, checked on every use; an interrupt is the tool's, never the launcher's.

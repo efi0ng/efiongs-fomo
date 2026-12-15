@@ -14,6 +14,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/agentcheck"
 	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
 	"github.com/efi0ng/efiongs-fomo/internal/agentproject"
+	"github.com/efi0ng/efiongs-fomo/internal/startproc"
 )
 
 // launchEnv is what `run` needs from the machine, so a test can give its own.
@@ -27,7 +28,7 @@ type launchEnv struct {
 }
 
 func systemLaunch() launchEnv {
-	return launchEnv{lookPath: exec.LookPath, start: startHarness, environ: os.Environ(), windows: runtime.GOOS == "windows"}
+	return launchEnv{lookPath: exec.LookPath, start: startproc.Start, environ: os.Environ(), windows: runtime.GOOS == "windows"}
 }
 
 // stringList is a repeatable flag.

@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package startproc
 
 import (
 	"errors"
@@ -30,11 +30,11 @@ const (
 	ctrlClose = 2
 )
 
-// startHarness runs the harness as a child on this console with the real standard handles, and waits for it. While it
+// Start runs the program as a child on this console with the real standard handles, and waits for it. While it
 // waits, a console control handler reports Ctrl-C, Ctrl-Break and close as handled, so Windows does not end this
-// process: the harness gets the same event (it shares the console), deals with it as it chooses, and its exit status
+// process: the program gets the same event (it shares the console), deals with it as it chooses, and its exit status
 // becomes this process's. Windows has no way to replace a process, which is why this differs from the Unix start.
-func startHarness(program string, args, environ []string) (int, error) {
+func Start(program string, args, environ []string) (int, error) {
 	handler := syscall.NewCallback(func(event uint32) uintptr {
 		switch event {
 		case ctrlC, ctrlBreak, ctrlClose:
@@ -42,10 +42,11 @@ func startHarness(program string, args, environ []string) (int, error) {
 		}
 		return 0
 	})
-	if err := setCtrlHandler(handler, true); err != nil {
-		return 0, err
+	// With no console (a credential helper started by a GUI git client or a remote shell) there are no events to
+	// ignore: the tool runs without the handler.
+	if setCtrlHandler(handler, true) == nil {
+		defer setCtrlHandler(handler, false)
 	}
-	defer setCtrlHandler(handler, false)
 	cmd := exec.Command(program, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.Env = environ

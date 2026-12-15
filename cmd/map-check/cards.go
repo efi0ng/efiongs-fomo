@@ -5,14 +5,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/internal/cardtext"
 )
 
-const mapDir = "docs/map"
-
-// removed.md records what was taken out of the map; it is not a card.
-var notCards = map[string]bool{"README.md": true, "removed.md": true}
+const mapDir = cardtext.Dir
 
 var sections = []string{"What it is", "Runs on", "Used by", "Touches", "Gotchas", "Removed"}
 
@@ -36,8 +34,9 @@ type Card struct {
 	Text           string   `json:"text"`
 	HasFrontMatter bool     `json:"has_front_matter"`
 	Paths          []string `json:"paths"`
-	Reviewed       *Review  `json:"reviewed"` // newest Card-reviewed commit, nil when never reviewed
-	Sections       []string `json:"sections"` // the "## " headings, in order
+	Reviewed       *Review  `json:"reviewed"`   // newest Card-reviewed commit, nil when never reviewed
+	Sections       []string `json:"sections"`   // the "## " headings, in order
+	Invariants     []string `json:"invariants"` // the sub-bullets under `* **Invariants:**` in Quality, as written
 
 	empty []string // the sections with nothing in them
 }
@@ -91,7 +90,7 @@ func parseCard(name, text string) Card {
 	if front != nil {
 		block, body = text[front[2]:front[3]], text[front[1]:]
 	}
-	card := Card{Name: name, Text: text, HasFrontMatter: front != nil, Paths: []string{}}
+	card := Card{Name: name, Text: text, HasFrontMatter: front != nil, Paths: []string{}, Invariants: cardtext.Invariants(text)}
 	if m := pathsRe.FindStringSubmatch(block + "\n"); m != nil {
 		card.Paths = findAll(pathItemRe, m[1])
 	}
@@ -126,25 +125,23 @@ func readText(path string) (string, error) {
 }
 
 func loadCards(root string) ([]Card, error) {
-	folder := filepath.Join(root, mapDir)
-	entries, err := os.ReadDir(folder)
+	return loadCardsAt(root, "")
+}
+
+// loadCardsAt reads the cards as they are on disk (ref ""), else as they are at ref.
+func loadCardsAt(root, ref string) ([]Card, error) {
+	if ref == "" { // cardtext reads a missing map as no cards; this check needs one
+		if _, err := os.Stat(filepath.Join(root, cardtext.Dir)); err != nil {
+			return nil, err
+		}
+	}
+	files, err := cardtext.Read(root, ref)
 	if err != nil {
 		return nil, err
 	}
-	names := []string{}
-	for _, entry := range entries {
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".md") && !notCards[entry.Name()] {
-			names = append(names, entry.Name())
-		}
-	}
-	sort.Strings(names)
 	cards := []Card{}
-	for _, name := range names {
-		text, err := readText(filepath.Join(folder, name))
-		if err != nil {
-			return nil, err
-		}
-		cards = append(cards, parseCard(name, text))
+	for _, file := range files {
+		cards = append(cards, parseCard(file.Name, file.Text))
 	}
 	return cards, nil
 }

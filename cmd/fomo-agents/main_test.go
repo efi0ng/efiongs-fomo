@@ -41,7 +41,13 @@ type setup struct {
 
 func newSetup(t *testing.T, factory string, commits ...agentpkgtest.Commit) setup {
 	t.Helper()
-	s := setup{repo: agentpkgtest.NewRepo(t, commits...), project: t.TempDir(), home: t.TempDir()}
+	// The tool names the project as git reports it, with symlinks (macOS /var) and short names (Windows RUNNER~1)
+	// resolved, so the test's own path is resolved the same way.
+	project, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := setup{repo: agentpkgtest.NewRepo(t, commits...), project: project, home: t.TempDir()}
 	// The tool reads no home folder; pointing every spelling of it at an empty one lets a test see any write there.
 	for _, v := range []string{"HOME", "USERPROFILE"} {
 		t.Setenv(v, s.home)
