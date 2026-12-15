@@ -1,5 +1,9 @@
 # map-check changelog
 
+## 1.8.0
+
+`cards --json` lists each card's invariants (the sub-bullets under `* **Invariants:**` in Quality) and takes `--ref REF` to read the cards as they are at a git ref instead of on disk.
+
 ## 1.7.2
 
 The Go module path is now github.com/efi0ng/efiongs-fomo and --version reports the suite as (efiongs-fomo <suite>), after the repository rename.
