@@ -132,15 +132,13 @@ type toolRefused struct{ reason string }
 func (e toolRefused) Error() string { return e.reason }
 
 // usage places model-use, which the guard's usage command runs, on every pod. Like fomo-agents it comes from this tool's own
-// suite release; one that cannot be placed is a warning, and the pod goes on without it.
+// suite release. It never fails `up`: whatever keeps it off the pod (a refused download, a failed upload or chmod) is a
+// warning, and the pod goes on without it.
 func (b *bringing) usage(ctx context.Context) error {
-	err := b.putTool(ctx, usageTool)
-	var refused toolRefused
-	if errors.As(err, &refused) {
+	if err := b.putTool(ctx, usageTool); err != nil {
 		b.warn("warning: %s was not placed, so the pod's usage is not read: %v", usageTool, err)
-		return nil
 	}
-	return err
+	return nil
 }
 
 // putTool downloads the named tool from this tool's own suite release, checks it against that release's manifest and puts
