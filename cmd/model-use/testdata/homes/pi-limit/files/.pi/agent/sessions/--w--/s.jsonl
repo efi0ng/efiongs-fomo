@@ -1,0 +1,1 @@
+{"type": "message", "message": {"role": "assistant", "model": "gpt-6.2-sol", "stopReason": "error", "usage": {"cost": {"total": 0}}, "timestamp": 1796976000000, "errorMessage": "429 {\"error\":{\"code\":\"subscription_sharing_usage_limit_exceeded\"}}"}}

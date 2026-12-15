@@ -1,0 +1,10 @@
+{
+ "default": 1796126400.0,
+ "files": {
+  ".claude/projects/p/a-old.jsonl": 1796126401.0,
+  ".claude/projects/p/b-new.jsonl": 1796126500.0,
+  ".claude/projects/q/copy.jsonl": 1796126402.0,
+  ".claude/projects/p/original.jsonl": 1796126401.0,
+  ".claude/projects/p/fork.jsonl": 1796126402.0
+ }
+}

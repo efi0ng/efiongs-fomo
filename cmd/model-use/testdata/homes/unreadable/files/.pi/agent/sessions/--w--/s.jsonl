@@ -1,0 +1,3 @@
+{"type": "session", "id": "pi-bad", "cwd": "C:\\Users\\example\\worktrees\\plan"}
+{"type": "message", "message": {"role": "assistant", "model": "gpt-6.2-sol", "stopReason": "stop", "usage": {"cost": {"total": 1.0}}, "timestamp": 1796976000000}}
+{"type": "mess

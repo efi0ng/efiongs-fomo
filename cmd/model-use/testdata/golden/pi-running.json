@@ -1,0 +1,1 @@
+{"turn":"running","tests":false,"stopped":null,"plan":true,"model":{"usd":0.5,"unpriced":[],"providers":{"openai":{"usd":0.5,"unpriced":false,"plan":true}},"days":{"2026-12-10":{},"2026-12-11":{"openai":{"usd":0.5,"unpriced":false,"plan":true}}},"harness":"pi"}}

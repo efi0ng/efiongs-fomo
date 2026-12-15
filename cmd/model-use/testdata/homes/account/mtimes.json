@@ -1,0 +1,9 @@
+{
+ "default": 1796126400.0,
+ "files": {
+  ".claude/projects/p/c1.jsonl": 1796126405.0,
+  ".claude/projects/p/c1/subagents/x.jsonl": 1796126410.0,
+  ".pi/agent/sessions/--w--/s.jsonl": 1796126400.0,
+  ".pi/agent/sessions/--w--/s/n/run-0/session.jsonl": 1796126450.0
+ }
+}

@@ -1,0 +1,12 @@
+pragma journal_mode=wal;
+create table session_message (id text, session_id text, type text, seq integer, time_created integer, time_updated integer, data text);
+create table session_v2 (id text, project_id text, parent_id text, directory text, time_created integer, time_updated integer);
+create table session_part (message_id text, session_id text, ordinal integer, type text, call_id text, time_created integer, time_updated integer, data text);
+insert into session_v2 values ('fresh', 'prj', null, 'C:\Users\example\worktrees\plan', 1796126405000, 1796126405000);
+insert into session_v2 values ('stale', 'prj', null, 'C:\Users\example\worktrees\plan', 1796125400000, 1796125400000);
+insert into session_v2 values ('parent', 'prj', null, 'C:\Users\example\worktrees\plan', 1796126400000, 1796126400000);
+insert into session_v2 values ('kid', 'prj', 'parent', 'C:\Users\example\worktrees\plan', 1796126402000, 1796126402000);
+insert into session_message values ('m1', 'fresh', 'assistant', 1, 1796126500000, 1796126500000, '{"model": {"id": "gpt-6.2-sol"}, "cost": 1.0}');
+insert into session_message values ('m2', 'stale', 'assistant', 2, 1796125500000, 1796125500000, '{"model": {"id": "gpt-6.2-sol"}, "cost": 1.0}');
+insert into session_message values ('m3', 'parent', 'assistant', 3, 1796126401000, 1796126401000, '{"model": {"id": "gpt-6.2-sol"}, "cost": 1.0}');
+insert into session_message values ('m4', 'kid', 'assistant', 4, 1796126600000, 1796126600000, '{"model": {"id": "gpt-6.2-sol"}, "cost": 0.25}');
