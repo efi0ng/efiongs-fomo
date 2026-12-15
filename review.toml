@@ -11,7 +11,7 @@ pod_cap_usd = 0.50               # a run's pod cost; a raise is a pull request t
 work_dir = "/work/review"
 base_branch = "main"
 work_user = "agent"
-record_dir = "tmp/review/records" # relative to the folder `review` runs in (the worktree); the record is not uploaded
+record_dir = "tmp/review/_records" # relative to the folder `review` runs in (the worktree); the record is not uploaded; "_" keeps its Go files out of ./...
 
 [model_login]                    # the owner's ChatGPT subscription, asked for over the broker; model_key_env is only the paid fallback the owner's switch allows
 subject = "models.login"
