@@ -33,6 +33,7 @@ The project's `factory.toml`, `.env` and key table, `docs/map/` (read, at a ref)
 ## Gotchas
 * The push helper is `<settings>/.fomo-bin/fomo plan credential --settings-from <settings>`; the settings checkout is `--settings-from`, else `[plan] settings_checkout`, else the main checkout.
 * A failed `git worktree add` removes nothing a worktree already uses (another run made it): at most the branch when it points at the start and the folder when this run made it and it is empty. Never a forced removal of a worktree this run did not make.
+* The credential helper's "own" repository, the one whose push may change workflows, is the origin of the folder git runs it in (the worktree: a FOMO worktree's own is efiongs-fomo), not of the settings checkout, which only holds the App. Another repository path gets contents write only; `--repo` wins.
 * `new` sets `extensions.worktreeConfig` in the shared config, so the worktree's push settings stay out of the main checkout's.
 * Placeholders never expand a secret: a key whose class is not `key_class` is refused, so a command reads a secret itself.
 * A bare interpreter name never runs: a project writes the `{KEY}` that holds it.

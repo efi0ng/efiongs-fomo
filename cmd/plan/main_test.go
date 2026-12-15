@@ -2,12 +2,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/efi0ng/efiongs-fomo/internal/gitfixture"
+	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/planworktree"
 )
 
@@ -81,5 +84,36 @@ func TestSubmitTakesFlagsAfterThePlanAndRefusesWithNotMade(t *testing.T) {
 	code, _, errs = runPlan(t, p.Main, "", "submit", "p-1-x", "--draft", "--target", "main", "--review-file", "none.md")
 	if code != 1 || !strings.Contains(errs, "no review file") {
 		t.Errorf("flags after the plan: code %d, stderr %q", code, errs)
+	}
+}
+
+// The repository whose pushes may change workflows is the origin of the folder git runs the helper in (the worktree),
+// whichever checkout holds the App's settings.
+func TestCredentialScopesFollowTheWorktreesOriginNotTheSettingsCheckouts(t *testing.T) {
+	settings := gitfixture.New(t, map[string]string{"x": "y"}, nil)
+	gitfixture.Git(t, settings.Main, "remote", "set-url", "origin", "https://github.com/o/settings-repo.git")
+	tree := gitfixture.New(t, map[string]string{"x": "y"}, nil)
+	gitfixture.Git(t, tree.Main, "remote", "set-url", "origin", "git@github.com:o/worktree-repo.git")
+	e := env{cwd: tree.Main, home: t.TempDir(), environ: []string{}}
+	ctx := context.Background()
+	const head = "protocol=https\nhost=github.com\n"
+	cases := []struct {
+		name, request, named, repo string
+		perms                      githubapp.Permissions
+	}{
+		{"no path: the worktree's own repository", head + "\n", "", "o/worktree-repo", githubapp.PushOwn},
+		{"the path is the worktree's own", head + "path=o/worktree-repo.git\n\n", "", "o/worktree-repo", githubapp.PushOwn},
+		{"the settings checkout's repository is another repository", head + "path=o/settings-repo.git\n\n", "", "o/settings-repo", githubapp.PushNamed},
+		{"another repository", head + "path=o/else.git\n\n", "", "o/else", githubapp.PushNamed},
+		{"--repo wins", head + "path=o/worktree-repo.git\n\n", "o/named", "o/named", githubapp.PushNamed},
+	}
+	for _, c := range cases {
+		repo, perms, ok := target(ctx, e, c.request, c.named)
+		if !ok || repo != c.repo || !reflect.DeepEqual(perms, c.perms) {
+			t.Errorf("%s: %q %v %v, want %q %v", c.name, repo, perms, ok, c.repo, c.perms)
+		}
+	}
+	if _, perms, _ := target(ctx, e, head+"\n", ""); perms["workflows"] != "write" {
+		t.Errorf("own repository: %v", perms)
 	}
 }

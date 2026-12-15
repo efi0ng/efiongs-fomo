@@ -37,6 +37,15 @@ func runCredential(args []string, e env) int {
 	return exitDone
 }
 
+// target is the repository and permissions the request is answered for. The repository that may change workflows is the
+// origin of git's current folder (the worktree being pushed from), not the settings checkout's: the settings checkout
+// only holds the App.
+func target(ctx context.Context, e env, request, named string) (string, githubapp.Permissions, bool) {
+	own, _ := githubapp.OriginRepo(ctx, e.cwd)
+	repo, perms, ok := githubapp.CredentialTarget(request, named, own)
+	return repo, perms, ok && repo != ""
+}
+
 func answer(ctx context.Context, e env, request, from, named string) (string, error) {
 	if !githubapp.ForGitHub(request) {
 		return "", nil
@@ -44,9 +53,8 @@ func answer(ctx context.Context, e env, request, from, named string) (string, er
 	if from == "" {
 		from = e.cwd
 	}
-	own, _ := githubapp.OriginRepo(ctx, e.cwd)
-	repo, perms, ok := githubapp.CredentialTarget(request, named, own)
-	if !ok || repo == "" {
+	repo, perms, ok := target(ctx, e, request, named)
+	if !ok {
 		return "", nil
 	}
 	settings, err := githubapp.LoadSettings(from, e.environ, e.home)
