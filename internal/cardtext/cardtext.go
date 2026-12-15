@@ -3,7 +3,9 @@
 package cardtext
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path"
@@ -32,12 +34,15 @@ func IsCard(name string) bool {
 }
 
 // Read returns the cards of the repository at root, sorted by name: as they are on disk when ref is "", else as they are
-// at ref (a commit, branch or tag). A ref that has no map folder has no cards.
+// at ref (a commit, branch or tag). A folder or ref that has no map folder has no cards.
 func Read(root, ref string) ([]File, error) {
 	var names []string
 	var read func(name string) (string, error)
 	if ref == "" {
 		entries, err := os.ReadDir(filepath.Join(root, Dir))
+		if errors.Is(err, fs.ErrNotExist) {
+			return []File{}, nil // no map folder, no cards: as at a ref
+		}
 		if err != nil {
 			return nil, err
 		}

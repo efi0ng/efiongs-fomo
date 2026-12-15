@@ -130,6 +130,11 @@ func loadCards(root string) ([]Card, error) {
 
 // loadCardsAt reads the cards as they are on disk (ref ""), else as they are at ref.
 func loadCardsAt(root, ref string) ([]Card, error) {
+	if ref == "" { // cardtext reads a missing map as no cards; this check needs one
+		if _, err := os.Stat(filepath.Join(root, cardtext.Dir)); err != nil {
+			return nil, err
+		}
+	}
 	files, err := cardtext.Read(root, ref)
 	if err != nil {
 		return nil, err

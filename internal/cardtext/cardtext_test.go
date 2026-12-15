@@ -58,3 +58,12 @@ func TestReadsCardsFromDiskAndFromARefLeavingOutTheIndex(t *testing.T) {
 		t.Error("an unknown ref was read")
 	}
 }
+
+func TestAMissingMapFolderIsNoCardsOnDiskAsAtARef(t *testing.T) {
+	p := gitfixture.New(t, map[string]string{"README": "no map here"}, nil)
+	for _, ref := range []string{"", "main"} {
+		if got, err := Read(p.Main, ref); err != nil || len(got) != 0 {
+			t.Errorf("ref %q: %v %v", ref, got, err)
+		}
+	}
+}
