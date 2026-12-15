@@ -50,6 +50,13 @@ func TestTheProjectFileIsHeldToItsRules(t *testing.T) {
 	if err := load(good + report); err != nil {
 		t.Fatal(err)
 	}
+	withUsage := filepath.Join(t.TempDir(), "usage.toml")
+	if err := os.WriteFile(withUsage, []byte(good+report+"usage = \"model-use usage\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := config.Load(withUsage); err != nil || c.Report == nil || c.Report.Usage != "model-use usage" {
+		t.Errorf("[report] usage: %+v, %v", c.Report, err)
+	}
 	const needs = "\n[needs_you]\nfile = \"/etc/needs-you.toml\"\nevery_seconds = 60\ntimeout_seconds = 120\nkeep_hours = 12\n"
 	if err := load(good + report + needs); err != nil {
 		t.Fatal(err)
