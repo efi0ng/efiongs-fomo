@@ -48,4 +48,4 @@ The providers' REST APIs (keys read from the variable each provider names in `ke
 None known.
 
 ## Quality
-Not assessed.
+* Only the MONITOR account serves `models.login`, and only AGENT imports it (FOMO-116).

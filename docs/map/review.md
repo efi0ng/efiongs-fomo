@@ -44,6 +44,9 @@ The pool's broker (requests, renews and releases a lease), the pod over SSH ([po
 * The Factory's `review.toml` fetches Go at `go.mod`'s version in `setup` from a URL and SHA-256 written in the file, checked before the archive is unpacked; a change of `go.mod`'s `go` line changes both. Its one test entry is `catch/` (package `catch`, format `gotest`); caps and limits are the agreed ones ($2.00 model, $0.50 pod, `inactive_minutes` 15 over an 840 s longest limit).
 * **The gap:** from the Factory pull requests' landing until the Monitor answers `models.login` (a tools release the Monitor runs) and the CI box's broker is remade with `broker-config`, a Factory branch's review is `not run` (nothing answers, a switch never received is off) and its plan gets the challenger.
 * A later pass that meets the plan's limit stops that pass and the run never moves to the paid key; a subscription run needs no paid key held.
+* The login request is answered by every Monitor (plain subscribers, no queue group) and the first reply wins; a Monitor with no token answers only after a short wait, so a Monitor that holds one is heard first.
+* A config with `[model_login]` needs a `review` release that knows the table; an older `review` refuses it, so the agents package's `review.toml` moves its pin first.
+
 ## Avoid
 * A key's or token's text on a command line, in the result, in a record or in an error: keys and the ChatGPT token go up as mode-600 files and are scrubbed from everything kept.
 * A cap raised in a branch's own `review.toml`: the paid run reads the base branch's file, so a raise is a pull request the owner approves.
@@ -53,4 +56,5 @@ The pool's broker (requests, renews and releases a lease), the pod over SSH ([po
 None known.
 
 ## Quality
-Not assessed.
+* A review spends on the paid key only when the subscription is unavailable and the owner's paid-key switch is on, chosen once before the lease (FOMO-116).
+* With no answer from the login service, review uses the paid key only if the last switch value received on this machine was on (FOMO-116).
