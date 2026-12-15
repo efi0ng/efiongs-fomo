@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -137,5 +139,39 @@ func TestUsageNamesAnUnreadableHarnessAndStillGivesTheRest(t *testing.T) {
 	unreadable := parsed["unreadable"].([]any)
 	if len(unreadable) != 1 || unreadable[0] != "opencode" || len(parsed["models"].(map[string]any)) == 0 {
 		t.Errorf("unreadable %v, models %v", unreadable, parsed["models"])
+	}
+}
+
+// A usage line stays within 8000 bytes, which the guard enforces by dropping a longer line whole: the days go first and
+// say so, then the models too; a line that fits is untouched.
+func TestUsageLineIsCutToFitAndSaysWhatWasDropped(t *testing.T) {
+	big := func(models, days int) usageLine {
+		line := usageLine{V: 1, Kind: "usage", Models: modelsByName{}, Days: map[string]modelsByName{}, Unreadable: []string{}}
+		for m := 0; m < models; m++ {
+			line.Models[fmt.Sprintf("model-%04d", m)] = &modelFigures{}
+		}
+		for d := 0; d < days; d++ {
+			line.Days[fmt.Sprintf("2026-01-%03d", d)] = line.Models
+		}
+		return line
+	}
+	for name, c := range map[string]struct {
+		line                  usageLine
+		models, days, dropped string
+	}{
+		"fits":            {big(2, 2), "2", "2", ""},
+		"too many days":   {big(5, 100), "5", "0", `"days_dropped":true`},
+		"too many models": {big(400, 1), "0", "0", `"models_dropped":true`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			text, err := fitUsage(c.line)
+			var got struct {
+				Models, Days map[string]any
+			}
+			if err != nil || len(text) > maxUsageLine || json.Unmarshal([]byte(text), &got) != nil ||
+				fmt.Sprint(len(got.Models)) != c.models || fmt.Sprint(len(got.Days)) != c.days || strings.Contains(text, "dropped") != (c.dropped != "") || !strings.Contains(text, c.dropped) {
+				t.Errorf("%d bytes, err %v: %.200s", len(text), err, text)
+			}
+		})
 	}
 }

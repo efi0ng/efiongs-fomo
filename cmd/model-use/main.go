@@ -149,7 +149,7 @@ func statusText(common *commonFlags, errs io.Writer, now time.Time, harnessFile,
 	return text
 }
 
-// usageCommand prints the machine's model use by model and day on one line (a size limit is the guard's to enforce).
+// usageCommand prints the machine's model use by model and day on one line within 8000 bytes (the guard drops a longer one).
 func usageCommand(args []string, out, errs io.Writer, now func() time.Time) error {
 	flags := flag.NewFlagSet("usage", flag.ContinueOnError)
 	flags.SetOutput(errs)
@@ -161,7 +161,7 @@ func usageCommand(args []string, out, errs io.Writer, now func() time.Time) erro
 	if err != nil {
 		return err
 	}
-	line, err := encodeLine(usageOf(o))
+	line, err := fitUsage(usageOf(o))
 	if err != nil {
 		return err
 	}

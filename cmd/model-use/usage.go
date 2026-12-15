@@ -80,6 +80,27 @@ type usageLine struct {
 	Models     modelsByName            `json:"models"`
 	Days       map[string]modelsByName `json:"days"`
 	Unreadable []string                `json:"unreadable"`
+	// DaysDropped and ModelsDropped say that the line was cut to fit maxUsageLine; the figures are then empty, not zero.
+	DaysDropped   bool `json:"days_dropped,omitempty"`
+	ModelsDropped bool `json:"models_dropped,omitempty"`
+}
+
+// maxUsageLine is below the guard's limit of 8192 bytes on a usage line, which it drops whole.
+const maxUsageLine = 8000
+
+// fitUsage is the line as one JSON text within maxUsageLine: past it the days go first (marked days_dropped), then the
+// models too (marked models_dropped), so the guard never drops the line without a word.
+func fitUsage(line usageLine) (string, error) {
+	text, err := encodeLine(line)
+	if err != nil || len(text) <= maxUsageLine {
+		return text, err
+	}
+	line.Days, line.DaysDropped = map[string]modelsByName{}, true
+	if text, err = encodeLine(line); err != nil || len(text) <= maxUsageLine {
+		return text, err
+	}
+	line.Models, line.ModelsDropped = modelsByName{}, true
+	return encodeLine(line)
 }
 
 // usageOf is the model use of every harness that can be read, as status reads them; a harness that ran and cannot
