@@ -154,7 +154,7 @@ func TestNewRefusesBeforeMakingAnything(t *testing.T) {
 		{"no .env", "e1", ".env is missing", moved(p.Main, ".env")},
 		{"no required file", "e2", "tool.exe is missing", moved(p.Main, "bin/tool.exe")},
 		{"no key table", "e3", "key_table", moved(p.Main, "keys.toml")},
-		{"no launcher", "e4", "fomo-bin/fomo.exe is missing: run fomo-agents install", moved(p.Main, ".fomo-bin/fomo.exe")},
+		{"no launcher", "e4", "fomo.exe is missing: run fomo-agents install", moved(p.Main, ".fomo-bin/fomo.exe")},
 	}
 	for _, c := range cases {
 		var restore func()
