@@ -92,3 +92,28 @@ func TestCapsAboveTheBaseBranchsAreRefused(t *testing.T) {
 		t.Errorf("a config outside any work tree: skipped %q, %v", skipped, err)
 	}
 }
+
+// Claim: a config that drops [model_login] while the same file on origin/<base_branch> has it is refused, so a branch
+// cannot move its own run onto the paid key; keeping it, or a base without it, passes.
+func TestDroppingTheModelLoginIsRefused(t *testing.T) {
+	work := clone(t)
+	ctx, path := context.Background(), filepath.Join(work, "review.toml")
+	cfg := config.Config{BaseBranch: "main", ModelCapUSD: 2, PodCapUSD: 0.5, Limits: config.Limits{HarnessS: 600}}
+	git(t, work, "fetch", "-q", "origin")
+	if _, err := preflight.Caps(ctx, path, cfg); err != nil {
+		t.Fatalf("a base with no login, a config with none: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("model_cap_usd = 2\npod_cap_usd = 0.5\n[limits]\nharness_seconds = 600\n[model_login]\nsubject = \"models.login\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, work, "commit", "-q", "-am", "login")
+	git(t, work, "push", "-q", "origin", "main")
+	git(t, work, "fetch", "-q", "origin")
+	if _, err := preflight.Caps(ctx, path, cfg); err == nil || !strings.Contains(err.Error(), "model_login") {
+		t.Errorf("a dropped login: %v", err)
+	}
+	cfg.ModelLogin = config.ModelLogin{Subject: "models.login"}
+	if _, err := preflight.Caps(ctx, path, cfg); err != nil {
+		t.Errorf("a kept login: %v", err)
+	}
+}

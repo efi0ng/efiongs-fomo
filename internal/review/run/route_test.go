@@ -210,6 +210,21 @@ func TestTheLoginIsAskedAgainBeforeEachPassAndALaterLimitNeverMovesToThePaidKey(
 	})
 }
 
+// Claim: the plan's limit is decided from an error event of the stream, never from the code appearing in a user or tool
+// message the model was shown (this plan's own text holds it).
+func TestALimitCodeInAMessageIsNoLimitStop(t *testing.T) {
+	echoed := "{\"type\":\"message_end\",\"message\":{\"role\":\"user\",\"content\":\"the code is " + modellogin.LimitCode + "\"}}\n" +
+		"{\"type\":\"message_end\",\"message\":{\"role\":\"toolResult\",\"content\":\"" + modellogin.LimitCode + "\"}}\n"
+	l := newLoginRig(t, 200, "", modellogin.Answer{Token: subA, UsePaidKey: true})
+	l.job.ModelKey = paidSentinel
+	l.pod.on["writer"] = exits(0, echoed)
+	code, said := l.run()
+	res := l.result()
+	if code != run.ExitRan || !res.Ran || strings.Contains(res.NotRun, "limit was reached") {
+		t.Fatalf("exit %d, ran %v, not run %q: %s", code, res.Ran, res.NotRun, said)
+	}
+}
+
 // Claim 3: with no answer a new process uses the last switch value received, from its file; never received is off; the
 // file holds no token.
 func TestWithNoAnswerTheLastSwitchReceivedCountsAndNeverReceivedIsOff(t *testing.T) {

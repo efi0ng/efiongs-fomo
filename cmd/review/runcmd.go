@@ -176,7 +176,7 @@ func launch(q request, errs io.Writer) (int, error) {
 	code := run.Run(ctx, deps, run.Job{Config: cfg, Plan: q.plan, Branch: q.branch, Head: q.head, Prompt: text["prompt"], TriagePrompt: text["triage prompt"],
 		ModelKey: modelKey, DeployKey: deployKey, ResultPath: q.resultPath, HeartbeatPath: q.heartbeatPath, Trial: q.trial, Origin: asked,
 		Session: q.session, AfterArgs: q.afterArgs, Secrets: secrets})
-	if gh != nil {
+	if gh != nil && leftACost(code) {
 		postCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second) // an interrupted run still leaves its marker
 		_, note := marker.Post(postCtx, gh, q.pr, q.resultPath)
 		cancel()
@@ -273,3 +273,7 @@ func connectPR(ctx context.Context, settingsFrom string) (prmarker.PR, error) {
 	}
 	return &githubapp.Client{ClientID: s.ClientID, KeyFile: s.KeyFile, Repo: repo, Permissions: githubapp.ReadWrite}, nil
 }
+
+// leftACost is whether a run's status says it leased a pod, so its cost marker belongs on the PR: a refusal leased
+// nothing, and the result file it finds may be an earlier run's.
+func leftACost(code int) bool { return code != run.ExitRefused }

@@ -39,7 +39,8 @@ func Head(ctx context.Context, dir, branch, head string) error {
 	return fmt.Errorf("origin has no branch %s: push it first", branch)
 }
 
-// Caps refuses a config whose caps are above the same file's on origin/<base_branch>, so a branch never raises the caps
+// Caps refuses a config whose caps are above the same file's on origin/<base_branch>, or that drops a [model_login] the base has (that
+// would move its run onto the paid key), so a branch never raises the caps
 // of its own paid run; a raise is a change the owner approves. A config outside a git work tree, in one with no
 // origin/<base_branch>, or that the base branch does not have yet (a new config is approved with its PR) is not
 // compared; skipped says so.
@@ -76,6 +77,9 @@ func Caps(ctx context.Context, path string, cfg config.Config) (skipped string, 
 		if c.now > c.then {
 			return "", fmt.Errorf("%s is %g, above %g on %s: a branch does not raise the caps of its own run; a raise is a change the owner approves", c.name, c.now, c.then, ref)
 		}
+	}
+	if base.ModelLogin.Set() && !cfg.ModelLogin.Set() {
+		return "", fmt.Errorf("model_login is dropped, while it is on %s: a branch does not move its own run onto the paid key; that is a change the owner approves", ref)
 	}
 	return "", nil
 }

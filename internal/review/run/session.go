@@ -383,7 +383,7 @@ func (s *session) pass(ctx context.Context, name string, seconds int, input, out
 	case <-ctx.Done(): // a stopped job does not wait for a kill command that may never return: the lease is released first
 	}
 	s.last, s.lastRC = lines.String(), rc
-	s.limited = s.route.Kind == modellogin.Subscription && strings.Contains(s.last, modellogin.LimitCode)
+	s.limited = s.route.Kind == modellogin.Subscription && harness.ErrorCodeIn(s.last, modellogin.LimitCode)
 	if s.meter.State().Cut == name {
 		s.lastRC = 0 // what the pass had done stays
 	}
