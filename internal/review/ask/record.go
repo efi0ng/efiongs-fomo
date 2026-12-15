@@ -82,7 +82,8 @@ func Fetch(ctx context.Context, store Store, prefix, runID, recordDir, resultPat
 	if err := os.Rename(tmp, dest); err != nil {
 		return res, err
 	}
-	if err := os.MkdirAll(filepath.Dir(resultPath), 0o755); err == nil {
+	err = os.MkdirAll(filepath.Dir(resultPath), 0o755)
+	if err == nil {
 		err = os.WriteFile(resultPath, data, 0o644)
 	}
 	if err != nil {

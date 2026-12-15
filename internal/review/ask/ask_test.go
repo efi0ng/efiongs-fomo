@@ -361,6 +361,19 @@ func TestARecordThatCannotBeReadIsNotASuccess(t *testing.T) {
 	if _, err := ask.Fetch(context.Background(), r.store, "catching", "run-9", r.dir, r.result); err != nil {
 		t.Errorf("fetching again: %v", err)
 	}
+	// A result that cannot be written (its folder is a file) is a failure and leaves no record.
+	r = newRig(t)
+	r.storeRecord("run-9")
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ask.Fetch(context.Background(), r.store, "catching", "run-9", r.dir, filepath.Join(blocker, "result.json")); err == nil {
+		t.Error("an unwritable result was taken as fetched")
+	}
+	if _, err := os.Stat(filepath.Join(r.dir, "run-9")); err == nil {
+		t.Error("an unwritable result left a record")
+	}
 }
 
 // A request still standing for the head (a Ctrl+C left it) is waited on, not posted again; one the service already
