@@ -208,13 +208,6 @@ func (c *claudeDir) say(id, text string) {
 		"content": []any{map[string]any{"type": "text", "text": text}}}})
 }
 
-// work is an assistant message that ends in a tool call.
-func (c *claudeDir) work(id string) {
-	c.n++
-	c.line(id, map[string]any{"type": "assistant", "timestamp": c.next(id), "message": map[string]any{"id": fmt.Sprint("m", c.n), "role": "assistant",
-		"content": []any{map[string]any{"type": "tool_use", "name": "Bash"}}}})
-}
-
 // box is an assistant message that ends in an AskUserQuestion call.
 func (c *claudeDir) box(id, toolID, question string) {
 	c.n++

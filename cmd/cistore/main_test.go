@@ -171,8 +171,7 @@ func write(t *testing.T, path, text string) {
 }
 
 type fakeClock struct {
-	now   time.Time
-	polls []time.Time
+	now time.Time
 }
 
 func (c *fakeClock) Now() time.Time { return c.now }

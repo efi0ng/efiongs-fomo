@@ -1,5 +1,9 @@
 # needs-you changelog
 
+## 0.3.6
+
+No change in behaviour: unused code found by staticcheck is removed, and a duplicate character in the set trimmed before a plain question is dropped.
+
 ## 0.3.5
 
 The shared broker configuration package gained the subject cistore.job.*.progress for cistore serve; nothing changes here.

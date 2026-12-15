@@ -3,6 +3,7 @@ paths:
   - .github/workflows/check.yml
   - internal/nopython
   - review.toml
+  - internal/gostyle
 ---
 # The quality profile
 
@@ -11,8 +12,8 @@ What matters most about the Factory's code, in the owner's order: **reliability,
 
 * **Compatibility** means the tools work on Windows, Mac and Linux, and in Claude Code, PI and OpenCode.
 * **Test levels** (`.github/workflows/check.yml`): `go test -race ./...` on Linux; the `platform` job, a matrix over `windows-latest` and `macos-latest` (one package list), for the placing and fetching packages, the launcher and the plan tools (`-race` on the Mac only); the no-Python gate (`internal/nopython`, owner, 15 December 2026: a tracked Python file is refused), run by every job; `govulncheck` for known vulnerabilities.
-* **The `check` workflow** runs, in order: `go vet ./...`, `go test -race ./...`, `govulncheck`, the cross-compile, the change-file check (pull requests), `map-check check`, `map-check coupling --base origin/<base>` (pull requests), `sh .github/scripts/hooks-test.sh`, `sh .github/scripts/denylist-scan-test.sh`, a secret scan of the full history and a denylist scan of the full history. The last two are the ones a prose commit can fail.
-* Go static checks beyond `go vet` are not yet run.
+* **The `check` workflow** runs, in order: `go vet ./...`, `go run ./internal/gostyle` (`gofmt -l`, failing and naming each file to format, then `staticcheck ./...` at the version `internal/gostyle` pins, failing on any finding; owner, 15 December 2026), `go test -race ./...`, `govulncheck`, the cross-compile, the change-file check (pull requests), `map-check check`, `map-check coupling --base origin/<base>` (pull requests), `sh .github/scripts/hooks-test.sh`, `sh .github/scripts/denylist-scan-test.sh`, a secret scan of the full history and a denylist scan of the full history. The last two are the ones a prose commit can fail.
+* `plan submit` runs `internal/gostyle` before it pushes (`factory.toml`, `[[plan.submit]]`), so a session learns of a format or `staticcheck` fault before GitHub does. A `staticcheck` finding is fixed in the code; an ignore entry (a `//lint:ignore` line or a `staticcheck.conf`) needs the owner's word.
 * **The review run at Shipping** (`docs/review-run.md`, settings `review.toml`, [review](review.md)): a branch that changes any code, whatever its size and deletions included, is reviewed on a leased pod by PI with `gpt-6.2-sol` at medium thinking, capped at $2.00 for the model and $0.50 for the pod a run (the agreed caps; spend outside them is the owner's). A prose-only branch (`review needed --min-lines 1 --count-deleted` says `no` outside `docs/`, `*.md`, `changes/`, `images/`, `LICENSE`) gets the plan challenger in branch mode, which also runs where the pod review could not. A raise of a cap is a pull request the owner approves: the paid run reads the caps of `origin/main`'s `review.toml`.
 * The owner approves each merge, except the kinds listed under Quality invariants. Card-format changes are the owner's ([the map skill's rule](https://github.com/efi0ng/efiongs-fomo-agents/blob/main/skills/efiongs-fomo-map/SKILL.md)).
 
@@ -31,6 +32,7 @@ Every plan: refinement before proposing steps, executors before writing or runni
 
 ## Avoid
 * Listing the checks again in `AGENTS.md`: it points here.
+* Pinning `staticcheck` anywhere but `internal/gostyle`: the workflow and `plan submit` both run that program.
 
 ## Removed
 None known.

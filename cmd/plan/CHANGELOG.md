@@ -1,5 +1,9 @@
 # plan changelog
 
+## 0.1.3
+
+`plan submit` no longer fails after marking a draft ready in a repository with code owners: GitHub asks the owner itself and refuses the second request (422), and submit now goes on to turn on auto-merge when the owner is already asked.
+
 ## 0.1.2
 
 `plan submit` run from the plan's worktree uses that worktree's own `[plan]` table and key table, not the main checkout's: a branch that adds or changes `[plan]` is submitted with its own, and a stale main checkout is never read.

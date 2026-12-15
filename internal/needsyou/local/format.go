@@ -242,7 +242,7 @@ func PlainQuestion(text string) (title, context string, ok bool) {
 	}
 	lines := strings.Split(text, "\n")
 	last := strings.TrimSpace(lines[len(lines)-1])
-	last = strings.TrimLeft(last, "> *-_#0123456789.) ")
+	last = strings.TrimLeft(last, "> *-_#0123456789.)")
 	last = strings.Trim(last, "*_ ")
 	if !strings.HasSuffix(last, "?") {
 		return "", "", false
