@@ -13,6 +13,7 @@ One card per mechanism this repository owns, each listing the files it describes
 * [dev-pod](dev-pod.md): brings up, lists and drops a pod for one agent session, with its idle guard.
 * [job-runner](job-runner.md): runs a project's long jobs as child processes and keeps their state.
 * [needs-you](needs-you.md): one list of what waits on the owner, and the answers carried back.
+* [model-use](model-use.md): what the model harnesses on a machine have spent: pod status, accounts' sessions, tokens and dollars by model.
 * [cistore](cistore.md): the CI bucket and job broker: uploads, job tokens, reports.
 * [pod-check and soak-check](pod-check.md): a host load reading, and a refusal of untested counted files.
 

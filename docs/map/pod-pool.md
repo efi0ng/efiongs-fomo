@@ -28,7 +28,7 @@ The service that rents pods from GPU/CPU providers, leases each to one holder at
 `review` and `dev-pod` request and release leases through `internal/pool/client` and `internal/pool/rounds`. Monitors call `pods.list`. `internal/brokerconf` is imported by `cistore`, `dev-pod`, `job-runner` and `needs-you` for their logins.
 
 ## Touches
-The providers' REST APIs (keys read from the variable each provider names in `key_env`, never from the file), the broker, each rented pod over SSH, and with `POD_POOL_RECORDS` set a folder that gets one record file for each gone pod ([cistore](cistore.md) stores them).
+The providers' REST APIs (keys read from the variable each provider names in `key_env`, never from the file), the broker, each rented pod over SSH, and with `POD_POOL_RECORDS` set a folder that gets one record file for each gone pod, which may hold the pod's last usage message in `usage` ([cistore](cistore.md) stores them).
 
 ## Gotchas
 * Every state change is written to the bucket before the pool's lock is let go, so a restart finds what was held; provider calls are made outside the lock.
