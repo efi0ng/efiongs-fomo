@@ -19,8 +19,23 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Test the placing and fetching packages and the no-Python gate
-        run: go test ./internal/agentproject ./internal/agentpkg ./internal/agentconf ./cmd/fomo-agents ./internal/nopython
+      # Plain go test: -race needs a C compiler this runner is not relied on to have; the check job runs -race on Linux.
+      - name: Test the placing and fetching packages, the plan tools and the no-Python gate
+        run: go test ./internal/agentproject ./internal/agentpkg ./internal/agentconf ./cmd/fomo-agents ./internal/nopython ./internal/githubapp ./internal/planconf ./internal/planworktree ./cmd/plan
+
+  # The plan tools run git and write folders and files on a Mac too: paths under /var that are /private/var, a case-insensitive disk.
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # -race here: the macOS runners ship the C toolchain it needs.
+      - name: Test the placing and fetching packages, the plan tools and the no-Python gate
+        run: go test -race ./internal/agentproject ./internal/agentpkg ./internal/agentconf ./cmd/fomo-agents ./internal/nopython ./internal/githubapp ./internal/planconf ./internal/planworktree ./cmd/plan
 
   check:
     runs-on: ubuntu-latest

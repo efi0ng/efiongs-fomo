@@ -1,0 +1,331 @@
+// Package planworktree makes a plan's worktree: the branch wip/<plan> as a git worktree beside the main checkout, with
+// the files and .env the project's [plan] table names and a push identity of its own. A failed run undoes what it made.
+package planworktree
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
+	"github.com/efi0ng/efiongs-fomo/internal/planconf"
+	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
+)
+
+// planName is the only form of a plan name.
+var planName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+// Pointers are the keys that name the secrets and settings files: always kept in a worktree's .env, never a secret.
+var Pointers = []string{"SECRETS_FILES", "SETTINGS_FILE"}
+
+// Options is one `new`.
+type Options struct {
+	Main         string // the main checkout, absolute
+	Plan         string
+	Config       planconf.Plan
+	SettingsFrom string    // the checkout supplying the launcher and the App; "" takes the table's, else Main
+	GOOS         string    // the system whose copy entries apply; "" is this one
+	Stderr       io.Writer // notes ("carrying on from ...")
+}
+
+// Binary is the push helper a settings checkout holds: <checkout>/.fomo-bin/fomo, fomo.exe on Windows.
+func Binary(settingsCheckout, goos string) string {
+	name := "fomo"
+	if goos == "windows" {
+		name += ".exe"
+	}
+	return filepath.Join(settingsCheckout, ".fomo-bin", name)
+}
+
+func git(repo string, args ...string) (string, error) {
+	out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput()
+	text := strings.TrimSpace(string(out))
+	if err != nil {
+		return text, fmt.Errorf("git %s: %s", args[0], text)
+	}
+	return text, nil
+}
+
+// New makes the worktree and returns its path. Every refusal comes before anything is made; a failure after that
+// removes the worktree folder and the local branch this run made.
+func New(o Options) (made string, err error) {
+	goos := o.GOOS
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	p, plan, branch := o.Config, o.Plan, "wip/"+o.Plan
+	tree := filepath.Join(planconf.Under(o.Main, p.Worktrees), plan)
+	settings, sourceEnv, classes, err := o.check(goos, tree, branch)
+	if err != nil {
+		return "", err
+	}
+	start, err := pushedStart(o.Main, branch, p.Base)
+	if err != nil {
+		return "", err
+	}
+	if start != "" {
+		fmt.Fprintf(o.stderr(), "carrying on from %s\n", start)
+	} else {
+		start = p.Base
+	}
+	if _, err := git(o.Main, "worktree", "add", "-b", branch, tree, start); err != nil {
+		undo(o.Main, tree, branch)
+		return "", fmt.Errorf("git worktree add failed: %w", err)
+	}
+	// Nothing existed under either name before (check), so what exists now was made by this run.
+	defer func() {
+		if err != nil {
+			undo(o.Main, tree, branch)
+		}
+	}()
+	for _, c := range p.Copy {
+		if appliesTo(c, goos) {
+			if err = copyPath(filepath.Join(o.Main, filepath.FromSlash(c.Path)), filepath.Join(tree, filepath.FromSlash(c.Path))); err != nil {
+				return "", err
+			}
+		}
+	}
+	if sourceEnv != nil {
+		if err = writeEnv(tree, p, plan, classes, sourceEnv, o.Main); err != nil {
+			return "", err
+		}
+	}
+	if err = setPushIdentity(o.Main, tree, Binary(settings, goos), settings); err != nil {
+		return "", err
+	}
+	if err = os.MkdirAll(filepath.Join(tree, "logs"), 0o755); err != nil {
+		return "", err
+	}
+	return tree, nil
+}
+
+func (o Options) stderr() io.Writer {
+	if o.Stderr == nil {
+		return io.Discard
+	}
+	return o.Stderr
+}
+
+// check refuses what would make `new` fail or half-succeed, before anything is made: a bad name, an existing branch or
+// folder, a missing .env (only when the table names keys), a missing required file, a settings checkout that is no
+// folder. It returns the settings checkout, the source .env's pairs (nil without a key table) and the key classes.
+func (o Options) check(goos, tree, branch string) (settings string, sourceEnv map[string]string, classes map[string]string, err error) {
+	if !planName.MatchString(o.Plan) {
+		return "", nil, nil, fmt.Errorf("plan name %q: use lower-case letters, digits and hyphens", o.Plan)
+	}
+	if _, e := git(o.Main, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch); e == nil {
+		return "", nil, nil, fmt.Errorf("branch %s already exists", branch)
+	}
+	if _, e := os.Lstat(tree); e == nil {
+		return "", nil, nil, fmt.Errorf("%s already exists", tree)
+	}
+	settings = o.SettingsFrom
+	if settings == "" && o.Config.SettingsCheckout != "" {
+		settings = planconf.Under(o.Main, o.Config.SettingsCheckout)
+	}
+	if settings == "" {
+		settings = o.Main
+	}
+	if st, e := os.Stat(settings); e != nil || !st.IsDir() {
+		return "", nil, nil, fmt.Errorf("the settings checkout %s is not a folder", settings)
+	}
+	if o.Config.KeyTable != "" {
+		if classes, err = o.Config.KeyClasses(o.Main); err != nil {
+			return "", nil, nil, err
+		}
+		file := filepath.Join(o.Main, ".env")
+		data, e := os.ReadFile(file)
+		if e != nil {
+			return "", nil, nil, fmt.Errorf("%s is missing", file)
+		}
+		if sourceEnv, err = secretfile.Parse(string(data), file); err != nil {
+			return "", nil, nil, err
+		}
+	}
+	for _, c := range o.Config.Copy {
+		if !c.Required || !appliesTo(c, goos) {
+			continue
+		}
+		if _, e := os.Stat(filepath.Join(o.Main, filepath.FromSlash(c.Path))); e != nil {
+			return "", nil, nil, fmt.Errorf("%s is missing (required by [plan] copy)", filepath.Join(o.Main, filepath.FromSlash(c.Path)))
+		}
+	}
+	return settings, sourceEnv, classes, nil
+}
+
+func appliesTo(c planconf.CopyFile, goos string) bool {
+	return len(c.OS) == 0 || slices.Contains(c.OS, goos)
+}
+
+// pushedStart is "origin/<branch>" when origin has that branch with work not yet on base, else "": a plan whose pod
+// is gone, or whose landing failed, carries on from what was pushed (never rebased). A refusal when origin cannot be asked.
+func pushedStart(main, branch, base string) (string, error) {
+	listed, err := git(main, "ls-remote", "origin", "refs/heads/"+branch)
+	if err != nil {
+		return "", fmt.Errorf("origin could not be asked whether it has %s: %s", branch, listed)
+	}
+	if listed == "" {
+		return "", nil
+	}
+	spec := func(b string) string { return fmt.Sprintf("+refs/heads/%s:refs/remotes/origin/%s", b, b) }
+	if out, err := git(main, "fetch", "origin", spec(branch), spec(base)); err != nil {
+		return "", fmt.Errorf("origin's %s could not be fetched: %s", branch, out)
+	}
+	if _, err := git(main, "merge-base", "--is-ancestor", "origin/"+branch, "origin/"+base); err == nil {
+		return "", nil
+	}
+	return "origin/" + branch, nil
+}
+
+// undo removes the worktree folder and the local branch, whichever exist.
+func undo(main, tree, branch string) {
+	_, _ = git(main, "worktree", "remove", "--force", tree)
+	_ = os.RemoveAll(tree)
+	_, _ = git(main, "worktree", "prune")
+	_, _ = git(main, "branch", "-D", branch)
+}
+
+// setPushIdentity makes the tree's `git push` go over https as the App, in the tree's own config (extensions.worktreeConfig),
+// so the main checkout and its own pushes stay as they are. The empty helper resets the machine's list; fetches keep
+// origin's url.
+func setPushIdentity(main, tree, binary, settings string) error {
+	if _, err := git(main, "config", "extensions.worktreeConfig", "true"); err != nil {
+		return err
+	}
+	origin, err := git(main, "remote", "get-url", "origin")
+	if err != nil {
+		return err
+	}
+	for _, args := range [][]string{
+		{"config", "--worktree", "remote.origin.pushurl", httpsURL(origin)},
+		{"config", "--worktree", githubapp.CredentialKey, ""},
+		{"config", "--worktree", "--add", githubapp.CredentialKey, githubapp.HelperCommand(binary, settings)},
+	} {
+		if _, err := git(tree, args...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+var sshForm = regexp.MustCompile(`^(?:ssh://)?git@github\.com[:/](.+)$`)
+
+// httpsURL is url as https: GitHub's ssh forms become https://github.com/<owner>/<name>.git; any other url is kept.
+func httpsURL(url string) string {
+	if m := sshForm.FindStringSubmatch(url); m != nil {
+		return "https://github.com/" + m[1]
+	}
+	return url
+}
+
+// writeEnv writes the tree's .env as a new file (a copy of a hidden source on Windows cannot be reopened for writing):
+// the per-place keys of the source, the secrets-file pointers and the data key; then compares it with the source by key
+// names only.
+func writeEnv(tree string, p planconf.Plan, plan string, classes, source map[string]string, main string) error {
+	kept := keep(p, classes, source)
+	if p.DataKey != "" {
+		kept[p.DataKey] = filepath.Join(planconf.Under(main, p.Data), plan)
+	}
+	text, err := dump(kept)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(tree, ".env"), []byte(text), 0o600); err != nil {
+		return err
+	}
+	written, err := secretfile.Parse(text, "the new .env")
+	if err != nil {
+		return err
+	}
+	want := keep(p, classes, source)
+	var changed []string
+	for k := range kept {
+		if k != p.DataKey && written[k] != want[k] {
+			changed = append(changed, k)
+		}
+	}
+	if len(changed) > 0 {
+		sort.Strings(changed)
+		return fmt.Errorf("%s: the .env copy differs from the original in: %s", tree, strings.Join(changed, ", "))
+	}
+	return nil
+}
+
+// keep is the pairs of source a worktree keeps: the keys of the project's class and the pointers.
+func keep(p planconf.Plan, classes, source map[string]string) map[string]string {
+	kept := map[string]string{}
+	for k, v := range source {
+		if classes[k] == p.KeyClass || slices.Contains(Pointers, k) {
+			kept[k] = v
+		}
+	}
+	return kept
+}
+
+// dump is the text of a .env that secretfile.Parse reads back as values: a value is quoted only when the bare form
+// would not survive.
+func dump(values map[string]string) (string, error) {
+	keys := make([]string, 0, len(values))
+	for k := range values {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	for _, k := range keys {
+		v := values[k]
+		switch {
+		case strings.ContainsAny(v, "\r\n"):
+			return "", fmt.Errorf("%s: the value has a line break and cannot be written (the value is not shown)", k)
+		case v == strings.TrimSpace(v) && !strings.HasPrefix(v, "'") && !strings.HasPrefix(v, `"`) && !strings.HasPrefix(v, "#") && !strings.Contains(v, " #") && !strings.Contains(v, "\t#"):
+			fmt.Fprintf(&b, "%s=%s\n", k, v)
+		case !strings.Contains(v, `"`):
+			fmt.Fprintf(&b, "%s=\"%s\"\n", k, v)
+		case !strings.Contains(v, "'"):
+			fmt.Fprintf(&b, "%s='%s'\n", k, v)
+		default:
+			return "", fmt.Errorf("%s: the value has both quote marks and cannot be written (the value is not shown)", k)
+		}
+	}
+	return b.String(), nil
+}
+
+// copyPath copies a file or a folder; a missing source is skipped (an optional entry).
+func copyPath(src, dst string) error {
+	info, err := os.Stat(src)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		data, err := os.ReadFile(src)
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(dst, data, info.Mode().Perm())
+	}
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if err := copyPath(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}

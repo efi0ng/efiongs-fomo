@@ -65,3 +65,10 @@ func HelperCommand(binary, settingsCheckout string) string {
 
 // CredentialKey is the git config key the helper is set under.
 const CredentialKey = "credential.https://github.com.helper"
+
+// ForGitHub is whether a credential request is for https github.com, the only host the App answers; a caller checks
+// it before it loads settings, so another host costs no refusal.
+func ForGitHub(request string) bool {
+	asked := askedKeys(request)
+	return asked["protocol"] == "https" && asked["host"] == "github.com"
+}
