@@ -77,13 +77,12 @@ func kind(limitSeconds int, allowed []string, helperArgs ...string) jobs.Kind {
 }
 
 type rig struct {
-	t       *testing.T
-	cfg     jobs.Config
-	nc      *nats.Conn
-	js      jetstream.JetStream
-	m       *jobs.Manager
-	cancel  context.CancelFunc
-	started time.Time
+	t      *testing.T
+	cfg    jobs.Config
+	nc     *nats.Conn
+	js     jetstream.JetStream
+	m      *jobs.Manager
+	cancel context.CancelFunc
 }
 
 // newRig is a manager on an in-process broker. Its jobs end with the test.

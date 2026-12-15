@@ -144,7 +144,7 @@ func TestSecretsNeverReachAnError(t *testing.T) {
 	s := newStub(t)
 	// GitHub echoing the installation token back in a refusal must not carry it into the message.
 	s.route("GET /repos/o/r/pulls/5", func(w http.ResponseWriter, _ map[string]any) {
-		http.Error(w, "denied for "+stubToken, 403)
+		http.Error(w, "denied for "+stubToken, http.StatusForbidden)
 	})
 	c := &Client{ClientID: "id", KeyFile: keyFile, Repo: "o/r", Permissions: ReadWrite, BaseURL: s.srv.URL}
 	err = c.call(ctx, "GET", "/repos/o/r/pulls/5", nil, nil)
