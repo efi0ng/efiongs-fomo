@@ -4,7 +4,7 @@ For a FOMO plan, each rule here replaces the starting checkout's rule on the sam
 
 ## Start
 
-A session starts in a checkout of the private project that carries the synced `linear-factory-*` skills, the Linear client and `tools.github_app`, with this repository's clone beside it. The package is installable, but a session still starts there for the GitHub App, the Linear login and the progress command. `tools.github_app` and the Linear client run from the starting checkout's root with that checkout's interpreter (its App and Linear login come from that checkout's settings); `--checkout` takes the worktree's absolute path.
+A session starts in a checkout of the private project that carries the synced `linear-factory-*` skills, the Linear client, the App's settings and `.fomo-bin/fomo`, with this repository's clone beside it. The package is installable, but a session still starts there for the GitHub App, the Linear login and the progress command. `plan new` and `plan submit` take it as `--settings-from <starting checkout>`; the Linear client runs from its root with its interpreter and Linear login; `--checkout` takes the worktree's absolute path.
 
 ## Team and slugs
 
@@ -12,19 +12,23 @@ Team `FOMO`: lists and creates use `--team FOMO` and no `--label`. A plan's slug
 
 ## Branch and worktree
 
-One branch per plan, `wip/<plan>`, made from the clone with `git worktree add -b wip/<plan> ../efiongs-fomo-worktrees/<plan> origin/main`. On a dev pod the clone and its worktrees sit whole under `/home/agent` (not `/tmp`, `/work`, a symlink or a dot-folder), where the idle guard sees unpushed work. Turn the hooks on in the clone (`git config core.hooksPath .githooks`, with a denylist as `CONTRIBUTING.md` says) and never bypass them. There is no rule to push after every commit.
+One branch per plan, `wip/<plan>`, made from the clone with `<starting checkout>/.fomo-bin/fomo plan new <plan> --settings-from <starting checkout>`: it makes `../efiongs-fomo-worktrees/<plan>` from `origin/main` and sets the worktree's push to go as the App, so a plain `git push` works. On a dev pod the clone and its worktrees sit whole under `/home/agent` (not `/tmp`, `/work`, a symlink or a dot-folder), where the idle guard sees unpushed work. Turn the hooks on in the clone (`git config core.hooksPath .githooks`, with a denylist as `CONTRIBUTING.md` says) and never bypass them. There is no rule to push after every commit.
+
+## Language
+
+The Factory's code is Go: `efiongs-fomo` holds no Python file (its `check` refuses one), so a plan never proposes Python here ([principles](docs/map/principles.md)).
 
 ## Commits
 
 * Identity: `efi0ng-agent-eva[bot] <364180860+efi0ng-agent-eva[bot]@users.noreply.github.com>`, set in the worktree's own configuration: `git config extensions.worktreeConfig true` in the clone, then `git config --worktree user.name ...` and `git config --worktree user.email ...` in the worktree. A plain `git config` would make every commit in the clone agent-eva's.
 * Trailers: `Part of FOMO-<step>`; a step's last commit ends with `Completes FOMO-<step>`. A commit never uses a closing word on the plan.
-* Push with `python -m tools.github_app push --repo efi0ng/efiongs-fomo --checkout <worktree> --branch <plan branch>`, never as the owner: an approval by whoever pushed last does not count.
+* Push with a plain `git push` from the worktree: `plan new` made it push as the App, never as the owner (an approval by whoever pushed last does not count).
 * A commit outside a step (the closing commit, a fix after the steps) ends with `Part of FOMO-<plan>`.
 * The repository is public: nothing private enters a file, a commit message or a path.
 
 ## Progress log
 
-The log goes where the skills say, never on the branch. Where they name the project's progress command, it is the starting checkout's, run from its root with `--checkout <worktree>` (as for `tools.github_app`); `--checkout` takes the worktree's absolute path. It holds nothing private and names worktrees by relative path.
+The log goes where the skills say, never on the branch. Where they name the project's progress command, it is the starting checkout's, run from its root with `--checkout <worktree>`; `--checkout` takes the worktree's absolute path. It holds nothing private and names worktrees by relative path.
 
 ## Verification
 
@@ -34,12 +38,12 @@ The checks, the test levels and what only the owner checks are on the [quality p
 
 Lasting facts go on the cards in `docs/map/`. The map steward closes the plan on its branch; then `go run ./cmd/map-check check` and `go run ./cmd/map-check coupling --base origin/main` pass, and a card a change leaves unedited is named in a `Card-checked: docs/map/<card>.md` line. No commit carries `Card-reviewed:`. The closing commit goes on the branch before the pull request is readied. After the merge, the worktree and the branch are removed from the clone, by whoever next works in the clone if the session has ended (for example a dev pod that went away).
 
-A step of another project's plan whose branch lands here keeps its step key in the branch name, and its merge moves none of that project's issues. Before `ready`, that branch updates the cards for the paths it changes, or names them in a `Card-checked:` line.
+A step of another project's plan whose branch lands here keeps its step key in the branch name and is submitted with `plan submit` like any branch: its `Closes` line names the step's issue (never the plan's), so the merge closes the step and moves nothing else. Before `ready`, that branch updates the cards for the paths it changes, or names them in a `Card-checked:` line.
 
 ## Landing
 
-One pull request into `main`, opened as a draft with `python -m tools.github_app pr --repo efi0ng/efiongs-fomo --head <plan branch> --title <title> --body-file <file> --draft`. Its description says `Closes FOMO-<plan>` (the command adds no such line). The branch review is the plan challenger in branch mode on the whole branch.
+One pull request into `main`, from the worktree: `<starting checkout>/.fomo-bin/fomo plan submit <plan> --draft --settings-from <starting checkout> [--review-file <file>]`. It pushes, opens the draft and writes `Closes FOMO-<plan>` itself. The branch review is the plan challenger in branch mode on the whole branch.
 
-When `check` is green, run `python -m tools.github_app ready --repo efi0ng/efiongs-fomo --number <n> --auto-merge`. Where `gh` is installed, wait for `check` first with `gh pr checks <n> --repo efi0ng/efiongs-fomo --watch` in the background; where it is not (a dev pod), do not wait: the ruleset and auto-merge hold the merge until `check` passes. Then the session sets the plan In Review with the client and stops. The owner's approval merges it (the one exception, a pure pin PR in `efiongs-fomo-agents`, is on the [quality profile](docs/map/quality-profile.md)), and Linear moves the plan to Done. There is no PR watch here.
+When `check` is green, run the same command without `--draft`: it marks the pull request ready and turns on auto-merge, and refuses a review file that does not quote each card invariant the branch adds or changes in its section `Invariants, as on the cards`. Where `gh` is installed, wait for `check` first with `gh pr checks <n> --repo efi0ng/efiongs-fomo --watch` in the background; where it is not (a dev pod), do not wait: the ruleset and auto-merge hold the merge until `check` passes. Then the session sets the plan In Review with the client and stops. The owner's approval merges it (the one exception, a pure pin PR in `efiongs-fomo-agents`, is on the [quality profile](docs/map/quality-profile.md)), and Linear moves the plan to Done. There is no PR watch here.
 
 A merge with change files releases through `release.yml`; a session writes and tags no release, and there is no causes file.
