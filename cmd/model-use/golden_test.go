@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -53,6 +54,9 @@ func buildHome(t *testing.T, name string) string {
 	source := filepath.Join("testdata", "homes", name)
 	home := t.TempDir()
 	err := filepath.WalkDir(filepath.Join(source, "files"), func(path string, d fs.DirEntry, err error) error {
+		if path == filepath.Join(source, "files") && errors.Is(err, fs.ErrNotExist) {
+			return nil // git keeps no empty folder: a home with no files has none
+		}
 		if err != nil || d.IsDir() {
 			return err
 		}
