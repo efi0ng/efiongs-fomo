@@ -31,6 +31,7 @@ Every tool's source change; [commit-hooks](commit-hooks.md) supplies the denylis
 * A change to a package several tools import changes each of their hashes, so every one needs a change file.
 * `version.go` and `CHANGELOG.md` are not part of a tool's source: do not edit them by hand, the release does.
 * A release is never made twice: an existing tag, a version already in a changelog or a Release that exists is refused. If the build or publish fails after the tag is pushed, `gh workflow run release.yml -f tag=<tag>` publishes that tag.
+* The publish job checks that every binary's `--version` line ends `(efiongs-fomo <tag>)` (the module version of the build); a new tool without that line fails the publish after its tag is pushed, so the tag has no Release (v0.20261215.0: `fomo` and `plan`).
 * The release commit and tag are pushed together with `--atomic`; if `main` moved, both are refused and the change files stay for the next run.
 * The release commit's own push runs the workflow again and finds no change files, so it makes nothing.
 * The build runs in a clean checkout of the tag with its output outside it, so build info carries the tag rather than "modified".

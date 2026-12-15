@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 	"github.com/efi0ng/efiongs-fomo/internal/startproc"
@@ -71,11 +72,7 @@ func dispatch(args []string, out, errs io.Writer, e env) (int, error) {
 	}
 	switch args[0] {
 	case "--version":
-		line := "fomo v" + Version
-		if pin, err := launcher.LoadPin(launcher.PinPath(e.exe)); err == nil {
-			line += " (suite " + pin.Suite + ")"
-		}
-		fmt.Fprintln(out, line)
+		fmt.Fprintln(out, versionLine(e.exe))
 		return exitDone, nil
 	case "pin":
 		return pin(args[1:], out, e)
@@ -137,4 +134,23 @@ func runTool(tool string, args []string, errs io.Writer, e env) (int, error) {
 		return 0, fmt.Errorf("cannot start %s: %v", program, err)
 	}
 	return code, nil
+}
+
+// suiteVersion is the suite this binary was built from: the module version the release build records.
+func suiteVersion(info *debug.BuildInfo, ok bool) string {
+	if !ok || info.Main.Version == "" {
+		return "(devel)"
+	}
+	return info.Main.Version
+}
+
+// versionLine ends, as every tool's does, with the suite it was built from (the release job checks it); the suite the
+// pin beside it names, which it runs tools from, comes before.
+func versionLine(exe string) string {
+	info, ok := debug.ReadBuildInfo()
+	line := "fomo v" + Version
+	if pin, err := launcher.LoadPin(launcher.PinPath(exe)); err == nil {
+		line += ", pinned suite " + pin.Suite
+	}
+	return line + " (efiongs-fomo " + suiteVersion(info, ok) + ")"
 }

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"testing"
 
@@ -115,5 +116,14 @@ func TestCredentialScopesFollowTheWorktreesOriginNotTheSettingsCheckouts(t *test
 	}
 	if _, perms, _ := target(ctx, e, head+"\n", ""); perms["workflows"] != "write" {
 		t.Errorf("own repository: %v", perms)
+	}
+}
+
+// `plan --version` ends with the suite it was built from, as the release job checks of every tool.
+func TestVersionEndsWithTheSuiteItWasBuiltFrom(t *testing.T) {
+	info, ok := debug.ReadBuildInfo()
+	want := "plan v" + Version + " (efiongs-fomo " + suiteVersion(info, ok) + ")\n"
+	if code, out, _ := runPlan(t, t.TempDir(), "", "--version"); code != 0 || out != want {
+		t.Errorf("exit %d, %q, want %q", code, out, want)
 	}
 }
