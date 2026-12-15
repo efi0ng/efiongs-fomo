@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 	"github.com/efi0ng/efiongs-fomo/internal/review/config"
 	"github.com/efi0ng/efiongs-fomo/internal/review/harness"
@@ -63,7 +64,8 @@ type Deps struct {
 	Dial      func(pool.PodAccess) Pod
 	Publisher Publisher
 	Clock     Clock
-	Say       func(string) // progress, for the person watching
+	Model     *modellogin.Source // the owner's model login; needed when the config has [model_login]
+	Say       func(string)       // progress, for the person watching
 
 	RoundDeadline time.Duration // how long a pool request round may take; zero is 90 s
 }
@@ -103,19 +105,24 @@ func (s stopped) Error() string { return s.reason }
 // Run is the whole review; the exit status.
 func Run(ctx context.Context, d Deps, j Job) int {
 	j.ModelKey, j.DeployKey = scrub.Clean(j.ModelKey), scrub.Clean(j.DeployKey)
-	keys := []string{j.ModelKey, j.DeployKey}
+	keys := &keySet{list: []string{j.ModelKey, j.DeployKey}}
 	secrets := make([]Secret, len(j.Secrets))
 	for i, sec := range j.Secrets {
 		secrets[i] = Secret{sec.File, scrub.Clean(sec.Value)}
-		keys = append(keys, secrets[i].Value)
+		keys.add(secrets[i].Value)
 	}
 	j.Secrets = secrets
-	say := func(text string) { d.Say(scrub.Text(text, keys...)) }
+	say := func(text string) { d.Say(scrub.Text(text, keys.all()...)) }
 	if refusal := refusal(j); refusal != "" {
 		say("review: refused: " + refusal)
 		return ExitRefused
 	}
 	cfg := j.Config
+	route, why := chooseRoute(ctx, d, j, say, keys)
+	if why != "" {
+		say("review: not run (" + why + ")")
+		return ExitRefused
+	}
 	kind := "-review-"
 	if j.Session {
 		kind = "-session-"
@@ -155,7 +162,7 @@ func Run(ctx context.Context, d Deps, j Job) int {
 		go func() { defer wg.Done(); watchInactive(jobCtx, stop, d, cfg.Inactive(), prog) }()
 	}
 	s := &session{d: d, j: j, say: say, pod: d.Dial(*reply.Pod), runID: runID, root: cfg.WorkDir + "/" + runID,
-		meter: meter, keys: keys, prog: prog}
+		meter: meter, keys: keys, prog: prog, route: route}
 	s.work(jobCtx)
 	cause := context.Cause(jobCtx)
 	stop(nil)
@@ -186,7 +193,7 @@ func Run(ctx context.Context, d Deps, j Job) int {
 	}
 	res := result.Of(facts)
 	res.Published, res.PublishNote = s.publish(ctx, res)
-	code = write(j, res, say, keys)
+	code = write(j, res, say, keys.all())
 	outcome := "not_run"
 	if res.Ran {
 		outcome = "ran"
@@ -197,8 +204,10 @@ func Run(ctx context.Context, d Deps, j Job) int {
 
 func refusal(j Job) string {
 	switch {
-	case scrub.Clean(j.ModelKey) == "" || scrub.Clean(j.DeployKey) == "":
-		return "the model key and the deploy key must both be set"
+	case !j.Config.ModelLogin.Set() && scrub.Clean(j.ModelKey) == "":
+		return "the model key must be set"
+	case j.Config.NeedsDeployKey() && scrub.Clean(j.DeployKey) == "":
+		return "the deploy key must be set for a repo_url that is not https"
 	case emptySecret(j.Secrets):
 		return "a secret file's key is empty"
 	case !config.SafeName(j.Plan) || !headRe.MatchString(j.Head):
@@ -292,7 +301,7 @@ func (s *session) publish(ctx context.Context, res result.Result) (bool, string)
 		files[name] = content
 	}
 	files[result.ResultFile] = data
-	clean, err := scrub.Files(files, s.keys...)
+	clean, err := scrub.Files(files, s.keys.all()...)
 	if err != nil {
 		clean = map[string][]byte{} // an unscrubbable record is not published: only the outcome goes
 		if data, err2 := json.Marshal(map[string]any{"run_id": s.runID, "ran": false, "outcome": "scrub_failed", "plan": s.j.Plan}); err2 == nil {
@@ -332,7 +341,7 @@ func write(j Job, res result.Result, say func(string), keys []string) int {
 // did it and the model and what it cost. A run that failed or was stopped says so the same way.
 func ranOf(f result.Facts) *pool.Ran {
 	r := result.Of(f)
-	out := &pool.Ran{Result: "not run", Harness: r.HarnessVersion, Model: f.Model, ModelUSD: r.Cost.ModelUSD}
+	out := &pool.Ran{Result: "not run", Harness: r.HarnessVersion, Model: f.Model, ModelUSD: r.Cost.ModelUSD, Route: f.ModelRoute}
 	if r.Ran {
 		out.Result = "ran"
 	}

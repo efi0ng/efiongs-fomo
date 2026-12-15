@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
 	"github.com/efi0ng/efiongs-fomo/internal/review/findings"
 	"github.com/efi0ng/efiongs-fomo/internal/review/harness"
 	"github.com/efi0ng/efiongs-fomo/internal/review/pytest"
@@ -74,6 +75,7 @@ type Result struct {
 	Head           string                 `json:"head"`
 	RunID          string                 `json:"run_id"`
 	Model          string                 `json:"model"`
+	ModelRoute     string                 `json:"model_route,omitempty"` // "subscription" (the model cost is an estimate, not money) or "paid"
 	Trial          bool                   `json:"trial"`
 	Ran            bool                   `json:"ran"`
 	NotRun         string                 `json:"not_run,omitempty"`
@@ -121,6 +123,7 @@ type SessionFacts struct {
 // Facts is what a run found out. Strings are the record's files' text; NotRun is why the job stopped early, if it did.
 type Facts struct {
 	Plan, Branch, Head, RunID, Model, Record string
+	ModelRoute                               string
 	Trial                                    bool
 	NotRun                                   string
 	HarnessOut, Report, Findings             string
@@ -141,7 +144,7 @@ type Facts struct {
 
 // Of is the result of a run.
 func Of(f Facts) Result {
-	r := Result{ReleaseError: f.ReleaseError, RecordNote: f.RecordNote, Plan: f.Plan, Branch: f.Branch, Head: f.Head, RunID: f.RunID, Model: f.Model, Trial: f.Trial, Record: f.Record,
+	r := Result{ReleaseError: f.ReleaseError, RecordNote: f.RecordNote, Plan: f.Plan, Branch: f.Branch, Head: f.Head, RunID: f.RunID, Model: f.Model, ModelRoute: f.ModelRoute, Trial: f.Trial, Record: f.Record,
 		Cost: f.Lease, ModelSpend: f.Spend, PodCap: PodCap{f.PodCapUSD, f.PodCapStopped}, HarnessVersion: firstLine(f.Report),
 		Confirmed: []findings.Confirmed{}, Unconfirmed: []findings.Unconfirmed{}, FailedTests: []string{},
 		Triage: triage.Of(nil, "", "", 0)}
@@ -209,20 +212,35 @@ func firstLine(s string) string {
 	return strings.TrimSpace(line)
 }
 
+// BilledModelUSD is the model's cost in money: none on the subscription, where the harness's figure is an estimate.
+func (r Result) BilledModelUSD() float64 {
+	if r.ModelRoute == modellogin.Subscription {
+		return 0
+	}
+	return r.Cost.ModelUSD
+}
+
+func (r Result) modelWords() string {
+	if r.ModelRoute == modellogin.Subscription {
+		return fmt.Sprintf("$0.00 billed (subscription, estimate $%.2f)", r.Cost.ModelUSD)
+	}
+	return fmt.Sprintf("$%.2f", r.Cost.ModelUSD)
+}
+
 // Summary is a run in one line.
 func (r Result) Summary() string {
 	if r.Session != nil {
 		if !r.Ran {
 			return "review: session not run: " + r.NotRun
 		}
-		return fmt.Sprintf("review: session ran; after exit %d; pod $%.2f, model $%.2f", r.Session.AfterExit, r.Cost.PodUSD, r.Cost.ModelUSD)
+		return fmt.Sprintf("review: session ran; after exit %d; pod $%.2f, model %s", r.Session.AfterExit, r.Cost.PodUSD, r.modelWords())
 	}
 	if !r.Ran {
 		return "review: not run: " + r.NotRun
 	}
 	c, t := r.Counts, r.Tests
-	return fmt.Sprintf("review: %d correctness (%d confirmed, %d unconfirmed), %d evidence gaps, %d push-back; %d tests written, %d passed, %d code bugs, %d wrong, %d untriaged; pod $%.2f, model $%.2f",
-		c.Correctness, c.Confirmed, c.Unconfirmed, c.EvidenceGaps, c.PushBack, t.Written, t.Passed, t.CodeBugs, t.Wrong, t.Untriaged, r.Cost.PodUSD, r.Cost.ModelUSD)
+	return fmt.Sprintf("review: %d correctness (%d confirmed, %d unconfirmed), %d evidence gaps, %d push-back; %d tests written, %d passed, %d code bugs, %d wrong, %d untriaged; pod $%.2f, model %s",
+		c.Correctness, c.Confirmed, c.Unconfirmed, c.EvidenceGaps, c.PushBack, t.Written, t.Passed, t.CodeBugs, t.Wrong, t.Untriaged, r.Cost.PodUSD, r.modelWords())
 }
 
 // sessionOf is a session's result: it ran when its after command did, whatever that command's exit status; a pass that

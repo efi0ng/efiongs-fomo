@@ -1,5 +1,5 @@
 // Package needed decides whether a branch changes enough code to be worth a review: the lines it adds to files that
-// are code, counted against a minimum. Deleting code alone never needs one.
+// are code, counted against a minimum. Deleting code needs one only when the deleted lines are counted too.
 package needed
 
 import (
@@ -8,21 +8,24 @@ import (
 	"strings"
 )
 
-// Count is the added lines of `git diff --numstat` output that belong to files no exclude pattern names. A pattern
-// ending in "/" excludes a folder from the root; one with no "/" is matched against the file's name; any other is
-// matched against the whole path. Binary files (numstat prints "-") add nothing.
-func Count(numstat string, exclude []string) int {
+// Count is the added lines (with deleted, the deleted ones too) of `git diff --numstat` output that belong to files no
+// exclude pattern names. A pattern ending in "/" excludes a folder from the root; one with no "/" is matched against
+// the file's name; any other is matched against the whole path. Binary files (numstat prints "-") add nothing.
+func Count(numstat string, exclude []string, deleted bool) int {
 	total := 0
 	for _, line := range strings.Split(numstat, "\n") {
 		f := strings.Split(line, "\t")
 		if len(f) < 3 {
 			continue
 		}
-		added, err := strconv.Atoi(f[0])
-		if err != nil || excluded(f[2], exclude) {
+		if excluded(f[2], exclude) {
 			continue
 		}
+		added, _ := strconv.Atoi(f[0]) // a binary file prints "-": nothing
 		total += added
+		if gone, err := strconv.Atoi(f[1]); deleted && err == nil {
+			total += gone
+		}
 	}
 	return total
 }
