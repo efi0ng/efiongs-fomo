@@ -32,7 +32,7 @@ jobs:
           go-version-file: go.mod
 
       - name: Test the placing and fetching packages, the launcher, the plan tools and the no-Python gate
-        run: go test ${{ matrix.race }} ./internal/agentproject ./internal/agentpkg ./internal/agentconf ./cmd/fomo-agents ./internal/nopython ./internal/githubapp ./internal/planconf ./internal/planworktree ./internal/plansubmit ./internal/cardtext ./cmd/plan ./cmd/fomo ./internal/launcher ./internal/startproc
+        run: go test ${{ matrix.race }} ./internal/agentproject ./internal/agentpkg ./internal/agentconf ./cmd/fomo-agents ./internal/nopython ./internal/githubapp ./internal/planconf ./internal/planworktree ./internal/plansubmit ./internal/cardtext ./cmd/plan ./cmd/fomo ./internal/launcher ./internal/startproc ./internal/linear ./cmd/linear
 
   check:
     runs-on: ubuntu-latest
