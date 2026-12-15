@@ -1,5 +1,9 @@
 # plan changelog
 
+## 0.1.2
+
+`plan submit` run from the plan's worktree uses that worktree's own `[plan]` table and key table, not the main checkout's: a branch that adds or changes `[plan]` is submitted with its own, and a stale main checkout is never read.
+
 ## 0.1.1
 
 `plan --version` prints `plan v<version> (efiongs-fomo <tag>)`, as every tool does. The first release with `plan` failed to publish without it.
