@@ -12,7 +12,7 @@ paths:
 ## What it is
 The tool that makes a plan's worktree and submits its plan, for any project, from the project's own `factory.toml`. Nothing about a project is in the code: every project fact is in the `[plan]` table (`internal/planconf`).
 
-* `plan new <plan> [--settings-from CHECKOUT]`: makes `<worktrees>/<plan>` on `wip/<plan>` from `base` (or from the pushed branch, never rebased), copies the `[[plan.copy]]` entries, writes a `.env` of the per-place keys, the secrets-file pointers and the data key, and sets the worktree's push to go as the App. Prints the path (`internal/planworktree`).
+* `plan new <plan> [--settings-from CHECKOUT]`: makes `<worktrees>/<plan>` on `wip/<plan>` from `origin/<base>`, fetched first so an old clone does not start from a stale base (or from the pushed branch when it has work the base lacks, never rebased); it refuses, before making anything, when origin cannot be asked or `<settings>/.fomo-bin/fomo` is missing, copies the `[[plan.copy]]` entries, writes a `.env` of the per-place keys, the secrets-file pointers and the data key, and sets the worktree's push to go as the App. Prints the path (`internal/planworktree`).
 * `plan submit <plan> [--target B] [--review-file F] [--draft] [--settings-from CHECKOUT]`: refuses a bad slug, a dirty tree or a tree not on `wip/<plan>`; fetches `origin/<target>`; (final only) refuses an invariant the branch adds or changes that the review file does not quote; runs the `[[plan.submit]]` commands in order; pushes as the App; opens or updates the PR (`internal/plansubmit`, `internal/githubapp`). `--target` defaults to `[plan] base`.
 * `plan credential`: git's credential helper, answering with the App's token for one repository (`internal/githubapp`).
 * `[plan]` keys: `worktrees`, `base`, `key_table`, `key_class`, `data`, `data_key`, `settings_checkout`, `[[plan.copy]]` (`path`, `os`, `required`), `[[plan.submit]]` (`run`, `draft`, `skip_on_draft`), `[plan.pr]` (`opened_by`, `draft_marker`, `check_config`). An unknown key is refused by name.
@@ -32,6 +32,7 @@ The project's `factory.toml`, `.env` and key table, `docs/map/` (read, at a ref)
 
 ## Gotchas
 * The push helper is `<settings>/.fomo-bin/fomo plan credential --settings-from <settings>`; the settings checkout is `--settings-from`, else `[plan] settings_checkout`, else the main checkout.
+* A failed `git worktree add` removes nothing a worktree already uses (another run made it): at most the branch when it points at the start and the folder when this run made it and it is empty. Never a forced removal of a worktree this run did not make.
 * `new` sets `extensions.worktreeConfig` in the shared config, so the worktree's push settings stay out of the main checkout's.
 * Placeholders never expand a secret: a key whose class is not `key_class` is refused, so a command reads a secret itself.
 * A bare interpreter name never runs: a project writes the `{KEY}` that holds it.
@@ -50,7 +51,7 @@ None known.
 * **What matters most:** a submit never pushes what a check refused, and never hides a failure.
 * **Invariants:**
   * A worktree's `.env` holds only per-place keys, the secrets-file pointers and the data key.
-  * A failed `new` removes only what it made.
+  * A failed `new` removes only what it made, never a worktree or branch another run made.
   * A `{KEY}` placeholder of a non-per-place key is refused.
   * `Closes <KEY>-<n>` is in every final submit's body; a slug that is not `<key>-<n>-...` is refused before anything runs.
   * A draft never asks review or turns on auto-merge.

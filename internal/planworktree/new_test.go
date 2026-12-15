@@ -3,6 +3,7 @@ package planworktree
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -27,7 +28,8 @@ func fixture(t *testing.T) (gitfixture.Project, planconf.Plan) {
 	t.Helper()
 	p := gitfixture.New(t,
 		map[string]string{"keys.toml": keyTable, "README": "hello\n"},
-		map[string]string{".env": sourceEnv, "bin/tool.exe": "exe", "bin/lib/x.dll": "dll", "bin/notes.txt": "n"})
+		map[string]string{".env": sourceEnv, "bin/tool.exe": "exe", "bin/lib/x.dll": "dll", "bin/notes.txt": "n",
+			".fomo-bin/fomo": "launcher", ".fomo-bin/fomo.exe": "launcher"})
 	return p, planconf.Plan{
 		Worktrees: "../worktrees", Base: "main", Data: "../data", DataKey: "APP_DATA",
 		KeyTable: "keys.toml", KeyClass: "place",
@@ -116,6 +118,7 @@ func TestNewSettingsFromIsInTheWorktreeConfigOnly(t *testing.T) {
 	p, cfg := fixture(t)
 	cfg.KeyTable, cfg.KeyClass, cfg.Data, cfg.DataKey, cfg.Copy = "", "", "", "", nil
 	starting := t.TempDir()
+	gitfixture.Write(t, starting, ".fomo-bin/fomo.exe", "launcher")
 	tree, err := New(Options{Main: p.Main, Plan: "beta", Config: cfg, SettingsFrom: starting, GOOS: "windows"})
 	if err != nil {
 		t.Fatal(err)
@@ -151,6 +154,7 @@ func TestNewRefusesBeforeMakingAnything(t *testing.T) {
 		{"no .env", "e1", ".env is missing", moved(p.Main, ".env")},
 		{"no required file", "e2", "tool.exe is missing", moved(p.Main, "bin/tool.exe")},
 		{"no key table", "e3", "key_table", moved(p.Main, "keys.toml")},
+		{"no launcher", "e4", "fomo-bin/fomo.exe is missing: run fomo-agents install", moved(p.Main, ".fomo-bin/fomo.exe")},
 	}
 	for _, c := range cases {
 		var restore func()
@@ -224,6 +228,40 @@ func TestNewStartPoint(t *testing.T) {
 			t.Errorf("not from the base; stderr %q", notes.String())
 		}
 	})
+	t.Run("a stale local base starts from origin's tip", func(t *testing.T) {
+		p, cfg := fixture(t)
+		other := filepath.Join(t.TempDir(), "other")
+		gitfixture.Git(t, p.Root, "clone", p.Origin, other)
+		gitfixture.Write(t, other, "newer.txt", "later")
+		gitfixture.Git(t, other, "add", "-A")
+		gitfixture.Git(t, other, "commit", "-m", "later")
+		gitfixture.Git(t, other, "push", "origin", "main")
+		tip := gitfixture.Git(t, other, "rev-parse", "HEAD")
+		tree, err := New(Options{Main: p.Main, Plan: "stale", Config: cfg, GOOS: "linux"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := gitfixture.Git(t, tree, "rev-parse", "HEAD"); got != tip || !exists(filepath.Join(tree, "newer.txt")) {
+			t.Errorf("HEAD %s, want origin's tip %s", got, tip)
+		}
+		if up := exec.Command("git", "-C", tree, "rev-parse", "--abbrev-ref", "@{upstream}"); up.Run() == nil {
+			t.Error("the new branch tracks a remote branch")
+		}
+	})
+	t.Run("a pushed branch already on a newer base is judged against origin's base", func(t *testing.T) {
+		p, cfg := fixture(t)
+		pushed := pushWork(t, p, "wip/landed", "from-pod.txt")
+		gitfixture.Git(t, p.Main, "fetch", "origin")
+		gitfixture.Git(t, p.Main, "push", "origin", pushed+":refs/heads/main") // landed on origin; local main is behind
+		var notes bytes.Buffer
+		tree, err := New(Options{Main: p.Main, Plan: "landed", Config: cfg, GOOS: "linux", Stderr: &notes})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if notes.Len() != 0 || gitfixture.Git(t, tree, "rev-parse", "HEAD") != pushed {
+			t.Errorf("stderr %q, HEAD %s", notes.String(), gitfixture.Git(t, tree, "rev-parse", "HEAD"))
+		}
+	})
 	t.Run("origin cannot be asked", func(t *testing.T) {
 		p, cfg := fixture(t)
 		gitfixture.Git(t, p.Main, "remote", "set-url", "origin", filepath.Join(p.Root, "gone.git"))
@@ -267,6 +305,29 @@ func TestFailedNewRemovesWhatItMade(t *testing.T) {
 	cfg.Copy = nil
 	if _, err := New(Options{Main: p.Main, Plan: "zeta", Config: cfg, GOOS: "linux"}); err != nil {
 		t.Fatalf("a second run: %v", err)
+	}
+}
+
+func TestFailedWorktreeAddLeavesAnotherRunsWork(t *testing.T) {
+	p, cfg := fixture(t)
+	var tree string
+	hook := func() { // another run makes the branch and the worktree after this run's checks
+		tree = filepath.Join(p.Root, "worktrees", "racer")
+		gitfixture.Git(t, p.Main, "worktree", "add", "-b", "wip/racer", tree, "main")
+		gitfixture.Write(t, tree, "their-work.txt", "theirs")
+	}
+	_, err := New(Options{Main: p.Main, Plan: "racer", Config: cfg, GOOS: "linux", afterCheck: hook})
+	if err == nil || !strings.Contains(err.Error(), "worktree add failed") {
+		t.Fatalf("error %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(tree, "their-work.txt")); string(b) != "theirs" {
+		t.Error("the other run's worktree was removed")
+	}
+	if gitfixture.Git(t, p.Main, "branch", "--list", "wip/racer") == "" {
+		t.Error("the other run's branch was deleted")
+	}
+	if !strings.Contains(gitfixture.Git(t, p.Main, "worktree", "list"), "racer") {
+		t.Error("git no longer lists the other run's worktree")
 	}
 }
 

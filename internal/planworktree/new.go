@@ -33,6 +33,8 @@ type Options struct {
 	SettingsFrom string    // the checkout supplying the launcher and the App; "" takes the table's, else Main
 	GOOS         string    // the system whose copy entries apply; "" is this one
 	Stderr       io.Writer // notes ("carrying on from ...")
+
+	afterCheck func() // a test's hook: another run's work between the checks and `git worktree add`
 }
 
 // Binary is the push helper a settings checkout holds: <checkout>/.fomo-bin/fomo, fomo.exe on Windows.
@@ -54,7 +56,7 @@ func git(repo string, args ...string) (string, error) {
 }
 
 // New makes the worktree and returns its path. Every refusal comes before anything is made; a failure after that
-// removes the worktree folder and the local branch this run made.
+// removes the worktree folder and the local branch this run made, and only those.
 func New(o Options) (made string, err error) {
 	goos := o.GOOS
 	if goos == "" {
@@ -66,20 +68,23 @@ func New(o Options) (made string, err error) {
 	if err != nil {
 		return "", err
 	}
-	start, err := pushedStart(o.Main, branch, p.Base)
+	start, err := startPoint(o.Main, branch, p.Base)
 	if err != nil {
 		return "", err
 	}
-	if start != "" {
+	if strings.HasPrefix(start, "origin/wip/") {
 		fmt.Fprintf(o.stderr(), "carrying on from %s\n", start)
-	} else {
-		start = p.Base
 	}
-	if _, err := git(o.Main, "worktree", "add", "-b", branch, tree, start); err != nil {
-		undo(o.Main, tree, branch)
+	if o.afterCheck != nil {
+		o.afterCheck()
+	}
+	_, lstatErr := os.Lstat(tree)
+	// --no-track: wip/<plan> is not a branch of origin's base, whichever it starts from.
+	if _, err := git(o.Main, "worktree", "add", "--no-track", "-b", branch, tree, start); err != nil {
+		undoFailedAdd(o.Main, tree, branch, start, lstatErr == nil)
 		return "", fmt.Errorf("git worktree add failed: %w", err)
 	}
-	// Nothing existed under either name before (check), so what exists now was made by this run.
+	// The add succeeded, so the folder and the branch under these names are this run's.
 	defer func() {
 		if err != nil {
 			undo(o.Main, tree, branch)
@@ -136,6 +141,9 @@ func (o Options) check(goos, tree, branch string) (settings string, sourceEnv ma
 	if st, e := os.Stat(settings); e != nil || !st.IsDir() {
 		return "", nil, nil, fmt.Errorf("the settings checkout %s is not a folder", settings)
 	}
+	if st, e := os.Stat(Binary(settings, goos)); e != nil || st.IsDir() {
+		return "", nil, nil, fmt.Errorf("%s is missing: run fomo-agents install in %s", Binary(settings, goos), settings)
+	}
 	if o.Config.KeyTable != "" {
 		if classes, err = o.Config.KeyClasses(o.Main); err != nil {
 			return "", nil, nil, err
@@ -164,32 +172,82 @@ func appliesTo(c planconf.CopyFile, goos string) bool {
 	return len(c.OS) == 0 || slices.Contains(c.OS, goos)
 }
 
-// pushedStart is "origin/<branch>" when origin has that branch with work not yet on base, else "": a plan whose pod
-// is gone, or whose landing failed, carries on from what was pushed (never rebased). A refusal when origin cannot be asked.
-func pushedStart(main, branch, base string) (string, error) {
+// startPoint is where the new branch starts: "origin/<branch>" when origin has that branch with work not yet on its
+// base (a plan whose pod is gone, or whose landing failed, carries on from what was pushed, never rebased), else
+// "origin/<base>", fetched now so an old clone does not start the plan from a stale base. A refusal when origin cannot
+// be asked or fetched from.
+func startPoint(main, branch, base string) (string, error) {
 	listed, err := git(main, "ls-remote", "origin", "refs/heads/"+branch)
 	if err != nil {
 		return "", fmt.Errorf("origin could not be asked whether it has %s: %s", branch, listed)
 	}
-	if listed == "" {
-		return "", nil
-	}
 	spec := func(b string) string { return fmt.Sprintf("+refs/heads/%s:refs/remotes/origin/%s", b, b) }
-	if out, err := git(main, "fetch", "origin", spec(branch), spec(base)); err != nil {
-		return "", fmt.Errorf("origin's %s could not be fetched: %s", branch, out)
+	specs := []string{spec(base)}
+	if listed != "" {
+		specs = append(specs, spec(branch))
 	}
-	if _, err := git(main, "merge-base", "--is-ancestor", "origin/"+branch, "origin/"+base); err == nil {
-		return "", nil
+	if out, err := git(main, append([]string{"fetch", "origin"}, specs...)...); err != nil {
+		return "", fmt.Errorf("origin's %s could not be fetched: %s", base, out)
 	}
-	return "origin/" + branch, nil
+	if listed != "" {
+		if _, err := git(main, "merge-base", "--is-ancestor", "origin/"+branch, "origin/"+base); err != nil {
+			return "origin/" + branch, nil
+		}
+	}
+	return "origin/" + base, nil
 }
 
-// undo removes the worktree folder and the local branch, whichever exist.
+// undo removes the worktree folder and the local branch of a worktree this run made.
 func undo(main, tree, branch string) {
 	_, _ = git(main, "worktree", "remove", "--force", tree)
 	_ = os.RemoveAll(tree)
 	_, _ = git(main, "worktree", "prune")
 	_, _ = git(main, "branch", "-D", branch)
+}
+
+// undoFailedAdd cleans up after a `git worktree add` that failed, removing only what this run made: nothing when a
+// worktree already uses the path or the branch (another run made them), else the branch if it points at start, and the
+// folder if this run created it and it is empty. It never force-removes a worktree.
+func undoFailedAdd(main, tree, branch, start string, folderExisted bool) {
+	if used, err := worktreeUses(main, tree, branch); err != nil || used {
+		return
+	}
+	if at, err := git(main, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
+		if want, err := git(main, "rev-parse", "--verify", "--quiet", start+"^{commit}"); err == nil && at == want {
+			_, _ = git(main, "branch", "-D", branch)
+		}
+	}
+	if !folderExisted {
+		_ = os.Remove(tree)
+	}
+}
+
+// worktreeUses is whether a worktree of main is at path or has branch checked out.
+func worktreeUses(main, path, branch string) (bool, error) {
+	out, err := git(main, "worktree", "list", "--porcelain")
+	if err != nil {
+		return false, err
+	}
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "branch refs/heads/"+branch {
+			return true, nil
+		}
+		if p, ok := strings.CutPrefix(line, "worktree "); ok && samePath(p, path) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func samePath(a, b string) bool {
+	if ra, err := filepath.EvalSymlinks(a); err == nil {
+		a = ra
+	}
+	if rb, err := filepath.EvalSymlinks(b); err == nil {
+		b = rb
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
 }
 
 // setPushIdentity makes the tree's `git push` go over https as the App, in the tree's own config (extensions.worktreeConfig),

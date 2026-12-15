@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/efi0ng/efiongs-fomo/internal/gitfixture"
+	"github.com/efi0ng/efiongs-fomo/internal/planworktree"
 )
 
 const factory = `[plan]
@@ -24,6 +26,10 @@ func runPlan(t *testing.T, cwd string, stdin string, args ...string) (code int, 
 func TestNewPrintsThePathAndRefusesWithNotMade(t *testing.T) {
 	p := gitfixture.New(t, map[string]string{"factory.toml": factory}, nil)
 	settings := t.TempDir()
+	if code, _, errs := runPlan(t, p.Main, "", "new", "one", "--settings-from", settings); code != 1 || !strings.Contains(errs, "run fomo-agents install in "+settings) {
+		t.Fatalf("no launcher: code %d, stderr %q", code, errs)
+	}
+	gitfixture.Write(t, settings, ".fomo-bin/"+filepath.Base(planworktree.Binary(settings, runtime.GOOS)), "launcher")
 	code, out, errs := runPlan(t, p.Main, "", "new", "one", "--settings-from", settings)
 	if want := filepath.Join(p.Root, "worktrees", "one"); code != 0 || strings.TrimSpace(out) != want || errs != "" {
 		t.Fatalf("code %d, stdout %q, stderr %q", code, out, errs)
