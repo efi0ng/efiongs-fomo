@@ -33,6 +33,43 @@ type Plan struct {
 	SettingsCheckout string `toml:"settings_checkout"`
 	// Copy lists what a worktree gets from the main checkout.
 	Copy []CopyFile `toml:"copy"`
+	// Submit lists the commands `plan submit` runs in the worktree, in order, before it pushes.
+	Submit []Command `toml:"submit"`
+	// PR holds the project's lines of a PR description.
+	PR PRBody `toml:"pr"`
+}
+
+// Command is one step of a submit: an argument list (no shell), each argument expanded by Expander, run in the
+// worktree. The first nonzero exit stops the submit with that code.
+type Command struct {
+	Run []string `toml:"run"`
+	// Draft replaces Run on a draft submit; SkipOnDraft leaves the step out of one. Both are optional, and not together.
+	Draft       []string `toml:"draft"`
+	SkipOnDraft bool     `toml:"skip_on_draft"`
+}
+
+// For is the argument list to run for a draft or a final submit, nil when the step is skipped.
+func (c Command) For(draft bool) []string {
+	switch {
+	case !draft:
+		return c.Run
+	case c.SkipOnDraft:
+		return nil
+	case len(c.Draft) > 0:
+		return c.Draft
+	}
+	return c.Run
+}
+
+// PRBody is the project's part of a PR description. Every key is optional.
+type PRBody struct {
+	// OpenedBy is the line after `Closes <KEY>-<n>`, as written.
+	OpenedBy string `toml:"opened_by"`
+	// DraftMarker ends the body of a draft submit and is removed by the next one; a project's landing may read it.
+	DraftMarker string `toml:"draft_marker"`
+	// CheckConfig lists the paths of the checks' own config: a file by its exact path, a folder by a trailing slash.
+	// The branch's changes to them are named in the description for the reviewer; nothing reads that note.
+	CheckConfig []string `toml:"check_config"`
 }
 
 // CopyFile is one file or folder copied from the main checkout to the same path in the worktree.
@@ -93,6 +130,14 @@ func (p Plan) validate() error {
 	if p.KeyTable != "" {
 		if err := inside("key_table", p.KeyTable); err != nil {
 			return err
+		}
+	}
+	for i, c := range p.Submit {
+		if len(c.Run) == 0 || c.Run[0] == "" {
+			return fmt.Errorf("[plan] submit[%d].run is missing", i)
+		}
+		if c.SkipOnDraft && len(c.Draft) > 0 {
+			return fmt.Errorf("[plan] submit[%d] has both draft and skip_on_draft", i)
 		}
 	}
 	for i, c := range p.Copy {

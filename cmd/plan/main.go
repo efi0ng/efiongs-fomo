@@ -2,6 +2,7 @@
 // [plan] table of its factory.toml.
 //
 //	plan new <plan> [--settings-from CHECKOUT]
+//	plan submit <plan> [--target BRANCH] [--review-file FILE] [--draft] [--settings-from CHECKOUT]
 //	plan credential [--settings-from CHECKOUT] [--repo OWNER/NAME] [get|store|erase]
 package main
 
@@ -12,9 +13,11 @@ import (
 )
 
 const usage = `usage: plan new <plan> [--settings-from CHECKOUT]
+       plan submit <plan> [--target BRANCH] [--review-file FILE] [--draft] [--settings-from CHECKOUT]
        plan credential [--settings-from CHECKOUT] [--repo OWNER/NAME] [get|store|erase]`
 
-// Exit statuses: 0 done, 1 refused or failed, 2 a wrong command line.
+// Exit statuses: 0 done, 1 refused or failed, 2 a wrong command line; a submit adds 3 (only the PR description's edit
+// failed) and passes on the exit code of the project's command that failed.
 const (
 	exitDone   = 0
 	exitFailed = 1
@@ -40,7 +43,7 @@ type env struct {
 	stderr    io.Writer
 }
 
-// run dispatches on the subcommand; a later one (submit) is one more case.
+// run dispatches on the subcommand.
 func run(args []string, e env) int {
 	if len(args) == 0 {
 		fmt.Fprintln(e.stderr, usage)
@@ -51,6 +54,8 @@ func run(args []string, e env) int {
 		return runNew(args[1:], e)
 	case "credential":
 		return runCredential(args[1:], e)
+	case "submit":
+		return runSubmit(args[1:], e)
 	}
 	fmt.Fprintln(e.stderr, usage)
 	return exitUsage

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/efi0ng/efiongs-fomo/internal/planconf"
@@ -63,13 +64,13 @@ func makeWorktree(e env, plan, from string) (string, error) {
 }
 
 // reorder puts the flags before the plan name, so `new <plan> --settings-from X` parses (the flag package stops at the
-// first argument that is not a flag).
-func reorder(args []string) []string {
+// first argument that is not a flag). A flag named in bools takes no value.
+func reorder(args []string, bools ...string) []string {
 	var flagsPart, rest []string
 	for i := 0; i < len(args); i++ {
 		if a := args[i]; strings.HasPrefix(a, "-") {
 			flagsPart = append(flagsPart, a)
-			if !strings.Contains(a, "=") && i+1 < len(args) {
+			if !strings.Contains(a, "=") && !slices.Contains(bools, strings.TrimLeft(a, "-")) && i+1 < len(args) {
 				i++
 				flagsPart = append(flagsPart, args[i])
 			}

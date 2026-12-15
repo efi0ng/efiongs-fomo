@@ -291,6 +291,26 @@ func TestCardsJSONCarriesWhatACoverageCheckReads(t *testing.T) {
 	}
 }
 
+func TestCardsJSONListsInvariantsAndReadsCardsAtARef(t *testing.T) {
+	root, head := plant(t)
+	quality := "## Quality\n* **Invariants:**\n  * First, wrapped\n    over two lines.\n  * Second.\n"
+	write(t, root, "docs/map/alpha.md", cardText([]string{"tools/alpha.py"}, head, quality))
+	invariants := func(args ...string) any {
+		code, out, _ := runMain(append([]string{"cards", "--json", "--root", root}, args...)...)
+		var cards []map[string]any
+		if err := json.Unmarshal([]byte(out), &cards); err != nil || code != 0 {
+			t.Fatalf("%v: %d %v %q", args, code, err, out)
+		}
+		return cards[0]["invariants"]
+	}
+	if got := invariants(); !reflect.DeepEqual(got, []any{"First, wrapped over two lines.", "Second."}) {
+		t.Errorf("on disk: %v", got)
+	}
+	if got := invariants("--ref", head); !reflect.DeepEqual(got, []any{}) {
+		t.Errorf("at the commit: %v", got)
+	}
+}
+
 func TestUsageErrorsExitTwo(t *testing.T) {
 	for _, args := range [][]string{{}, {"bogus"}, {"coupling"}, {"cards"}, {"check", "--nope"}} {
 		if code, _, _ := runMain(args...); code != 2 {

@@ -27,6 +27,9 @@ func TestLoadRefusesNamingTheKey(t *testing.T) {
 		"typo":            {"[plan]\nworktrees = \"../w\"\nbase = \"main\"\nworktree = \"x\"", "unknown key plan.worktree"},
 		"copy outside":    {"[plan]\nworktrees = \"../w\"\nbase = \"main\"\n[[plan.copy]]\npath = \"../x\"", "copy[0].path"},
 		"copy no path":    {"[plan]\nworktrees = \"../w\"\nbase = \"main\"\n[[plan.copy]]\nos = [\"linux\"]", "copy[0].path is missing"},
+		"submit no run":   {"[plan]\nworktrees = \"../w\"\nbase = \"main\"\n[[plan.submit]]\nskip_on_draft = true", "submit[0].run is missing"},
+		"submit both":     {"[plan]\nworktrees = \"../w\"\nbase = \"main\"\n[[plan.submit]]\nrun = [\"a\"]\ndraft = [\"b\"]\nskip_on_draft = true", "submit[0] has both draft and skip_on_draft"},
+		"pr typo":         {"[plan]\nworktrees = \"../w\"\nbase = \"main\"\n[plan.pr]\nopened = \"x\"", "unknown key plan.pr.opened"},
 		"copy bad os":     {"[plan]\nworktrees = \"../w\"\nbase = \"main\"\n[[plan.copy]]\npath = \"a\"\nos = [\"amiga\"]", "copy[0].os"},
 	}
 	for name, c := range cases {
@@ -90,5 +93,31 @@ func TestExpandEachPlaceholderAndRefusesSecrets(t *testing.T) {
 	e.Env = map[string]string{}
 	if _, err := e.Expand("{INTERP}"); err == nil || !strings.Contains(err.Error(), "not set in the worktree's .env") {
 		t.Errorf("an unset key gave %v", err)
+	}
+}
+
+func TestSubmitCommandsAndPRLinesLoadAndPickTheirDraftForm(t *testing.T) {
+	p, err := Load(project(t, "[plan]\nworktrees = \"../w\"\nbase = \"main\"\n"+
+		"[[plan.submit]]\nrun = [\"a\", \"{plan}\"]\ndraft = [\"a\", \"--draft\"]\n"+
+		"[[plan.submit]]\nrun = [\"b\"]\nskip_on_draft = true\n"+
+		"[[plan.submit]]\nrun = [\"c\"]\n"+
+		"[plan.pr]\nopened_by = \"hi\"\ndraft_marker = \"<!-- d -->\"\ncheck_config = [\"x/\", \"y\"]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var forms [2][]string
+	for i, draft := range []bool{false, true} {
+		for _, c := range p.Submit {
+			forms[i] = append(forms[i], strings.Join(c.For(draft), " "))
+		}
+	}
+	if got := strings.Join(forms[0], "|"); got != "a {plan}|b|c" {
+		t.Errorf("final %q", got)
+	}
+	if got := strings.Join(forms[1], "|"); got != "a --draft||c" {
+		t.Errorf("draft %q", got)
+	}
+	if p.PR.OpenedBy != "hi" || p.PR.DraftMarker != "<!-- d -->" || len(p.PR.CheckConfig) != 2 {
+		t.Errorf("pr %+v", p.PR)
 	}
 }

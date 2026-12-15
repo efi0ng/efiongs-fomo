@@ -21,7 +21,7 @@ jobs:
 
       # Plain go test: -race needs a C compiler this runner is not relied on to have; the check job runs -race on Linux.
       - name: Test the placing and fetching packages, the plan tools and the no-Python gate
-        run: go test ./internal/agentproject ./internal/agentpkg ./internal/agentconf ./cmd/fomo-agents ./internal/nopython ./internal/githubapp ./internal/planconf ./internal/planworktree ./cmd/plan
+        run: go test ./internal/agentproject ./internal/agentpkg ./internal/agentconf ./cmd/fomo-agents ./internal/nopython ./internal/githubapp ./internal/planconf ./internal/planworktree ./internal/plansubmit ./internal/cardtext ./cmd/plan
 
   # The plan tools run git and write folders and files on a Mac too: paths under /var that are /private/var, a case-insensitive disk.
   macos:
@@ -35,7 +35,7 @@ jobs:
 
       # -race here: the macOS runners ship the C toolchain it needs.
       - name: Test the placing and fetching packages, the plan tools and the no-Python gate
-        run: go test -race ./internal/agentproject ./internal/agentpkg ./internal/agentconf ./cmd/fomo-agents ./internal/nopython ./internal/githubapp ./internal/planconf ./internal/planworktree ./cmd/plan
+        run: go test -race ./internal/agentproject ./internal/agentpkg ./internal/agentconf ./cmd/fomo-agents ./internal/nopython ./internal/githubapp ./internal/planconf ./internal/planworktree ./internal/plansubmit ./internal/cardtext ./cmd/plan
 
   check:
     runs-on: ubuntu-latest

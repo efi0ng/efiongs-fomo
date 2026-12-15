@@ -62,3 +62,18 @@ func TestCredentialAnswersNothingToStoreEraseAndOtherHosts(t *testing.T) {
 		t.Errorf("get without settings: code %d, stdout %q, stderr %q", code, out, errs)
 	}
 }
+
+func TestSubmitTakesFlagsAfterThePlanAndRefusesWithNotMade(t *testing.T) {
+	p := gitfixture.New(t, map[string]string{"factory.toml": factory}, nil)
+	if code, _, _ := runPlan(t, p.Main, "", "submit"); code != 2 {
+		t.Errorf("no plan: code %d", code)
+	}
+	code, out, errs := runPlan(t, p.Main, "", "submit", "nonumber", "--draft")
+	if code != 1 || out != "" || !strings.HasPrefix(errs, "Not made: ") || !strings.Contains(errs, "which issue it closes") {
+		t.Errorf("bad slug: code %d, stdout %q, stderr %q", code, out, errs)
+	}
+	code, _, errs = runPlan(t, p.Main, "", "submit", "p-1-x", "--draft", "--target", "main", "--review-file", "none.md")
+	if code != 1 || !strings.Contains(errs, "no review file") {
+		t.Errorf("flags after the plan: code %d, stderr %q", code, errs)
+	}
+}

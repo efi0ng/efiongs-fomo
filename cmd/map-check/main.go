@@ -27,7 +27,7 @@ func versionLine() string {
 	return fmt.Sprintf("map-check v%s (efiongs-fomo %s)", Version, suiteVersion(info, ok))
 }
 
-const usage = "usage: map-check check | coupling --base REF | cards --json | queue [--count N] [--json] | lookup [--root DIR] PATH... | message --rules FILE (--file MSG | --commits REV... --branch B) | --version   (each takes --root DIR)"
+const usage = "usage: map-check check | coupling --base REF | cards --json [--ref REF] | queue [--count N] [--json] | lookup [--root DIR] PATH... | message --rules FILE (--file MSG | --commits REV... --branch B) | --version   (each takes --root DIR)"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -55,11 +55,12 @@ func run(args []string, out, errs io.Writer) int {
 	root := flags.String("root", ".", "repository root")
 	base := flags.String("base", "", "coupling: the ref the branch is compared with")
 	asJSON := flags.Bool("json", false, "cards, queue: print JSON")
+	ref := flags.String("ref", "", "cards: read the cards as they are at this git ref, not on disk")
 	count := flags.Int("count", 0, "queue: list this many cards (0 lists all)")
 	if err := flags.Parse(args[1:]); err != nil {
 		return 2
 	}
-	code, err := dispatch(args[0], *root, *base, *asJSON, *count, flags.Args(), out)
+	code, err := dispatch(args[0], options{root: *root, base: *base, ref: *ref, asJSON: *asJSON, count: *count}, flags.Args(), out)
 	if err != nil {
 		fmt.Fprintf(errs, "map-check: %v\n", err)
 		return 2
@@ -67,7 +68,15 @@ func run(args []string, out, errs io.Writer) int {
 	return code
 }
 
-func dispatch(command, root, base string, asJSON bool, count int, paths []string, out io.Writer) (int, error) {
+// options are the flags a command may read.
+type options struct {
+	root, base, ref string
+	asJSON          bool
+	count           int
+}
+
+func dispatch(command string, o options, paths []string, out io.Writer) (int, error) {
+	root, base, asJSON, count := o.root, o.base, o.asJSON, o.count
 	switch command {
 	case "check":
 		return check(root, out)
@@ -84,7 +93,7 @@ func dispatch(command, root, base string, asJSON bool, count int, paths []string
 		if !asJSON {
 			return 0, fmt.Errorf("cards needs --json")
 		}
-		return 0, printCards(root, out)
+		return 0, printCards(root, o.ref, out)
 	}
 	return 0, fmt.Errorf("unknown command %q\n%s", command, usage)
 }
@@ -162,8 +171,8 @@ func cardChecks(root, base string, cards []Card) (map[string]bool, []string, err
 	return checked, problems, nil
 }
 
-func printCards(root string, out io.Writer) error {
-	cards, err := loadCards(root)
+func printCards(root, ref string, out io.Writer) error {
+	cards, err := loadCardsAt(root, ref)
 	if err != nil {
 		return err
 	}

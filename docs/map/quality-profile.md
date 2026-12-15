@@ -1,6 +1,7 @@
 ---
 paths:
   - .github/workflows/check.yml
+  - internal/nopython
 ---
 # The quality profile
 
@@ -8,7 +9,7 @@ paths:
 What matters most about the Factory's code, in the owner's order: **reliability, compatibility, maintainability, performance**. The one place an agent reads the quality rules and the check list before planning, writing or running tests. Principles sit beside the ranking ([principles](principles.md)).
 
 * **Compatibility** means the tools work on Windows, Mac and Linux, and in Claude Code, PI and OpenCode.
-* **Test levels** (`.github/workflows/check.yml`): `go test -race ./...` on Linux; the `windows` job for the placing and fetching packages; `govulncheck` for known vulnerabilities.
+* **Test levels** (`.github/workflows/check.yml`): `go test -race ./...` on Linux; the `windows` and `macos` jobs for the placing and fetching packages and the plan tools (the `macos` one with `-race`); the no-Python gate (`internal/nopython`, owner, 15 December 2026: a tracked Python file is refused), run by every job; `govulncheck` for known vulnerabilities.
 * **The `check` workflow** runs, in order: `go vet ./...`, `go test -race ./...`, `govulncheck`, the cross-compile, the change-file check (pull requests), `map-check check`, `map-check coupling --base origin/<base>` (pull requests), `sh .github/scripts/hooks-test.sh`, `sh .github/scripts/denylist-scan-test.sh`, a secret scan of the full history and a denylist scan of the full history. The last two are the ones a prose commit can fail.
 * Go static checks beyond `go vet` are not yet run.
 * The owner approves each merge, except the kinds listed under Quality invariants. Card-format changes are the owner's ([the map skill's rule](https://github.com/efi0ng/efiongs-fomo-agents/blob/main/skills/efiongs-fomo-map/SKILL.md)).
