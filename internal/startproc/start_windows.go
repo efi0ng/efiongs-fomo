@@ -42,10 +42,11 @@ func Start(program string, args, environ []string) (int, error) {
 		}
 		return 0
 	})
-	if err := setCtrlHandler(handler, true); err != nil {
-		return 0, err
+	// With no console (a credential helper started by a GUI git client or a remote shell) there are no events to
+	// ignore: the tool runs without the handler.
+	if setCtrlHandler(handler, true) == nil {
+		defer setCtrlHandler(handler, false)
 	}
-	defer setCtrlHandler(handler, false)
 	cmd := exec.Command(program, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.Env = environ
