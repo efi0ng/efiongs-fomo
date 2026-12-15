@@ -4,7 +4,9 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/planconf"
@@ -27,8 +29,15 @@ func runSubmit(args []string, e env) int {
 	}
 	main, err := mainCheckout(e.cwd)
 	var cfg planconf.Plan
+	tree := ""
 	if err == nil {
-		cfg, err = planconf.Load(main)
+		// Run from the plan's worktree, the branch's own [plan] table is the one submitted with, as its own code is:
+		// a branch that changes the table, or a main checkout behind origin, never submits with another's.
+		root := main
+		if tree = planTree(e.cwd, flags.Arg(0)); tree != "" {
+			root = tree
+		}
+		cfg, err = planconf.Load(root)
 	}
 	if err == nil && *from != "" {
 		*from, err = filepath.Abs(*from)
@@ -54,7 +63,7 @@ func runSubmit(args []string, e env) int {
 		}
 	}
 	return plansubmit.Run(context.Background(), plansubmit.Options{
-		Main: main, Plan: flags.Arg(0), Target: *target, ReviewFile: *review, Draft: *draft, Config: cfg,
+		Main: main, Tree: tree, Plan: flags.Arg(0), Target: *target, ReviewFile: *review, Draft: *draft, Config: cfg,
 		Connect: func(ctx context.Context) (plansubmit.GitHub, string, error) {
 			return connect(ctx, e, main, settings, *draft)
 		},
@@ -86,4 +95,17 @@ func connect(ctx context.Context, e env, main, settings string, draft bool) (pla
 		return &githubapp.Client{ClientID: s.ClientID, KeyFile: s.KeyFile, Repo: repo, Permissions: p}
 	}
 	return app{push: client(githubapp.PushOwn), prs: client(githubapp.ForSubmit(draft))}, s.OwnerLogin, nil
+}
+
+// planTree is the top of the worktree holding dir when its branch is wip/<plan>, else "".
+func planTree(dir, plan string) string {
+	branch, err := exec.Command("git", "-C", dir, "symbolic-ref", "--quiet", "--short", "HEAD").Output()
+	if err != nil || strings.TrimSpace(string(branch)) != "wip/"+plan {
+		return ""
+	}
+	top, err := exec.Command("git", "-C", dir, "rev-parse", "--show-toplevel").Output()
+	if err != nil {
+		return ""
+	}
+	return filepath.Clean(strings.TrimSpace(string(top)))
 }
