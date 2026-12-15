@@ -52,6 +52,25 @@ func (c *Client) RequestReview(ctx context.Context, number int, login string) er
 	return c.call(ctx, "POST", fmt.Sprintf("/repos/%s/pulls/%d/requested_reviewers", c.Repo, number), map[string]any{"reviewers": []string{login}}, nil)
 }
 
+// ReviewAsked says whether login is already asked to review the PR. GitHub refuses to ask an App's request again for a
+// code owner it asked itself when the PR left draft (422), and that refusal is no failure.
+func (c *Client) ReviewAsked(ctx context.Context, number int, login string) bool {
+	var pr struct {
+		Requested []struct {
+			Login string `json:"login"`
+		} `json:"requested_reviewers"`
+	}
+	if err := c.call(ctx, "GET", fmt.Sprintf("/repos/%s/pulls/%d", c.Repo, number), nil, &pr); err != nil {
+		return false
+	}
+	for _, r := range pr.Requested {
+		if strings.EqualFold(r.Login, login) {
+			return true
+		}
+	}
+	return false
+}
+
 // MarkReady takes the PR with this GraphQL node id out of draft (REST cannot).
 func (c *Client) MarkReady(ctx context.Context, nodeID string) error {
 	return c.graphql(ctx, "mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { number } } }",
@@ -127,7 +146,7 @@ func (c *Client) Submit(ctx context.Context, in SubmitInput) (SubmitResult, erro
 				return SubmitResult{}, err
 			}
 		}
-		if err := c.RequestReview(ctx, pr.Number, in.Owner); err != nil {
+		if err := c.RequestReview(ctx, pr.Number, in.Owner); err != nil && !c.ReviewAsked(ctx, pr.Number, in.Owner) {
 			return SubmitResult{}, err
 		}
 		if existing != nil {

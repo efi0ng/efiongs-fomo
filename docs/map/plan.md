@@ -39,6 +39,7 @@ The project's `factory.toml`, `.env` and key table, `docs/map/` (read, at a ref)
 * `new` sets `extensions.worktreeConfig` in the shared config, so the worktree's push settings stay out of the main checkout's.
 * Placeholders never expand a secret: a key whose class is not `key_class` is refused, so a command reads a secret itself.
 * A bare interpreter name never runs: a project writes the `{KEY}` that holds it.
+* A refused review request (GitHub's 422 when it asked a code owner itself as the draft left draft) is no failure when the owner is already asked; submit goes on to auto-merge.
 * A draft asks no review and turns on no auto-merge, and its body ends in `draft_marker`; the final submit removes it. A failed body edit keeps the old body: when that still has the marker, auto-merge stays off.
 * A draft skips the invariant check: it runs at the final submit.
 * A project with no `docs/map` folder has no cards, on disk as at a ref: its final submit has no invariants to quote (`map-check` itself still refuses a missing map).

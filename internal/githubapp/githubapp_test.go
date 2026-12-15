@@ -362,3 +362,30 @@ func TestFailedBodyEditIsReportedAndStopsNothing(t *testing.T) {
 		t.Errorf("message %q", got.Message)
 	}
 }
+
+// Marking a draft ready makes GitHub ask the code owners itself, and it then refuses the App's own request (422). The
+// owner is asked all the same, so submit goes on to auto-merge; a refusal with the owner not asked stays a failure.
+func TestARefusedReviewRequestForAnOwnerAlreadyAskedIsNoFailure(t *testing.T) {
+	for _, asked := range []bool{true, false} {
+		s := newStub(t)
+		routePRs(s, prReply(map[string]any{"draft": true}))
+		s.json(review, 422, map[string]any{"message": "Validation Failed", "errors": []any{"Could not add requested reviewers to pull request."}})
+		requested := []any{}
+		if asked {
+			requested = append(requested, map[string]any{"login": "Owner-X"})
+		}
+		s.json("GET /repos/o/r/pulls/9", 200, map[string]any{"requested_reviewers": requested})
+		got, err := s.client(t, ContentsWrite).Submit(ctx, input())
+		if asked {
+			if err != nil {
+				t.Fatalf("owner already asked: %v", err)
+			}
+			want := []string{lookup, editBody, graphql, review, "GET /repos/o/r/pulls/9", graphql}
+			if !reflect.DeepEqual(targets(s), want) {
+				t.Errorf("requests %v want %v", targets(s), want)
+			}
+		} else if err == nil {
+			t.Errorf("owner not asked, yet no failure: %+v", got)
+		}
+	}
+}
