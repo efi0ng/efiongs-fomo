@@ -31,7 +31,7 @@ Refuses (exit 3, nothing leased, no result) when `--result` exists (one paid run
 after the head), a key is not found, a pool login file is missing, `origin`'s branch is not at `--head` (`git ls-remote origin`, run in the
 working repository: an unpushed head would pay for a pod that stops on "head moved"), a cap is above the config file's own on
 `origin/<base_branch>` (`model_cap_usd`, `pod_cap_usd`, `limits.harness_seconds`: a branch never raises the caps of its
-own paid run, a raise is a change the owner approves; a config the base branch lacks is refused, one outside a git work
+own paid run, a raise is a change the owner approves; a config the base branch lacks (a new config is approved with its PR), one outside a git work
 tree or with no `origin/<base_branch>` is not compared, and that is said), or no pod is granted. Otherwise, on the pod, in a folder of its own for this
 run under `work_dir`:
 

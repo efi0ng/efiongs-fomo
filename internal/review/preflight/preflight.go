@@ -40,9 +40,9 @@ func Head(ctx context.Context, dir, branch, head string) error {
 }
 
 // Caps refuses a config whose caps are above the same file's on origin/<base_branch>, so a branch never raises the caps
-// of its own paid run; a raise is a change the owner approves. A config outside a git work tree, or in one with no
-// origin/<base_branch>, is not the branch's to change and is not compared (skipped says so); one that the base branch
-// does not have is refused.
+// of its own paid run; a raise is a change the owner approves. A config outside a git work tree, in one with no
+// origin/<base_branch>, or that the base branch does not have yet (a new config is approved with its PR) is not
+// compared; skipped says so.
 func Caps(ctx context.Context, path string, cfg config.Config) (skipped string, err error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -59,7 +59,7 @@ func Caps(ctx context.Context, path string, cfg config.Config) (skipped string, 
 	}
 	text, err := git(ctx, dir, "show", ref+":"+prefix+name)
 	if err != nil {
-		return "", fmt.Errorf("%s%s is not on %s: a new config's caps are for the owner to approve", prefix, name, ref)
+		return fmt.Sprintf("%s%s is not on %s; a new config's caps are approved with its PR", prefix, name, ref), nil
 	}
 	var base config.Config
 	if _, err := toml.Decode(text, &base); err != nil {

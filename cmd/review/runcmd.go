@@ -201,7 +201,7 @@ func (q request) preflight(ctx context.Context, cfg config.Config, errs io.Write
 		return err
 	}
 	if skipped != "" {
-		fmt.Fprintln(errs, "review: the caps were not compared with the base branch's: "+skipped)
+		fmt.Fprintln(errs, "review: caps not compared: "+skipped)
 	}
 	return preflight.Head(ctx, ".", q.branch, q.head)
 }

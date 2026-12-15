@@ -57,7 +57,7 @@ func TestAHeadOriginDoesNotHaveIsRefused(t *testing.T) {
 }
 
 // Claim: caps above the same file's on origin/<base_branch> are refused (each of the three), equal or lower ones pass,
-// and a config the base branch lacks is refused.
+// and a config the base branch lacks passes with a note.
 func TestCapsAboveTheBaseBranchsAreRefused(t *testing.T) {
 	work := clone(t)
 	git(t, work, "fetch", "-q", "origin")
@@ -85,8 +85,8 @@ func TestCapsAboveTheBaseBranchsAreRefused(t *testing.T) {
 	if err := os.WriteFile(other, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := preflight.Caps(ctx, other, cfg); err == nil || !strings.Contains(err.Error(), "not on origin/main") {
-		t.Errorf("a config the base lacks: %v", err)
+	if skipped, err := preflight.Caps(ctx, other, cfg); err != nil || !strings.Contains(skipped, "not on origin/main") {
+		t.Errorf("a config the base lacks: skipped %q, %v", skipped, err)
 	}
 	if skipped, err := preflight.Caps(ctx, filepath.Join(t.TempDir(), "x.toml"), cfg); err != nil || skipped == "" {
 		t.Errorf("a config outside any work tree: skipped %q, %v", skipped, err)
