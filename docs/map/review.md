@@ -2,15 +2,19 @@
 paths:
   - cmd/review
   - internal/review
+  - review.toml
+  - docs/review-run.md
+  - catch
 ---
 # review
 
 ## What it is
-A code review of a branch on a leased pod, with the project's own commands for the coding agent. One program, `cmd/review`; its config (`--config`, TOML) holds every limit, requires all of them and refuses unknown keys. Full flags, config and the result file: `cmd/review/README.md`; prompt templates: `cmd/review/prompts.md`.
+A code review of a branch on a leased pod, with the project's own commands for the coding agent. One program, `cmd/review`; its config (`--config`, TOML) holds every limit, requires all of them and refuses unknown keys. Full flags, config and the result file: `cmd/review/README.md`; prompt templates to start from: `cmd/review/prompts.md`. The Factory runs it on its own branches: settings `review.toml` at the root, recipe and prompt templates `docs/review-run.md` (nothing in either names another project), through the launcher `<starting checkout>/.fomo-bin/fomo review ...`.
 
 * `run`: leases a pod ([pod-pool](pod-pool.md)), uploads the keys as files, clones the branch, runs `setup`, `install`, `check`, then the harness on the review prompt. It then runs each `[[tests]]` entry, a second harness pass that judges each failing test (code bug or wrong test), brings the record back, scrubs it, keeps it and releases the lease (`internal/review/run`).
+* `ask`: `run` for a machine with no pool login (a dev pod): it posts a request on the pull request, waits for the answering service's "started" and result comments and reads the record from the CI bucket. `ask --fetch RUN_ID` reads a record again.
 * `session`: the same lease, limits, scrub and result with one headless pass that may edit the clone, then the project's `commands.after` once on what it left.
-* `needed`: `yes N` or `no N`: whether the branch adds at least `--min-lines` lines of code outside `--exclude` (`internal/review/needed`).
+* `needed`: `yes N` or `no N`: whether the branch adds at least `--min-lines` lines of code outside `--exclude` (`internal/review/needed`); with `--count-deleted`, deleted lines count too, so a branch that only deletes code needs a review. The recipe's test for "a branch that changes any code" is `--min-lines 1 --count-deleted` with the prose paths excluded.
 * `rate`: summarises a folder of records: findings by kind, confirmed code bugs, the wrong-test rate (`internal/review/rate`).
 * Parts of the run: `findings` (the harness's `findings.json`; a correctness finding is confirmed only when its test failed and was judged a code bug), `triage`, `testrun` with `pytest` and `gotest` (output readers for the two test formats), `harness` (the model's usage and spend read from its JSON event stream), `scrub` (removes secrets' text from everything kept), `publish` (pushes a record to a branch with git), `result` (the result JSON and record layout), `config`.
 
@@ -21,7 +25,7 @@ The caller's machine (any OS; `git` and `ssh` on the path for pushing a record);
 A project's review job and its quick checks (`needed`, `rate`), run from a session or the daemon.
 
 ## Touches
-The pool's broker (requests, renews and releases a lease), the pod over SSH ([pod-pool](pod-pool.md) `podssh`), the project's repository (deploy key), and a record folder or records branch. `internal/review/scrub` is also used by `internal/devpod` ([dev-pod](dev-pod.md)).
+The pool's broker (requests, renews and releases a lease), the pod over SSH ([pod-pool](pod-pool.md) `podssh`), the project's repository (a deploy key for an ssh URL, none for https), the pull request's comments through the App (`run --pr`, `ask`), the CI bucket (`ask` reads), and a record folder or records branch. `internal/review/scrub` is also used by `internal/devpod` ([dev-pod](dev-pod.md)).
 
 ## Gotchas
 * The request goes in rounds (`internal/pool/rounds`). Only the pool's own final "no pod" is exit 3 with nothing leased; any other end of a request (a round's deadline, an interrupt, a lost connection) is exit 1 with no result, because a pod may already have been granted.
@@ -32,9 +36,15 @@ The pool's broker (requests, renews and releases a lease), the pod over SSH ([po
 * The model's spend is read from `message_end` events of its JSON stream, and a model the harness gives no cost for is marked unpriced, so the spend cap cannot apply to it.
 * A stop (inactivity, pod cap, spend cap, refused renewal, interrupt, SIGTERM, SIGHUP) releases the lease within a minute whether or not the stuck command returns; SIGPIPE is ignored.
 * With `[[tests]]` an older `review` refuses the key as unknown, so a project moves its pin before adding it.
+* Config forms: a **login folder** (`--pool-login` or `POD_POOL_LOGIN`) holds the broker URL, the agent login and this machine's key, and then the config has no `[pool]` and no `ssh_key_file` (both is an error). An **https `repo_url`** (a public repository) needs no deploy key and no `deploy_key_env`. Keys come from the environment, else the secrets files `SECRETS_FILES` names, from the `--settings-from` checkout. `record_dir` may be relative (to the folder `review` runs in).
+* Before a lease `run` refuses (exit 3): an existing `--result`, a missing key or login file (named), a head not pushed to `origin`, a cap above the same file's on `origin/<base_branch>` (a config the base lacks is not compared, and that is said), and, with `--pr`, a head that already has the cost marker or a started note by a config login in its last line. After a paid lease it posts one cost comment.
+* `[github]` (`marker`, `logins`) and `[store]` (the names of four variables and a literal `prefix`; never values) are optional and needed only by `--pr` and `ask`. The request, started and not-run comments use the marker with the suffixes `-request`, `-started` and `-notrun`: they are not separate keys. The Factory's marker is `fomo-review`; the logins are the two Apps' bots, and a comment counts only from them, as its last line, for the exact head.
+* The Factory's `review.toml` fetches Go at `go.mod`'s version in `setup` from a URL and SHA-256 written in the file, checked before the archive is unpacked; a change of `go.mod`'s `go` line changes both. Its one test entry is `catch/` (package `catch`, format `gotest`); caps and limits are the agreed ones ($2.00 model, $0.50 pod, `inactive_minutes` 15 over an 840 s longest limit).
 
 ## Avoid
 * A key's text on a command line, in the result or in a record: keys go up as mode-600 files and are scrubbed from everything kept.
+* A cap raised in a branch's own `review.toml`: the paid run reads the base branch's file, so a raise is a pull request the owner approves.
+* Text of a prompt, plan, finding, path or link in a pull request comment of the exchange.
 
 ## Removed
 None known.

@@ -1,0 +1,75 @@
+# The review run
+
+How a session reviews a finished branch before it is submitted: one PI session (model `gpt-6.2-sol`, thinking medium) on a leased pod reads the branch's diff against `origin/main`, with the whole source beside it, and reports whether the plan's claims are shown, what is wrong and what looks wrong. The tool, its flags and the result are in `cmd/review/README.md` and on the [review card](map/review.md); the settings are `review.toml` at the root. The tests the run writes for its findings are never added to the branch.
+
+`<launcher>` below is `<starting checkout>/.fomo-bin/fomo`.
+
+## When
+
+At Shipping, once the steps are done, the checks pass and the head is pushed with a draft pull request open (the run's cost is posted there).
+
+* A branch that changes any code gets the pod review, whatever its size, deletions included. A prose-only branch gets the local challenger instead (`efiongs-fomo-plan-challenger`, branch mode). The test is one command; it prints `yes N` (review) or `no N` (challenger):
+
+  ```
+  <launcher> review needed --base origin/main --exclude 'docs/,*.md,changes/,images/,LICENSE' --min-lines 1 --count-deleted
+  ```
+
+* Where the pod review cannot run (it prints `review: not run (<reason>)`), the challenger runs in branch mode on the whole branch, and its points go where the review's push-back would.
+
+## Steps
+
+1. **Write the two prompt files** under `tmp/review/` (the worktree's, not committed) from the templates below: the review template with its blanks filled from the plan's refinement (the plan, each step with its evidence plan, the progress log's path), and the triage template as it is. Never invent a claim.
+2. **Start the run** in the background, from the worktree, once per head (the result file is named after it):
+
+   ```
+   <launcher> review run --config review.toml --plan <plan> --branch wip/<plan> --head <head> \
+     --prompt tmp/review/review-prompt.md --triage-prompt tmp/review/triage-prompt.md \
+     --result tmp/review/review-<head>.json --heartbeat tmp/review/review-<head>.heartbeat.json \
+     --pr <draft PR> --pool-login <login folder> --settings-from <starting checkout>
+   ```
+
+   `--pool-login` may be left out where `POD_POOL_LOGIN` names the folder. The run needs the model key (the variable `model_key_env` names, in the environment or the settings checkout's secrets files) and the head pushed to `origin`; with no login folder it is refused naming the missing login file. On a machine with no pool login (a dev pod) the command is instead:
+
+   ```
+   <launcher> review ask --config review.toml --pr <draft PR> --plan <plan> --head <head> --result tmp/review/review-<head>.json --settings-from <starting checkout>
+   ```
+
+   which asks the answering service on the pull request and reads the record from the CI bucket. `run --pr` and `ask` never both pay for one head.
+3. **Read the result** (`tmp/review/review-<head>.json`, and the record in `tmp/review/records/<run id>/`): the counts and cost from the command's own lines, then `findings.json` by field (`jq`), never whole. A confirmed finding (its test failed and was judged a code bug) goes back to the branch as one remediation; an evidence gap or push-back point is reported in the pull request. The run judges its own failures: do not re-judge the wrong tests. A run that did not run says why in `not_run`.
+4. **Report** in the progress log and the pull request: the counts, each confirmed bug with its fix, the pod and model costs. A run is not repeated after the fixes: a paid run per head, the owner's word for another.
+
+## Limits
+
+Set in `review.toml` and enforced by the tool: the model's spend is capped at $2.00 a run (both passes), the pod's cost at $0.50, no output for 15 minutes stops the run and removes its pod. A branch cannot raise them for its own run: the tool compares them with `origin/main`'s file, and a raise is a pull request the owner approves. The prompt's rules: tests only in `catch/` (package `catch`, in-process Go tests), about ten at most, each short and aimed at one finding; no commits, no pushes.
+
+## Review prompt template
+
+```
+You review one branch of this repository. You are not its author. Read the diff of <branch> against origin/main (`git diff origin/main...HEAD`: everything the plan changed), with the whole source checked out beside it for context.
+
+The plan: <the plan's description>
+Its steps, each with its evidence plan: <each step's text and evidence plan>
+What was run and found while building it: <the progress log's path>
+
+Do three jobs in one pass.
+1. Evidence: for each claim of each step's evidence plan, say whether the branch's own tests or runs show it. Every claim has a `how`. Shown: a reference on one line (a test id, a command and its result, a path and line), never reasoning. Not shown: one sentence on what is missing.
+2. Correctness: find wrong conditions, missed cases, races, error paths that lose data, leaks. For each, write a catching test in catch/ (Go, package `catch`) that fails because of the defect; a finding you cannot show with a test is still reported, without one. The tests are in-process only (no network, no real credentials), about ten at most, each short and aimed at one finding; run them with `go test ./catch/...` and fix a test that is wrong, but not the code under test: a test that fails because the code is wrong stays failing.
+3. Push-back: name choices that look wrong, each with the evidence. A `point` is a summary (a label of a few words that stands alone and does not soften the claim), the claim in one sentence, `Cost if left:` one sentence, `Change:` one sentence. Also report, as a push-back point, any behaviour change in the diff that the plan's text does not name.
+
+Do not edit anything outside catch/ and the findings file. Do not commit, push or install packages.
+```
+
+## Triage prompt template
+
+The tool appends the review prompt's claims, the failing tests, their output and where to write the verdicts.
+
+```
+You are triaging failing tests that another session wrote against a branch. The repository is checked out here; the tests are in catch/ and `git diff origin/main...HEAD` is what the branch changed.
+
+For each failing test, read the test, the code it exercises and the diff, and decide:
+- "code_bug": the claim the test checks is one the plan asked for, the test checks it correctly, and the code does not do it. Give the file and line of the wrong code and what it does instead, in one sentence.
+- "wrong_test": the code does what the plan asked and the test expects something else (a wrong assumption, a behaviour the plan never claims, a bad setup). Give the reason in one sentence.
+Decide only from the plan's claims, the code and the test; a failing test is not evidence by itself. When you cannot decide, give "undecided" and say in "reason" what you could not check: a guessed verdict is never read again.
+
+Never edit a test or any code, never commit, push or install packages; the only file you write is the verdicts file. You may run `go test ./catch/ -run <name>` to look at a failure. Say in one line per test what you decided.
+```
