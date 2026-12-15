@@ -64,7 +64,7 @@ func TestExcludeIsWrittenOnceFromAWorktreeAndNotWhereGitignoreCoversIt(t *testin
 			t.Fatalf("exclude: %q %v", note, err)
 		}
 	}
-	if got := exclusions(t, tree); strings.Count(got, "/.fomo\n") != 1 || strings.Count(got, "/.fomo.*\n") != 1 || strings.Contains(got, ".fomo.new") {
+	if got := exclusions(t, tree); strings.Count(got, "/.fomo\n") != 1 || strings.Count(got, "/.fomo.*\n") != 1 || strings.Count(got, "/.fomo-bin\n") != 1 || strings.Contains(got, ".fomo.new") {
 		t.Errorf("each entry must be there once, in the clone's exclude file (one entry covers every worktree):\n%s", got)
 	}
 	if got := git(t, clone, "status", "--porcelain"); got != "" {
@@ -75,9 +75,10 @@ func TestExcludeIsWrittenOnceFromAWorktreeAndNotWhereGitignoreCoversIt(t *testin
 	}
 
 	for _, c := range []struct{ gitignore, want string }{
-		{".fomo\n.fomo.*\n", ""},
-		{".fomo/\n", "/.fomo.*\n"},
-		{".fomo\n.fomo.lock\n", "/.fomo.*\n"}, // the swap's folders are still visible
+		{".fomo\n.fomo.*\n.fomo-bin\n", ""},
+		{".fomo\n.fomo.*\n", "/.fomo-bin\n"},
+		{".fomo/\n.fomo-bin/\n", "/.fomo.*\n"},
+		{".fomo\n.fomo.lock\n.fomo-bin\n", "/.fomo.*\n"}, // the swap's folders are still visible
 	} {
 		covered := t.TempDir()
 		git(t, covered, "init", "-q")

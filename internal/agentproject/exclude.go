@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 )
 
 func gitIn(root string, args ...string) (string, int, error) {
@@ -23,8 +25,8 @@ func gitIn(root string, args ...string) (string, int, error) {
 	return strings.TrimSpace(string(out)), 0, err
 }
 
-// Exclude keeps .fomo and its siblings (.fomo.lock, and the swap's .fomo.new and .fomo.old) out of git: for each of
-// /.fomo and /.fomo.* that no ignore rule (.gitignore, the exclude file or the user's global one) covers, it adds one
+// Exclude keeps .fomo and its siblings (.fomo.lock, and the swap's .fomo.new and .fomo.old) and the launcher's folder
+// .fomo-bin out of git: for each of /.fomo, /.fomo.* and /.fomo-bin that no ignore rule (.gitignore, the exclude file or the user's global one) covers, it adds one
 // line to the clone's exclude file, unless that exact line is there. Call it before the lock file is created and
 // before the swap, so git never sees a sibling. It reads the file right before it appends, so two runs at once add a
 // line twice only in the instant between that read and the append. The path comes from git, so it is right in a
@@ -56,6 +58,7 @@ func Exclude(root string) (note string, err error) {
 	}{
 		{"/" + Dir, []string{Dir + "/" + recordFile}},
 		{"/" + Dir + ".*", []string{LockFile, Dir + ".new/" + recordFile, Dir + ".old/" + recordFile}},
+		{"/" + launcher.BinDir, []string{launcher.BinDir + "/fomo"}},
 	} {
 		covered := true
 		for _, probe := range e.probes {

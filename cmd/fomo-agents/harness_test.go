@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -22,6 +23,7 @@ const (
 	fakeOut           = "FOMO_AGENTS_FAKE_OUT"
 	fakeExit          = "FOMO_AGENTS_FAKE_EXIT"
 	fakeWaitInterrupt = "FOMO_AGENTS_FAKE_WAIT_INTERRUPT"
+	holdRole          = "FOMO_AGENTS_TEST_HOLD" // a program that says ready and runs until its standard input closes
 )
 
 type fakeRecord struct {
@@ -32,6 +34,10 @@ type fakeRecord struct {
 
 func TestMain(m *testing.M) {
 	switch {
+	case os.Getenv(holdRole) == "1":
+		fmt.Println("ready")
+		io.Copy(io.Discard, os.Stdin)
+		os.Exit(0)
 	case os.Getenv(toolRole) == "1" && len(os.Args) > 1 && os.Args[1] == "run":
 		os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, environment()))
 	case os.Getenv(fakeOut) != "":

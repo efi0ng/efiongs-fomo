@@ -43,13 +43,20 @@ type env struct {
 	lister     agentcheck.Lister
 	foldCase   bool // paths compare without case: the file system has none (Windows, macOS)
 	launch     launchEnv
+	launcher   launcherEnv
 	beforeLock func() // a test's hook, run before the install lock is taken
 }
 
+// gitVariables are the ones a git hook sets: they would point this tool's git at the hook's repository, not the project's.
+var gitVariables = []string{"GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"}
+
 func environment() env {
+	for _, name := range gitVariables {
+		os.Unsetenv(name) // before anything runs git or copies the environment for a harness
+	}
 	cwd, _ := os.Getwd()
 	cache, _ := os.UserCacheDir()
-	return env{cwd: cwd, cache: filepath.Join(cache, "fomo-agents"), lister: agentcheck.Exec(agentcheck.ListTimeout), foldCase: runtime.GOOS == "windows" || runtime.GOOS == "darwin", launch: systemLaunch()}
+	return env{cwd: cwd, cache: filepath.Join(cache, "fomo-agents"), lister: agentcheck.Exec(agentcheck.ListTimeout), foldCase: runtime.GOOS == "windows" || runtime.GOOS == "darwin", launch: systemLaunch(), launcher: systemLauncher()}
 }
 
 func versionLine() string {

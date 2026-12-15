@@ -83,7 +83,10 @@ func installProject(o options, dir string, out io.Writer, e env) error {
 		return err
 	}
 	e.lister = agentcheck.Memo(e.lister) // PI is listed once for its model names and the model check
-	return placeInto(o, root, cfg, "", false, out, e)
+	if err := placeInto(o, root, cfg, "", false, out, e); err != nil {
+		return err
+	}
+	return placeLauncher(root, out, e)
 }
 
 // placeInto places the package into root/.fomo. When the release cannot be got, or the file system refuses the swap,
