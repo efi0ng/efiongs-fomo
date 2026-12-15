@@ -62,3 +62,27 @@ func TestThePoolLoginComesFromTheFolderOrTheConfigNeverBothAndAMissingFileIsName
 		t.Errorf("record_dir %q, %v", c.RecordDir, err)
 	}
 }
+
+// Claim 8: a config without [model_login] is the key route as before; the table is valid only with the subject the broker
+// exports, and an older review refuses it as an unknown key.
+func TestTheModelLoginTableIsOptionalAndNamesTheBrokersSubject(t *testing.T) {
+	c := sessionConfig()
+	if c.ModelLogin.Set() || c.ValidateSession() != nil {
+		t.Fatalf("a config without the table: %v", c.ValidateSession())
+	}
+	c.ModelLogin.Subject = "models.login"
+	if err := c.ValidateSession(); err != nil {
+		t.Errorf("the subject the broker exports was refused: %v", err)
+	}
+	c.ModelLogin.Subject = "models.other"
+	if err := c.ValidateSession(); err == nil || !strings.Contains(err.Error(), "model_login.subject") {
+		t.Errorf("another subject: %v", err)
+	}
+	file := filepath.Join(t.TempDir(), "review.toml")
+	if err := os.WriteFile(file, []byte("model = \"m\"\n[model_login]\nsubject = \"models.login\"\nbogus = 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.Load(file); err == nil || !strings.Contains(err.Error(), "model_login.bogus") {
+		t.Errorf("an unknown key in the table: %v", err)
+	}
+}

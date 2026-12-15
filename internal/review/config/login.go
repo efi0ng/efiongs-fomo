@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
 )
 
 // The files of a pool login folder, in the layout `pod-pool` clients keep on a machine.
@@ -53,4 +55,21 @@ func (c Config) Login(folder string) (Login, error) {
 		return Login{}, fmt.Errorf("%s has no [broker] url", filepath.Join(folder, LoginConfigFile))
 	}
 	return l, nil
+}
+
+// ModelLogin is optional: with it the model comes from the owner's ChatGPT subscription, asked for over the broker on the
+// service named here (`internal/modellogin`), and the paid key named by model_key_env is only the fallback the owner's
+// paid-key switch allows. Without it the key route is used as it always was. An older `review` refuses the table.
+type ModelLogin struct {
+	Subject string `toml:"subject"` // the broker subject of the login service; the only one the broker exports is modellogin.Subject
+}
+
+// Set is whether the config asks for the subscription.
+func (m ModelLogin) Set() bool { return m != ModelLogin{} }
+
+func (m ModelLogin) validate() error {
+	if m.Set() && m.Subject != modellogin.Subject {
+		return fmt.Errorf("model_login.subject must be %s, the subject the broker exports", modellogin.Subject)
+	}
+	return nil
 }

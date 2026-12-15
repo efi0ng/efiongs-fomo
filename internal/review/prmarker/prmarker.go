@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
+	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
 	"github.com/efi0ng/efiongs-fomo/internal/review/result"
 )
 
@@ -135,7 +136,7 @@ func (m Marker) Comment(r result.Result) string {
 		}
 	}
 	fields := map[string]any{"run_id": r.RunID, "ran": r.Ran, "cost_usd": r.Cost.ChargedUSD, "head": r.Head,
-		"model_usd": r.Cost.ModelUSD, "harness": Harness, "model": r.Model}
+		"model_usd": r.BilledModelUSD(), "route": orElse(r.ModelRoute, modellogin.Paid), "harness": Harness, "model": r.Model}
 	if r.Ran {
 		counts := map[string]any{}
 		raw, _ := json.Marshal(r.Counts)

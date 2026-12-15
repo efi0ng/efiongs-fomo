@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
 	"github.com/efi0ng/efiongs-fomo/internal/review/config"
 	"github.com/efi0ng/efiongs-fomo/internal/review/harness"
@@ -33,7 +34,8 @@ type session struct {
 	runID string
 	root  string
 	meter *harness.Meter
-	keys  []string
+	keys  *keySet
+	route modellogin.Route
 	prog  *progress
 
 	record     map[string][]byte // the pod's record, as it came
@@ -48,6 +50,7 @@ type session struct {
 	afterRan   bool // a session's after command ran to its end, and with what exit status and output
 	afterRC    int
 	afterOut   string
+	limited    bool // the last pass on the subscription ended on the plan's limit
 }
 
 func (s *session) dir(name string) string { return s.root + "/" + name }
@@ -56,7 +59,7 @@ func (s *session) out(name string) string { return s.dir("out") + "/" + name }
 
 func (s *session) facts() result.Facts {
 	cfg := s.j.Config
-	f := result.Facts{Plan: s.j.Plan, Branch: s.j.Branch, Head: s.j.Head, RunID: s.runID, Model: cfg.Model, Trial: s.j.Trial,
+	f := result.Facts{Plan: s.j.Plan, Branch: s.j.Branch, Head: s.j.Head, RunID: s.runID, Model: cfg.Model, ModelRoute: s.route.Kind, Trial: s.j.Trial,
 		Record: cfg.RecordPath(s.runID), NotRun: s.notRun, Tests: s.tests, HarnessOut: s.harnessOut,
 		Report: string(s.record[result.ReportFile]), Findings: string(s.record[result.FindingsFile]),
 		Verdicts: string(s.record[result.VerdictsFile]), TriageNote: s.triageNote, HarnessRC: s.harnessRC,
@@ -71,7 +74,7 @@ func (s *session) facts() result.Facts {
 func (s *session) env() string {
 	cfg := s.j.Config
 	pairs := [][2]string{{"REVIEW_ROOT", s.root}, {"REVIEW_REPO", s.repo()}, {"REVIEW_OUT", s.dir("out")}, {"REVIEW_MODEL", cfg.Model},
-		{"REVIEW_MODEL_KEY_FILE", s.dir("keys/model_key")},
+		{"REVIEW_MODEL_KEY_FILE", s.dir("keys/model_key")}, {"REVIEW_MODEL_ROUTE", s.route.Kind},
 		{"REVIEW_CATCH_DIR", cfg.Entries()[0].Dir}, {"REVIEW_BASE", "origin/" + cfg.BaseBranch}, {"REVIEW_BRANCH", s.j.Branch}, {"REVIEW_HEAD", s.j.Head}}
 	if cfg.NeedsDeployKey() {
 		pairs = append(pairs, [2]string{"REVIEW_DEPLOY_KEY_FILE", s.dir("keys/deploy_key")})
@@ -171,7 +174,7 @@ func (s *session) work(ctx context.Context) {
 
 func (s *session) stages(ctx context.Context) string {
 	cfg := s.j.Config
-	files := map[string]string{s.dir("keys/model_key"): s.j.ModelKey, s.out("prompt.md"): s.j.Prompt}
+	files := map[string]string{s.dir("keys/model_key"): s.route.Secret, s.out("prompt.md"): s.j.Prompt}
 	if cfg.NeedsDeployKey() {
 		files[s.dir("keys/deploy_key")] = s.j.DeployKey + "\n"
 	}
@@ -246,6 +249,9 @@ func (s *session) sessionStages(ctx context.Context) string {
 		return why
 	}
 	s.harnessOut, s.harnessRC = s.last, s.lastRC
+	if s.limited {
+		return s.limitStop("session")
+	}
 	if s.meter.State().Cut == "session" {
 		return fmt.Sprintf("the model spend cap ($%.2f) was reached by the session pass; the after command did not run", cfg.ModelCapUSD)
 	}
@@ -280,6 +286,9 @@ func (s *session) reviewStages(ctx context.Context) string {
 	}
 	s.harnessOut = s.last
 	s.harnessRC = s.lastRC
+	if s.limited {
+		return s.limitStop("writer")
+	}
 	_, _, _ = s.runWork(ctx, "report", 60, "cd "+podssh.Quote(s.repo())+"; ("+cfg.Commands.Report+") 2>&1 | tee "+podssh.Quote(s.out(result.ReportFile)))
 	s.prog.enter(stageTests)
 	s.say("review: running the catching tests")
@@ -324,7 +333,9 @@ func (s *session) triage(ctx context.Context, failing []string) string {
 	if why := s.pass(ctx, "triage", cfg.Limits.TriageS, s.out("triage-input.md"), result.TriageOut, ""); why != "" {
 		return why
 	}
-	if s.lastRC != 0 {
+	if s.limited {
+		s.triageNote = "the triage pass was stopped: the ChatGPT plan's limit was reached; the run does not move to the paid key"
+	} else if s.lastRC != 0 {
 		s.triageNote = fmt.Sprintf("the triage pass failed (exit %d)", s.lastRC)
 	}
 	after, _, why := s.runWork(ctx, "fingerprint", 60, fingerprint)
@@ -344,6 +355,9 @@ func (s *session) pass(ctx context.Context, name string, seconds int, input, out
 	cfg := s.j.Config
 	if (name == "writer" || name == "session") && !s.meter.Start(name) {
 		return ""
+	}
+	if why := s.freshLogin(ctx, name); why != "" {
+		return why
 	}
 	pid := s.out(name + ".pid")
 	inner := "echo $$ > " + podssh.Quote(pid) + "; exec " + limited(seconds, cfg.Commands.Run)
@@ -369,6 +383,7 @@ func (s *session) pass(ctx context.Context, name string, seconds int, input, out
 	case <-ctx.Done(): // a stopped job does not wait for a kill command that may never return: the lease is released first
 	}
 	s.last, s.lastRC = lines.String(), rc
+	s.limited = s.route.Kind == modellogin.Subscription && strings.Contains(s.last, modellogin.LimitCode)
 	if s.meter.State().Cut == name {
 		s.lastRC = 0 // what the pass had done stays
 	}

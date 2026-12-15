@@ -88,7 +88,7 @@ and no `[[tests]]` is one `pytest` entry, as before; giving both forms is an err
 The harness's output is read as a JSON event stream in which `message_end` events of the assistant carry
 `usage.{input,output,cacheRead,cacheWrite,cost.total}`; that is how the model's spend is counted.
 
-Pod record: `--asked-by` (`session`, `daemon` or `schedule`) and `--asked-for` (an issue or pull request, free text) go to the pool with this machine's host name as the request's `origin`, for the pod's record; without them the pool reads "unknown". When it releases its lease, also after a failed or stopped run, the tool sends `ran` (`result` "ran" or "not run", the harness's first report line, the model and its cost in dollars) and the `--trial` mark, which the pool keeps in the pod's record. A review killed before the release sends neither.
+Pod record: `--asked-by` (`session`, `daemon` or `schedule`) and `--asked-for` (an issue or pull request, free text) go to the pool with this machine's host name as the request's `origin`, for the pod's record; without them the pool reads "unknown". When it releases its lease, also after a failed or stopped run, the tool sends `ran` (`result` "ran" or "not run", the harness's first report line, the model and its cost in dollars, and its route) and the `--trial` mark, which the pool keeps in the pod's record. A review killed before the release sends neither.
 
 Heartbeat: with `--heartbeat FILE` the tool replaces that JSON file (a temporary name in its folder, renamed, a few tries
 on Windows) once a minute and at each stage change, from the first request to the end: `time`, `run`, `plan`, `head`,
@@ -110,12 +110,13 @@ or when a renewal is refused. The result says so.
 
 Exit status: 0 the review ran (findings and red tests included), 1 a pod was leased and it did not run (the result file
 says why), or a request ended without the pool's answer (no result: a pod may have been granted), 2 usage, 3 refused (the
-pool said there is no pod, nothing leased).
+pool said there is no pod, or the model login is unavailable: nothing leased).
 
 ```toml
 model = "model-id"                 # told to the commands as $REVIEW_MODEL
 ssh_key_file = "/home/me/.ssh/pod"   # its public key is in the pool's rental.public_keys; leave out with --pool-login
 model_key_env = "MODEL_API_KEY"
+# the model key: the only route without [model_login] below, else the paid fallback
 deploy_key_env = "REPO_DEPLOY_KEY"   # holds the key's text; leave out with an https repo_url
 wait_minutes = 20
 # refuse_if_full = true            # optional: a full pool says "no pod" at once, final (exit 3); a pool with room is still waited for, up to wait_minutes
@@ -138,6 +139,9 @@ repo_url = "git@example.com:org/repo.git"   # cloned on the pod with the deploy 
 # record_folder = "review"
 author_name = "reviewer"
 author_email = "reviewer@example.com"
+
+[model_login]                      # optional; see "The model login"
+subject = "models.login"
 
 [[tests]]
 dir = "test/catch"
@@ -164,10 +168,34 @@ test_seconds = 120
 triage_seconds = 300
 ```
 
+### The model login (the ChatGPT subscription)
+
+With a `[model_login]` table (`subject = "models.login"`, the one subject the broker exports) `run` and `session` take the model from the owner's ChatGPT subscription instead of the paid key, the way a dev pod gets its login. An older `review` refuses the table as an unknown key; without it nothing here applies and the key route (`model_key_env`) is as it always was. The paid key named by `model_key_env` is then only a fallback, and a subscription run is not refused for lacking it.
+
+Before any lease `review` asks the owner's Monitor on the broker, with the pool login it already holds (every pool login is an AGENT login; the MONITOR account exports the subject to AGENT only), waiting at most 10 seconds. The request holds the version; the answer holds the one-hour access token, or none with the reason, and the value of the Monitor's paid-key switch:
+
+```
+request   {"v":1}
+answer    {"v":1,"token":"<access token>","use_paid_key":false}
+no token  {"v":1,"reason":"no ChatGPT login is stored","use_paid_key":true}
+```
+
+The route is chosen once, before the lease:
+
+1. **Subscription** when the answer has a token and one tiny Responses answer with it (the config's `model`, `store` false, `stream` true, `input` a list, no `max_output_tokens`) ends in `response.completed`.
+2. **Paid key** (the variable `model_key_env` names, from the environment or the settings checkout's secrets files) only when the subscription is unavailable (no token, HTTP 401, or the plan's limit: HTTP 429 or a failed stream with code `subscription_sharing_usage_limit_exceeded`), the switch is on and the key is held.
+3. Anything else is `review: not run (<reason>)`, exit 3, nothing leased: the reason names OpenAI's code and message (never the token) and the Monitor's fix (open the Monitor and sign in; wait for the limit, or turn on the paid-key setting); another code, a cut stream, or an open switch with no key held is never answered with the key.
+
+With no answer (the PC is off or rebooting) the switch value `review` last received on this machine counts, kept (value and time, never a token) in `model-login-switch.json` under `efiongs-fomo` in the user's cache folder, so a new process has it; none ever received counts as off.
+
+The run never moves to the other route: it asks again before each model pass (writer, triage, or the session's pass), uploads the new token as the mode-600 model key file and scrubs it like the key, and a limit at a later pass stops that pass (the result says so; the triage's verdicts are then missing). The pod's commands read the token from `$REVIEW_MODEL_KEY_FILE` and the route from `$REVIEW_MODEL_ROUTE` (`subscription` or `paid`; the key route always says `paid`): on `subscription` the `run` command gives PI the token in `~/.pi/agent/auth.json` under `openai` (`{"openai":{"type":"api_key","key":"<token>"}}`) and removes the file when the pass ends; on `paid` it sets `OPENAI_API_KEY`.
+
+The result's `model_route` and the lease's `ran.route` name the route. A subscription run's model figure (`cost.model_usd`, `model_spend`) is the harness's estimate, not money: the spend line says `$0.00 billed`, the cost marker's `model_usd` is 0 and its `cost_usd` the pod's alone, and the marker names the `route`. The model cap still stops a pass.
+
 ### The result
 
 JSON at `--result`, scrubbed of both keys: `plan`, `branch`, `head`, `run_id`, `model`, `trial`, `ran`, `not_run`,
-`record` (the folder on the records branch), `record_note` (set when the record came back empty or without the tool's own
+`model_route` (`subscription` or `paid`; a subscription run's `cost.model_usd` is an estimate, not money), `record` (the folder on the records branch), `record_note` (set when the record came back empty or without the tool's own
 files, so zeros are not read as findings), `findings_note`, `published`, `publish_note`, `release_error` (the lease could
 not be released; the pod's cost is then its own time at its price, without the idle bound), `harness_version`;
 `counts` (`evidence_shown`, `evidence_gaps`, `correctness`, `confirmed`, `unconfirmed`, `push_back`); `confirmed` and

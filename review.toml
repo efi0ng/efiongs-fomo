@@ -13,6 +13,9 @@ base_branch = "main"
 work_user = "agent"
 record_dir = "tmp/review/records" # relative to the folder `review` runs in (the worktree); the record is not uploaded
 
+[model_login]                    # the owner's ChatGPT subscription, asked for over the broker; model_key_env is only the paid fallback the owner's switch allows
+subject = "models.login"
+
 [git]
 repo_url = "https://github.com/efi0ng/efiongs-fomo.git"
 author_name = "fomo-review"
@@ -44,7 +47,8 @@ setup = '''GO_URL=https://go.dev/dl/go1.27.5.linux-amd64.tar.gz; GO_SHA256=174b2
 install = '''NODE24_URL=https://nodejs.org/dist/v24.23.0/node-v24.23.0-linux-x64.tar.xz; NODE24_SHA256=2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369; export PATH="$REVIEW_ROOT/node/bin:$PATH"; { { command -v fd && command -v rg; } >/dev/null || { apt-get install -y -qq --no-install-recommends fd-find ripgrep >/dev/null && ln -sf "$(command -v fdfind)" /usr/local/bin/fd; }; } && { { [ -x /opt/node24/bin/node ] && ln -sfn /opt/node24 "$REVIEW_ROOT/node"; } || { mkdir -p "$REVIEW_ROOT/node" && curl -fsSL "$NODE24_URL" -o "$REVIEW_ROOT/node24.tar.xz" && echo "$NODE24_SHA256  $REVIEW_ROOT/node24.tar.xz" | sha256sum -c - && tar -xJ --no-same-owner -C "$REVIEW_ROOT/node" --strip-components=1 -f "$REVIEW_ROOT/node24.tar.xz" && rm -f "$REVIEW_ROOT/node24.tar.xz"; }; } && npm install -g @earendil-works/pi-coding-agent && setpriv --reuid=agent --regid=agent --init-groups env HOME=/home/agent PATH="$PATH" pi install npm:pi-subagents'''
 # check: fails when pi is not npm's latest, so a silent fallback stops before any model call.
 check = '''export PATH="$REVIEW_ROOT/node/bin:$PATH"; have="$(pi --version | tr -d '[:space:]')" && latest="$(npm view @earendil-works/pi-coding-agent version | tr -d '[:space:]')" && { [ "$have" = "$latest" ] || { echo "Error: installed pi $have is not the latest $latest"; false; }; }'''
-run = '''export PATH="$REVIEW_ROOT/go/bin:$REVIEW_ROOT/node/bin:$PATH" GOPATH="$REVIEW_ROOT/gopath" GOTOOLCHAIN=local GOENV=off GOPROXY=off CGO_ENABLED=0; OPENAI_API_KEY="$(cat "$REVIEW_MODEL_KEY_FILE")" PI_OFFLINE=1 pi -p --mode json --provider openai --model "$REVIEW_MODEL" --thinking medium --no-session --no-context-files --no-skills --no-prompt-templates'''
+# run: the pass reads the model login from $REVIEW_MODEL_KEY_FILE: on the subscription route ($REVIEW_MODEL_ROUTE) as PI's auth.json under openai (removed when the pass ends), on the paid route as OPENAI_API_KEY.
+run = '''export PATH="$REVIEW_ROOT/go/bin:$REVIEW_ROOT/node/bin:$PATH" GOPATH="$REVIEW_ROOT/gopath" GOTOOLCHAIN=local GOENV=off GOPROXY=off CGO_ENABLED=0; if [ "$REVIEW_MODEL_ROUTE" = subscription ]; then node -e 'const fs=require("fs"),d=process.env.HOME+"/.pi/agent";fs.mkdirSync(d,{recursive:true});fs.writeFileSync(d+"/auth.json",JSON.stringify({openai:{type:"api_key",key:fs.readFileSync(process.env.REVIEW_MODEL_KEY_FILE,"utf8").trim()}}),{mode:0o600})' || exit 1; trap 'rm -f "$HOME/.pi/agent/auth.json"' EXIT; else export OPENAI_API_KEY="$(cat "$REVIEW_MODEL_KEY_FILE")"; fi; PI_OFFLINE=1 pi -p --mode json --provider openai --model "$REVIEW_MODEL" --thinking medium --no-session --no-context-files --no-skills --no-prompt-templates'''
 report = '''export PATH="$REVIEW_ROOT/node/bin:$PATH"; pi --version; echo "node $(node --version)"; echo "user $(id -un)"; echo "go $("$REVIEW_ROOT/go/bin/go" version)"; echo 'packages:'; pi list'''
 
 [limits]

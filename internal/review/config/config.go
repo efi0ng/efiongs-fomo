@@ -33,6 +33,7 @@ type Config struct {
 	Tests        []Test       `toml:"tests"`          // the test entries, instead of catch_dir and commands.test
 	SecretFiles  []SecretFile `toml:"secret_files"`   // `review session` only: further keys uploaded as files for the after command
 	Pool         Pool         `toml:"pool"`
+	ModelLogin   ModelLogin   `toml:"model_login"`
 	GitHub       GitHub       `toml:"github"`
 	Store        Store        `toml:"store"`
 	Git          Git          `toml:"git"`
@@ -197,6 +198,9 @@ func (c Config) validate(session bool) error {
 	}
 	if c.Git.RecordRef == "" && (c.RecordDir == "" || c.Git.RecordFolder != "") {
 		return errors.New("record_dir is needed (with no git.record_ref, nothing is pushed), and git.record_folder is only for a record_ref")
+	}
+	if err := c.ModelLogin.validate(); err != nil {
+		return err
 	}
 	if err := c.GitHub.validate(); err != nil {
 		return err

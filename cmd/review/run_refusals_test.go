@@ -164,6 +164,16 @@ func TestKeysComeFromTheEnvironmentThenSecretsFilesThenTheDeployKeyFile(t *testi
 	if _, _, err = (request{settingsFrom: r.work}).keys(cfg); err == nil || !strings.Contains(err.Error(), "TEST_DEPLOY_KEY") {
 		t.Errorf("a missing deploy key: %v", err)
 	}
+	// the model login: no paid key is needed (the subscription is the route); without the table a missing key is still refused
+	t.Setenv("SECRETS_FILES", filepath.Join(r.work, "none.env"))
+	keyless := config.Config{ModelKeyEnv: "TEST_NO_SUCH_KEY", Git: config.Git{RepoURL: "https://example.com/o/r.git"}}
+	if _, _, err = (request{settingsFrom: r.work}).keys(keyless); err == nil || !strings.Contains(err.Error(), "TEST_NO_SUCH_KEY") {
+		t.Errorf("a config with no [model_login] and no key: %v", err)
+	}
+	keyless.ModelLogin.Subject = "models.login"
+	if model, _, err = (request{settingsFrom: r.work}).keys(keyless); err != nil || model != "" {
+		t.Errorf("a [model_login] config with no paid key: %q %v", model, err)
+	}
 }
 
 // A config without [github] cannot take --pr: a usage error before anything is read or leased.

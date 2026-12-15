@@ -155,3 +155,26 @@ func TestFailedPostIsSaid(t *testing.T) {
 		t.Errorf("posted %v, note %q", posted, note)
 	}
 }
+
+// Claim 6: the cost marker counts billed money: a subscription run's marker names its route and holds the pod's cost
+// only (the model's figure there is an estimate); a paid run's holds the model's too.
+func TestTheMarkerOfASubscriptionRunCountsNoModelMoney(t *testing.T) {
+	fields := func(route string) map[string]any {
+		r := ranResult()
+		r.ModelRoute = route
+		c := marker.Comment(r)
+		var f map[string]any
+		prefix := "<!-- " + marker.Name + ": "
+		start := strings.Index(c, prefix) + len(prefix)
+		if err := json.Unmarshal([]byte(c[start:strings.LastIndex(c, " -->")]), &f); err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	if f := fields("subscription"); f["route"] != "subscription" || f["model_usd"] != 0.0 || f["cost_usd"] != 0.31 {
+		t.Errorf("a subscription marker: %v", f)
+	}
+	if f := fields("paid"); f["route"] != "paid" || f["model_usd"] != 0.9 {
+		t.Errorf("a paid marker: %v", f)
+	}
+}

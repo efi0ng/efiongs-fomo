@@ -6,12 +6,14 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
+	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 	"github.com/efi0ng/efiongs-fomo/internal/pool/client"
@@ -21,6 +23,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/review/publish"
 	"github.com/efi0ng/efiongs-fomo/internal/review/run"
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
+	"github.com/nats-io/nats.go"
 )
 
 // runCommand reviews a branch's pushed head on a leased pod. The exit status is run's: 0 ran, 1 not run, 3 refused (the pool said there is no pod).
@@ -167,6 +170,9 @@ func launch(q request, errs io.Writer) (int, error) {
 		Clock:     realClock{},
 		Say:       func(line string) { fmt.Fprintln(errs, line) },
 	}
+	if cfg.ModelLogin.Set() {
+		deps.Model = modelSource(nc, cfg.Model, deps.Say)
+	}
 	code := run.Run(ctx, deps, run.Job{Config: cfg, Plan: q.plan, Branch: q.branch, Head: q.head, Prompt: text["prompt"], TriagePrompt: text["triage prompt"],
 		ModelKey: modelKey, DeployKey: deployKey, ResultPath: q.resultPath, HeartbeatPath: q.heartbeatPath, Trial: q.trial, Origin: asked,
 		Session: q.session, AfterArgs: q.afterArgs, Secrets: secrets})
@@ -182,6 +188,19 @@ func launch(q request, errs io.Writer) (int, error) {
 		return code, errors.New("the review did not finish")
 	}
 	return code, nil
+}
+
+// modelSource is the owner's model login: asked for over the broker, proved against OpenAI, its switch kept in the user's cache folder.
+func modelSource(nc *nats.Conn, model string, say func(string)) *modellogin.Source {
+	hc := &http.Client{}
+	return &modellogin.Source{
+		AskRaw: modellogin.AskNATS(nc),
+		Check: func(ctx context.Context, token string) (modellogin.Verdict, error) {
+			return modellogin.Check(ctx, hc, modellogin.OpenAIURL, model, token)
+		},
+		Switch: modellogin.DefaultSwitchFile(),
+		Say:    say,
+	}
 }
 
 type realClock struct{}
@@ -201,7 +220,7 @@ func (q request) keys(cfg config.Config) (modelKey, deployKey string, err error)
 	if err != nil {
 		return "", "", err
 	}
-	if modelKey = lookup(cfg.ModelKeyEnv); modelKey == "" {
+	if modelKey = lookup(cfg.ModelKeyEnv); modelKey == "" && !cfg.ModelLogin.Set() { // a subscription run needs no paid key
 		return "", "", fmt.Errorf("%s (the model key) is set neither in the environment nor in the secrets files of %s", cfg.ModelKeyEnv, from)
 	}
 	if !cfg.NeedsDeployKey() {

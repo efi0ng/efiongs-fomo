@@ -167,16 +167,17 @@ func (p *fakePool) Renews() int {
 
 // fakePod records every command and upload and answers by the kind of command it recognises in the line.
 type fakePod struct {
-	mu      sync.Mutex
-	cmds    []string
-	stdins  []string
-	uploads map[string]string
-	on      map[string]func(ctx context.Context, out io.Writer) (int, error)
-	record  map[string][]byte
-	rawTar  []byte // sent instead of the record's tar when set
-	killed  chan struct{}
-	prints  int // fingerprint calls
-	edit    bool
+	mu        sync.Mutex
+	cmds      []string
+	stdins    []string
+	uploads   map[string]string
+	uploadLog []string // each upload as path=data, in order
+	on        map[string]func(ctx context.Context, out io.Writer) (int, error)
+	record    map[string][]byte
+	rawTar    []byte // sent instead of the record's tar when set
+	killed    chan struct{}
+	prints    int // fingerprint calls
+	edit      bool
 }
 
 func kindOf(cmd string) string {
@@ -248,6 +249,7 @@ func (f *fakePod) Upload(_ context.Context, path string, data []byte) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.uploads[path] = string(data)
+	f.uploadLog = append(f.uploadLog, path+"="+string(data))
 	return nil
 }
 
