@@ -1,5 +1,6 @@
 // Package prmarker is a review run's cost marker on its pull request: the comment a run leaves (the headline, the cost
-// and a hidden JSON marker) and the guard that refuses a second paid run for a head the marker names. Nothing of the
+// and a hidden JSON marker), the guard that refuses a second paid run for a head the marker names, and the request and
+// answers a machine with no pool login exchanges with the answering service (exchange.go). Nothing of the
 // run but its numbers and one headline goes into a comment: the PR is public.
 package prmarker
 
@@ -33,25 +34,50 @@ type Marker struct {
 // Paid is the run id of a comment by one of m's logins whose last line is m's marker for head (a head may be
 // abbreviated); "" when there is none. Another login's comment, or a marker that is not the last line, is not read.
 func (m Marker) Paid(comments []githubapp.Comment, head string) string {
-	re := regexp.MustCompile(`^<!-- ` + regexp.QuoteMeta(m.Name) + `: (\{.*\}) -->$`)
 	for _, c := range comments {
-		if !m.counts(c.Login) {
-			continue
-		}
-		last := c.Body[strings.LastIndex(strings.TrimRight(c.Body, " \r\n"), "\n")+1:]
-		found := re.FindStringSubmatch(strings.TrimSpace(last))
-		if found == nil {
-			continue
-		}
-		var fields struct {
-			Head  string `json:"head"`
-			RunID string `json:"run_id"`
-		}
-		if json.Unmarshal([]byte(found[1]), &fields) == nil && head != "" && strings.HasPrefix(fields.Head, head) {
-			return fields.RunID
+		if cost, ok := m.Cost(c, head); ok {
+			return cost.RunID
 		}
 	}
 	return ""
+}
+
+// Cost is what a run's marker says that a reader needs: the run and whether it ran (a failure after leasing leaves one too).
+type Cost struct {
+	RunID string
+	Ran   bool
+}
+
+// Cost reads the run's marker of c for head (which may be abbreviated); false when c is not a counted comment ending
+// with this marker for head.
+func (m Marker) Cost(c githubapp.Comment, head string) (Cost, bool) {
+	fields, ok := m.Fields(c, m.Name)
+	if !ok {
+		return Cost{}, false
+	}
+	var f struct {
+		Head  string `json:"head"`
+		RunID string `json:"run_id"`
+		Ran   bool   `json:"ran"`
+	}
+	if json.Unmarshal(fields, &f) != nil || head == "" || !strings.HasPrefix(f.Head, head) || f.RunID == "" {
+		return Cost{}, false
+	}
+	return Cost{RunID: f.RunID, Ran: f.Ran}, true
+}
+
+// Fields is the JSON of the marker called name when c is by one of m's logins and the marker is its last line: a
+// comment by anyone else, or a marker quoted above other text, is not read.
+func (m Marker) Fields(c githubapp.Comment, name string) (json.RawMessage, bool) {
+	if !m.counts(c.Login) {
+		return nil, false
+	}
+	last := c.Body[strings.LastIndex(strings.TrimRight(c.Body, " \r\n"), "\n")+1:]
+	found := regexp.MustCompile(`^<!-- ` + regexp.QuoteMeta(name) + `: (\{.*\}) -->$`).FindStringSubmatch(strings.TrimSpace(last))
+	if found == nil {
+		return nil, false
+	}
+	return json.RawMessage(found[1]), true
 }
 
 func (m Marker) counts(login string) bool {
@@ -63,7 +89,7 @@ func (m Marker) counts(login string) bool {
 	return false
 }
 
-// Refusal is why a head must not be run again on this PR: a marker of it is there, or the comments cannot be read (then
+// Refusal is why a head must not be run again on this PR: a marker or a started note of it is there, or the comments cannot be read (then
 // a paid run could repeat one). "" when the run may go on.
 func (m Marker) Refusal(ctx context.Context, pr PR, number int, head string) string {
 	comments, err := pr.ListComments(ctx, number)
@@ -72,6 +98,9 @@ func (m Marker) Refusal(ctx context.Context, pr PR, number int, head string) str
 	}
 	if id := m.Paid(comments, head); id != "" {
 		return fmt.Sprintf("PR #%d already has a result for this head (%s): a paid run is not repeated for a head", number, id)
+	}
+	if m.Answered(comments, head).Started {
+		return fmt.Sprintf("PR #%d says this head's review was started: a paid run is not repeated for a head", number)
 	}
 	return ""
 }
@@ -105,7 +134,7 @@ func (m Marker) Comment(r result.Result) string {
 			lines = append(lines, "- "+note)
 		}
 	}
-	fields := map[string]any{"run_id": r.RunID, "cost_usd": r.Cost.ChargedUSD, "head": r.Head,
+	fields := map[string]any{"run_id": r.RunID, "ran": r.Ran, "cost_usd": r.Cost.ChargedUSD, "head": r.Head,
 		"model_usd": r.Cost.ModelUSD, "harness": Harness, "model": r.Model}
 	if r.Ran {
 		counts := map[string]any{}

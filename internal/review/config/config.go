@@ -34,6 +34,7 @@ type Config struct {
 	SecretFiles  []SecretFile `toml:"secret_files"`   // `review session` only: further keys uploaded as files for the after command
 	Pool         Pool         `toml:"pool"`
 	GitHub       GitHub       `toml:"github"`
+	Store        Store        `toml:"store"`
 	Git          Git          `toml:"git"`
 	Commands     Commands     `toml:"commands"`
 	Limits       Limits       `toml:"limits"`
@@ -74,6 +75,17 @@ type Pool struct {
 type GitHub struct {
 	Logins []string `toml:"logins"`
 	Marker string   `toml:"marker"`
+}
+
+// Store is the CI bucket a result's record is read from by `review ask`: the names of the variables (environment or secrets
+// files) that hold the endpoint, the bucket and the machine's read key, and the folder the records are under (<prefix>/<run id>/).
+// No value of a variable is in the file. Left out, `ask` is refused.
+type Store struct {
+	EndpointEnv string `toml:"endpoint_env"`
+	BucketEnv   string `toml:"bucket_env"`
+	KeyIDEnv    string `toml:"key_id_env"`
+	SecretEnv   string `toml:"secret_env"`
+	Prefix      string `toml:"prefix"`
 }
 
 // Git is the repository and where records go.
@@ -187,6 +199,9 @@ func (c Config) validate(session bool) error {
 		return errors.New("record_dir is needed (with no git.record_ref, nothing is pushed), and git.record_folder is only for a record_ref")
 	}
 	if err := c.GitHub.validate(); err != nil {
+		return err
+	}
+	if err := c.Store.validate(); err != nil {
 		return err
 	}
 	if c.WorkUser != "" && !SafeName(c.WorkUser) {
@@ -339,3 +354,22 @@ func (g GitHub) validate() error {
 }
 
 var loginRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*(\[bot\])?$`)
+
+// validate holds [store], when given, to all five keys: variable names and a plain folder.
+func (s Store) validate() error {
+	if s == (Store{}) {
+		return nil
+	}
+	for name, v := range map[string]string{"endpoint_env": s.EndpointEnv, "bucket_env": s.BucketEnv, "key_id_env": s.KeyIDEnv, "secret_env": s.SecretEnv} {
+		if !envRe.MatchString(v) {
+			return fmt.Errorf("store.%s is needed: the name of a variable", name)
+		}
+	}
+	if s.Prefix == "" || !plainDir(s.Prefix) {
+		return errors.New("store.prefix is needed: a plain relative folder")
+	}
+	return nil
+}
+
+// Given is whether the file has a [store] table.
+func (s Store) Given() bool { return s != (Store{}) }

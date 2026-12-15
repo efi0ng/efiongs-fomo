@@ -42,7 +42,7 @@ func markerLine(h string) string {
 	return `<!-- example-catching: {"run_id":"r1","cost_usd":0.4,"head":"` + h + `"} -->`
 }
 
-// Claim 1: a marker for another head does not refuse; one by the answering service's login does, also after a full page
+// Claim 1 and 6: a marker or a started note for another head does not refuse; one by the answering service's login does, also after a full page
 // of other comments; one by a login outside the config, or not the last line, is not read.
 func TestRefusalReadsOnlyTheConfigsLoginsAndTheHeadsMarker(t *testing.T) {
 	filler := make([]githubapp.Comment, 100)
@@ -53,10 +53,13 @@ func TestRefusalReadsOnlyTheConfigsLoginsAndTheHeadsMarker(t *testing.T) {
 		comment githubapp.Comment
 		refused bool
 	}{
-		"another head":        {githubapp.Comment{Login: "session-app[bot]", Body: "x\n\n" + markerLine("ffffffffffffffffffffffffffffffffffffffff")}, false},
-		"answering login":     {githubapp.Comment{Login: "answering-app[bot]", Body: "x\n\n" + markerLine(head)}, true},
-		"login not in config": {githubapp.Comment{Login: "person", Body: "x\n\n" + markerLine(head)}, false},
-		"not the last line":   {githubapp.Comment{Login: "session-app[bot]", Body: markerLine(head) + "\nquoted?"}, false},
+		"another head":                {githubapp.Comment{Login: "session-app[bot]", Body: "x\n\n" + markerLine("ffffffffffffffffffffffffffffffffffffffff")}, false},
+		"answering login":             {githubapp.Comment{Login: "answering-app[bot]", Body: "x\n\n" + markerLine(head)}, true},
+		"login not in config":         {githubapp.Comment{Login: "person", Body: "x\n\n" + markerLine(head)}, false},
+		"not the last line":           {githubapp.Comment{Login: "session-app[bot]", Body: markerLine(head) + "\nquoted?"}, false},
+		"started note by the service": {githubapp.Comment{Login: "answering-app[bot]", Body: marker.StartedText(head)}, true},
+		"started note by a person":    {githubapp.Comment{Login: "person", Body: marker.StartedText(head)}, false},
+		"started note, another head":  {githubapp.Comment{Login: "answering-app[bot]", Body: marker.StartedText("ffffffffffffffffffffffffffffffffffffffff")}, false},
 	} {
 		pr := &fakePR{comments: append(append([]githubapp.Comment{}, filler...), c.comment)}
 		why := marker.Refusal(context.Background(), pr, 7, head[:9])

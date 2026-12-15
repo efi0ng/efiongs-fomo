@@ -20,6 +20,8 @@ read it as "nothing was paid".
 
 ```
 review run --config F --plan P --branch B --head SHA --prompt FILE --triage-prompt FILE --result FILE [--heartbeat FILE] [--trial] [--pr N] [--asked-by BY] [--asked-for WHAT] [--pool-login DIR] [--settings-from CHECKOUT] [--deploy-key-file FILE]
+review ask --config F --pr N --plan P --head SHA --result FILE [--settings-from CHECKOUT]
+review ask --config F --fetch RUN_ID --result FILE [--settings-from CHECKOUT]
 review session --config F --plan P --branch B --head SHA --prompt FILE --result FILE [--heartbeat FILE] [--trial] [--asked-by BY] [--asked-for WHAT] [--pool-login DIR] [--settings-from CHECKOUT] [--deploy-key-file FILE] [--after-arg ARG]...
 review needed --base REF --exclude GLOBS --min-lines N [--count-deleted] [--repo DIR]
 review rate --records DIR
@@ -27,7 +29,7 @@ review rate --records DIR
 
 ## run
 
-`--pr N` (needs `[github] marker` and `logins` in the config; the repository is `origin`'s, the App is the settings checkout's): before any lease `run` also refuses (exit 3) when a comment on PR N by one of the logins ends with `<!-- <marker>: {json} -->` for this head, or when the comments cannot be read; after a run that leased a pod (it ran, or failed after leasing) it posts one comment: the headline, the cost and counts, and that marker (`run_id`, `head`, `cost_usd`, `model_usd`, `harness`, `model`, the counts). A failed post is said and does not change the exit status. The comment holds no prompt, plan text, finding text, path or link.
+`--pr N` (needs `[github] marker` and `logins` in the config; the repository is `origin`'s, the App is the settings checkout's): before any lease `run` also refuses (exit 3) when a comment on PR N by one of the logins ends with `<!-- <marker>: {json} -->` for this head or has a started note for it (see `ask`), or when the comments cannot be read; after a run that leased a pod (it ran, or failed after leasing) it posts one comment: the headline, the cost and counts, and that marker (`run_id`, `ran`, `head`, `cost_usd`, `model_usd`, `harness`, `model`, the counts). A failed post is said and does not change the exit status. The comment holds no prompt, plan text, finding text, path or link.
 
 Refuses (exit 3, nothing leased, no result) when `--result` exists (one paid run per head: the caller names the file
 after the head), a key is not found, a pool login file is missing, `origin`'s branch is not at `--head` (`git ls-remote origin`, run in the
@@ -197,6 +199,40 @@ result), never a retelling of how the reviewer worked. A parser may rely on the 
 lead `title` or `point`; the keys do not change.
 
 The tool appends to the prompt where to write it. Prompt templates to start from are in [prompts.md](prompts.md).
+
+## ask
+
+`review ask --config F --pr N --plan P --head SHA --result FILE [--settings-from CHECKOUT]` is `run` for a machine with no pool login (a dev pod): it never leases a pod or holds the model key. It asks the answering service (a daemon that holds the pool login) on pull request N, waits for its answers, and on a result reads the run's record from the CI bucket and keeps it where a local run does: the result at `--result`, the record in `<record_dir>/<run id>/`. It needs `[github]` (marker and logins), `[store]` and a `record_dir` (no `git.record_ref`) in the config. `--head` is the full commit id and `--plan` a plain name.
+
+The exchange is comments on the pull request, each ending with a hidden marker as its last line (`<marker>` is `[github] marker`). A comment counts only when one of `[github] logins` wrote it, as its last line, for exactly this head: anyone can comment on a public pull request.
+
+| Comment | Last line | Holds |
+| --- | --- | --- |
+| request (the machine) | `<!-- <marker>-request: {"head":"<head>","plan":"<plan>"} -->` | the plan key and the head, one sentence |
+| started (the service) | `<!-- <marker>-started: {"head":"<head>"} -->` | that this head's one run is used |
+| not run (the service) | `<!-- <marker>-notrun: {"head":"<head>","reason":"<why>"} -->` | a fixed short reason; `ask` prints it as plain text and never acts on it |
+| result (the service) | the cost marker of `run --pr`: `<!-- <marker>: {"head":..,"run_id":..,"ran":true,"cost_usd":..,...} -->` | the headline, counts, cost and run id |
+
+No prompt, plan text, path or link is in any of them. `ran` is false for a run that leased a pod and did not run.
+
+`ask` refuses (exit 3, nothing posted) when `--result` exists, when the comments cannot be read, or when the head already has a cost marker or a started note (the refusal for a cost marker names `review ask --fetch`). A request of this head's own that nobody has answered is waited on, not posted again. It waits at most 30 minutes from the request for "started", then at most 90 minutes from the started note for the result, reading the comments once a minute, and says `review: asked`, `review: started` and `review: answered` as they come. A time-out ends with `review: not run (<reason>)`.
+
+On a result `ask` reads `<store.prefix>/<run id>/` from the bucket with the machine's read key (the variables `[store]` names, from the environment or the settings checkout's secrets files; no `cistore` command), into a folder beside the record's place that moves there whole, and the result last: a record that cannot be read (nothing stored, a file name that leaves the folder, a hash that does not match) leaves neither. `review ask --config F --fetch RUN_ID --result FILE` reads it again.
+
+Exit status: 0 a result with its record; 1 "not run" after "started", a run that leased a pod and did not run, the 90-minute time-out, or a record not read (a pod may have been paid); 2 usage; 3 refused, "not run" before "started", an interrupt before it, or the 30-minute time-out (nothing paid). `run --pr` also refuses (exit 3) a head with a started note, so a run on a machine with a pool login and the service's never both pay for one head.
+
+```toml
+[github]
+marker = "example-catching"
+logins = ["session-app[bot]", "answering-app[bot]"]   # the machine's App, the service's App
+
+[store]                       # names of variables, not values; ask only
+endpoint_env = "STORE_ENDPOINT"
+bucket_env = "STORE_BUCKET"
+key_id_env = "STORE_READ_KEY_ID"
+secret_env = "STORE_READ_SECRET"
+prefix = "catching"
+```
 
 ## session
 

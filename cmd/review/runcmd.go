@@ -234,7 +234,12 @@ func (q request) preflight(ctx context.Context, cfg config.Config, errs io.Write
 
 // connect is the PR calls as the GitHub App whose settings the settings checkout holds, for the repository origin names.
 func (q request) connect(ctx context.Context) (prmarker.PR, error) {
-	from := q.settingsFrom
+	return connectPR(ctx, q.settingsFrom)
+}
+
+// connectPR is connect for a settings checkout given by name.
+func connectPR(ctx context.Context, settingsFrom string) (prmarker.PR, error) {
+	from := settingsFrom
 	if from == "" {
 		from = "."
 	}

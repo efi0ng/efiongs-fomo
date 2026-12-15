@@ -3,12 +3,14 @@ package githubapp
 import (
 	"context"
 	"fmt"
+	"time"
 )
 
-// Comment is one comment on a PR: who wrote it and what it says.
+// Comment is one comment on a PR: who wrote it, what it says and when it was posted (zero when GitHub gave no time).
 type Comment struct {
-	Login string
-	Body  string
+	Login     string
+	Body      string
+	CreatedAt time.Time
 }
 
 const commentsPerPage = 100
@@ -18,8 +20,9 @@ func (c *Client) ListComments(ctx context.Context, number int) ([]Comment, error
 	var all []Comment
 	for page := 1; ; page++ {
 		var got []struct {
-			Body string `json:"body"`
-			User struct {
+			Body      string    `json:"body"`
+			CreatedAt time.Time `json:"created_at"`
+			User      struct {
 				Login string `json:"login"`
 			} `json:"user"`
 		}
@@ -28,7 +31,7 @@ func (c *Client) ListComments(ctx context.Context, number int) ([]Comment, error
 			return nil, err
 		}
 		for _, g := range got {
-			all = append(all, Comment{Login: g.User.Login, Body: g.Body})
+			all = append(all, Comment{Login: g.User.Login, Body: g.Body, CreatedAt: g.CreatedAt})
 		}
 		if len(got) < commentsPerPage {
 			return all, nil
