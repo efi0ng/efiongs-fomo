@@ -18,7 +18,7 @@ The tool that makes a plan's worktree and submits its plan, for any project, fro
 * `[plan]` keys: `worktrees`, `base`, `key_table`, `key_class`, `data`, `data_key`, `settings_checkout`, `[[plan.copy]]` (`path`, `os`, `required`), `[[plan.submit]]` (`run`, `draft`, `skip_on_draft`), `[plan.pr]` (`opened_by`, `draft_marker`, `check_config`). An unknown key is refused by name.
 * A command is an argument list, each argument expanded: `{plan}`, `{branch}`, `{target}`, `{worktree}` and `{KEY}` for a per-place key of the worktree's `.env`. `draft` replaces `run` on a draft; `skip_on_draft` leaves the step out of one.
 * The PR body: `Closes <KEY>-<n>` (from the slug `<key>-<n>-<words>`), `opened_by`, the review text (`Review: not made` without `--review-file`, `draft_marker` removed), a line for each changed path under `check_config` (a file by exact path, a folder by a trailing slash; a note for the reviewer only), and on a draft `draft_marker` last. The title is `Land <plan> (<KEY>-<n>)`.
-* Invariants come from `internal/cardtext`, the parser `map-check cards --json` uses: `plan` reads the cards at `origin/<target>` and in the tree and compares; it parses no card itself. The review file's section `Invariants, as on the cards` must quote each one as written, line breaks aside.
+* Invariants come from `internal/cardtext`, the parser `map-check cards --json` uses: `plan` reads the cards at the fork point (`git merge-base HEAD origin/<target>`, so a card reworded on the target since is not the branch's change) and in the tree and compares; it parses no card itself. The review file's section `Invariants, as on the cards` must quote each one as written, line breaks aside.
 * Exit codes: 0 done; 1 refused (`Not made: <why>`); a failed command's own code; 3 only the PR description's edit failed (`PR description not updated: <why>`, after the push and the review request).
 
 ## Runs on
@@ -39,7 +39,7 @@ The project's `factory.toml`, `.env` and key table, `docs/map/` (read, at a ref)
 * A draft asks no review and turns on no auto-merge, and its body ends in `draft_marker`; the final submit removes it. A failed body edit keeps the old body: when that still has the marker, auto-merge stays off.
 * A draft skips the invariant check: it runs at the final submit.
 * A project with no `docs/map` folder has no cards, on disk as at a ref: its final submit has no invariants to quote (`map-check` itself still refuses a missing map).
-* The check-config note and the invariant check read `origin/<target>`, fetched at the start: a stale local branch is not used.
+* The check-config note reads `origin/<target>` and the invariant check its fork point with the branch, fetched at the start: a stale local branch is not used.
 
 ## Avoid
 * Project names, paths or commands in the code or its tests: they come from the `[plan]` table.

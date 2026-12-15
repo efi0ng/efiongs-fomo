@@ -336,6 +336,37 @@ func TestAFinalSubmitMustQuoteEachInvariantTheBranchAddsOrChanges(t *testing.T) 
 	}
 }
 
+func TestInvariantsAreComparedWithTheForkPointNotTheTargetsTip(t *testing.T) {
+	p := newProject(t)
+	// The target rewords an invariant after the branch forked: not the branch's change.
+	reworded := strings.Replace(cardV1, "A failed edit never blocks the push.", "A failed edit never stops the push.", 1)
+	gitfixture.Write(t, p.Main, "docs/map/thing.md", reworded)
+	gitfixture.Git(t, p.Main, "commit", "-am", "reword on the target")
+	gitfixture.Git(t, p.Main, "push", "origin", "main")
+	p.commit(t, "src/a.txt", "b")
+	if code := p.submit(t, false); code != 0 {
+		t.Fatalf("a rewording on the target counted as the branch's: %d, %q", code, p.errs.String())
+	}
+	// An invariant the branch adds is still refused, and only that one.
+	p = newProject(t)
+	gitfixture.Write(t, p.Main, "docs/map/thing.md", reworded)
+	gitfixture.Git(t, p.Main, "commit", "-am", "reword on the target")
+	gitfixture.Git(t, p.Main, "push", "origin", "main")
+	p.commit(t, "docs/map/thing.md", strings.Replace(cardV1, "* **Evidence:**", "  * A new rule.\n* **Evidence:**", 1))
+	if code := p.submit(t, false); code != 1 || !strings.Contains(p.errs.String(), "thing.md: A new rule.") || strings.Contains(p.errs.String(), "never stops the push") || strings.Contains(p.errs.String(), "never blocks the push") {
+		t.Errorf("code %d, stderr %q", code, p.errs.String())
+	}
+}
+
+func TestAProjectWithNoMapNeedsNoInvariantsQuoted(t *testing.T) {
+	p := newProject(t)
+	gitfixture.Git(t, p.tree, "rm", "-rq", "docs")
+	gitfixture.Git(t, p.tree, "commit", "-m", "no map")
+	if code := p.submit(t, false); code != 0 {
+		t.Errorf("code %d, stderr %q", code, p.errs.String())
+	}
+}
+
 func TestIssueAndCheckConfigPrefixes(t *testing.T) {
 	for slug, want := range map[string]string{"abc-12-x": "ABC-12", "fomo-9": "FOMO-9"} {
 		if got, err := Issue(slug); err != nil || got != want {

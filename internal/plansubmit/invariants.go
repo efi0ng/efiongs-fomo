@@ -14,7 +14,7 @@ const InvariantsSection = "Invariants, as on the cards"
 var sectionHeading = regexp.MustCompile(`^(#{1,6})[ \t]+` + regexp.QuoteMeta(InvariantsSection) + `[ \t]*$`)
 var anyHeading = regexp.MustCompile(`^(#{1,6})[ \t]`)
 
-// ChangedInvariants are the invariants the cards at root hold now that the cards at base do not hold word for word
+// ChangedInvariants are the invariants the cards at root hold now that the cards at base (a commit: the fork point) do not hold word for word
 // (added, or changed in the same card), as "<card>: <invariant>".
 func ChangedInvariants(root, base string) ([]string, error) {
 	now, err := cardtext.Read(root, "")

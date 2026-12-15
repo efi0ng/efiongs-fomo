@@ -89,7 +89,12 @@ func (o Options) run(ctx context.Context) error {
 		return fmt.Errorf("%s could not be fetched: %s", remote, out)
 	}
 	if !o.Draft {
-		changed, err := ChangedInvariants(tree, remote)
+		// The fork point, not the target's tip: a card reworded on the target since is not this branch's change.
+		fork, err := git(tree, "merge-base", "HEAD", remote)
+		if err != nil {
+			return fmt.Errorf("no common ancestor of HEAD and %s: %s", remote, fork)
+		}
+		changed, err := ChangedInvariants(tree, fork)
 		if err != nil {
 			return err
 		}
