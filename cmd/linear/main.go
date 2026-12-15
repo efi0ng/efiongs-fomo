@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"runtime/debug"
+	"slices"
 	"strings"
 
 	"github.com/efi0ng/efiongs-fomo/internal/linear"
@@ -32,22 +33,13 @@ const (
 	exitUsage  = 2
 )
 
-// commandHelp lists each command with its help string, in the order help shows them.
-var commandHelp = []struct{ name, help string }{
-	{"check-setup", "check the login works and the team has the statuses and labels the workflow needs (read only)"},
-	{"team", "show a team's statuses and labels"},
-	{"show", "show an issue with its project, relations, attachments, sub-issues and comments"},
-	{"list", "list a team's issues"},
-	{"milestones", "list a project's milestones with their progress"},
-}
-
 const description = "Linear issues through the GraphQL API."
 
 func usage(w io.Writer) {
 	fmt.Fprintf(w, "usage: linear [--json] COMMAND [options]\n       linear --version\n\n%s\n\noptions:\n"+
 		"  --json     print the result as JSON\n  --version  print the version\n\ncommands:\n", description)
-	for _, c := range commandHelp {
-		fmt.Fprintf(w, "  %-13s%s\n", c.name, c.help)
+	for _, c := range commands {
+		fmt.Fprintf(w, "  %-18s%s\n", c.name, c.help)
 	}
 }
 
@@ -102,117 +94,63 @@ func run(args []string, out, errs io.Writer, env *linear.Env) int {
 
 // runCommand returns what to print: the JSON of the result, or its text form.
 func runCommand(name string, args []string, asJSON bool, env *linear.Env, out io.Writer) (string, error) {
-	known := false
-	for _, c := range commandHelp {
-		known = known || c.name == name
-	}
-	if !known {
+	i := slices.IndexFunc(commands, func(c command) bool { return c.name == name })
+	if i < 0 {
 		return "", usageError(fmt.Sprintf("unknown command %q (run linear --help)", name))
 	}
+	cmd := commands[i]
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard) // a wrong option is reported once, by run; -h prints below
 	fs.Usage = func() {}
-	var team, label, project, status, delegate, milestone string
-	var labels labelList
-	var topLevel, open, allPages, full bool
-	needTeam := false
-	switch name {
-	case "check-setup":
-		needTeam = true
-		fs.StringVar(&label, "label", "", "the project label too, when the project uses one")
-	case "team":
-		needTeam = true
-	case "list":
-		needTeam = true
-		fs.StringVar(&status, "status", "", "only issues in this status (name in any case)")
-		fs.Var(&labels, "label", "only issues with this label (name in any case); repeat for issues that have every one")
-		fs.BoolVar(&topLevel, "top-level", false, "leave out sub-issues")
-		fs.StringVar(&delegate, "delegate", "", "only issues delegated to 'me', 'owner', or a user's name, display name or email")
-		fs.StringVar(&project, "project", "", "only issues in this project (name in any case)")
-		fs.StringVar(&milestone, "milestone", "", "only issues in this milestone of --project (name in any case)")
-		fs.BoolVar(&open, "open", false, "leave out issues that are Done or Canceled")
-		fs.BoolVar(&allPages, "all-pages", false, "read every page, not only the first 100 issues")
-		fs.BoolVar(&full, "full", false, "add description, url, createdAt, the status type and the first 50 comment bodies "+
-			"of each issue (shown by --json; 50 issues a page)")
-	case "milestones":
-		fs.StringVar(&project, "project", "", "project name (any case)")
-	}
-	if needTeam {
-		fs.StringVar(&team, "team", "", "team key, e.g. ABC")
+	var o options
+	if cmd.flags != nil {
+		cmd.flags(fs, &o)
 	}
 	positional, err := parseInterspersed(fs, args)
-	if err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			fmt.Fprintf(out, "usage: linear %s [options]\n\n", name)
-			fs.SetOutput(out)
-			fs.PrintDefaults()
-			return "", err
+	if errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintf(out, "usage: linear %s [options] %s\n\n%s\n\n", name, strings.Join(cmd.args, " "), cmd.help)
+		fs.SetOutput(out)
+		fs.PrintDefaults()
+		if cmd.epilog != "" {
+			fmt.Fprintf(out, "\n%s\n", cmd.epilog)
 		}
+		return "", err
+	}
+	if err != nil {
 		return "", usageError(err.Error())
 	}
-	want := 0
-	if name == "show" {
-		want = 1
+	given := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	for _, r := range cmd.required {
+		if !given[r] {
+			return "", usageError("--" + r + " is required")
+		}
 	}
-	if len(positional) != want {
-		return "", usageError(fmt.Sprintf("expected %d argument(s), got %d", want, len(positional)))
-	}
-	if needTeam && team == "" {
-		return "", usageError("--team is required")
-	}
-	if name == "milestones" && project == "" {
-		return "", usageError("--project is required")
+	most := len(cmd.args)
+	least := most - strings.Count(strings.Join(cmd.args, " "), "?")
+	if len(positional) < least || len(positional) > most {
+		return "", usageError(fmt.Sprintf("expected %s argument(s), got %d", countRange(least, most), len(positional)))
 	}
 	c, err := linear.ClientFromEnv(env)
 	if err != nil {
 		return "", err
 	}
-	var result any
-	var format func() string
-	switch name {
-	case "team":
-		r, err := c.Team(team)
-		result, format = r, func() string { return linear.FormatTeam(r) }
-		if err != nil {
-			return "", err
-		}
-	case "check-setup":
-		r, err := c.CheckSetup(team, label)
-		if err != nil {
-			return "", err
-		}
-		result, format = r, func() string { return linear.FormatCheckSetup(r) }
-	case "show":
-		r, err := c.Show(positional[0])
-		if err != nil {
-			return "", err
-		}
-		result, format = r, func() string { return linear.FormatIssue(r) }
-	case "list":
-		r, err := c.List(linear.ListOptions{Team: team, Status: status, Labels: labels, TopLevel: topLevel,
-			Delegate: delegate, Project: project, Milestone: milestone, OpenOnly: open, AllPages: allPages, Full: full}, env)
-		if err != nil {
-			return "", err
-		}
-		result, format = r, func() string { return linear.FormatList(r) }
-	case "milestones":
-		r, err := c.Milestones(project)
-		if err != nil {
-			return "", err
-		}
-		result, format = r, func() string { return linear.FormatMilestones(r) }
+	result, err := cmd.run(c, &o, positional, env)
+	if err != nil {
+		return "", err
 	}
 	if asJSON {
-		return linear.Encode(result), nil
+		return linear.Encode(result.Data), nil
 	}
-	return format(), nil
+	return result.Text, nil
 }
 
-// labelList is a repeatable string option.
-type labelList []string
-
-func (l *labelList) String() string     { return strings.Join(*l, ",") }
-func (l *labelList) Set(v string) error { *l = append(*l, v); return nil }
+func countRange(least, most int) string {
+	if least == most {
+		return fmt.Sprint(most)
+	}
+	return fmt.Sprintf("%d to %d", least, most)
+}
 
 // parseInterspersed parses flags that may come before, between or after the positional arguments.
 func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {

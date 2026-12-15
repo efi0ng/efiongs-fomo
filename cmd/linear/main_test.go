@@ -85,3 +85,45 @@ func TestVersionAndHelpNeedNoLogin(t *testing.T) {
 		t.Errorf("help %d %q", code, out)
 	}
 }
+
+func TestAWriteCommandPrintsItsLineAndItsJSON(t *testing.T) {
+	const reply = `{"data":{"commentCreate":{"success":true,"comment":{"id":"c1"}}}}`
+	code, out, _ := runWith(t, 200, reply, "comment", "ABC-1", "hello")
+	if code != 0 || out != "Commented on ABC-1\n" {
+		t.Errorf("text %d %q", code, out)
+	}
+	code, out, _ = runWith(t, 200, reply, "--json", "comment", "ABC-1", "--body-file", "/no/such/file.md")
+	if code != 1 || out != "" {
+		t.Errorf("a missing file: %d %q", code, out)
+	}
+	_, out, _ = runWith(t, 200, reply, "--json", "comment", "ABC-1", "hello")
+	if out != "{\n  \"issue\": \"ABC-1\"\n}\n" {
+		t.Errorf("json %q", out)
+	}
+}
+
+func TestWriteUsageErrorsExitTwoAndRefusalsExitOne(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		code int
+		want string
+	}{
+		{[]string{"link", "ABC-1", "https://x.test"}, 2, "--title is required"},
+		{[]string{"relate", "ABC-1", "ABC-2", "--type", "bogus"}, 2, "--type must be one of blocks, duplicate, related"},
+		{[]string{"create", "T"}, 2, "--team is required"},
+		{[]string{"comment", "ABC-1", "a", "b"}, 2, "expected 1 to 2 argument(s), got 3"},
+		{[]string{"comment", "ABC-1"}, 1, "error: give BODY or --body-file\n"},
+		{[]string{"milestone", "ABC-1"}, 1, "error: give a milestone name, or --clear\n"},
+		{[]string{"project-create", "N", "--team", "A", "--description", strings.Repeat("x", 256)}, 1,
+			"error: the summary is 256 characters; Linear's limit is 255\n"},
+	} {
+		code, _, errs := runWith(t, 200, `{"data":{}}`, c.args...)
+		if code != c.code || !strings.Contains(errs, c.want) {
+			t.Errorf("%v: exit %d, stderr %q", c.args, code, errs)
+		}
+	}
+	code, out, _ := runWith(t, 200, "", "create", "-h")
+	if code != 0 || !strings.Contains(out, "-description-file") || !strings.Contains(out, "efiongs-fomo-prose/references/issue-writing.md") {
+		t.Errorf("create help %d %q", code, out)
+	}
+}

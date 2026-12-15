@@ -12,9 +12,10 @@ import (
 
 // request is what the fake server saw.
 type request struct {
-	path, auth, query string
-	vars              *Object
-	form              url.Values
+	path, auth, query, method, ctype string
+	body                             []byte
+	vars                             *Object
+	form                             url.Values
 }
 
 // fakeServer is a stand-in Linear on 127.0.0.1. reply answers each request with a status and a JSON body.
@@ -29,7 +30,8 @@ func newFake(t *testing.T, reply func(request) (int, string)) *fakeServer {
 	f := &fakeServer{}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		req := request{path: r.URL.Path, auth: r.Header.Get("Authorization")}
+		req := request{path: r.URL.Path, auth: r.Header.Get("Authorization"), method: r.Method,
+			ctype: r.Header.Get("Content-Type"), body: body}
 		if strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
 			req.form, _ = url.ParseQuery(string(body))
 		} else if v, err := Decode(strings.NewReader(string(body))); err == nil {
