@@ -19,8 +19,8 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Test the placing and fetching packages
-        run: go test ./internal/agentproject ./internal/agentpkg ./internal/agentconf ./cmd/fomo-agents
+      - name: Test the placing and fetching packages and the no-Python gate
+        run: go test ./internal/agentproject ./internal/agentpkg ./internal/agentconf ./cmd/fomo-agents ./internal/nopython
 
   check:
     runs-on: ubuntu-latest
