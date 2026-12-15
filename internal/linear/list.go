@@ -137,3 +137,8 @@ func FormatList(issues []any) string {
 	}
 	return strings.Join(lines, "\n")
 }
+
+// PageCount is how many pages of size issues a list of total issues takes (a partly filled last page counts).
+func PageCount(total, size int) int {
+	return total / size
+}
