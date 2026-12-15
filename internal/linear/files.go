@@ -15,8 +15,16 @@ import (
 	"unicode/utf8"
 )
 
-// reason is why a file operation failed, as the system words it with a capital, e.g. "No such file or directory".
+// reason is why a file operation failed, with a capital, e.g. "No such file or directory". A missing file and a
+// refused one read as the C library words them on every system, as the Python client printed them (Windows says
+// "The system cannot find the file specified.").
 func reason(err error) string {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "No such file or directory"
+	case errors.Is(err, fs.ErrPermission):
+		return "Permission denied"
+	}
 	var pe *fs.PathError
 	if errors.As(err, &pe) {
 		err = pe.Err
