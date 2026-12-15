@@ -1,5 +1,9 @@
 # fomo changelog
 
+## 0.1.1
+
+`fomo --version` ends with the suite the binary was built from, `(efiongs-fomo <tag>)`, as every tool's does; the pinned suite, when a pin is beside it, comes before as `, pinned suite <tag>`. The first release with `fomo` failed to publish because the line lacked it.
+
 ## 0.1.0
 
 New tool: the Factory's launcher. `fomo <tool> [args...]` runs the tool the project's pin names (the package's tools manifest in the `.fomo/` beside the executable, never the current folder's), downloading its binary on first use, checking its sha256 on every use and caching it per user (`AFT_CACHE`, else `%LOCALAPPDATA%\efiongs-fomo` on Windows, `~/.cache/efiongs-fomo` elsewhere). Arguments pass on unchanged. On Mac and Linux `fomo` is replaced by the tool; on Windows it ignores Ctrl-C and Ctrl-Break while the tool runs and returns its exit code. `fomo pin [--manifest FILE] latest|<tag>` rewrites a pin from a release's manifest and prints what moved, a MAJOR move marked. `fomo --version` prints the launcher's version and the pinned suite. Exit 2 for no binary for the machine, a bad sha256, a failed download or an unreadable pin. A program with no `.fomo` beside it (the one just downloaded into a fresh clone) uses the newest suite's manifest to run `fomo-agents` only; any other tool exits 2, saying to run `fomo fomo-agents install`.
