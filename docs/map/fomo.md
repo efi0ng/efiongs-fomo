@@ -21,7 +21,7 @@ The Factory's launcher, one Go program with no Python: `fomo <tool> [args...]` r
 Windows, Mac and Linux. The check workflow runs its tests on all three (Linux with `-race`, Mac with `-race`, Windows plain).
 
 ## Used by
-Every project's sessions and scripts (`fomo plan ...`, `fomo map-check ...`, `fomo fomo-agents ...`); the package's pin workflow (`fomo pin`); the plan tools' git credential helper (`.fomo-bin/fomo plan credential`).
+Every project's sessions and scripts (`fomo plan ...`, `fomo map-check ...`, `fomo fomo-agents ...`, `fomo linear ...`); the package's pin workflow (`fomo pin`); the plan tools' git credential helper (`.fomo-bin/fomo plan credential`).
 
 ## Touches
 The release assets on GitHub (read only), the per-user cache, and the pin file for `pin`. It writes no project file otherwise; placing `.fomo-bin/fomo` is `fomo-agents`'s.

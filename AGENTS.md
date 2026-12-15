@@ -4,7 +4,7 @@ For a FOMO plan, each rule here replaces the starting checkout's rule on the sam
 
 ## Start
 
-A session starts in a checkout of the private project that carries the synced `linear-factory-*` skills, the Linear client, the App's settings and `.fomo-bin/fomo`, with this repository's clone beside it. The package is installable, but a session still starts there for the GitHub App, the Linear login and the progress command. `plan new` and `plan submit` take it as `--settings-from <starting checkout>`; the Linear client runs from its root with its interpreter and Linear login; `--checkout` takes the worktree's absolute path.
+A session starts in a checkout of the private project that carries the synced `linear-factory-*` skills, the Linear client, the App's settings and `.fomo-bin/fomo`, with this repository's clone beside it. The package is installable, but a session still starts there for the GitHub App, the Linear login and the progress command. `plan new` and `plan submit` take it as `--settings-from <starting checkout>`; the Linear client runs from its root with the Linear login; `--checkout` takes the worktree's absolute path.
 
 ## Team and slugs
 
