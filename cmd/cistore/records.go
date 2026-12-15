@@ -231,7 +231,7 @@ func (k *recordKeeper) passUsage(ctx context.Context) {
 // a pod is told by the kind of its last report, not by the folder. Called with s.mu held.
 func (s *jobServer) finish(job string) {
 	u, ok := s.usages[job]
-	if _, done := s.usageDone[job]; !ok || done || s.reports[job].kind == kindPod {
+	if _, done := s.usageDone[job]; !ok || done || u.pod || s.reports[job].kind == kindPod {
 		return
 	}
 	if !s.usageOn {

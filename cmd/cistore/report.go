@@ -27,6 +27,9 @@ type storedReport struct {
 	kind string
 	at   time.Time
 	raw  json.RawMessage
+	// pod is set on a usage whose job's last report was a pod's, kept when that report is dropped first: the job is
+	// still a pod's when its usage is decided.
+	pod bool
 }
 
 // checkReport says why data is not a report, or "".
@@ -67,6 +70,7 @@ func (s *jobServer) report(msg *nats.Msg) {
 	s.pruneReports()
 	sr := storedReport{kind: kind, at: s.now(), raw: append(json.RawMessage(nil), msg.Data...)}
 	if kind == kindUsage {
+		sr.pod = s.usages[parts[2]].pod
 		s.usages[parts[2]] = sr
 	} else {
 		s.reports[parts[2]] = sr
@@ -84,6 +88,10 @@ func (s *jobServer) pruneReports() {
 	now := s.now()
 	for id, r := range s.reports {
 		if now.Sub(r.at) >= reportLife {
+			if u, ok := s.usages[id]; ok && r.kind == kindPod {
+				u.pod = true
+				s.usages[id] = u
+			}
 			s.finish(id)
 			delete(s.reports, id)
 		}

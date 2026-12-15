@@ -72,6 +72,7 @@ func TestPodRecordHoldsLastReportAndLastUsage(t *testing.T) {
 // Claim: a non-pod job's usage is stored once at its final report, however many it sends, under the job in the subject
 // and never one the body names, and a pod's final report stores none.
 func TestFinalStoresUsageOnceUnderTheSubjectsJob(t *testing.T) {
+	heads := 0
 	e := newEnv(t)
 	e.withRecords()
 	nc := e.conn("dev", "acct-1")
@@ -80,14 +81,72 @@ func TestFinalStoresUsageOnceUnderTheSubjectsJob(t *testing.T) {
 	report(t, pod, "pod-f", usageMsg("p", true))
 	report(t, nc, "acct-1", `{"v":1,"kind":"usage","job":"acct-2","final":true,"models":{}}`)
 	waitUntil(t, "the usage record", func() bool { return len(e.stored(usageFolder)) == 1 })
+	e.s3.mu.Lock()
+	e.s3.onHead = func() { heads++ }
+	e.s3.mu.Unlock()
 	report(t, nc, "acct-1", usageMsg("again", true))
 	report(t, nc, "acct-1", usageMsg("again", true))
-	time.Sleep(200 * time.Millisecond) // ten records passes
+	e.passesDone(t)
 	keys := e.stored(usageFolder)
 	want := usageFolder + e.clock.Now().UTC().Format("2006-01") + "/acct-1.json"
-	if len(keys) != 1 || keys[0] != want || e.s3.written() != 1 {
-		t.Errorf("keys %v, writes %d, want only %s", keys, e.s3.written(), want)
+	e.s3.mu.Lock()
+	n := heads
+	e.s3.mu.Unlock()
+	// Each store of a usage is one HEAD: only the two passes' own sentinels asked, so acct-1 was not queued again.
+	if len(keys) != 3 || !e.storedJob("acct-1") || e.s3.written() != 3 || n != 2 {
+		t.Errorf("keys %v (%s once, and the two sentinels), %d HEADs after the repeats, want 2", keys, want, n)
 	}
+}
+
+// passesDone is true once two usage passes that began after the call have finished: a sentinel job's usage is queued and
+// stored twice in turn, and a pass takes the queue as it was when it began, so what was queued before has been dealt with.
+func (e *env) passesDone(t *testing.T) {
+	t.Helper()
+	for _, job := range []string{"sentinel-1", "sentinel-2"} {
+		report(t, e.conn("dev", job), job, usageMsg(job, true))
+		waitUntil(t, job, func() bool { return e.storedJob(job) })
+	}
+}
+
+func (e *env) storedJob(job string) bool {
+	for _, k := range e.stored(usageFolder) {
+		if strings.HasSuffix(k, "/"+job+".json") {
+			return true
+		}
+	}
+	return false
+}
+
+// Claim: a pod whose report goes stale before its usage does is still a pod's job when the usage goes stale: nothing is
+// stored under usage/ (the record, if one comes while the usage is held, carries it).
+func TestAPodsUsageIsNeverStoredAsAJobsWhenItsReportIsDroppedFirst(t *testing.T) {
+	e := newEnv(t)
+	e.withRecords()
+	nc := e.conn("dev", "pod-s")
+	report(t, nc, "pod-s", `{"v":1,"kind":"dev","every_s":60,"body":{}}`)
+	e.clock.advance(6 * time.Hour)
+	report(t, nc, "pod-s", usageMsg("s", false))
+	e.clock.advance(7 * time.Hour) // the report is dropped, the usage is not
+	e.reports()
+	e.clock.advance(6 * time.Hour) // now the usage is too
+	e.reports()
+	e.passesDone(t)
+	if e.storedJob("pod-s") {
+		t.Errorf("a pod's usage was stored as a job's: %v", e.stored(usageFolder))
+	}
+}
+
+// Claim: "final" is read on any kind of report: a non-pod job's account report that says final stores the usage it last sent.
+func TestFinalOnAnotherKindOfReportStoresTheJobsLastUsage(t *testing.T) {
+	e := newEnv(t)
+	e.withRecords()
+	nc := e.conn("dev", "acct-6")
+	report(t, nc, "acct-6", usageMsg("held", false))
+	if n := len(e.stored(usageFolder)); n != 0 {
+		t.Fatalf("stored before the job ended: %d", n)
+	}
+	report(t, nc, "acct-6", `{"v":1,"kind":"account","final":true,"every_s":60,"body":{}}`)
+	waitUntil(t, "the usage record", func() bool { return e.storedJob("acct-6") })
 }
 
 // Claim: a usage whose put fails stays queued and is stored on the next round.
