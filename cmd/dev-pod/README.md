@@ -92,11 +92,13 @@ A pod that asked for a token reports its state every 60 s, through `cistore repo
 
 The report is built with `jq`, so a name with any bytes cannot break the JSON; it is at most 8 KB (over that, the detail and status are left out). The status command runs as the work user, in its home, like the look and in turn with the idle check, at most 20 s, once for each report; its first line (4 KB at most) goes in as `status` only when it exited 0 and is exactly one JSON value.
 
+The `usage` command (the pod's tokens by model; `up` places `model-use` at `/usr/local/bin/model-use` on every pod, from the suite release, checked against its sha256) runs the same way, at the first step and then at most every 10 minutes. Its first line is sent through `cistore report` as a message of its own, never part of the report, only when it exited 0, is one JSON object of kind `usage` within 8 KB and differs from the last one sent; once more, whether changed or not, when the guard starts removing the pod. A run that fails or hangs sends nothing and delays no removal; a report send still running does not stop the removing send. A pod removed between two sends loses at most 10 minutes of figures.
+
 `up` asks the broker for the token with the driver login, under the pod's own name (so it may publish only that pod's report), and puts it in `/var/lib/pod-pool/dev-report/`, a folder of mode 700 made before the token is written: only root can read it, and the session's user cannot. The token is in no command line, output or log. The guard goes on without reporting when `cistore` or the token is missing. `cistore` joins the tailnet with the token's one-use key on the first report and keeps the connection for 12 hours, the token's life.
 
 ## The project file
 
-TOML; every key is needed except `idle_ignore_children`, `[commands.update]`, `[[secret_files]]`, `[report]` (in which `cistore` and `status` are optional) and `[needs_you]` (in which `binary` is optional); unknown keys are refused. A secret is never in the file: a secret file names the environment variable that holds its text.
+TOML; every key is needed except `idle_ignore_children`, `[commands.update]`, `[[secret_files]]`, `[report]` (in which `cistore`, `status` and `usage` are optional) and `[needs_you]` (in which `binary` is optional); unknown keys are refused. A secret is never in the file: a secret file names the environment variable that holds its text.
 
 ```toml
 ssh_key_file      = "~/.ssh/dev-pod"   # the caller's own key; made (ed25519) when missing
@@ -131,6 +133,7 @@ driver_credentials_file = "~/.config/cistore/driver.json"  # the login that may 
 kind                    = "dev-pod"                        # a kind of `cistore serve` that only reports (report_kinds)
 cistore                 = "/usr/local/bin/cistore"         # optional: cistore on the pod (this is the default)
 status                  = "git -C project log -1 --format='{\"head\":\"%h\"}'"   # optional: prints one JSON line; as the work user, 20 s at most
+usage                   = "model-use usage"   # optional: prints one JSON line of kind usage; as the work user, 20 s at most; sent apart from the report
 
 [progress]                             # optional, needs [report]: the plan's log notes the guard sends (see "Progress entries")
 spool = "/home/worker/.spool/progress"

@@ -61,8 +61,8 @@ type Settings struct {
 	Ignore   []string
 	// IgnoreChildren are those of Ignore whose finished children are no work either.
 	IgnoreChildren []string
-	// Cistore is cistore's path on the pod, "" for a pod that does not report; Status is the project's status command.
-	Cistore, Status string
+	// Cistore is cistore's path on the pod, "" for a pod that does not report; Status is the project's status command and Usage the one that prints the pod's usage ("" for none).
+	Cistore, Status, Usage string
 	// NeedsYou, when set (it needs Cistore), runs the pod's `needs-you sync`.
 	NeedsYou *NeedsYou
 	// Spool, when set (it needs Cistore), is the folder the session leaves progress entries in, which the guard scans and sends
@@ -87,9 +87,9 @@ func (s Settings) InstallCommand() string {
 		needs = fmt.Sprintf(" NEEDS_CMD=%s NEEDS_EVERY=%d NEEDS_S=%d NEEDS_KEEP_S=%d", podssh.Quote(n.Binary+" sync --bus-stdio --config "+n.File),
 			int(n.Every.Seconds()), int(n.Timeout.Seconds()), int(n.Keep.Seconds()))
 	}
-	env := fmt.Sprintf("IDLE_S=%d WORK_USER=%s REPOS=%s IGNORE=%s IGNORE_CHILDREN=%s CISTORE=%s STATUS=%s%s", int(s.Idle.Seconds()), podssh.Quote(s.WorkUser),
+	env := fmt.Sprintf("IDLE_S=%d WORK_USER=%s REPOS=%s IGNORE=%s IGNORE_CHILDREN=%s CISTORE=%s STATUS=%s USAGE=%s%s", int(s.Idle.Seconds()), podssh.Quote(s.WorkUser),
 		podssh.Quote(strings.Join(s.Repos, " ")), podssh.Quote(strings.Join(ignore, " ")), podssh.Quote(strings.Join(children, " ")),
-		podssh.Quote(s.Cistore), podssh.Quote(s.Status), needs)
+		podssh.Quote(s.Cistore), podssh.Quote(s.Status), podssh.Quote(s.Usage), needs)
 	if s.Spool != "" && s.Cistore != "" {
 		env += " SPOOL=" + podssh.Quote(s.Spool)
 		if s.Gitleaks != "" {
