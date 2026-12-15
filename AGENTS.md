@@ -4,7 +4,7 @@ For a FOMO plan, each rule here replaces the starting checkout's rule on the sam
 
 ## Start
 
-A session starts in a checkout of the private project that carries the synced `linear-factory-*` skills, the Linear client, the App's settings and `.fomo-bin/fomo`, with this repository's clone beside it. The package is installable, but a session still starts there for the GitHub App, the Linear login and the progress command. `plan new` and `plan submit` take it as `--settings-from <starting checkout>`; the Linear client runs from its root with its interpreter and Linear login; `--checkout` takes the worktree's absolute path.
+A session starts in a checkout of the private project that carries the synced `linear-factory-*` skills, the Linear client, the App's settings and `.fomo-bin/fomo`, with this repository's clone beside it. The package is installable, but a session still starts there for the GitHub App, the Linear login and the progress command. `plan new` and `plan submit` take it as `--settings-from <starting checkout>`; the Linear client runs from its root with the Linear login; `--checkout` takes the worktree's absolute path.
 
 ## Team and slugs
 
@@ -42,7 +42,7 @@ A step of another project's plan whose branch lands here keeps its step key in t
 
 ## Landing
 
-One pull request into `main`, from the worktree: `<starting checkout>/.fomo-bin/fomo plan submit <plan> --draft --settings-from <starting checkout> [--review-file <file>]`. It pushes, opens the draft and writes `Closes FOMO-<plan>` itself. The branch review is the plan challenger in branch mode on the whole branch.
+One pull request into `main`, from the worktree: `<starting checkout>/.fomo-bin/fomo plan submit <plan> --draft --settings-from <starting checkout> [--review-file <file>]`. It pushes, opens the draft and writes `Closes FOMO-<plan>` itself. Before it, the review run at Shipping ([recipe](docs/review-run.md), settings `review.toml`): a branch that changes any code, deletions included, gets the pod review through `<starting checkout>/.fomo-bin/fomo review run` (`review ask` on a machine with no pool login), and the plan challenger in branch mode runs only where it does not run: for a prose-only branch, or when it prints `review: not run`.
 
 When `check` is green, run the same command without `--draft`: it marks the pull request ready and turns on auto-merge, and refuses a review file that does not quote each card invariant the branch adds or changes in its section `Invariants, as on the cards`. Where `gh` is installed, wait for `check` first with `gh pr checks <n> --repo efi0ng/efiongs-fomo --watch` in the background; where it is not (a dev pod), do not wait: the ruleset and auto-merge hold the merge until `check` passes. Then the session sets the plan In Review with the client and stops. The owner's approval merges it (the one exception, a pure pin PR in `efiongs-fomo-agents`, is on the [quality profile](docs/map/quality-profile.md)), and Linear moves the plan to Done. There is no PR watch here.
 

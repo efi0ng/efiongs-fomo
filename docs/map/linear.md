@@ -1,0 +1,48 @@
+---
+paths:
+  - cmd/linear
+  - internal/linear
+---
+# linear
+
+## What it is
+The Factory's Linear client, one Go program with no Python: `linear [--json] <command> [options]`, run as `.fomo-bin/fomo linear` once a project's pin names it. It keeps the commands, options, text output, `--json` data and exit codes of the Python client it replaces, so a caller changes only the command it names. Help is Go's own layout; the commands and their help strings are the same.
+
+* `cmd/linear`: the shell: version, flag parsing, the command table (`commands.go`) and the exit codes: 0 done, 1 an error line (`error: <why>`), 2 a wrong command line.
+* `internal/linear`: the logic behind a public API (`Client.Team`, `Show`, `List`, `Create`, ...). Reads: `read.go`, `list.go`. Writes: `write.go` (issues, comments, labels), `project.go` (projects, milestones, relations), `attach.go` (attachments and links). Files named by `--description-file` and `--body-file`: `files.go`.
+* Login (`login.go`): the environment, then the files `SECRETS_FILES` names (a later file wins), the file `SETTINGS_FILE` names, then `.env` in the current folder; the pointers themselves may come from `.env` when the environment lacks them. A pointer that is set but empty names no files; an empty value falls through to the next place. `internal/secretfile` is used to parse and list the files, nothing more.
+* Token (`auth.go`): an app login fetches a token and caches it in `linear-token-<client id>.json` (fields `access_token`, `expires_at`) in the cache folder under `efiongs-fomo-linear` (`LOCALAPPDATA`, else `XDG_CACHE_HOME`, else `~/.cache`). It is renewed an hour before it expires and once on a 401; the file is written to a temporary name and renamed, and a failed write is silent. The scope is `read,write,app:assignable`, shared with the Python client.
+* Output: `--json` is Python's `json.dumps(indent=2)`, bytes for bytes (`pyjson.go`), and the keys follow Linear's reply, which follows each query's field order. Text and JSON are UTF-8 on every system.
+* Writes keep the Python client's safeguards: `owner` and `me` resolve (`owner` is `LINEAR_OWNER`); a status or priority name is resolved before any write; a file option drops a UTF-8 BOM and refuses a missing, empty or non-UTF-8 file with nothing sent; a sub-issue takes its parent's project and milestone; `link` sends one attachment request per address and Linear keeps one attachment per issue and address; `project-create` refuses a summary over 255 characters, an unknown team, a partial list of 100 projects and any clash of name (archived ones too, whose URL it prints) before it creates anything.
+
+## Runs on
+Windows, Mac and Linux. The check workflow's `platform` job runs its tests on Windows and Mac, and the Linux job with `-race`.
+
+## Used by
+Every project's sessions and the package's skills, as `fomo linear`.
+
+## Touches
+Linear's API, and the signed upload address Linear returns for `attach`. The per-user token cache, and the login files. It writes no project file.
+
+## Gotchas
+* A different scope set replaces the app's tokens: every client of the same app asks for the same three scopes.
+* `LINEAR_API_URL` is read from the environment only. Any address but Linear's gets the made-up `stand-in` login (`client.go`), so a real key or token is never read for it or sent to it.
+* Error lines keep the Python client's wording, some starting with a capital; they go through the `Error` type (`failf`) so `staticcheck` accepts them without an ignore entry.
+* `list` has opt-in options the Python client lacks (`--open`, `--all-pages`, `--full`, a repeatable `--label`); without them it is unchanged.
+
+## Avoid
+* A team, label or key of any project in the client: the project's own files carry them.
+* Printing, logging or committing a login value, or reading the token cache in a test.
+* Calling the real Linear from a test: tests use a stand-in server on 127.0.0.1.
+* A query's fields in another order than the Python client's: `--json` follows them.
+
+## Removed
+None known.
+
+## Quality
+* **What matters most:** compatibility with the Python client's output and exit codes, then reliability: no wrong write reaches Linear.
+* **Invariants:**
+  * Any address but Linear's receives only the made-up stand-in login; no real key or token is read for it or sent to it.
+  * Each command's text output, `--json` bytes and exit codes are the Python client's as of the port, except the help layout; the Go tests assert them.
+  * A refused file option or `project-create` refusal sends nothing to Linear.
+* **Evidence a change needs:** Go tests against the stand-in server for each changed command's request and printed line; a refusal's test asserts that no write was sent.

@@ -3,8 +3,8 @@
 //
 //	CI            the pool service and the job service, each on its own login; the only account with JetStream. Each login
 //	              reaches its own bucket and nothing of the other's
-//	AGENT         calls pods.request, pods.renew, pods.mine and pods.release
-//	MONITOR       calls pods.list and cistore.reports (serve's last report of each job) and nothing else
+//	AGENT         calls pods.request, pods.renew, pods.mine and pods.release, and models.login (the owner's ChatGPT login)
+//	MONITOR       calls pods.list and cistore.reports (serve's last report of each job); serves models.login to AGENT only
 //	OWNER         the owner's computers (one shared login): send a computer's list of what waits on the owner, read the
 //	              merged list, answer and collect answers, on the needs-you service's subjects and nothing else
 //	JOBCALLER     calls jobs.start, jobs.get, jobs.list and jobs.stop and nothing else. The agents and the monitor get no
@@ -32,6 +32,7 @@ import (
 	"github.com/nats-io/nkeys"
 
 	"github.com/efi0ng/efiongs-fomo/internal/jobs"
+	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
 	"github.com/efi0ng/efiongs-fomo/internal/needsyou"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 )
@@ -200,9 +201,12 @@ func Text(b pool.Broker, l Logins) (string, error) {
 		ciUser(l.Pool, pool.Bucket, pool.Services), ciUser(l.Jobs, jobs.Bucket, jobs.Services),
 		ciUser(l.NeedsYou, needsyou.Bucket, needsyou.Services), strings.Join(exports, ", "))
 	fmt.Fprintf(&out, "  %s {\n    users = [{user: %q, password: %q}]\n    imports = [%s]\n  }\n", OwnerAccount, l.Owner.User, l.Owner.Password, strings.Join(ownerImports, ", "))
-	fmt.Fprintf(&out, "  AGENT {\n    users = [{user: %q, password: %q}]\n    imports = [%s]\n  }\n", l.Agent.User, l.Agent.Password, strings.Join(agentImports, ", "))
+	agentImports = append(agentImports, fmt.Sprintf("{service: {account: \"MONITOR\", subject: %q}}", modellogin.Subject))
+	// an agent asks for the model login and never answers it: only the monitor serves it
+	fmt.Fprintf(&out, "  AGENT {\n    users = [{user: %q, password: %q, permissions: {subscribe: {deny: [%q]}}}]\n    imports = [%s]\n  }\n", l.Agent.User, l.Agent.Password, modellogin.Subject, strings.Join(agentImports, ", "))
 	monitorImports = append(monitorImports, fmt.Sprintf("{service: {account: %q, subject: %q}}", JobsAccount, subjectReports))
-	fmt.Fprintf(&out, "  MONITOR {\n    users = [{user: %q, password: %q}]\n    imports = [%s]\n  }\n", l.Monitor.User, l.Monitor.Password, strings.Join(monitorImports, ", "))
+	monitorExports := fmt.Sprintf("{service: %q, accounts: [\"AGENT\"]}", modellogin.Subject)
+	fmt.Fprintf(&out, "  MONITOR {\n    users = [{user: %q, password: %q}]\n    exports = [%s]\n    imports = [%s]\n  }\n", l.Monitor.User, l.Monitor.Password, monitorExports, strings.Join(monitorImports, ", "))
 	fmt.Fprintf(&out, "  %s {\n    users = [{user: %q, password: %q}]\n    imports = [%s]\n  }\n", JobCallerAccount, l.Caller.User, l.Caller.Password, strings.Join(callerImports, ", "))
 	serve := fmt.Sprintf("{user: %q, password: %q, permissions: {publish: {allow: %s}, subscribe: {allow: %s}, allow_responses: true}}",
 		l.Serve.User, l.Serve.Password, list([]string{subjectWritten}),

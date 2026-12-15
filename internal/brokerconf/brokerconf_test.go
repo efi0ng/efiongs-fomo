@@ -13,6 +13,7 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/brokerconf"
 	"github.com/efi0ng/efiongs-fomo/internal/jobs"
+	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
 	"github.com/efi0ng/efiongs-fomo/internal/needsyou"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 	"github.com/efi0ng/efiongs-fomo/internal/pool/pooltest"
@@ -320,5 +321,59 @@ func TestNeedsYouLoginsHoldOnlyTheirRights(t *testing.T) {
 		if _, err := js.KeyValue(denied(), bucket); err == nil {
 			t.Errorf("the needs-you login reached the %s bucket", bucket)
 		}
+	}
+}
+
+// Claim 7: the MONITOR account serves the model login to the AGENT account only. An agent's request is answered by the
+// monitor; the owner's, the job caller's, the job service's, the pool's and the needs-you logins can neither ask for it
+// nor answer a request for it, and no job account imports or exports it (a job token's login is a user of that account).
+func TestOnlyTheMonitorServesTheModelLoginAndOnlyAgentsAskForIt(t *testing.T) {
+	dir := t.TempDir()
+	if err := brokerconf.Write(dir, pool.Broker{Listen: "127.0.0.1:-1", StoreDir: filepath.Join(dir, "js")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	text, err := os.ReadFile(filepath.Join(dir, brokerconf.ConfigFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(text), "\n") {
+		if strings.Contains(line, modellogin.Subject) && !strings.Contains(line, `accounts: ["AGENT"]`) && !strings.Contains(line, `account: "MONITOR"`) && !strings.Contains(line, `{subscribe: {deny: ["models.login"]}}`) {
+			t.Errorf("an unexpected line names the subject: %s", line)
+		}
+	}
+	srv := pooltest.Server(t, filepath.Join(dir, brokerconf.ConfigFile))
+	logins := map[string]*nats.Conn{}
+	for name, file := range map[string]string{"agent": brokerconf.AgentCred, "monitor": brokerconf.MonitorCred, "owner": brokerconf.OwnerCred,
+		"caller": brokerconf.CallerCred, "jobs": brokerconf.JobsCred, "serve": brokerconf.ServeCred, "driver": brokerconf.DriverCred,
+		"pool": brokerconf.PoolCred, "needsyou": brokerconf.NeedsYouCred} {
+		c, err := brokerconf.LoadCredentials(filepath.Join(dir, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		logins[name] = pooltest.Connect(t, srv, nats.UserInfo(c.User, c.Password), nats.ErrorHandler(func(*nats.Conn, *nats.Subscription, error) {}))
+	}
+	monitorServes, _ := logins["monitor"].Subscribe(modellogin.Subject, func(m *nats.Msg) { _ = m.Respond([]byte("from monitor")) })
+	_ = logins["monitor"].Flush()
+	defer monitorServes.Unsubscribe()
+	for name, nc := range logins { // no import and no answerer in its own account: nothing answers
+		if name == "agent" || name == "monitor" {
+			continue
+		}
+		if reply, err := nc.Request(modellogin.Subject, []byte(`{"v":1}`), time.Second); err == nil {
+			t.Errorf("the %s login asked and got %q", name, reply.Data)
+		}
+	}
+	for name, nc := range logins { // every other login tries to answer; only the monitor's answer may be heard
+		if name == "monitor" {
+			continue
+		}
+		reply := "from " + name
+		if _, err := nc.Subscribe(modellogin.Subject, func(m *nats.Msg) { _ = m.Respond([]byte(reply)) }); err == nil {
+			_ = nc.Flush()
+		}
+	}
+	answer, err := logins["agent"].Request(modellogin.Subject, []byte(`{"v":1}`), 5*time.Second)
+	if err != nil || string(answer.Data) != "from monitor" {
+		t.Fatalf("the agent's request: %v, %v; want the monitor's answer", answer, err)
 	}
 }

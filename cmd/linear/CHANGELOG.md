@@ -1,0 +1,9 @@
+# linear changelog
+
+## 0.1.0
+
+New tool `linear`, the Linear client in Go, run as `.fomo-bin/fomo linear` once the pin names it. This first version reads: `team`, `check-setup`, `show`, `list` and `milestones`, with the same options, text and `--json` as the Python client it replaces. It finds its login as that client does (environment, the files SECRETS_FILES names, the file SETTINGS_FILE names, `.env` in the current folder) and shares its token cache. Output is UTF-8 on every system.
+
+`list` gains opt-in options: `--open` (not Done or Canceled), `--all-pages`, `--full` (description, url, createdAt, status type, first 50 comment bodies) and a repeatable `--label` where every label must match. Without them it is unchanged: one page of at most 100.
+
+`linear` gains the write commands, so it replaces the Python client: `create`, `status` (with `--with-steps`), `priority`, `slug`, `edit`, `assign`, `unassign`, `delegate`, `undelegate`, `comment`, `label-add`, `label-remove`, `label-create`, `attach`, `link`, `unlink`, `project`, `milestone`, `project-create`, `milestone-create`, `milestone-rename` and `relate`. Options, text output, `--json` data and exit codes are the Python client's; help is Go's own layout, and a wrong command line exits 2. `--description-file` and `--body-file` read UTF-8, drop a BOM and refuse a missing or empty file before anything is sent.

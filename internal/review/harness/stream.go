@@ -75,3 +75,28 @@ func FailureLine(out string) string {
 	}
 	return pick
 }
+
+// ErrorCodeIn is whether a line of the stream is an error event (`error` or `response.failed`) that carries code, as
+// its own `error.code` or the failed response's. A user or tool message that merely holds the text is no error event.
+func ErrorCodeIn(out, code string) bool {
+	for _, l := range strings.Split(out, "\n") {
+		var e struct {
+			Type  string `json:"type"`
+			Error *struct {
+				Code string `json:"code"`
+			} `json:"error"`
+			Response *struct {
+				Error *struct {
+					Code string `json:"code"`
+				} `json:"error"`
+			} `json:"response"`
+		}
+		if json.Unmarshal([]byte(strings.TrimSpace(l)), &e) != nil || (e.Type != "error" && e.Type != "response.failed") {
+			continue
+		}
+		if e.Error != nil && e.Error.Code == code || e.Response != nil && e.Response.Error != nil && e.Response.Error.Code == code {
+			return true
+		}
+	}
+	return false
+}

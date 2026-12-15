@@ -2,15 +2,21 @@
 paths:
   - cmd/review
   - internal/review
+  - internal/modellogin
+  - review.toml
+  - docs/review-run.md
+  - catch
 ---
 # review
 
 ## What it is
-A code review of a branch on a leased pod, with the project's own commands for the coding agent. One program, `cmd/review`; its config (`--config`, TOML) holds every limit, requires all of them and refuses unknown keys. Full flags, config and the result file: `cmd/review/README.md`; prompt templates: `cmd/review/prompts.md`.
+A code review of a branch on a leased pod, with the project's own commands for the coding agent. One program, `cmd/review`; its config (`--config`, TOML) holds every limit, requires all of them and refuses unknown keys. Full flags, config and the result file: `cmd/review/README.md`; prompt templates to start from: `cmd/review/prompts.md`. The Factory runs it on its own branches: settings `review.toml` at the root, recipe and prompt templates `docs/review-run.md` (nothing in either names another project), through the launcher `<starting checkout>/.fomo-bin/fomo review ...`.
 
 * `run`: leases a pod ([pod-pool](pod-pool.md)), uploads the keys as files, clones the branch, runs `setup`, `install`, `check`, then the harness on the review prompt. It then runs each `[[tests]]` entry, a second harness pass that judges each failing test (code bug or wrong test), brings the record back, scrubs it, keeps it and releases the lease (`internal/review/run`).
+* The model login (`internal/modellogin`, optional `[model_login]` table; both Factory `review.toml` files have it): `run` and `session` ask the owner's Monitor for the ChatGPT login over the broker (subject `models.login`) before any lease and, on the subscription route only, again before each model pass, check the token with one tiny OpenAI answer, and choose the route once: the subscription, or the paid key only when the subscription is unavailable (no token, a 401, the plan's limit), the Monitor's paid-key switch is on and the key is held; any other answer is `review: not run (<reason>)`, exit 3, nothing leased. With no answer the last switch value received on this machine (a file in the user's cache folder, no token) counts; never received is off. The token goes to the pod as the mode-600 model key file and to PI as `auth.json` under `openai`; `REVIEW_MODEL_ROUTE` names the route; the result's `model_route`, the lease's `ran.route` and the cost marker name it, and a subscription run's marker counts the pod only.
+* `ask`: `run` for a machine with no pool login (a dev pod): it posts a request on the pull request, waits for the answering service's "started" and result comments and reads the record from the CI bucket. `ask --fetch RUN_ID` reads a record again.
 * `session`: the same lease, limits, scrub and result with one headless pass that may edit the clone, then the project's `commands.after` once on what it left.
-* `needed`: `yes N` or `no N`: whether the branch adds at least `--min-lines` lines of code outside `--exclude` (`internal/review/needed`).
+* `needed`: `yes N` or `no N`: whether the branch adds at least `--min-lines` lines of code outside `--exclude` (`internal/review/needed`); with `--count-deleted`, deleted lines count too, so a branch that only deletes code needs a review. The recipe's test for "a branch that changes any code" is `--min-lines 1 --count-deleted` with the prose paths excluded.
 * `rate`: summarises a folder of records: findings by kind, confirmed code bugs, the wrong-test rate (`internal/review/rate`).
 * Parts of the run: `findings` (the harness's `findings.json`; a correctness finding is confirmed only when its test failed and was judged a code bug), `triage`, `testrun` with `pytest` and `gotest` (output readers for the two test formats), `harness` (the model's usage and spend read from its JSON event stream), `scrub` (removes secrets' text from everything kept), `publish` (pushes a record to a branch with git), `result` (the result JSON and record layout), `config`.
 
@@ -21,7 +27,7 @@ The caller's machine (any OS; `git` and `ssh` on the path for pushing a record);
 A project's review job and its quick checks (`needed`, `rate`), run from a session or the daemon.
 
 ## Touches
-The pool's broker (requests, renews and releases a lease), the pod over SSH ([pod-pool](pod-pool.md) `podssh`), the project's repository (deploy key), and a record folder or records branch. `internal/review/scrub` is also used by `internal/devpod` ([dev-pod](dev-pod.md)).
+The pool's broker (requests, renews and releases a lease), the pod over SSH ([pod-pool](pod-pool.md) `podssh`), the project's repository (a deploy key for an ssh URL, none for https), the pull request's comments through the App (`run --pr`, `ask`), the CI bucket (`ask` reads), and a record folder or records branch. With `[model_login]`, the Monitor (over the broker) and OpenAI's Responses endpoint (the one tiny check). `internal/review/scrub` is also used by `internal/devpod` ([dev-pod](dev-pod.md)).
 
 ## Gotchas
 * The request goes in rounds (`internal/pool/rounds`). Only the pool's own final "no pod" is exit 3 with nothing leased; any other end of a request (a round's deadline, an interrupt, a lost connection) is exit 1 with no result, because a pod may already have been granted.
@@ -32,12 +38,23 @@ The pool's broker (requests, renews and releases a lease), the pod over SSH ([po
 * The model's spend is read from `message_end` events of its JSON stream, and a model the harness gives no cost for is marked unpriced, so the spend cap cannot apply to it.
 * A stop (inactivity, pod cap, spend cap, refused renewal, interrupt, SIGTERM, SIGHUP) releases the lease within a minute whether or not the stuck command returns; SIGPIPE is ignored.
 * With `[[tests]]` an older `review` refuses the key as unknown, so a project moves its pin before adding it.
+* Config forms: a **login folder** (`--pool-login` or `POD_POOL_LOGIN`) holds the broker URL, the agent login and this machine's key, and then the config has no `[pool]` and no `ssh_key_file` (both is an error). An **https `repo_url`** (a public repository) needs no deploy key and no `deploy_key_env`. Keys come from the environment, else the secrets files `SECRETS_FILES` names, from the `--settings-from` checkout. `record_dir` may be relative (to the folder `review` runs in); inside a Go module it sits under a folder whose name starts with `_` (`tmp/review/_records`), or the record's catching tests join `./...` and fail `go vet` and `gostyle`.
+* Before a lease `run` refuses (exit 3): an existing `--result`, a missing key or login file (named), a head not pushed to `origin`, a cap above the same file's on `origin/<base_branch>` (a config the base lacks is not compared, and that is said), and, with `--pr`, a head that already has the cost marker or a started note by a config login in its last line. After a paid lease it posts one cost comment.
+* `[github]` (`marker`, `logins`) and `[store]` (the names of four variables and a literal `prefix`; never values) are optional and needed only by `--pr` and `ask`. The request, started and not-run comments use the marker with the suffixes `-request`, `-started` and `-notrun`: they are not separate keys. The Factory's marker is `fomo-review`; the logins are the two Apps' bots, and a comment counts only from them, as its last line, for the exact head.
+* The Factory's `review.toml` fetches Go at `go.mod`'s version in `setup` from a URL and SHA-256 written in the file, checked before the archive is unpacked; a change of `go.mod`'s `go` line changes both. Its one test entry is `catch/` (package `catch`, format `gotest`); caps and limits are the agreed ones ($2.00 model, $0.50 pod, `inactive_minutes` 15 over an 840 s longest limit).
+* **The gap:** from the Factory pull requests' landing until the Monitor answers `models.login` (a tools release the Monitor runs) and the CI box's broker is remade with `broker-config`, a Factory branch's review is `not run` (nothing answers, a switch never received is off) and its plan gets the challenger.
+* A later pass that meets the plan's limit stops that pass and the run never moves to the paid key; a subscription run needs no paid key held.
+* The login request is answered by every Monitor (plain subscribers, no queue group) and the first reply wins; a Monitor with no token answers only after a short wait, so a Monitor that holds one is heard first.
+* A config with `[model_login]` needs a `review` release that knows the table; an older `review` refuses it, so the agents package's `review.toml` moves its pin first.
 
 ## Avoid
-* A key's text on a command line, in the result or in a record: keys go up as mode-600 files and are scrubbed from everything kept.
+* A key's or token's text on a command line, in the result, in a record or in an error: keys and the ChatGPT token go up as mode-600 files and are scrubbed from everything kept.
+* A cap raised in a branch's own `review.toml`: the paid run uses the branch's own file but refuses caps above those of `origin/<base>`'s file, and a dropped `[model_login]` where that file has it, so a raise is a pull request the owner approves; with no such file on the base nothing is compared.
+* Text of a prompt, plan, finding, path or link in a pull request comment of the exchange.
 
 ## Removed
 None known.
 
 ## Quality
-Not assessed.
+* A review spends on the paid key only when the subscription is unavailable and the owner's paid-key switch is on, chosen once before the lease (FOMO-116).
+* With no answer from the login service, review uses the paid key only if the last switch value received on this machine was on (FOMO-116).

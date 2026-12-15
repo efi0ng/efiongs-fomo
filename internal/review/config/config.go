@@ -17,9 +17,9 @@ import (
 // Config is the review file.
 type Config struct {
 	Model        string       `toml:"model"`          // told to the commands as $REVIEW_MODEL and named in the result
-	SSHKeyFile   string       `toml:"ssh_key_file"`   // this machine's private key; the pool puts its public key on every pod
+	SSHKeyFile   string       `toml:"ssh_key_file"`   // this machine's private key; the pool puts its public key on every pod. Left out with a login folder (--pool-login)
 	ModelKeyEnv  string       `toml:"model_key_env"`  // the variable holding the model key
-	DeployKeyEnv string       `toml:"deploy_key_env"` // the variable holding the repository's deploy key (its text)
+	DeployKeyEnv string       `toml:"deploy_key_env"` // the variable holding the repository's deploy key (its text); only a non-https repo_url needs it
 	WaitMinutes  int          `toml:"wait_minutes"`   // how long to wait for a pod
 	RefuseIfFull bool         `toml:"refuse_if_full"` // optional: a full pool (no idle pod, max_pods reached) says "no pod" at once, and that is final (exit 3)
 	RenewMinutes int          `toml:"renew_minutes"`  // how often the lease is renewed
@@ -33,6 +33,9 @@ type Config struct {
 	Tests        []Test       `toml:"tests"`          // the test entries, instead of catch_dir and commands.test
 	SecretFiles  []SecretFile `toml:"secret_files"`   // `review session` only: further keys uploaded as files for the after command
 	Pool         Pool         `toml:"pool"`
+	ModelLogin   ModelLogin   `toml:"model_login"`
+	GitHub       GitHub       `toml:"github"`
+	Store        Store        `toml:"store"`
 	Git          Git          `toml:"git"`
 	Commands     Commands     `toml:"commands"`
 	Limits       Limits       `toml:"limits"`
@@ -62,10 +65,28 @@ type SecretFile struct {
 	File string `toml:"file"` // an absolute path on the pod
 }
 
-// Pool is how to reach the pod pool's broker.
+// Pool is how to reach the pod pool's broker. Left out with a login folder (--pool-login).
 type Pool struct {
 	URL             string `toml:"url"`
 	CredentialsFile string `toml:"credentials_file"` // the agent login `pod-pool broker-config` wrote
+}
+
+// GitHub is what `review run --pr` needs: the logins whose comments count (the App that posts the marker and any other that
+// may have paid for the head) and the marker's name (`<!-- <marker>: {...} -->`). Left out, `--pr` is refused.
+type GitHub struct {
+	Logins []string `toml:"logins"`
+	Marker string   `toml:"marker"`
+}
+
+// Store is the CI bucket a result's record is read from by `review ask`: the names of the variables (environment or secrets
+// files) that hold the endpoint, the bucket and the machine's read key, and the folder the records are under (<prefix>/<run id>/).
+// No value of a variable is in the file. Left out, `ask` is refused.
+type Store struct {
+	EndpointEnv string `toml:"endpoint_env"`
+	BucketEnv   string `toml:"bucket_env"`
+	KeyIDEnv    string `toml:"key_id_env"`
+	SecretEnv   string `toml:"secret_env"`
+	Prefix      string `toml:"prefix"`
 }
 
 // Git is the repository and where records go.
@@ -134,9 +155,8 @@ func (c Config) ValidateSession() error { return c.validate(true) }
 
 func (c Config) validate(session bool) error {
 	strs := map[string]string{
-		"model": c.Model, "ssh_key_file": c.SSHKeyFile, "model_key_env": c.ModelKeyEnv, "deploy_key_env": c.DeployKeyEnv,
+		"model": c.Model, "model_key_env": c.ModelKeyEnv,
 		"work_dir": c.WorkDir, "base_branch": c.BaseBranch,
-		"pool.url": c.Pool.URL, "pool.credentials_file": c.Pool.CredentialsFile,
 		"git.repo_url":    c.Git.RepoURL,
 		"git.author_name": c.Git.AuthorName, "git.author_email": c.Git.AuthorEmail,
 		"commands.setup": c.Commands.Setup, "commands.install": c.Commands.Install, "commands.check": c.Commands.Check,
@@ -161,6 +181,12 @@ func (c Config) validate(session bool) error {
 			return fmt.Errorf("%s is needed and must be above 0", name)
 		}
 	}
+	if c.NeedsDeployKey() && c.DeployKeyEnv == "" {
+		return errors.New("deploy_key_env is needed for a repo_url that is not https")
+	}
+	if (c.Pool.URL == "") != (c.Pool.CredentialsFile == "") {
+		return errors.New("pool.url and pool.credentials_file are given together or not at all")
+	}
 	if err := c.validateInactive(); err != nil {
 		return err
 	}
@@ -172,6 +198,15 @@ func (c Config) validate(session bool) error {
 	}
 	if c.Git.RecordRef == "" && (c.RecordDir == "" || c.Git.RecordFolder != "") {
 		return errors.New("record_dir is needed (with no git.record_ref, nothing is pushed), and git.record_folder is only for a record_ref")
+	}
+	if err := c.ModelLogin.validate(); err != nil {
+		return err
+	}
+	if err := c.GitHub.validate(); err != nil {
+		return err
+	}
+	if err := c.Store.validate(); err != nil {
+		return err
 	}
 	if c.WorkUser != "" && !SafeName(c.WorkUser) {
 		return errors.New("work_user is a user name: letters, digits, . _ -")
@@ -286,3 +321,59 @@ func (c Config) Inactive() time.Duration { return time.Duration(c.InactiveMinute
 
 // SafeName is whether a plan or branch can be part of a path and a shell word on the pod.
 func SafeName(s string) bool { return nameRe.MatchString(s) }
+
+// NeedsDeployKey is whether the clone needs a deploy key: any repo_url but an https one (a public repository's).
+func (c Config) NeedsDeployKey() bool { return !strings.HasPrefix(c.Git.RepoURL, "https://") }
+
+// WithAbsRecordDir resolves a relative record_dir against the caller's working folder, so the record's place does not
+// depend on where the process later runs.
+func (c Config) WithAbsRecordDir() (Config, error) {
+	if c.RecordDir == "" || filepath.IsAbs(c.RecordDir) {
+		return c, nil
+	}
+	abs, err := filepath.Abs(c.RecordDir)
+	c.RecordDir = abs
+	return c, err
+}
+
+var markerRe = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+
+// validate holds [github], when given, to a marker name and at least one login, each a plain GitHub login or App bot name.
+func (g GitHub) validate() error {
+	if g.Marker == "" && len(g.Logins) == 0 {
+		return nil
+	}
+	if !markerRe.MatchString(g.Marker) {
+		return errors.New("github.marker is needed: lower-case letters, digits and - (the name in <!-- name: {...} -->)")
+	}
+	if len(g.Logins) == 0 {
+		return errors.New("github.logins is needed with github.marker")
+	}
+	for _, l := range g.Logins {
+		if !loginRe.MatchString(l) {
+			return fmt.Errorf("github.logins: %q is not a GitHub login", l)
+		}
+	}
+	return nil
+}
+
+var loginRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*(\[bot\])?$`)
+
+// validate holds [store], when given, to all five keys: variable names and a plain folder.
+func (s Store) validate() error {
+	if s == (Store{}) {
+		return nil
+	}
+	for name, v := range map[string]string{"endpoint_env": s.EndpointEnv, "bucket_env": s.BucketEnv, "key_id_env": s.KeyIDEnv, "secret_env": s.SecretEnv} {
+		if !envRe.MatchString(v) {
+			return fmt.Errorf("store.%s is needed: the name of a variable", name)
+		}
+	}
+	if s.Prefix == "" || !plainDir(s.Prefix) {
+		return errors.New("store.prefix is needed: a plain relative folder")
+	}
+	return nil
+}
+
+// Given is whether the file has a [store] table.
+func (s Store) Given() bool { return s != (Store{}) }

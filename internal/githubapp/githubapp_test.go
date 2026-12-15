@@ -363,6 +363,38 @@ func TestFailedBodyEditIsReportedAndStopsNothing(t *testing.T) {
 	}
 }
 
+// Claim 2: listing a PR's comments reads every page; a comment is posted with the installation token.
+func TestListCommentsReadsEveryPageAndPostCommentPosts(t *testing.T) {
+	s := newStub(t)
+	full := make([]map[string]any, commentsPerPage)
+	for i := range full {
+		full[i] = map[string]any{"body": "filler", "user": map[string]any{"login": "someone"}}
+	}
+	reads := 0
+	s.route("GET /repos/o/r/issues/5/comments", func(w http.ResponseWriter, _ map[string]any) {
+		reads++
+		if reads == 1 {
+			json.NewEncoder(w).Encode(full)
+			return
+		}
+		json.NewEncoder(w).Encode([]map[string]any{{"body": "last", "user": map[string]any{"login": "the-app[bot]"}}})
+	})
+	s.json("POST /repos/o/r/issues/5/comments", 201, map[string]any{})
+	c := s.client(t, ReadWrite)
+	got, err := c.ListComments(context.Background(), 5)
+	if err != nil || len(got) != commentsPerPage+1 || got[commentsPerPage] != (Comment{Login: "the-app[bot]", Body: "last"}) {
+		t.Fatalf("got %d comments, %v", len(got), err)
+	}
+	if err := c.PostComment(context.Background(), 5, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	reqs := s.requests()
+	last := reqs[len(reqs)-1]
+	if last.Method != "POST" || last.Body["body"] != "hello" || last.Auth != "Bearer "+stubToken {
+		t.Errorf("the post was %+v", last)
+	}
+}
+
 // Marking a draft ready makes GitHub ask the code owners itself, and it then refuses the App's own request (422). The
 // owner is asked all the same, so submit goes on to auto-merge; a refusal with the owner not asked stays a failure.
 func TestARefusedReviewRequestForAnOwnerAlreadyAskedIsNoFailure(t *testing.T) {

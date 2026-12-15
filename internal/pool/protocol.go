@@ -69,6 +69,7 @@ type Ran struct {
 	Harness  string  `json:"harness,omitempty"`
 	Model    string  `json:"model,omitempty"`
 	ModelUSD float64 `json:"model_usd,omitempty"`
+	Route    string  `json:"route,omitempty"` // "subscription" or "paid"; absent from an older holder, whose model cost is money
 }
 
 // LeaseIn is `pods.renew`, `pods.mine` and `pods.release`: the lease id the grant returned is the only credential.
