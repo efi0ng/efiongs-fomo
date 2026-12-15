@@ -10,9 +10,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 )
 
 const usage = `usage: plan new <plan> [--settings-from CHECKOUT]
+       plan --version
        plan submit <plan> [--target BRANCH] [--review-file FILE] [--draft] [--settings-from CHECKOUT]
        plan credential [--settings-from CHECKOUT] [--repo OWNER/NAME] [get|store|erase]`
 
@@ -50,6 +52,9 @@ func run(args []string, e env) int {
 		return exitUsage
 	}
 	switch args[0] {
+	case "--version":
+		fmt.Fprintln(e.stdout, versionLine())
+		return exitDone
 	case "new":
 		return runNew(args[1:], e)
 	case "credential":
@@ -59,4 +64,18 @@ func run(args []string, e env) int {
 	}
 	fmt.Fprintln(e.stderr, usage)
 	return exitUsage
+}
+
+// suiteVersion is the suite this binary was built from: the module version the release build records.
+func suiteVersion(info *debug.BuildInfo, ok bool) string {
+	if !ok || info.Main.Version == "" {
+		return "(devel)"
+	}
+	return info.Main.Version
+}
+
+// versionLine ends with the suite this binary was built from, as every tool's does (the release job checks it).
+func versionLine() string {
+	info, ok := debug.ReadBuildInfo()
+	return fmt.Sprintf("plan v%s (efiongs-fomo %s)", Version, suiteVersion(info, ok))
 }

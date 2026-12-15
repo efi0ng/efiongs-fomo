@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -281,5 +282,23 @@ func TestPinRewritesThePinWholeAndPrintsWhatMoved(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(path); string(got) != next {
 		t.Error("a refused pin changed the file")
+	}
+}
+
+// `fomo --version` ends with the suite it was built from, as the release job checks of every tool, and names the
+// pinned suite before it when a pin is beside it.
+func TestVersionEndsWithTheSuiteItWasBuiltFrom(t *testing.T) {
+	var started []string
+	e := testEnv(t, t.TempDir(), launcher.Source{}, &started)
+	info, ok := debug.ReadBuildInfo()
+	built := " (efiongs-fomo " + suiteVersion(info, ok) + ")\n"
+	if out, _, code := runIn(t, e, "--version"); code != 0 || out != "fomo v"+Version+built {
+		t.Errorf("no pin: exit %d, %q", code, out)
+	}
+	pin := launcher.PinPath(e.exe)
+	os.MkdirAll(filepath.Dir(pin), 0o755)
+	os.WriteFile(pin, []byte(`{"suite":"v0.7.0","tools":{}}`), 0o644)
+	if out, _, code := runIn(t, e, "--version"); code != 0 || out != "fomo v"+Version+", pinned suite v0.7.0"+built {
+		t.Errorf("with a pin: exit %d, %q", code, out)
 	}
 }
