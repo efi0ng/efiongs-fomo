@@ -34,6 +34,7 @@ type GitHub interface {
 // that would have run its checks for nothing last.
 type Options struct {
 	Main       string // the main checkout, absolute
+	Tree       string // the plan's worktree when the caller knows it (its [plan] table is Config); else found from Main
 	Plan       string
 	Target     string // the branch the PR asks to merge into
 	ReviewFile string
@@ -75,7 +76,10 @@ func (o Options) run(ctx context.Context) error {
 		}
 		review, hasReview = string(data), true
 	}
-	tree := filepath.Join(planconf.Under(o.Main, o.Config.Worktrees), o.Plan)
+	tree := o.Tree
+	if tree == "" {
+		tree = filepath.Join(planconf.Under(o.Main, o.Config.Worktrees), o.Plan)
+	}
 	branch := "wip/" + o.Plan
 	if err := checkTree(tree, branch); err != nil {
 		return err
@@ -174,7 +178,11 @@ func checkTree(tree, branch string) error {
 // expand is the argument lists to run, in order, with every placeholder replaced; a step a draft skips is left out.
 // A bad placeholder refuses the submit before anything runs.
 func (o Options) expand(tree, branch string) ([][]string, error) {
-	classes, err := o.Config.KeyClasses(o.Main)
+	root := o.Main
+	if o.Tree != "" {
+		root = o.Tree // the key table beside the [plan] table it came with
+	}
+	classes, err := o.Config.KeyClasses(root)
 	if err != nil {
 		return nil, err
 	}

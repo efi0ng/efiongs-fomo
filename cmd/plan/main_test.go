@@ -127,3 +127,24 @@ func TestVersionEndsWithTheSuiteItWasBuiltFrom(t *testing.T) {
 		t.Errorf("exit %d, %q, want %q", code, out, want)
 	}
 }
+
+// Run from the plan's worktree, submit uses the branch's own [plan] table: here the main checkout has none at all (the
+// branch adds it), and the branch's one command fails with its own status, so nothing is pushed.
+func TestSubmitFromTheWorktreeUsesTheBranchsPlanTable(t *testing.T) {
+	p := gitfixture.New(t, map[string]string{"factory.toml": "linear_team = \"AB\"\n"}, nil)
+	tree := filepath.Join(filepath.Dir(p.Main), "worktrees", "ab-5-tree")
+	gitfixture.Git(t, p.Main, "worktree", "add", "-b", "wip/ab-5-tree", tree, "main")
+	gitfixture.Write(t, tree, "factory.toml", factory+"\n[[plan.submit]]\nrun = [\"git\", \"-C\", \"no-such-folder\", \"status\"]\n")
+	gitfixture.Git(t, tree, "commit", "-qam", "add [plan]")
+
+	code, _, errs := runPlan(t, tree, "", "submit", "ab-5-tree", "--draft")
+	if code != 128 || !strings.Contains(errs, "Not made: git exited with 128") {
+		t.Errorf("code %d, stderr %q: want the branch's command to have run and failed", code, errs)
+	}
+	if out := gitfixture.Git(t, p.Main, "ls-remote", p.Origin, "refs/heads/wip/ab-5-tree"); out != "" {
+		t.Errorf("pushed after a failed command: %q", out)
+	}
+	if code, _, errs := runPlan(t, p.Main, "", "submit", "ab-5-tree", "--draft"); code != 1 || !strings.Contains(errs, "has no [plan] table") {
+		t.Errorf("from the main checkout: code %d, stderr %q", code, errs)
+	}
+}
