@@ -130,6 +130,11 @@ func TestCommentHoldsNoPromptPlanFindingPathOrLink(t *testing.T) {
 	r.ReleaseError, r.FailedTests = "SENTINEL-release https://example.com/x", []string{"SENTINEL-test"}
 	r.Confirmed = []findings.Confirmed{{}}
 	r.Confirmed[0].Title = "SENTINEL-finding"
+	r.Ran, r.NotRun = false, "SENTINEL-notrun /SENTINEL/path"
+	if c := marker.Comment(r); strings.Contains(c, "SENTINEL") || !strings.Contains(c, "Review: not run:") {
+		t.Errorf("a not-run reason reached the comment:\n%s", c)
+	}
+	r.Ran, r.NotRun = true, ""
 	comment := marker.Comment(r)
 	if strings.Contains(comment, "SENTINEL") || strings.Contains(comment, "http") {
 		t.Errorf("private text in the comment:\n%s", comment)

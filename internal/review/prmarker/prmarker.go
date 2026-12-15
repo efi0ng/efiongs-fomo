@@ -122,7 +122,7 @@ func (m Marker) Comment(r result.Result) string {
 
 func headline(r result.Result) string {
 	if !r.Ran {
-		return "Review: not run: " + orElse(oneLine(r.NotRun), "no reason given")
+		return "Review: not run: " + "see the result file on the machine that ran it"
 	}
 	// RecordNote is free text from the run (a publish error): the fixed words say it instead.
 	if note := r.FindingsNote; note != "" || r.RecordNote != "" {
@@ -161,13 +161,4 @@ func orElse(a, b string) string {
 		return a
 	}
 	return b
-}
-
-// oneLine is the first line of s, cut at 200 characters: a reason can quote a command's output, and a PR is public.
-func oneLine(s string) string {
-	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
-	if r := []rune(line); len(r) > 200 {
-		return string(r[:200]) + "..."
-	}
-	return line
 }
