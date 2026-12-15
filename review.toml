@@ -30,7 +30,7 @@ endpoint_env = "CI_STORE_ENDPOINT"
 bucket_env = "CI_STORE_BUCKET"
 key_id_env = "CI_STORE_READ_KEY_ID"
 secret_env = "CI_STORE_READ_SECRET"
-prefix = "catching"
+prefix = "ci-logs/catching"       # the answering service keeps records under ci-logs/; the read key covers only that folder
 
 [[tests]]
 dir = "catch"
