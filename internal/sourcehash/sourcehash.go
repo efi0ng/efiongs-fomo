@@ -7,7 +7,7 @@
 // every file named version.go or CHANGELOG.md (a version bump or a changelog entry is not a change of the tool).
 // The digest is sha256 over the files sorted by their path relative to the module root (slash separators, byte
 // order), each written as: path, NUL, content, NUL. Content is the bytes on disk: the repository stores LF only
-// (.gitattributes), so a checkout on any platform hashes alike. go.mod, go.sum and the Go toolchain are not hashed.
+// (.gitattributes), so a checkout on any platform hashes alike. go.mod and go.sum are hashed too; the Go toolchain is not.
 package sourcehash
 
 import (
