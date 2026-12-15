@@ -85,18 +85,15 @@ func paidRoute(path, key string) bool {
 	return false
 }
 
-// status is the line of the harness in use. The named harness's reading is the current one for turn and `stopped`,
-// even with no files yet (null, never another harness's); with none named, the one whose files changed last. The
-// model use is every harness's, by planUse; a harness that has run a session and cannot be read leaves the cost unknown.
-func status(o options) statusLine {
-	named := sessionHarness(o.harnessFile)
+// readHarnesses is each harness that has files under home; one this tool cannot read is not readable, never a failure.
+func readHarnesses(home string) []*reading {
 	readers := []struct {
 		name string
 		read func(string) (*reading, error)
 	}{{"claude", claudeStatus}, {"pi", piStatus}, {"opencode", opencodeStatus}}
 	var found []*reading
 	for _, reader := range readers {
-		result, err := reader.read(o.home)
+		result, err := reader.read(home)
 		if err != nil {
 			result = &reading{} // a file this tool cannot read is null, never a failure
 		}
@@ -105,6 +102,15 @@ func status(o options) statusLine {
 			found = append(found, result)
 		}
 	}
+	return found
+}
+
+// status is the line of the harness in use. The named harness's reading is the current one for turn and `stopped`,
+// even with no files yet (null, never another harness's); with none named, the one whose files changed last. The
+// model use is every harness's, by planUse; a harness that has run a session and cannot be read leaves the cost unknown.
+func status(o options) statusLine {
+	named := sessionHarness(o.harnessFile)
+	found := readHarnesses(o.home)
 	var current *reading
 	if named != "" {
 		current = &reading{harness: named}

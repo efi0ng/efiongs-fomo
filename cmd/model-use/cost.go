@@ -175,6 +175,11 @@ func round4(x float64) float64 {
 	return rounded
 }
 
+// dayOf is the UTC day of a time in epoch seconds.
+func dayOf(at float64) string {
+	return time.UnixMicro(int64(math.Round(at * 1e6))).UTC().Format("2006-01-02")
+}
+
 // modelCost is the usd and the unpriced model names over the usages, the same by provider, and by UTC day: today and
 // yesterday, or with everyDay each day with use. A message with no readable time counts in providers and marks today
 // unpriced; an unpriced model marks only its own provider.
@@ -207,7 +212,7 @@ func modelCost(usages []message, prices priceList, now time.Time, paid, everyDay
 		add(providers, provider, usd, priced)
 		day := today
 		if m.At != nil {
-			day = time.UnixMicro(int64(math.Round(*m.At * 1e6))).UTC().Format("2006-01-02")
+			day = dayOf(*m.At)
 		}
 		if _, listed := days.get(day); everyDay || listed {
 			figs, ok := days.get(day)

@@ -31,6 +31,8 @@ type sessionEntry struct {
 	Providers *byProvider              `json:"providers"`
 	Days      *orderedMap[*byProvider] `json:"days"`
 	Claimed   []string                 `json:"claimed"`
+	Models    modelsByName             `json:"models"`
+	ModelDays map[string]modelsByName  `json:"model_days"`
 }
 
 type sessionsOutput struct {
@@ -100,6 +102,8 @@ func entryOf(read sessionRead, o options, paid bool) sessionEntry {
 		cost := modelCost(read.usages, o.prices, o.now, paid, true)
 		usd := pyFloat(cost.Usd)
 		entry.Usd, entry.Unpriced, entry.Providers, entry.Days = &usd, cost.Unpriced, cost.Providers, cost.Days
+		totals := modelUse(read.usages, o.prices)
+		entry.Models, entry.ModelDays = totals.Models, totals.Days
 	}
 	return entry
 }

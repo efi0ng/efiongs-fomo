@@ -1,6 +1,6 @@
 // model-use reports what the model harnesses on a machine have spent: Claude Code, PI and OpenCode, read from the
 // files each keeps under a home folder. `status` is one short JSON line for a guard's report; `sessions` lists each
-// top-level session for an account reader.
+// top-level session for an account reader; `usage` is one line of tokens and dollars by model.
 package main
 
 import (
@@ -31,6 +31,7 @@ func versionLine() string {
 
 const usage = `usage: model-use status [--home DIR] [--harness-file F] [--paid-env-file F --paid-key NAME] [--process NAME] [--prices F]
        model-use sessions --since SECONDS [--home DIR] [--known F] [--held F] [--paid-env-file F --paid-key NAME] [--prices F]
+       model-use usage [--home DIR] [--prices F]
        model-use --version`
 
 const (
@@ -60,6 +61,8 @@ func run(args []string, out, errs io.Writer, now func() time.Time) int {
 		return 0
 	case "status":
 		err = statusCommand(args[1:], out, errs, now)
+	case "usage":
+		err = usageCommand(args[1:], out, errs, now)
 	case "sessions":
 		err = sessionsCommand(args[1:], out, errs, now)
 	default:
@@ -82,12 +85,18 @@ type commonFlags struct {
 	home, paidEnvFile, paidKey, prices string
 }
 
-func addCommon(flags *flag.FlagSet) *commonFlags {
+// addMachine adds the flags that say which machine and prices are read.
+func addMachine(flags *flag.FlagSet) *commonFlags {
 	c := &commonFlags{}
 	flags.StringVar(&c.home, "home", "", "the home folder the harnesses keep their files under (default: the user's)")
+	flags.StringVar(&c.prices, "prices", "", "a price list file that replaces the built-in one")
+	return c
+}
+
+func addCommon(flags *flag.FlagSet) *commonFlags {
+	c := addMachine(flags)
 	flags.StringVar(&c.paidEnvFile, "paid-env-file", "", "an env file whose lines name the paid key (names only are read)")
 	flags.StringVar(&c.paidKey, "paid-key", "", "the paid key's name in --paid-env-file: OpenAI use is money when it is there")
-	flags.StringVar(&c.prices, "prices", "", "a price list file that replaces the built-in one")
 	return c
 }
 
@@ -138,6 +147,26 @@ func statusText(common *commonFlags, errs io.Writer, now time.Time, harnessFile,
 		text, _ = encodeLine(empty)
 	}
 	return text
+}
+
+// usageCommand prints the machine's model use by model and day on one line (a size limit is the guard's to enforce).
+func usageCommand(args []string, out, errs io.Writer, now func() time.Time) error {
+	flags := flag.NewFlagSet("usage", flag.ContinueOnError)
+	flags.SetOutput(errs)
+	common := addMachine(flags)
+	if err := flags.Parse(args); err != nil {
+		return usageError(err.Error())
+	}
+	o, err := common.options(errs, now())
+	if err != nil {
+		return err
+	}
+	line, err := encodeLine(usageOf(o))
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(out, line)
+	return nil
 }
 
 func sessionsCommand(args []string, out, errs io.Writer, now func() time.Time) error {
