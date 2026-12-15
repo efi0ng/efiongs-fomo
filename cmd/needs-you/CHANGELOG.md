@@ -1,5 +1,9 @@
 # needs-you changelog
 
+## 0.3.7
+
+Rebuilt with the shared broker package, whose generated config now also carries the `models.login` service (the Monitor serves it to agents). No change in what this tool does.
+
 ## 0.3.6
 
 No change in behaviour: unused code found by staticcheck is removed, and a duplicate character in the set trimmed before a plain question is dropped.

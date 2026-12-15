@@ -1,5 +1,13 @@
 # plan changelog
 
+## 0.1.4
+
+The shared GitHub App client's comment listing also gives each comment's time (used by `review ask`); `plan` itself behaves as before.
+
+The shared GitHub App client gains comment listing and posting (used by `review run --pr`); `plan` itself behaves as before.
+
+No change in what it does: it is rebuilt because the shared secrets-file package gained a lookup used by `review`.
+
 ## 0.1.3
 
 `plan submit` no longer fails after marking a draft ready in a repository with code owners: GitHub asks the owner itself and refuses the second request (422), and submit now goes on to turn on auto-merge when the owner is already asked.

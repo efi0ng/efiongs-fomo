@@ -1,5 +1,9 @@
 # job-runner changelog
 
+## 0.1.15
+
+Rebuilt with the shared broker package, whose generated config now also carries the `models.login` service (the Monitor serves it to agents). No change in what this tool does.
+
 ## 0.1.14
 
 The shared broker configuration package gained the subject cistore.job.*.progress for cistore serve; nothing changes here.

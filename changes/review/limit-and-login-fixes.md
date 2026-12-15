@@ -1,2 +1,0 @@
-PATCH
-`review run` and `review session` now decide that the ChatGPT plan's limit was reached only from an error event of the model's stream (`error` or `response.failed` with the code `subscription_sharing_usage_limit_exceeded`), not from the code appearing in any text the model was shown. `run` also refuses (exit 3, before any lease) a config that has no `[model_login]` table where the same file on `origin/<base_branch>` has one, so a branch cannot move its own run onto the paid key. `run --pr` no longer posts a cost marker when the run was refused before any lease.

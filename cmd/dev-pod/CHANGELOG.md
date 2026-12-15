@@ -1,5 +1,9 @@
 # dev-pod changelog
 
+## 1.0.1
+
+Rebuilt with the shared broker package, whose generated config now also carries the `models.login` service (the Monitor serves it to agents). No change in what this tool does.
+
 ## 1.0.0
 
 `dev-pod up` no longer passes `--user-settings` to `fomo-agents install`, which has no such flag any more (it comes with this suite's `fomo-agents` 1.0.0, the one `up` downloads): a pod no longer gets the orchestrator model `[agents.<harness>] model` in the work user's own settings, and the warning about two repositories naming different models is gone. Changes to know: a pod session loads `.fomo/` and gets that model only through `fomo-agents run <harness>`; started plainly, a harness uses its default model, and `claude` needs `--plugin-dir .fomo` to load `.fomo/`.
