@@ -77,7 +77,7 @@ func TestOutputIsUTF8TextAndPythonStyleJSON(t *testing.T) {
 
 func TestVersionAndHelpNeedNoLogin(t *testing.T) {
 	code, out, _ := runWith(t, 200, "", "--version")
-	if code != 0 || !strings.HasPrefix(out, "linear v0.0.0 (efiongs-fomo ") || !strings.HasSuffix(out, ")\n") {
+	if code != 0 || !strings.HasPrefix(out, "linear v"+Version+" (efiongs-fomo ") || !strings.HasSuffix(out, ")\n") {
 		t.Errorf("version %d %q", code, out)
 	}
 	code, out, _ = runWith(t, 200, "", "list", "-h")
