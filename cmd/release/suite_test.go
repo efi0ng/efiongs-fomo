@@ -33,6 +33,7 @@ func read(t *testing.T, path string) string {
 
 func TestPrepareWritesTheVersionAndChangelogDeletesTheChangeFilesAndNumbersTheTag(t *testing.T) {
 	root := t.TempDir()
+	write(t, filepath.Join(root, settingsFile), "kind = \"tools\"\n")
 	write(t, filepath.Join(root, "cmd/alpha/version.go"), "package main\n\nconst Version = \"0.0.0\"\n")
 	write(t, filepath.Join(root, "cmd/alpha/CHANGELOG.md"), "# alpha changelog\n")
 	write(t, filepath.Join(root, "cmd/beta/version.go"), "package main\n\nconst Version = \"2.0.0\"\n")
@@ -44,7 +45,11 @@ func TestPrepareWritesTheVersionAndChangelogDeletesTheChangeFilesAndNumbersTheTa
 		}
 	}
 	message, tagMessage := filepath.Join(t.TempDir(), "msg"), filepath.Join(t.TempDir(), "tag")
-	tag, err := prepare(root, "20261128", message, tagMessage)
+	rule, err := loadSettings(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tag, err := rule.prepare(root, "20261128", message, tagMessage)
 	if err != nil {
 		t.Fatal(err)
 	}

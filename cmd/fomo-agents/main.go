@@ -3,6 +3,7 @@
 //
 //	fomo-agents install [--project] [--config F] [--repo URL] [--cache DIR] [DIR]
 //	fomo-agents check   [--project] [--config F] [DIR]
+//	fomo-agents check-package [DIR]
 //	fomo-agents run     claude|opencode|pi [--exe PATH] [--exe-arg A]... [--config F] [--repo URL] [--cache DIR] [-- args...]
 package main
 
@@ -24,11 +25,12 @@ import (
 
 const usage = `usage: fomo-agents install [--project] [--config F] [--repo URL] [--cache DIR] [DIR]
        fomo-agents check [--project] [--config F] [DIR]
+       fomo-agents check-package [DIR]
        fomo-agents run claude|opencode|pi [--exe PATH] [--exe-arg A]... [--config F] [--repo URL] [--cache DIR] [-- args...]
        fomo-agents --version`
 
-// Exit statuses: 0 done (warnings included), 2 a wrong command line, 3 a bad config, an unknown tag, a write failure or
-// a harness that cannot be started. `run` exits with the harness's own status once it has started.
+// Exit statuses: 0 done (warnings included), 1 `check-package` found a problem, 2 a wrong command line, 3 a bad config,
+// an unknown tag, a write failure or a harness that cannot be started. `run` exits with the harness's own status once it has started.
 const (
 	exitDone   = 0
 	exitUsage  = 2
@@ -86,6 +88,9 @@ func run(args []string, out, errs io.Writer, e env) int {
 	if args[0] == "--version" {
 		fmt.Fprintln(out, versionLine())
 		return exitDone
+	}
+	if args[0] == "check-package" {
+		return checkPackage(args[1:], out, errs, e)
 	}
 	if args[0] == "run" {
 		return runCommand(args[1:], errs, e) // its own lines go to stderr: a harness's output is parsed from stdout

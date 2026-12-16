@@ -42,7 +42,7 @@ func TestOnlyAddedMarkdownFilesDirectlyUnderChangesToolCount(t *testing.T) {
 	}
 }
 
-func write(t *testing.T, root, name, text string) {
+func writeAt(t *testing.T, root, name, text string) {
 	t.Helper()
 	path := filepath.Join(root, filepath.FromSlash(name))
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -71,19 +71,19 @@ func commit(t *testing.T, root, message string) {
 // change file, and then adds change files for a and b.
 func TestRunComparesTheBranchWithItsMergeBase(t *testing.T) {
 	root := t.TempDir()
-	write(t, root, "go.mod", "module example.test/m\n\ngo 1.21\n")
+	writeAt(t, root, "go.mod", "module example.test/m\n\ngo 1.21\n")
 	for _, tool := range []string{"a", "b"} {
-		write(t, root, "cmd/"+tool+"/main.go", "package main\n\nimport \"example.test/m/internal/shared\"\n\nfunc main() { shared.S() }\n")
+		writeAt(t, root, "cmd/"+tool+"/main.go", "package main\n\nimport \"example.test/m/internal/shared\"\n\nfunc main() { shared.S() }\n")
 	}
-	write(t, root, "internal/shared/s.go", "package shared\n\nfunc S() {}\n")
+	writeAt(t, root, "internal/shared/s.go", "package shared\n\nfunc S() {}\n")
 	gitOK(t, root, "init", "-q", "-b", "main")
 	commit(t, root, "base")
 	gitOK(t, root, "checkout", "-q", "-b", "pr")
-	write(t, root, "internal/shared/s.go", "package shared\n\nfunc S() { _ = 1 }\n")
-	write(t, root, "cmd/c/main.go", "package main\n\nfunc main() {}\n")
-	write(t, root, "changes/c/new.md", "MINOR\n")
+	writeAt(t, root, "internal/shared/s.go", "package shared\n\nfunc S() { _ = 1 }\n")
+	writeAt(t, root, "cmd/c/main.go", "package main\n\nfunc main() {}\n")
+	writeAt(t, root, "changes/c/new.md", "MINOR\n")
 	commit(t, root, "change")
-	got, err := run(root, "main")
+	got, err := checkSuite(root, "main")
 	want := []string{
 		"a: its source changed in this pull request, so changes/a/<name>.md must be added",
 		"b: its source changed in this pull request, so changes/b/<name>.md must be added",
@@ -91,10 +91,10 @@ func TestRunComparesTheBranchWithItsMergeBase(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %q, %v", got, err)
 	}
-	write(t, root, "changes/a/x.md", "PATCH\n")
-	write(t, root, "changes/b/x.md", "PATCH\n")
+	writeAt(t, root, "changes/a/x.md", "PATCH\n")
+	writeAt(t, root, "changes/b/x.md", "PATCH\n")
 	commit(t, root, "files")
-	if got, err := run(root, "main"); err != nil || len(got) != 0 {
+	if got, err := checkSuite(root, "main"); err != nil || len(got) != 0 {
 		t.Fatalf("with files: %q, %v", got, err)
 	}
 }

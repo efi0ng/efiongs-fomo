@@ -221,8 +221,8 @@ func (s Source) Manifest(ref string) (*manifest.Manifest, []byte, error) {
 
 func major(version string) string { return strings.SplitN(version, ".", 2)[0] }
 
-// PinReport is a line for the suite and one per tool: old and new version, a MAJOR move marked. Pin commits and
-// their change files quote these lines; the efiongs-fomo-agents `pincheck` builds the same text.
+// PinReport is a line for the suite and one per tool: old and new version, a MAJOR move marked. A pin's change file
+// quotes these lines (internal/pin writes it and judges it).
 func PinReport(old, new *manifest.Manifest) []string {
 	oldSuite := "(none)"
 	var oldTools map[string]manifest.Tool
@@ -260,21 +260,21 @@ func PinReport(old, new *manifest.Manifest) []string {
 }
 
 // Pin rewrites the pin at path from the manifest of ref (a suite tag or "latest"), whole and as published, and
-// returns the report of what moved.
-func (s Source) Pin(path, ref string) ([]string, error) {
+// returns the report of what moved and the manifest it was written from.
+func (s Source) Pin(path, ref string) ([]string, *manifest.Manifest, error) {
 	next, data, err := s.Manifest(ref)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var old *manifest.Manifest
 	if f, err := os.Open(path); err == nil {
 		old, _ = manifest.Read(f)
 		f.Close()
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := os.WriteFile(path, data, 0o644); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return PinReport(old, next), nil
+	return PinReport(old, next), next, nil
 }

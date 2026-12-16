@@ -1,0 +1,3 @@
+# The rule `go run ./cmd/release` follows in this repository: each tool under cmd/ has its own version, change files
+# (changes/<tool>/<name>.md) and source hash; a release is the dated tag v0.YYYYMMDD.N.
+kind = "tools"

@@ -2,7 +2,9 @@
 // binary on first use and checking its sha256 on every use. See README.md.
 //
 //	fomo <tool> [args...]
-//	fomo pin [--manifest FILE] latest|<tag>
+//	fomo pin [--manifest FILE] [--change-dir DIR] [--message FILE] latest|<tag>
+//	fomo pin check --repo R --pr N --sha S
+//	fomo pin release-bot
 //	fomo --version
 package main
 
@@ -17,17 +19,21 @@ import (
 	"runtime/debug"
 
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
+	"github.com/efi0ng/efiongs-fomo/internal/pin"
 	"github.com/efi0ng/efiongs-fomo/internal/startproc"
 )
 
 const usage = `usage: fomo <tool> [args...]
-       fomo pin [--manifest FILE] latest|<tag>
+       fomo pin [--manifest FILE] [--change-dir DIR] [--message FILE] latest|<tag>
+       fomo pin check --repo R --pr N --sha S
+       fomo pin release-bot
        fomo --version`
 
-// Exit statuses: 0 done, 2 a refusal (no binary for this machine, a bad sha256, a failed download, no pin, a wrong
+// Exit statuses: 0 done, 1 `pin check` found the pull request not pure, 2 a refusal (no binary for this machine, a bad sha256, a failed download, no pin, a wrong
 // command line). A tool's own status is the status once it runs.
 const (
 	exitDone    = 0
+	exitNotPure = 1 // `pin check`: not a pure pin
 	exitRefused = 2
 )
 
@@ -40,6 +46,7 @@ type env struct {
 	goos, goarch string
 	home         func() (string, error)
 	src          launcher.Source
+	api          string // GitHub's API, for `pin check`
 	// start replaces this process with the tool (Mac, Linux: it returns only when that failed) or runs it as a child (Windows).
 	start func(program string, args, environ []string) (int, error)
 }
@@ -49,7 +56,7 @@ func systemEnv() env {
 	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = resolved
 	}
-	return env{exe: exe, getenv: os.Getenv, goos: runtime.GOOS, goarch: runtime.GOARCH, home: os.UserHomeDir, src: launcher.Default(), start: startproc.Start}
+	return env{exe: exe, getenv: os.Getenv, goos: runtime.GOOS, goarch: runtime.GOARCH, home: os.UserHomeDir, src: launcher.Default(), api: pin.GitHubAPI, start: startproc.Start}
 }
 
 func run(args []string, out, errs io.Writer, e env) int {
@@ -75,26 +82,77 @@ func dispatch(args []string, out, errs io.Writer, e env) (int, error) {
 		fmt.Fprintln(out, versionLine(e.exe))
 		return exitDone, nil
 	case "pin":
-		return pin(args[1:], out, e)
+		return pinCommand(args[1:], out, e)
 	}
 	return runTool(args[0], args[1:], errs, e)
 }
 
-// pin is `fomo pin [--manifest FILE] latest|<tag>`: it rewrites the pin from a release's manifest.json and prints what moved.
-func pin(args []string, out io.Writer, e env) (int, error) {
+// pinCommand is `fomo pin [--manifest FILE] [--change-dir DIR] [--message FILE] latest|<tag>`: it rewrites the pin from a
+// release's manifest.json and prints what moved. The flags also write the pin's change file and commit message, the
+// text `fomo pin check` accepts. `pin check` and `pin release-bot` are the pin pull request's judge (internal/pin).
+func pinCommand(args []string, out io.Writer, e env) (int, error) {
+	if len(args) > 0 {
+		switch args[0] {
+		case "check":
+			return pinCheck(args[1:], out, e)
+		case "release-bot":
+			if len(args) != 1 {
+				return 0, launcher.Refusal{Msg: usage}
+			}
+			fmt.Fprintln(out, pin.ReleaseBot)
+			return exitDone, nil
+		}
+	}
 	flags := flag.NewFlagSet("pin", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	path := flags.String("manifest", launcher.PinPath(e.exe), "the pin to rewrite (default: the one beside this program)")
+	changeDir := flags.String("change-dir", "", "also write the pin's change file, pin-suite-<suite>.md, in this folder")
+	message := flags.String("message", "", "also write the pin's commit message to this file")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 1 {
 		return 0, launcher.Refusal{Msg: usage}
 	}
-	lines, err := e.src.Pin(*path, flags.Arg(0))
+	lines, next, err := e.src.Pin(*path, flags.Arg(0))
 	if err != nil {
 		return 0, err
 	}
 	for _, l := range lines {
 		fmt.Fprintln(out, l)
 	}
+	if *changeDir != "" {
+		if err := os.MkdirAll(*changeDir, 0o755); err != nil {
+			return 0, err
+		}
+		file := filepath.Join(*changeDir, filepath.Base(pin.ChangeFilePath(next.Suite)))
+		if err := os.WriteFile(file, []byte(pin.ChangeFileText(lines)), 0o644); err != nil {
+			return 0, err
+		}
+	}
+	if *message != "" {
+		if err := os.WriteFile(*message, []byte(pin.CommitMessage(next.Suite, true)), 0o644); err != nil {
+			return 0, err
+		}
+	}
+	return exitDone, nil
+}
+
+// pinCheck is `fomo pin check --repo R --pr N --sha S`: exit 0 and "pincheck: pure pin" for a pure pin, else exit 1 and
+// one "pincheck: not pure: <reason>" line, errors included. GITHUB_TOKEN, when set, reads the repository's API.
+func pinCheck(args []string, out io.Writer, e env) (int, error) {
+	flags := flag.NewFlagSet("pin check", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	repo := flags.String("repo", "", "the repository, owner/name")
+	number := flags.Int("pr", 0, "the pull request's number")
+	sha := flags.String("sha", "", "the head commit being checked")
+	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || *repo == "" || *number == 0 || *sha == "" {
+		return 0, launcher.Refusal{Msg: usage}
+	}
+	checker := pin.NewChecker(e.getenv("GITHUB_TOKEN"))
+	checker.API = e.api
+	if why := checker.Check(*repo, *number, *sha); why != "" {
+		fmt.Fprintf(out, "pincheck: not pure: %s\n", why)
+		return exitNotPure, nil
+	}
+	fmt.Fprintln(out, "pincheck: pure pin")
 	return exitDone, nil
 }
 
