@@ -45,12 +45,13 @@ type Release struct {
 }
 
 // parseChange reads a change file: the first line is the bump, the rest the notes.
-func parseChange(path string, c Change) (Bump, string, error) {
+// quote shows the bad first line: %q for the suite, Python's repr for the package (pyRepr).
+func parseChange(path string, c Change, quote func(string) string) (Bump, string, error) {
 	text := strings.ReplaceAll(c.Content, "\r\n", "\n")
 	first, rest, _ := strings.Cut(text, "\n")
 	bump, ok := bumps[strings.TrimSpace(first)]
 	if !ok {
-		return 0, "", fmt.Errorf("%s: the first line must be MAJOR, MINOR or PATCH, not %q", path, first)
+		return 0, "", fmt.Errorf("%s: the first line must be MAJOR, MINOR or PATCH, not %s", path, quote(first))
 	}
 	notes := strings.TrimSpace(rest)
 	if notes == "" {
@@ -138,7 +139,7 @@ func Plan(tools map[string]Tool, changes map[string][]Change, date string, tags 
 		sort.Slice(files, func(i, j int) bool { return files[i].Name < files[j].Name })
 		largest, notes := Bump(0), []string{}
 		for _, file := range files {
-			bump, text, err := parseChange("changes/"+name+"/"+file.Name, file)
+			bump, text, err := parseChange("changes/"+name+"/"+file.Name, file, func(s string) string { return strconv.Quote(s) })
 			if err != nil {
 				return nil, err
 			}

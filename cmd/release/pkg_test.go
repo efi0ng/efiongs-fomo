@@ -49,9 +49,9 @@ func TestPackageReleaseRefusesBeforeAnythingIsWritten(t *testing.T) {
 		why     string
 	}{
 		{nil, []string{"v0.1.0"}, "no change files"},
-		{[]Change{{"a.md", "minor\nNotes.\n"}}, nil, "first line"},
+		{[]Change{{"a.md", "minor\nNotes.\n"}}, nil, "changes/a.md: the first line must be MAJOR, MINOR or PATCH, not 'minor'"},
 		{[]Change{{"a.md", "MINOR\n"}}, nil, "no notes"},
-		{[]Change{{"a.md", "MINOR\nNotes.\n"}, {"b.md", "BIG\nNotes.\n"}}, nil, "first line"},
+		{[]Change{{"a.md", "MINOR\nNotes.\n"}, {"b.md", "BIG\nNotes.\n"}}, nil, "changes/b.md: the first line must be MAJOR, MINOR or PATCH, not 'BIG'"},
 	} {
 		if _, err := PlanPackage(c.changes, c.tags, ""); err == nil || !strings.Contains(err.Error(), c.why) {
 			t.Errorf("%v: got %v, want %q", c.changes, err, c.why)

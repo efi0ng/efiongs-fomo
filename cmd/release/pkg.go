@@ -54,7 +54,7 @@ func PlanPackage(changes []Change, tags []string, changelog string) (*PackageRel
 	sort.Slice(changes, func(i, j int) bool { return changes[i].Name < changes[j].Name })
 	largest, notes := Bump(0), []string{}
 	for _, file := range changes {
-		bump, text, err := parseChange("changes/"+file.Name, file)
+		bump, text, err := parseChange("changes/"+file.Name, file, pyRepr)
 		if err != nil {
 			return nil, err
 		}
@@ -131,6 +131,17 @@ func preparePackage(root, messageFile, tagMessageFile string) (string, error) {
 	return release.Tag, nil
 }
 
+// pyRepr is Python's repr of a string, as release.py's refusal showed it: single quotes, or double ones when the text
+// holds a single quote and no double one.
+func pyRepr(s string) string {
+	q := "'"
+	if strings.Contains(s, "'") && !strings.Contains(s, `"`) {
+		q = `"`
+	}
+	r := strings.NewReplacer(`\`, `\\`, "\n", `\n`, "\r", `\r`, "\t", `\t`, q, `\`+q)
+	return q + r.Replace(s) + q
+}
+
 var bumpNames = []string{"MAJOR", "MINOR", "PATCH"}
 
 // isPackageChangeFile is changes/<name>.md, directly under changes/.
@@ -156,7 +167,7 @@ func (s *settings) packageProblems(changed []string, bumps map[string]string) []
 	problems := []string{}
 	for _, path := range paths {
 		if first := bumps[path]; !slices.Contains(bumpNames, first) {
-			problems = append(problems, fmt.Sprintf("%s: first line is '%s', not one of %s", path, first, strings.Join(bumpNames, ", ")))
+			problems = append(problems, fmt.Sprintf("%s: first line is %s, not one of %s", path, pyRepr(first), strings.Join(bumpNames, ", ")))
 		}
 	}
 	return problems
