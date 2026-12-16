@@ -1,7 +1,7 @@
 ---
 paths:
-  - internal/release
-  - internal/changecheck
+  - cmd/release
+  - release.toml
   - internal/sourcehash
   - internal/manifest
   - .github/workflows/release.yml
@@ -12,9 +12,10 @@ paths:
 How a merge to `main` becomes a release of the whole suite, and how a pull request is made to ask for one.
 
 * A change file is `changes/<tool>/<name>.md`: the first line `MAJOR`, `MINOR` or `PATCH`, then the notes for whoever installs the tool. A pull request that changes a tool's source, or a package it imports, adds one for each such tool (`CONTRIBUTING.md`).
-* `internal/changecheck` (`go run ./internal/changecheck --base REF`, run by the `check` workflow on pull requests): hashes each tool's source at the merge base and at `HEAD` and names every tool whose hash differs, or that is new, with no change file added by the branch.
+* `cmd/release check` (`go run ./cmd/release check --base REF`, run by the `check` workflow on pull requests; the suite's `kind = "tools"` rule): hashes each tool's source at the merge base and at `HEAD` and names every tool whose hash differs, or that is new, with no change file added by the branch. It prints `changecheck: <problem>` lines and exits 1 on problems, 2 when it cannot run.
 * `internal/sourcehash`: the one source hash, used by the change check and the release manifest. It covers the tool's main package and every package of this module it imports (`go list -deps`): `.go` files except tests, files a build constraint leaves out, cgo, C, header, assembly and embedded files, minus every `version.go` and `CHANGELOG.md`. `go.mod` and `go.sum` are hashed too, so a dependency change moves every tool's hash; the toolchain is not.
-* `internal/release` (`prepare`, `build`, `manifest`; run by `release.yml`): `prepare` raises each tool with change files by the largest bump, writes its `version.go` and `CHANGELOG.md`, deletes the change files and writes the commit and tag messages; the tag is `v0.YYYYMMDD.N`, N one more than the day's highest, from 0. `build` compiles every tool for `windows-amd64`, `linux-amd64` and `darwin-arm64` (`CGO_ENABLED=0`, `-trimpath`). `manifest` prints `manifest.json`.
+* `cmd/release` (`prepare`, `build`, `manifest`; run by `release.yml`; its rule is the repository's `release.toml`): `prepare` raises each tool with change files by the largest bump, writes its `version.go` and `CHANGELOG.md`, deletes the change files and writes the commit and tag messages; the tag is `v0.YYYYMMDD.N`, N one more than the day's highest, from 0. `build` compiles every tool for `windows-amd64`, `linux-amd64` and `darwin-arm64` (`CGO_ENABLED=0`, `-trimpath`). `manifest` prints `manifest.json`. `build` and `manifest` are the `tools` rule's only: on the `package` rule they refuse.
+* `release.toml` (`kind = "tools"` or `"package"`): the rule is per repository, so `efiongs-fomo-agents` runs the same tool. The package rule's `prepare` raises the highest `vX.Y.Z` tag (by number) by the largest bump, puts the changelog section on top of `CHANGELOG.md`, refuses a version already in it and reads CRLF but writes LF. Flags and exit codes: `cmd/release/README.md`.
 * `internal/manifest`: the shape of `manifest.json` (suite tag; for each tool its version, source hash and each platform's file name and sha256). `dev-pod` reads it to check the `fomo-agents` it puts on a pod ([dev-pod](dev-pod.md)).
 * `release.yml`: on a push to `main` with change files, the release job (as the release App) runs `prepare`, scans the commit and tag for secrets and denylist terms and pushes commit and tag together; the publish job builds from the tag, checks every Linux binary reports the tag as its suite version, builds a second time and warns on a difference, scans the binaries, makes the manifest and publishes the GitHub Release with the tag's message as notes, then sends one `repository_dispatch` (`suite-released`, the tag) to `efiongs-fomo-agents`, whose pin workflow moves the tools pin ([map launcher](https://github.com/efi0ng/efiongs-fomo-agents/blob/main/docs/map/map-launcher.md)); the dispatch has its own App token for that repository only and changes nothing in the Release. Run by hand with a tag, it only publishes that existing tag and sends no dispatch: a hand-published tag is pinned by a hand run of `efiongs-fomo-agents`' pin workflow.
 
@@ -37,6 +38,8 @@ Every tool's source change; [commit-hooks](commit-hooks.md) supplies the denylis
 * The build runs in a clean checkout of the tag with its output outside it, so build info carries the tag rather than "modified".
 * A failed dispatch shows only as a red run (the Release stays published); run the pin workflow by hand in `efiongs-fomo-agents` with the tag to recover it. A pin that stops after the dispatch opens one issue in `efiongs-fomo-agents` for that tag, not a failure here.
 * A change file for a name that is not a folder under `cmd/` refuses the release.
+* A new tool needs `cmd/<tool>/version.go`, a `CHANGELOG.md` holding only its title, and a `--version` line ending `(efiongs-fomo <tag>)`; `release` has all three.
+* A hand-run `release.yml` for a tag from before `cmd/release` existed checks out code without it, so its build fails.
 
 ## Avoid
 * A session writing or tagging a release: only `release.yml` does.
@@ -46,4 +49,5 @@ Every tool's source change; [commit-hooks](commit-hooks.md) supplies the denylis
 None known.
 
 ## Quality
-Not assessed.
+* **Invariants:**
+  * Every `release` command refuses and writes nothing without a readable `release.toml` of a known kind (FOMO-110).

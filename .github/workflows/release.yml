@@ -2,7 +2,7 @@ name: Release
 
 # A push to main with change files under changes/ makes a release: the release commit and tag go straight to main as
 # the release App (the ruleset's only bypass), then the binaries are built from the tag and published. The release
-# commit's own push runs this again and finds no change files. The logic is internal/release; this is the sequence.
+# commit's own push runs this again and finds no change files. The logic is cmd/release (rule: release.toml); this is the sequence.
 # Run by hand with a tag (gh workflow run release.yml -f tag=v0.YYYYMMDD.N), it only publishes that existing tag: the
 # way to finish a release whose publish job failed. It never replaces a published Release.
 
@@ -80,7 +80,7 @@ jobs:
       - name: Raise the versions, write the changelogs, commit and tag
         id: prepare
         run: |
-          tag=$(go run ./internal/release prepare --date "$(date -u +%Y%m%d)" \
+          tag=$(go run ./cmd/release prepare --date "$(date -u +%Y%m%d)" \
             --message "$RUNNER_TEMP/message" --tag-message "$RUNNER_TEMP/tag-message")
           if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
             echo "::error::$tag already exists on origin: a release is never overwritten"
@@ -159,7 +159,7 @@ jobs:
 
       # Outside the checkout: an untracked file in it would stamp the binaries "modified" instead of with the tag.
       - name: Build
-        run: go run ./internal/release build --dist "$RUNNER_TEMP/dist"
+        run: go run ./cmd/release build --dist "$RUNNER_TEMP/dist"
 
       - name: The binaries carry the tag as the suite version
         run: |
@@ -175,7 +175,7 @@ jobs:
       # A second build with an empty build cache; a difference is reported for the owner, not a reason to stop.
       - name: Reproducibility
         run: |
-          GOCACHE="$RUNNER_TEMP/fresh-cache" go run ./internal/release build --dist "$RUNNER_TEMP/again"
+          GOCACHE="$RUNNER_TEMP/fresh-cache" go run ./cmd/release build --dist "$RUNNER_TEMP/again"
           (cd "$RUNNER_TEMP/dist" && sha256sum -- *) | tee "$RUNNER_TEMP/first.sha256"
           if (cd "$RUNNER_TEMP/again" && sha256sum --check --quiet "$RUNNER_TEMP/first.sha256"); then
             echo "reproducible: a second build from scratch gave the same sha256 for every binary"
@@ -190,7 +190,7 @@ jobs:
 
       - name: Manifest
         run: |
-          go run ./internal/release manifest --suite "$TAG" --dist "$RUNNER_TEMP/dist" > "$RUNNER_TEMP/manifest.json"
+          go run ./cmd/release manifest --suite "$TAG" --dist "$RUNNER_TEMP/dist" > "$RUNNER_TEMP/manifest.json"
           cat "$RUNNER_TEMP/manifest.json"
 
       # The notes are the annotated tag's message, fetched again because a checkout may keep only a lightweight tag.

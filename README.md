@@ -30,9 +30,10 @@ The Go tools. Each is one program in `cmd/<tool>/`, built for Windows, Linux and
 | `needs-you` | Keeps one list of what waits on the owner, and takes the owner's answers back to the agents. |
 | `cistore` | The one program that talks to a project's CI bucket. |
 | `pod-check` | Measures how busy a rented machine's host is. |
-| `fomo-agents` | Places the workflow package's skills and agents for Claude Code, OpenCode and PI, with the models a project chooses, and starts a session with them (`run`). |
+| `fomo-agents` | Places the workflow package's skills and agents for Claude Code, OpenCode and PI, with the models a project chooses, and starts a session with them (`run`); `check-package` checks a package folder against the format it reads. |
 | `linear` | The Linear client: reads and changes issues, projects and milestones through Linear's API, with the same commands, text and `--json` as the Python client it replaces. |
 | `pages` | Publishes an agent page (HTML or Markdown) to a project's pages repository and prints its link, with `list` and `remove`. |
+| `release` | Makes a release and checks that a pull request asks for one: the suite's per-tool versions and dated tags, and the workflow package's single version, by a `release.toml` each repository commits. |
 | `soak-check` | Refuses a branch whose counted files changed, unless a record shows they were tested as they are. |
 
 ## The workflow package
@@ -50,6 +51,7 @@ The skills and agent definitions that drive the workflow live in [efiongs-fomo-a
 | `.githooks/` | The commit hooks (below). |
 | `.github/` | The workflows (`check`, `release`) and the scripts they run, with those scripts' tests. |
 | `factory.toml`, `AGENTS.md` | This repository's own project settings and the rules for agents working on it. |
+| `release.toml` | The rule `release` follows in this repository. |
 | `go.mod`, `go.sum` | The Go module. |
 | `LICENSE`, `CONTRIBUTING.md`, `.gitattributes`, `.gitignore` | The licence, how to contribute, line-ending rules, files Git leaves out. |
 

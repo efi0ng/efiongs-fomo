@@ -45,17 +45,17 @@ func TestNextTagCountsFromZeroWithinTheDayOnly(t *testing.T) {
 
 func TestANewSectionGoesAboveTheNewestAndAReleasedVersionIsRefused(t *testing.T) {
 	old := "# alpha changelog\n\n## 1.0.0\n\nFirst.\n"
-	got, err := withSection("alpha", old, "1.1.0", "Second.")
+	got, err := withSection("alpha", "# alpha changelog\n", old, "1.1.0", "Second.")
 	if want := "# alpha changelog\n\n## 1.1.0\n\nSecond.\n\n## 1.0.0\n\nFirst.\n"; err != nil || got != want {
 		t.Errorf("got %q, %v; want %q", got, err, want)
 	}
-	if got, _ := withSection("alpha", "# alpha changelog\n", "1.0.0", "First."); got != "# alpha changelog\n\n## 1.0.0\n\nFirst.\n" {
+	if got, _ := withSection("alpha", "# alpha changelog\n", "# alpha changelog\n", "1.0.0", "First."); got != "# alpha changelog\n\n## 1.0.0\n\nFirst.\n" {
 		t.Errorf("first section: %q", got)
 	}
-	if got, _ := withSection("alpha", "", "1.0.0", "First."); got != "# alpha changelog\n\n## 1.0.0\n\nFirst.\n" {
+	if got, _ := withSection("alpha", "# alpha changelog\n", "", "1.0.0", "First."); got != "# alpha changelog\n\n## 1.0.0\n\nFirst.\n" {
 		t.Errorf("no changelog yet: %q", got)
 	}
-	if _, err := withSection("alpha", old, "1.0.0", "Again."); err == nil || !strings.Contains(err.Error(), "never made twice") {
+	if _, err := withSection("alpha", "# alpha changelog\n", old, "1.0.0", "Again."); err == nil || !strings.Contains(err.Error(), "never made twice") {
 		t.Errorf("a released version was written again: %v", err)
 	}
 }

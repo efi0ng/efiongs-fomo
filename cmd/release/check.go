@@ -1,15 +1,11 @@
-// changecheck fails a pull request that changes a tool's source without adding a change file for it.
-//
-// For each tool (a folder under cmd/) it hashes the tool's source (internal/sourcehash) at the merge-base of the base
-// ref and HEAD, and at HEAD. A tool whose hash differs, or that did not exist at the merge-base, needs a file
-// changes/<tool>/<name>.md added by the pull request. A change to a package several tools import changes every one of
-// their hashes, so each is named.
-//
-//	go run ./internal/changecheck --base origin/main
 package main
 
+// The suite's change check. For each tool (a folder under cmd/) it hashes the tool's source (internal/sourcehash) at
+// the merge-base of the base ref and HEAD, and at HEAD. A tool whose hash differs, or that did not exist at the
+// merge-base, needs a file changes/<tool>/<name>.md added by the pull request. A change to a package several tools
+// import changes every one of their hashes, so each is named.
+
 import (
-	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -19,28 +15,6 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/sourcehash"
 )
-
-func main() {
-	root := flag.String("root", ".", "repository root")
-	base := flag.String("base", "", "the ref the pull request is compared with, e.g. origin/main")
-	flag.Parse()
-	if *base == "" {
-		fmt.Fprintln(os.Stderr, "usage: changecheck --base REF [--root DIR]")
-		os.Exit(2)
-	}
-	problems, err := run(*root, *base)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "changecheck:", err)
-		os.Exit(2)
-	}
-	for _, problem := range problems {
-		fmt.Println("changecheck:", problem)
-	}
-	fmt.Printf("changecheck: %d problem(s)\n", len(problems))
-	if len(problems) > 0 {
-		os.Exit(1)
-	}
-}
 
 func git(root string, args ...string) (string, error) {
 	out, err := exec.Command("git", append([]string{"-C", root}, args...)...).Output()
@@ -70,8 +44,8 @@ func toolHashes(root string) (map[string]string, error) {
 	return hashes, nil
 }
 
-// run gathers the facts at the edge (disk and git) and decides.
-func run(root, base string) ([]string, error) {
+// checkSuite gathers the facts at the edge (disk and git) and decides.
+func checkSuite(root, base string) ([]string, error) {
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err

@@ -5,6 +5,7 @@ Places the Factory's workflow package (its skills and agents, published as `efi0
 ```
 fomo-agents install [--config F] [--repo URL] [--cache DIR] [DIR]
 fomo-agents check   [--config F] [DIR]
+fomo-agents check-package [DIR]
 fomo-agents run     claude|opencode|pi [--exe PATH] [--exe-arg A]... [--config F] [--repo URL] [--cache DIR] [-- args...]
 ```
 
@@ -87,6 +88,15 @@ After it places `.fomo/`, `install` puts the `fomo` binary of the suite the plac
 0 done, with or without warnings; 2 a wrong command line (an unknown option such as `--ref` or the removed `--user-settings` included); 3 a bad `factory.toml`, a requirement no release meets, or a write failure. `run` returns the harness's own status once it has started, and 3 when `.fomo/` cannot be placed or the harness cannot be started. A model a harness does not take never fails the command. Only names are printed; no credential is read.
 
 `check [DIR]` reads the project and writes nothing; it exits 0 with `warning:` lines. It names each pointer setting the project should track and does not (a present setting with a wrong value counts as missing; a pointer file that is not valid JSON is one warning, and its pointers are not checked): in `opencode.json` `skills` (`./.fomo/skills`) and `plugins` (`./.fomo/opencode/plugin`); in `.pi/settings.json` `skills`, `subagents.agentScanDirs` and `extensions` (the linear skill's `deny-paths.ts`). A list setting may hold other entries. It warns while `.claude/settings.json` or `.claude/settings.local.json` still holds `extraKnownMarketplaces.fomo` or `enabledPlugins["fomo@fomo"]`, the old Claude Code plugin source: it registers one `fomo` plugin in the user's home for every checkout, so a checkout with no `.fomo/` can load another checkout's. It also names each project skill (a folder in `.opencode/skills`, `.opencode/skill`, `.claude/skills`, `.agents/skills`, `.pi/skills`) and each project agent (`.opencode/agents`, `.opencode/agent`, `.claude/agents`, `.pi/agents`, or `agents`/`agent` in `opencode.json` or `.opencode/opencode.json`) with the name of one in `.fomo/`: OpenCode and PI take the project's.
+
+## Package check
+
+`check-package [DIR]` reads the package folder `DIR` (default: the current folder), writes nothing and prints one `error: <file>: <problem>` line for each problem; it exits 0 with none, 1 with any, 2 for a wrong command line and 3 for a folder with no `package.json`. It holds the rules the package's own tests held, so what a harness would drop without a word is refused where it is written:
+
+* every agent (`agents/*.md`) and skill (`skills/*/SKILL.md`) header parses as the YAML subset these headers use (`key: value` lines, block scalars, nested maps; a plain value holds no `: ` or ` #` and starts with no YAML indicator; a quoted value is well formed) and has `name` and `description`;
+* `package.json` lists every skill folder but the PM (`efiongs-fomo-pm`), the agent folder `./agents` and the one PI extension, and every listed path exists; each skill has a `SKILL.md`;
+* an agent has only the keys all three harnesses load (`name`, `description`, `mode`, `permission`, `disallowedTools`, `inheritSkills`), `name` the file's name, `mode: subagent`, `inheritSkills: true` and no `bash` rule;
+* a path to a skill's file (`<skill>/references/...`, `<skill>/scripts/...`, or a bare `references/...` in the skill's own text) exists, an agent has no bare path, and an agent names no skill folder (`<efiongs-fomo...>`, "skill's folder", `.claude/`, `.opencode/`, `.pi/`, `.skillshare/`, `../`). The skills' `examples` are samples of another project's text and are left out.
 
 ## Pointer settings
 

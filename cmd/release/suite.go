@@ -1,72 +1,12 @@
-// release makes a release of the suite; .github/workflows/release.yml runs it.
-//
-//	go run ./internal/release prepare --date YYYYMMDD --message FILE --tag-message FILE
-//
-// raises each tool that has change files by the largest of them (cmd/<tool>/version.go holds the last released
-// version, "0.0.0" before the first), moves the notes into cmd/<tool>/CHANGELOG.md under the new version, deletes the
-// change files, writes the commit and tag messages, and prints the tag: v0.YYYYMMDD.N, N one more than that day's
-// highest existing tag, from 0.
-//
-//	go run ./internal/release build --dist DIR
-//
-// builds every tool for each platform (CGO_ENABLED=0, -trimpath) into DIR as <tool>-<os>-<arch>[.exe]. Run it in a
-// clean checkout of the tag with DIR outside it, so build info carries the tag as the suite version.
-//
-//	go run ./internal/release manifest --suite TAG --dist DIR
-//
-// prints manifest.json for the binaries in DIR (internal/manifest).
 package main
 
 import (
-	"flag"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 )
-
-func main() {
-	if len(os.Args) < 2 {
-		fail(2, "usage: release prepare|build|manifest ...")
-	}
-	flags := flag.NewFlagSet(os.Args[1], flag.ExitOnError)
-	root := flags.String("root", ".", "repository root")
-	var err error
-	switch os.Args[1] {
-	case "prepare":
-		date := flags.String("date", "", "the UTC date, YYYYMMDD")
-		message := flags.String("message", "", "file to write the commit message to")
-		tagMessage := flags.String("tag-message", "", "file to write the tag message to")
-		flags.Parse(os.Args[2:])
-		if *message == "" || *tagMessage == "" {
-			fail(2, "prepare needs --message and --tag-message")
-		}
-		var tag string
-		if tag, err = prepare(*root, *date, *message, *tagMessage); err == nil {
-			fmt.Println(tag)
-		}
-	case "build":
-		dist := flags.String("dist", "", "directory for the binaries, outside the checkout")
-		flags.Parse(os.Args[2:])
-		err = build(*root, *dist)
-	case "manifest":
-		suite := flags.String("suite", "", "the release tag")
-		dist := flags.String("dist", "", "directory holding the binaries")
-		flags.Parse(os.Args[2:])
-		err = writeManifest(*root, *suite, *dist, os.Stdout)
-	default:
-		fail(2, "unknown command "+os.Args[1])
-	}
-	if err != nil {
-		fail(1, err.Error())
-	}
-}
-
-func fail(code int, message string) {
-	fmt.Fprintln(os.Stderr, "release:", message)
-	os.Exit(code)
-}
 
 // toolNames are the folders under cmd/.
 func toolNames(root string) ([]string, error) {
@@ -126,8 +66,8 @@ func readChanges(root string) (map[string][]Change, error) {
 	return changes, nil
 }
 
-// prepare gathers the facts (files and tags), lets Plan decide and writes the result.
-func prepare(root, date, messageFile, tagMessageFile string) (string, error) {
+// prepareSuite gathers the facts (files and tags), lets Plan decide and writes the result.
+func prepareSuite(root, date, messageFile, tagMessageFile string) (string, error) {
 	tools, err := readTools(root)
 	if err != nil {
 		return "", err

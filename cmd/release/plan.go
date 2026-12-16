@@ -45,16 +45,17 @@ type Release struct {
 }
 
 // parseChange reads a change file: the first line is the bump, the rest the notes.
-func parseChange(tool string, c Change) (Bump, string, error) {
+// quote shows the bad first line: %q for the suite, Python's repr for the package (pyRepr).
+func parseChange(path string, c Change, quote func(string) string) (Bump, string, error) {
 	text := strings.ReplaceAll(c.Content, "\r\n", "\n")
 	first, rest, _ := strings.Cut(text, "\n")
 	bump, ok := bumps[strings.TrimSpace(first)]
 	if !ok {
-		return 0, "", fmt.Errorf("changes/%s/%s: the first line must be MAJOR, MINOR or PATCH, not %q", tool, c.Name, first)
+		return 0, "", fmt.Errorf("%s: the first line must be MAJOR, MINOR or PATCH, not %s", path, quote(first))
 	}
 	notes := strings.TrimSpace(rest)
 	if notes == "" {
-		return 0, "", fmt.Errorf("changes/%s/%s: no notes after the first line", tool, c.Name)
+		return 0, "", fmt.Errorf("%s: no notes after the first line", path)
 	}
 	return bump, notes, nil
 }
@@ -82,16 +83,17 @@ func raise(version string, bump Bump) (string, error) {
 	return fmt.Sprintf("%d.%d.%d", n[0], n[1], n[2]), nil
 }
 
-// withSection is changelog with a "## version" section holding notes, above the newest one.
-func withSection(tool, changelog, version, notes string) (string, error) {
+// withSection is changelog with a "## version" section holding notes, above the newest one. An empty changelog starts
+// with title; subject names what is released, for the refusal of a version that is already in it.
+func withSection(subject, title, changelog, version, notes string) (string, error) {
 	changelog = strings.ReplaceAll(changelog, "\r\n", "\n")
 	if changelog == "" {
-		changelog = "# " + tool + " changelog\n"
+		changelog = title
 	}
 	heading := "## " + version
 	for _, line := range strings.Split(changelog, "\n") {
 		if strings.TrimSpace(line) == heading {
-			return "", fmt.Errorf("%s %s is already in its CHANGELOG.md: a release is never made twice", tool, version)
+			return "", fmt.Errorf("%s %s is already in its CHANGELOG.md: a release is never made twice", subject, version)
 		}
 	}
 	section := heading + "\n\n" + notes + "\n"
@@ -137,7 +139,7 @@ func Plan(tools map[string]Tool, changes map[string][]Change, date string, tags 
 		sort.Slice(files, func(i, j int) bool { return files[i].Name < files[j].Name })
 		largest, notes := Bump(0), []string{}
 		for _, file := range files {
-			bump, text, err := parseChange(name, file)
+			bump, text, err := parseChange("changes/"+name+"/"+file.Name, file, func(s string) string { return strconv.Quote(s) })
 			if err != nil {
 				return nil, err
 			}
@@ -149,7 +151,7 @@ func Plan(tools map[string]Tool, changes map[string][]Change, date string, tags 
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
 		joined := strings.Join(notes, "\n\n")
-		changelog, err := withSection(name, tool.Changelog, version, joined)
+		changelog, err := withSection(name, "# "+name+" changelog\n", tool.Changelog, version, joined)
 		if err != nil {
 			return nil, err
 		}

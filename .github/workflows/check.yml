@@ -31,8 +31,8 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Test the placing and fetching packages, the launcher, the plan tools and the no-Python gate
-        run: go test ${{ matrix.race }} ./internal/agentproject ./internal/agentpkg ./internal/agentconf ./cmd/fomo-agents ./internal/nopython ./internal/githubapp ./internal/planconf ./internal/planworktree ./internal/plansubmit ./internal/cardtext ./cmd/plan ./cmd/fomo ./internal/launcher ./internal/startproc ./internal/linear ./cmd/linear ./internal/pages ./cmd/pages ./cmd/model-use/...
+      - name: Test the placing and fetching packages, the release tool, the package check, the pin judge, the launcher, the plan tools and the no-Python gate
+        run: go test ${{ matrix.race }} ./internal/agentproject ./internal/agentpkg ./internal/agentconf ./cmd/fomo-agents ./internal/nopython ./internal/githubapp ./internal/planconf ./internal/planworktree ./internal/plansubmit ./internal/cardtext ./cmd/plan ./cmd/fomo ./cmd/release ./internal/pin ./internal/pkgcheck ./internal/launcher ./internal/startproc ./internal/linear ./cmd/linear ./internal/pages ./cmd/pages ./cmd/model-use/...
 
   check:
     runs-on: ubuntu-latest
@@ -76,7 +76,7 @@ jobs:
       # A tool whose source differs from the pull request's merge-base needs a new changes/<tool>/<name>.md.
       - name: Change files
         if: github.event_name == 'pull_request'
-        run: go run ./internal/changecheck --base "origin/${{ github.base_ref }}"
+        run: go run ./cmd/release check --base "origin/${{ github.base_ref }}"
 
       - name: Map check
         run: go run ./cmd/map-check check

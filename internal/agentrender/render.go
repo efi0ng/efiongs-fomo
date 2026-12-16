@@ -41,6 +41,16 @@ func Name(text string) (string, error) {
 	return m[1], nil
 }
 
+// Head is the frontmatter's lines, without their line ends; ok is false when the file has none (no opening or closing
+// "---" line).
+func Head(text string) (head []string, ok bool) {
+	head, _, ok = split(text)
+	for i, line := range head {
+		head[i] = strings.TrimRight(line, "\r")
+	}
+	return head, ok
+}
+
 // split separates the frontmatter lines from the rest of the file, which starts with the closing "---" line.
 func split(text string) (head []string, rest string, ok bool) {
 	lines := strings.Split(text, "\n")
