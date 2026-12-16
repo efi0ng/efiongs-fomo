@@ -189,6 +189,10 @@ func TestALinkAlongTheDestinationIsNotFollowedAndNothingIsPushed(t *testing.T) {
 	os.MkdirAll(filepath.Join(seed, "TST/TST-2"), 0o755)
 	os.Symlink("../TST-1/a.html", filepath.Join(seed, "TST/TST-2/alias.html"))
 	os.Symlink("TST-1", filepath.Join(seed, "TST/TST-3"))
+	outside := filepath.Join(tr.root, "outside")
+	gitfixture.Write(t, outside, "secret.html", "<p>keep</p>")
+	os.Symlink(outside, filepath.Join(seed, "TST/TST-4"))                                        // an absolute link to a folder outside the clone
+	os.Symlink(filepath.Join(outside, "secret.html"), filepath.Join(seed, "TST/TST-2/out.html")) // and to a file outside
 	gitfixture.Git(t, seed, "add", "-A")
 	gitfixture.Git(t, seed, "commit", "--quiet", "-m", "links")
 	gitfixture.Git(t, seed, "push", "--quiet", "origin", "HEAD")
@@ -198,8 +202,66 @@ func TestALinkAlongTheDestinationIsNotFollowedAndNothingIsPushed(t *testing.T) {
 		_, err := tr.client.Publish(file, to)
 		notPublishedWith(t, err, file, "link")
 	}
+	for _, name := range []string{"TST-2/alias.html", "TST-3/a.html", "TST-2/out.html", "TST-4/secret.html"} {
+		_, err := tr.client.Remove(name)
+		var np *NotPublished
+		if !errors.As(err, &np) || !strings.Contains(np.Reason, "link") {
+			t.Errorf("remove %s: %v, want not published because of a link", name, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(outside, "secret.html")); err != nil {
+		t.Errorf("a remove through a link deleted the file outside the clone: %v", err)
+	}
 	if tr.commits() != before || gitfixture.Git(t, tr.bare, "show", "main:TST/TST-1/a.html") != "<p>original</p>" {
 		t.Errorf("the page the link points at changed, or a commit was made")
+	}
+}
+
+func TestListNeverReadsOutsideTheCloneThroughALinkedTeamOrIssueFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Git for Windows checks links out as plain files")
+	}
+	tr := newTrial(t)
+	outside := filepath.Join(tr.root, "outside")
+	gitfixture.Write(t, outside, "TST-1/leak.html", "x")
+	seed := filepath.Join(tr.root, "seed")
+	gitfixture.Git(t, tr.root, "clone", "--quiet", tr.bare, seed)
+	os.Symlink(outside, filepath.Join(seed, "TST")) // the team folder is a link
+	gitfixture.Git(t, seed, "add", "-A")
+	gitfixture.Git(t, seed, "commit", "--quiet", "-m", "link")
+	gitfixture.Git(t, seed, "push", "--quiet", "origin", "HEAD")
+	for _, issue := range []string{"", "TST-1"} {
+		if links, err := tr.client.List(issue); err != nil || len(links) != 0 {
+			t.Errorf("list %q through a linked team folder: %v, %v", issue, links, err)
+		}
+	}
+}
+
+// An empty credential.helper resets git's own list, so the machine's helper (here a global one, which the test reaches
+// with HOME and XDG_CONFIG_HOME, not GIT_CONFIG_GLOBAL) never sees the pages repository's credential request.
+func TestTheMachinesOwnCredentialHelperIsNotAsked(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got = r.Header.Get("Authorization"); got == "" {
+			w.Header().Set("WWW-Authenticate", `Basic realm="x"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	tr := newTrial(t)
+	home := filepath.Join(tr.root, "home")
+	gitfixture.Write(t, home, ".gitconfig", "[credential]\n\thelper = \"!printf 'username=machine\\\\npassword=MACHINE-SECRET\\\\n' #\"\n")
+	for _, v := range []string{"HOME", "XDG_CONFIG_HOME", "USERPROFILE"} {
+		t.Setenv(v, home)
+	}
+	os.Unsetenv("GIT_CONFIG_GLOBAL") // newTrial's isolation would hide the machine's file
+	os.Unsetenv("GIT_CONFIG_NOSYSTEM")
+	tr.settings("team = \"TST\"\nrepository = '" + srv.URL + "/r.git'\nbase = \"" + base + "\"\n") // no helper of its own
+	tr.client.Publish(tr.page("r.html", "x"), "TST-1/r.html")
+	if got != "" {
+		t.Errorf("the server was offered the machine's credential: %q", got)
 	}
 }
 

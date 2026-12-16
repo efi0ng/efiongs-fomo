@@ -31,11 +31,12 @@ func (c *Client) Publish(file, to string) (string, error) {
 		return "", err
 	}
 	issue, name := parts[0], parts[1]
+	shown := pyPath(file)
 	if !hasKind(sourceSuffix(file)) {
-		return "", RequestError(fmt.Sprintf("%s: only %s pages", pyRepr(filepath.Base(file)), onlyKinds()))
+		return "", RequestError(fmt.Sprintf("%s: only %s pages", pyRepr(pyName(shown)), onlyKinds()))
 	}
 	if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() {
-		return "", RequestError("no such file: " + file)
+		return "", RequestError("no such file: " + shown)
 	}
 	out, err := c.publish(file, issue, name)
 	var np *NotPublished
@@ -114,17 +115,15 @@ func (c *Client) Remove(to string) (string, error) {
 
 // List returns the links, sorted, of the settings team's pages, or of one issue's.
 func (c *Client) List(issue string) ([]string, error) {
-	var where []string
-	if issue != "" {
-		parts, err := ParseName(issue, false)
-		if err != nil {
-			return nil, err
-		}
-		where = parts
-	}
-	s, err := Load(c.Dir)
+	s, err := Load(c.Dir) // the settings first, as the Python client: a bad issue name with no settings is exit 3
 	if err != nil {
 		return nil, err
+	}
+	var where []string
+	if issue != "" {
+		if where, err = ParseName(issue, false); err != nil {
+			return nil, err
+		}
 	}
 	team := s.Team
 	if len(where) > 0 {
@@ -134,6 +133,10 @@ func (c *Client) List(issue string) ([]string, error) {
 	}
 	var links []string
 	err = withClone(s, func(work string) error {
+		// A link along team/issue would send the walk outside the clone: it lists nothing.
+		if firstLink(work, append([]string{team}, where...)) != "" {
+			return nil
+		}
 		top := filepath.Join(work, team)
 		root := filepath.Join(append([]string{top}, where...)...)
 		filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
@@ -221,14 +224,22 @@ func (c *Client) attempt(s *Settings, message, dest string, edit func(work strin
 
 // refuseLinks refuses a link along the destination in the clone: it would let a page be written or removed elsewhere.
 func refuseLinks(work, dest string) error {
-	here := ""
-	for _, p := range strings.Split(dest, "/") {
-		here = path.Join(here, p)
-		if info, err := os.Lstat(filepath.Join(work, filepath.FromSlash(here))); err == nil && info.Mode()&os.ModeSymlink != 0 {
-			return notPublished("%s in the pages repository is a link; nothing was changed", here)
-		}
+	if here := firstLink(work, strings.Split(dest, "/")); here != "" {
+		return notPublished("%s in the pages repository is a link; nothing was changed", here)
 	}
 	return nil
+}
+
+// firstLink is the path, slash-separated from the clone, of the first link along parts, or "".
+func firstLink(work string, parts []string) string {
+	here := ""
+	for _, p := range parts {
+		here = path.Join(here, p)
+		if info, err := os.Lstat(filepath.Join(work, filepath.FromSlash(here))); err == nil && info.Mode()&os.ModeSymlink != 0 {
+			return here
+		}
+	}
+	return ""
 }
 
 // sourceSuffix is a file name's last dot and what follows, as Python's Path.suffix: none for ".html" or "a.".
@@ -240,15 +251,51 @@ func sourceSuffix(file string) string {
 	return ""
 }
 
+// pyPath is a path as Python's Path prints it: repeated separators and "." parts dropped, ".." kept, no trailing
+// separator, "." for nothing, and exactly two leading slashes kept.
+func pyPath(file string) string {
+	slashed := filepath.ToSlash(file)
+	lead := ""
+	if strings.HasPrefix(slashed, "/") {
+		lead = "/"
+		if strings.HasPrefix(slashed, "//") && !strings.HasPrefix(slashed, "///") {
+			lead = "//"
+		}
+	}
+	var keep []string
+	for _, part := range strings.Split(slashed, "/") {
+		if part != "" && part != "." {
+			keep = append(keep, part)
+		}
+	}
+	if joined := lead + strings.Join(keep, "/"); joined != "" {
+		return filepath.FromSlash(joined)
+	}
+	return "."
+}
+
+// pyName is Path.name of a pyPath: its last part, empty for "." and the root.
+func pyName(shown string) string {
+	if shown == "." || strings.Trim(shown, `/\`) == "" {
+		return ""
+	}
+	return filepath.Base(shown)
+}
+
+// absolute resolves links as Python's Path.resolve: ".." follows the folder a link points to, not the text before it.
 func absolute(file string) string {
-	abs, err := filepath.Abs(file)
-	if err != nil {
-		return file
+	abs := file
+	if !filepath.IsAbs(abs) {
+		wd, err := os.Getwd()
+		if err != nil {
+			return file
+		}
+		abs = wd + string(filepath.Separator) + abs
 	}
 	if real, err := filepath.EvalSymlinks(abs); err == nil {
 		return real
 	}
-	return abs
+	return filepath.Clean(abs)
 }
 
 // osReason is an OS error without the operation and path Go adds.

@@ -26,7 +26,7 @@ The project's pages repository (a shallow clone and a push, in a temporary folde
 ## Gotchas
 * Output is scrubbed by pattern: the user part of an address, the helper command, `Authorization`/`Bearer`/`Basic` values and GitHub token forms.
 * A link along the destination in the clone is refused (exit 3): Git for Windows checks links out as plain files, so that test runs on Linux and Mac only.
-* `list` does not follow a link in the clone: a link lists nothing (exit 0), where the Python client listed files outside the clone. Kept on purpose: the client never reads outside the clone.
+* `list` never reads outside the clone: a link along `<team>` or `<team>/<issue>` lists nothing (exit 0), where the Python client listed files outside the clone. Kept on purpose (a refusal would add an error the Python client never had); a link to a file inside the folder is listed by name. `remove` and `publish` refuse a link (exit 3).
 * The credential test uses `cat` as the helper, which Git for Windows provides to its own shell.
 
 ## Avoid

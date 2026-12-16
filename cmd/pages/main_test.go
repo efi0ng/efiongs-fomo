@@ -18,7 +18,10 @@ func runIn(dir string, args ...string) (code int, out, errs string) {
 
 func TestExitCodesLinesAndTheOptionAfterTheFile(t *testing.T) {
 	gitfixture.Isolate(t)
-	root := t.TempDir()
+	root, err := filepath.EvalSymlinks(t.TempDir()) // the tool prints resolved paths
+	if err != nil {
+		t.Fatal(err)
+	}
 	bare := filepath.Join(root, "pages.git")
 	gitfixture.Git(t, root, "init", "--bare", "-b", "main", bare)
 	project := filepath.Join(root, "project")
@@ -42,7 +45,13 @@ func TestExitCodesLinesAndTheOptionAfterTheFile(t *testing.T) {
 	if code, _, _ := runIn(project); code != 2 {
 		t.Errorf("no command: exit %d", code)
 	}
+	if code, _, errs := runIn(project, "publish", "./sub//gone.html/", "--to", "TST-1/r.html"); code != 1 || errs != "error: no such file: sub/gone.html\n" {
+		t.Errorf("a missing file is named as Python's Path prints it: exit %d, %q", code, errs)
+	}
 	os.Remove(filepath.Join(project, "efiongs-fomo-pages.toml"))
+	if code, _, errs := runIn(project, "list", "BAD/NAME"); code != 3 || !strings.HasPrefix(errs, "not published: no efiongs-fomo-pages.toml") {
+		t.Errorf("list with a bad name and no settings: exit %d, %q (settings are read first)", code, errs)
+	}
 	code, out, errs := runIn(project, "publish", file, "--to", "TST-1/r.html")
 	if want := "not published: no efiongs-fomo-pages.toml in " + project + " or above\n" + file + "\n"; code != 3 || out != "" || errs != want {
 		t.Errorf("no settings: exit %d, %q, %q, want %q", code, out, errs, want)
@@ -50,7 +59,7 @@ func TestExitCodesLinesAndTheOptionAfterTheFile(t *testing.T) {
 }
 
 func TestVersionLineNamesTheSuite(t *testing.T) {
-	code, out, _ := runIn(t.TempDir(), "--version")
+	code, out, _ := runIn(".", "--version")
 	if code != 0 || !strings.HasPrefix(out, "pages v0.0.0 (efiongs-fomo ") || !strings.HasSuffix(out, ")\n") {
 		t.Errorf("exit %d, %q", code, out)
 	}
