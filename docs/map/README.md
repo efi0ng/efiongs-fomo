@@ -8,6 +8,7 @@ One card per mechanism this repository owns, each listing the files it describes
 * [plan](plan.md): makes a plan's worktree and submits its plan for any project, from its `factory.toml`.
 * [fomo](fomo.md): the launcher: runs the Factory's tools at the suite a project pins, and moves the pin.
 * [linear](linear.md): the Linear client: reads and writes issues, projects and milestones through the GraphQL API.
+* [pages](pages.md): the pages client: publishes agent pages to a project's pages repository and prints their links.
 * [fomo-agents](fomo-agents.md): places the workflow package into a project's `.fomo/` and starts a harness on it.
 * [pod-pool](pod-pool.md): rents pods and leases them one holder at a time; writes the broker's config and logins.
 * [review](review.md): a code review of a branch on a leased pod.

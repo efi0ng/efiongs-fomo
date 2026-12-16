@@ -1,0 +1,26 @@
+package pages
+
+import (
+	"regexp"
+	"strings"
+)
+
+var (
+	addressUser = regexp.MustCompile(`(://)[^/@\s]+@`)
+	// Header lines git may print (the user part of an address is gone first), and bare tokens.
+	authHeader  = regexp.MustCompile(`(?i)((?:proxy-)?authorization\W*)(?:(?:basic|bearer|token)\s+)?[^\s'"]+`)
+	githubToken = regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,})`)
+	schemeValue = regexp.MustCompile(`(?i)\b(?:basic|bearer)\s+[A-Za-z0-9._~+/=-]{8,}`)
+)
+
+// scrub keeps the user part of an address, the helper command and token forms out of any output.
+func scrub(s *Settings, text string) string {
+	if s.Helper != "" {
+		text = strings.ReplaceAll(text, s.Helper, "<helper>")
+	}
+	text = addressUser.ReplaceAllString(text, "${1}")
+	text = authHeader.ReplaceAllString(text, "${1}<hidden>")
+	text = githubToken.ReplaceAllString(text, "<hidden>")
+	text = schemeValue.ReplaceAllString(text, "<hidden>")
+	return strings.TrimSpace(text)
+}
