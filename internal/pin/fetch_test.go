@@ -16,7 +16,9 @@ type fakeGitHub struct {
 	oldPin, newPin     []byte
 	change             string
 	commits            []string
-	apiTokens, assetAt []string // the Authorization header of each API request, and of each asset request
+	files              []map[string]string // the pull request's files; the manifest and its change file when empty
+	filePages          []string            // the page query of each request for the files
+	apiTokens, assetAt []string            // the Authorization header of each API request, and of each asset request
 }
 
 func (g *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -35,7 +37,13 @@ func (g *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "/repos/o/r/pulls/7":
 		reply(map[string]any{"head": map[string]string{"sha": g.headSHA}, "base": map[string]string{"sha": "b0"}})
 	case p == "/repos/o/r/pulls/7/files":
-		reply([]map[string]string{{"filename": ManifestPath, "status": "modified"}, {"filename": ChangeFilePath(suite), "status": "added"}})
+		g.filePages = append(g.filePages, r.URL.Query().Get("page"))
+		files := g.files
+		if files == nil {
+			files = []map[string]string{{"filename": ManifestPath, "status": "modified"}, {"filename": ChangeFilePath(suite), "status": "added"}}
+		}
+		from, to := page(len(files))
+		reply(files[from:to])
 	case p == "/repos/o/r/pulls/7/commits":
 		from, to := page(len(g.commits))
 		var out []map[string]any
@@ -100,5 +108,32 @@ func TestTheFetchReadsEveryPageSendsTheTokenToTheAPIOnlyAndRefusesAMovedHead(t *
 	g.change = "tampered"
 	if why := c.Check("o/r", 7, "h1"); !strings.Contains(why, "change file") {
 		t.Errorf("a changed change file: %q", why)
+	}
+}
+
+func TestTheFetchReadsEveryPageOfFilesAndRefusesAStrayOne(t *testing.T) {
+	next := manifestOf(suite, "cistore", "0.7.0", "fomo", "1.2.0")
+	newBytes := raw(next)
+	g := &fakeGitHub{t: t, headSHA: "h1", oldPin: raw(oldManifest), newPin: newBytes,
+		change:  ChangeFileFor(mustParse(raw(oldManifest)), mustParse(newBytes)),
+		commits: []string{CommitMessage(suite, true)}}
+	g.files = []map[string]string{{"filename": ManifestPath, "status": "modified"}, {"filename": ChangeFilePath(suite), "status": "added"}}
+	server := httptest.NewServer(g)
+	defer server.Close()
+	c := Checker{API: server.URL, Token: "secret", Client: server.Client()}
+	if why := c.Check("o/r", 7, "h1"); why != "" {
+		t.Fatalf("a pure pin: %q", why)
+	}
+	// 101 files make two pages. Any file beyond the two refuses the pull request, so the second page is proved by its request.
+	g.filePages = nil
+	for i := 0; i < 98; i++ {
+		g.files = append(g.files, map[string]string{"filename": ChangeFilePath(suite), "status": "added"})
+	}
+	g.files = append(g.files, map[string]string{"filename": "stray.txt", "status": "added"})
+	if why := c.Check("o/r", 7, "h1"); !strings.Contains(why, "the changed files are not exactly") {
+		t.Errorf("a stray file was not refused: %q", why)
+	}
+	if strings.Join(g.filePages, ",") != "1,2" {
+		t.Errorf("the pages of files read were %q, not 1 and 2", g.filePages)
 	}
 }

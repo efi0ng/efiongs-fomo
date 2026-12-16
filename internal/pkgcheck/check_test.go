@@ -3,6 +3,7 @@ package pkgcheck
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -70,10 +71,10 @@ func TestEachRuleRefusesItsBrokenPackage(t *testing.T) {
 	}{
 		"a bad YAML value in an agent": {map[string]string{"agents/efiongs-fomo-checker.md": strings.Replace(agentText, "Checks things.", "Checks: things.", 1)}, "agents/efiongs-fomo-checker.md: line 3: plain value holds ': '"},
 		"a skill with no name":         {map[string]string{"skills/efiongs-fomo-linear/SKILL.md": "---\ndescription: Linear.\n---\n"}, `skills/efiongs-fomo-linear/SKILL.md: missing "name"`},
-		"an unlisted skill":            {map[string]string{"package.json": strings.Replace(packageJSON, `"./skills/efiongs-fomo-linear",`, ``, 1)}, "package.json lists the skills"},
-		"a skill left out of the list": {map[string]string{"skills/efiongs-fomo-other/SKILL.md": "---\nname: efiongs-fomo-other\ndescription: O.\n---\n"}, "package.json lists the skills"},
-		"a listed skill that is gone":  {map[string]string{"package.json": strings.Replace(packageJSON, `"./skills/efiongs-fomo-quality"`, `"./skills/efiongs-fomo-quality","./skills/efiongs-fomo-gone"`, 1)}, "package.json lists skills/efiongs-fomo-gone, which does not exist"},
-		"an unlisted extension":        {map[string]string{"package.json": strings.Replace(packageJSON, `"./skills/efiongs-fomo-linear/pi-extension/deny-paths.ts"`, ``, 1)}, "package.json lists the extensions"},
+		"an unlisted skill":            {map[string]string{"package.json": strings.Replace(packageJSON, `"./skills/efiongs-fomo-linear",`, ``, 1)}, "package.json: lists the skills"},
+		"a skill left out of the list": {map[string]string{"skills/efiongs-fomo-other/SKILL.md": "---\nname: efiongs-fomo-other\ndescription: O.\n---\n"}, "package.json: lists the skills"},
+		"a listed skill that is gone":  {map[string]string{"package.json": strings.Replace(packageJSON, `"./skills/efiongs-fomo-quality"`, `"./skills/efiongs-fomo-quality","./skills/efiongs-fomo-gone"`, 1)}, "package.json: lists skills/efiongs-fomo-gone, which does not exist"},
+		"an unlisted extension":        {map[string]string{"package.json": strings.Replace(packageJSON, `"./skills/efiongs-fomo-linear/pi-extension/deny-paths.ts"`, ``, 1)}, "package.json: lists the extensions"},
 		"an agent key outside the set": {map[string]string{"agents/efiongs-fomo-checker.md": strings.Replace(agentText, "mode: subagent\n", "mode: subagent\nmodel: opus\n", 1)}, `keys outside the shared set: ["model"]`},
 		"no inheritSkills":             {map[string]string{"agents/efiongs-fomo-checker.md": strings.Replace(agentText, "inheritSkills: true\n", "", 1)}, "without inheritSkills: true"},
 		"a name that is not the file":  {map[string]string{"agents/efiongs-fomo-checker.md": strings.Replace(agentText, "name: efiongs-fomo-checker", "name: other", 1)}, `name is "other"`},
@@ -87,6 +88,11 @@ func TestEachRuleRefusesItsBrokenPackage(t *testing.T) {
 		if err != nil || !strings.Contains(strings.Join(problems, "\n"), c.want) {
 			t.Errorf("%s: got %q, %v; want a line holding %q", name, problems, err, c.want)
 		}
+	}
+	// A problem line is `<file>: <problem>`, as the command prints it after `error: `.
+	problems, _ := Check(buildPackage(t, map[string]string{"package.json": strings.Replace(packageJSON, `"./skills/efiongs-fomo-quality"`, `"./skills/efiongs-fomo-quality","./skills/efiongs-fomo-gone"`, 1)}))
+	if want := "package.json: lists skills/efiongs-fomo-gone, which does not exist"; !slices.Contains(problems, want) {
+		t.Errorf("got %q, want the whole line %q", problems, want)
 	}
 }
 

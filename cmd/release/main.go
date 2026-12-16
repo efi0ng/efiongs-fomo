@@ -147,7 +147,8 @@ func checkCommand(root, base string) error {
 	}
 	problems, err := s.check(root, base)
 	if err != nil {
-		return exitError{fmt.Errorf("changecheck: %w", err), exitUsage}
+		fmt.Fprintln(os.Stderr, "changecheck:", err)
+		os.Exit(exitUsage)
 	}
 	for _, problem := range problems {
 		fmt.Println("changecheck:", problem)

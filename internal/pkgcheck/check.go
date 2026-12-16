@@ -103,23 +103,23 @@ func manifestProblems(dir string) []string {
 		if e.IsDir() && !slices.Contains(optionalSkills, e.Name()) {
 			want = append(want, "skills/"+e.Name())
 			if info, err := os.Stat(filepath.Join(dir, "skills", e.Name(), "SKILL.md")); err != nil || !info.Mode().IsRegular() {
-				problems = append(problems, fmt.Sprintf("skills/%s has no SKILL.md", e.Name()))
+				problems = append(problems, fmt.Sprintf("skills/%s: has no SKILL.md", e.Name()))
 			}
 		}
 	}
 	sort.Strings(want)
 	if got := listed(layout.Skills); !slices.Equal(got, want) {
-		problems = append(problems, fmt.Sprintf("package.json lists the skills %q, not every skill but the optional ones: %q", got, want))
+		problems = append(problems, fmt.Sprintf("package.json: lists the skills %q, not every skill but the optional ones: %q", got, want))
 	}
 	if !slices.Equal(layout.AgentDirs, []string{"./agents"}) {
-		problems = append(problems, fmt.Sprintf(`package.json lists the agent folders %q, not ["./agents"]`, layout.AgentDirs))
+		problems = append(problems, fmt.Sprintf(`package.json: lists the agent folders %q, not ["./agents"]`, layout.AgentDirs))
 	}
 	if got := listed(layout.Extensions); !slices.Equal(got, []string{extension}) {
-		problems = append(problems, fmt.Sprintf("package.json lists the extensions %q, not [%q]", got, extension))
+		problems = append(problems, fmt.Sprintf("package.json: lists the extensions %q, not [%q]", got, extension))
 	}
 	for _, p := range append(listed(layout.Skills), listed(layout.Extensions)...) {
 		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(p))); err != nil {
-			problems = append(problems, fmt.Sprintf("package.json lists %s, which does not exist", p))
+			problems = append(problems, fmt.Sprintf("package.json: lists %s, which does not exist", p))
 		}
 	}
 	return problems
