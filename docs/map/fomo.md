@@ -2,6 +2,7 @@
 paths:
   - cmd/fomo
   - internal/launcher
+  - internal/pin
   - internal/startproc
 ---
 # fomo
@@ -11,7 +12,8 @@ The Factory's launcher, one Go program with no Python: `fomo <tool> [args...]` r
 
 * `fomo <tool> [args...]` (`cmd/fomo`): reads the pin, takes the tool's binary for this machine from the per-user cache (`AFT_CACHE`, else `%LOCALAPPDATA%\efiongs-fomo` on Windows, `~/.cache/efiongs-fomo`), downloads it from the suite's release when it is missing, checks its sha256 against the pin on every use, then starts it with the arguments unchanged (`internal/launcher`).
 * The pin is the package's tools manifest, `.fomo/skills/efiongs-fomo-map/scripts/tools-manifest.json`, in the `.fomo/` beside the executable's folder (`<exe dir>/../.fomo/...`), never the current folder's: it works from a worktree or a clone with no `.fomo/`.
-* `fomo pin [--manifest FILE] latest|<tag>`: rewrites the pin whole from that release's `manifest.json` (default file: the one beside the executable) and prints a line for the suite and one per tool, a MAJOR move marked. The lines match the Python launcher's `pin`, whose text the package's pin check quotes.
+* `fomo pin [--manifest FILE] [--change-dir DIR] [--message FILE] latest|<tag>`: rewrites the pin whole from that release's `manifest.json` (default file: the one beside the executable) and prints a line for the suite and one per tool, a MAJOR move marked. `--change-dir` and `--message` also write the pin's change file and commit message.
+* `fomo pin check --repo R --pr N --sha S` (`internal/pin`): the purity check of a pin pull request in `efiongs-fomo-agents`. Exit 0 prints `pincheck: pure pin`; exit 1 prints `pincheck: not pure: <reason>`, and anything it cannot read counts as not pure. `fomo pin release-bot` prints the release bot's login.
 * `fomo --version`: the launcher's version, the pinned suite when a pin is there, and last the suite it was built from (`(efiongs-fomo <tag>)`), which the release job checks of every tool.
 * Starting (`internal/startproc`): on Mac and Linux `fomo` replaces itself with the tool (`syscall.Exec`: same process id, the harness gets the signals, the status is the tool's). On Windows it runs the tool as a child, ignores Ctrl-C, Ctrl-Break and console close while it runs, and returns its status; with no console to set the handler on (a credential helper started by a GUI git client or a remote shell) it runs the tool anyway. `fomo-agents run` starts a harness the same way.
 * A program with no `.fomo/` beside it, which is how the first-download line of the package's joining guide starts a fresh clone, takes the newest suite's manifest (a note on stderr) for `fomo-agents` only: any other tool exits 2 and says to run `fomo fomo-agents install`. A pin that is there but unreadable is refused.
@@ -42,3 +44,5 @@ None known.
 
 ## Quality
 * **What matters most:** a tool that runs is the one the pin names, checked on every use; an interrupt is the tool's, never the launcher's.
+* **Invariants:**
+  * The change file and message `fomo pin` writes are what `fomo pin check` accepts: one package, `internal/pin` (FOMO-110).

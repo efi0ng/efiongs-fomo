@@ -6,6 +6,7 @@ paths:
   - internal/agentpkg
   - internal/agentproject
   - internal/agentrender
+  - internal/pkgcheck
 ---
 # fomo-agents
 
@@ -16,6 +17,7 @@ Places the workflow package (skills and agents, `agentpkg.DefaultRepo`) into a p
 * `check [DIR]`: writes nothing; warns for each pointer setting the project should track and does not, for the old Claude plugin source in `.claude/settings*.json`, and for a project skill or agent named like one in `.fomo/` (`internal/agentproject/check.go`).
 * After placing, `install` puts the pinned suite's `fomo` for the machine at `.fomo-bin/fomo` (`fomo.exe` on Windows), checked against the pin's sha256 (`launcher.go`; [fomo](fomo.md)). `GIT_DIR`, `GIT_INDEX_FILE` and `GIT_WORK_TREE` are cleared at start, so a run from a git hook acts on the project it names.
 * `run claude|opencode|pi [-- ARGS]` (`run.go`): places `.fomo/` first only when it is missing, damaged, of an older layout, rendered from other `[agents]` choices or no longer meets `package`, then starts the harness with `.fomo/` loaded and the orchestrator model.
+* `check-package [DIR]` (`checkpackage.go`, `internal/pkgcheck`): checks a package folder against the format this tool reads and writes nothing. It prints one `error: <file>: <problem>` line for each problem; exit 1 on any, 2 a wrong command line, 3 no `package.json`. `agentpkg.Layout` (with `Extensions`) and `agentrender.Head` serve it.
 * Packages: `agentconf` reads the `[agents]` table (other tables ignored, an unknown key inside it refused); `agentpkg` lists release tags and clones one shallow and anonymous into the cache; `agentproject` builds and swaps the tree; `agentrender` renders each agent file with the harness's model; `agentcheck` asks the harness which models it takes.
 * The placed tree: `.fomo/skills` (every harness), `.fomo/agents` with `.claude-plugin` (Claude Code), `.fomo/pi/agents`, `.fomo/opencode/` (`agents.json` and a fixed plugin) and `placed.json` (release, commit, hash of every file).
 
@@ -47,4 +49,5 @@ The project's `factory.toml`, the package repository and the cache folder. In th
 The home-folder mode (earlier releases) and `--user-settings`: only project mode is left.
 
 ## Quality
-Not assessed.
+* **Invariants:**
+  * `check-package` holds the package format `fomo-agents` reads: header YAML subset, `package.json` lists, agent keys, bundled paths; one definition (FOMO-110).
