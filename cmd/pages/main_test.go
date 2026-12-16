@@ -45,7 +45,7 @@ func TestExitCodesLinesAndTheOptionAfterTheFile(t *testing.T) {
 	if code, _, _ := runIn(project); code != 2 {
 		t.Errorf("no command: exit %d", code)
 	}
-	if code, _, errs := runIn(project, "publish", "./sub//gone.html/", "--to", "TST-1/r.html"); code != 1 || errs != "error: no such file: sub/gone.html\n" {
+	if code, _, errs := runIn(project, "publish", "./sub//gone.html/", "--to", "TST-1/r.html"); code != 1 || errs != "error: no such file: "+filepath.FromSlash("sub/gone.html")+"\n" {
 		t.Errorf("a missing file is named as Python's Path prints it: exit %d, %q", code, errs)
 	}
 	os.Remove(filepath.Join(project, "efiongs-fomo-pages.toml"))
@@ -60,7 +60,7 @@ func TestExitCodesLinesAndTheOptionAfterTheFile(t *testing.T) {
 
 func TestVersionLineNamesTheSuite(t *testing.T) {
 	code, out, _ := runIn(".", "--version")
-	if code != 0 || !strings.HasPrefix(out, "pages v0.0.0 (efiongs-fomo ") || !strings.HasSuffix(out, ")\n") {
+	if code != 0 || !strings.HasPrefix(out, "pages v"+Version+" (efiongs-fomo ") || !strings.HasSuffix(out, ")\n") {
 		t.Errorf("exit %d, %q", code, out)
 	}
 }
