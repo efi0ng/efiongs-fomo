@@ -26,6 +26,7 @@ The project's pages repository (a shallow clone and a push, in a temporary folde
 ## Gotchas
 * Output is scrubbed by pattern: the user part of an address, the helper command, `Authorization`/`Bearer`/`Basic` values and GitHub token forms.
 * A link along the destination in the clone is refused (exit 3): Git for Windows checks links out as plain files, so that test runs on Linux and Mac only.
+* `list` does not follow a link in the clone: a link lists nothing (exit 0), where the Python client listed files outside the clone. Kept on purpose: the client never reads outside the clone.
 * The credential test uses `cat` as the helper, which Git for Windows provides to its own shell.
 
 ## Avoid
@@ -41,6 +42,6 @@ None known.
 * **Invariants:**
   * A page is written or removed only under `<team>/<issue>/` of the clone; a bad name exits 1 before any clone, a link along the destination exits 3 with nothing pushed.
   * No credential reaches stdout or stderr, also when a push fails and when the caller set git tracing.
-  * The caller's `GIT_*` variables and the machine's own credential helpers never reach git.
+  * Git signs in only with the settings' helper: the caller's `GIT_*` variables and the machine's own credential helpers never reach it.
   * A refused push is retried on a fresh clone and keeps the other pages; it is never forced.
 * **Evidence a change needs:** Go tests against a local bare repository for each changed outcome above, on the Linux job and the `platform` job.
