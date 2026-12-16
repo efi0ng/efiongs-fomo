@@ -248,6 +248,10 @@ var commands = []command{
 			}
 			return c.Relate(a[0], a[1], o.relType)
 		}},
+	{name: "move", help: "move an issue and its sub-issues to another team (prints the new keys)", args: []string{"ISSUE", "TEAM"},
+		run: func(c *linear.Client, o *options, a []string, env *linear.Env) (*linear.Result, error) {
+			return c.Move(a[0], a[1])
+		}},
 	{name: "assign", help: "assign an issue to a user", args: []string{"ISSUE", "WHO"},
 		run: func(c *linear.Client, o *options, a []string, env *linear.Env) (*linear.Result, error) {
 			return c.Assign(a[0], a[1], env)
