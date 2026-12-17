@@ -12,6 +12,7 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/devpod"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/config"
+	"github.com/efi0ng/efiongs-fomo/internal/devpod/secretfiles"
 	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
@@ -20,26 +21,29 @@ import (
 // upOut is what `up` prints with --json: the pod and how to log in to it.
 type upOut struct {
 	devpod.Up
-	KeyFile string `json:"key_file"`
-	SSH     string `json:"ssh"`
+	KeyFile string   `json:"key_file"`
+	SSH     string   `json:"ssh"`
+	Notes   []string `json:"notes,omitempty"` // what the settings skipped
 }
 
 func upCommand(args []string, out io.Writer) error {
-	var cfgFile, plan, harness string
+	var plan, harness string
 	var gpu, latest, asJSON bool
 	var origin func() (*pool.Origin, error)
+	var source *config.Source
 	if _, err := parse("up", args, func(f *flag.FlagSet) {
 		origin = pool.OriginFlags(f)
-		f.StringVar(&cfgFile, "config", "", "the project's dev-pod file")
+		source = settingsFlags(f)
+		f.IntVar(&source.IdleMinutes, "idle-minutes", 0, "idle_minutes for this pod, in place of the file's")
 		f.StringVar(&plan, "plan", "", "the plan's name (a plain name)")
 		f.StringVar(&harness, "harness", "", strings.Join(config.Harnesses, ", "))
 		f.BoolVar(&gpu, "gpu", false, "a pod with a graphics card, not a CPU pod")
 		f.BoolVar(&latest, "latest", false, "run the project's update command for the harness on the pod")
 		f.BoolVar(&asJSON, "json", false, "print the result as JSON")
-	}, "config", "plan", "harness"); err != nil {
+	}, "plan", "harness"); err != nil {
 		return err
 	}
-	cfg, err := config.Load(cfgFile)
+	cfg, err := config.Load(*source)
 	if err != nil {
 		return usageError(err.Error())
 	}
@@ -47,14 +51,15 @@ func upCommand(args []string, out io.Writer) error {
 	if err != nil {
 		return usageError(err.Error())
 	}
-	var secrets []devpod.Secret
-	for _, sf := range cfg.SecretFiles {
-		value := os.Getenv(sf.Env)
-		if value == "" {
-			return fmt.Errorf("%s must be set", sf.Env)
-		}
-		secrets = append(secrets, devpod.Secret{File: sf.File, Value: value})
+	built, notes, err := secretfiles.Build(cfg, os.Getenv)
+	if err != nil {
+		return err
 	}
+	secrets := make([]devpod.Secret, len(built))
+	for i, f := range built {
+		secrets[i] = devpod.Secret{File: f.Path, Value: f.Text}
+	}
+	notes = append(cfg.Notes, notes...)
 	deps, own, err := newDeps(cfg, connection{agent: true}, true)
 	if err != nil {
 		return err
@@ -68,11 +73,16 @@ func upCommand(args []string, out io.Writer) error {
 	key := config.Path(cfg.SSHKeyFile)
 	line := fmt.Sprintf("ssh -i %s -o StrictHostKeyChecking=accept-new -p %d %s@%s", podssh.Quote(key), up.Port, up.User, up.Address)
 	if asJSON {
-		return json.NewEncoder(out).Encode(upOut{Up: up, KeyFile: key, SSH: line})
+		return json.NewEncoder(out).Encode(upOut{Up: up, KeyFile: key, SSH: line, Notes: notes})
 	}
 	_, err = fmt.Fprintf(out, "%s $%.2f an hour\n%s\n", up.Name, up.PricePerH, line)
 	if err == nil && up.Package != "" {
 		_, err = fmt.Fprintf(out, "workflow package %s\n", up.Package)
+	}
+	for _, n := range notes {
+		if err == nil {
+			_, err = fmt.Fprintln(out, n)
+		}
 	}
 	for _, w := range up.Warnings {
 		if err == nil {
@@ -86,16 +96,16 @@ func upCommand(args []string, out io.Writer) error {
 }
 
 func dropCommand(args []string, out io.Writer) error {
-	var cfgFile string
+	var source *config.Source
 	var force bool
 	name := ""
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") { // the name may come first
 		name, args = args[0], args[1:]
 	}
 	rest, err := parse("drop", args, func(f *flag.FlagSet) {
-		f.StringVar(&cfgFile, "config", "", "the project's dev-pod file")
+		source = settingsFlags(f)
 		f.BoolVar(&force, "force", false, "drop it without looking for unpushed work")
-	}, "config")
+	})
 	if err != nil {
 		return err
 	}
@@ -107,7 +117,7 @@ func dropCommand(args []string, out io.Writer) error {
 	if name == "" {
 		return usageError("the pod's name is needed")
 	}
-	cfg, err := config.Load(cfgFile)
+	cfg, err := config.Load(*source)
 	if err != nil {
 		return usageError(err.Error())
 	}
@@ -126,15 +136,15 @@ func dropCommand(args []string, out io.Writer) error {
 }
 
 func listCommand(args []string, out io.Writer) error {
-	var cfgFile string
+	var source *config.Source
 	var asJSON bool
 	if _, err := parse("list", args, func(f *flag.FlagSet) {
-		f.StringVar(&cfgFile, "config", "", "the project's dev-pod file")
+		source = settingsFlags(f)
 		f.BoolVar(&asJSON, "json", false, "print the pods as JSON")
-	}, "config"); err != nil {
+	}); err != nil {
 		return err
 	}
-	cfg, err := config.Load(cfgFile)
+	cfg, err := config.Load(*source)
 	if err != nil {
 		return usageError(err.Error())
 	}
@@ -178,4 +188,12 @@ func unpushedWord(r devpod.Row) string {
 		return "yes"
 	}
 	return "no"
+}
+
+// settingsFlags are the flags that say where the settings come from: the project's file and the machine's.
+func settingsFlags(f *flag.FlagSet) *config.Source {
+	s := &config.Source{}
+	f.StringVar(&s.Project, "config", "", "the project's dev-pod file (when not given: the file factory.toml's [dev_pod] config names)")
+	f.StringVar(&s.Machine, "machine", "", "this machine's file (when not given: <user config folder>/efiongs-fomo/dev-pod.toml, which may be missing)")
+	return s
 }

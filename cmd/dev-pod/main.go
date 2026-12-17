@@ -1,9 +1,9 @@
 // dev-pod brings up, lists and drops a dev pod: a rented machine for one agent session, kept until dropped, idle or at
 // the pool's cap. See README.md for the project file and the results.
 //
-//	dev-pod up --config F --plan P --harness claude|pi|opencode [--gpu] [--latest] [--json]
-//	dev-pod drop --config F NAME [--force]
-//	dev-pod list --config F [--json]
+//	dev-pod up [--config F] [--machine F] --plan P --harness claude|pi|opencode [--idle-minutes N] [--gpu] [--latest] [--json]
+//	dev-pod drop [--config F] [--machine F] NAME [--force]
+//	dev-pod list [--config F] [--machine F] [--json]
 package main
 
 import (
@@ -17,9 +17,9 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/devpod"
 )
 
-const usage = `usage: dev-pod up --config F --plan P --harness claude|pi|opencode [--gpu] [--latest] [--json]
-       dev-pod drop --config F NAME [--force]
-       dev-pod list --config F [--json]
+const usage = `usage: dev-pod up [--config F] [--machine F] --plan P --harness claude|pi|opencode [--idle-minutes N] [--gpu] [--latest] [--json]
+       dev-pod drop [--config F] [--machine F] NAME [--force]
+       dev-pod list [--config F] [--machine F] [--json]
        dev-pod --version`
 
 // Exit statuses: what a caller that is a program needs to tell apart.

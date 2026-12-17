@@ -11,6 +11,7 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/brokerconf"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod"
+	"github.com/efi0ng/efiongs-fomo/internal/devpod/callerkey"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/config"
 	"github.com/efi0ng/efiongs-fomo/internal/jobtoken"
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
@@ -22,8 +23,11 @@ type realClock struct{}
 func (realClock) Now() time.Time                         { return time.Now() }
 func (realClock) After(d time.Duration) <-chan time.Time { return time.After(d) }
 
-// stateDir is where this user's pods are recorded: what `drop` needs when the pool does not answer.
-func stateDir() (string, error) {
+// stateDir is where this user's pods are recorded: what `drop` needs when the pool does not answer. The machine file may name another folder.
+func stateDir(cfg config.Config) (string, error) {
+	if cfg.StateDir != "" {
+		return filepath.Join(config.Path(cfg.StateDir), "pods"), nil
+	}
 	base, err := os.UserConfigDir()
 	if err != nil {
 		return "", fmt.Errorf("this user has no folder for the record of its pods: %w", err)
@@ -38,11 +42,11 @@ type connection struct{ agent, monitor bool }
 // newDeps opens the keys and the pool logins the command needs, and closes nothing: the process ends with the command.
 // poolKey is for `up` only.
 func newDeps(cfg config.Config, c connection, poolKey bool) (devpod.Deps, *podssh.Client, error) {
-	dir, err := stateDir()
+	dir, err := stateDir(cfg)
 	if err != nil {
 		return devpod.Deps{}, nil, err
 	}
-	own, err := devpod.EnsureKey(config.Path(cfg.SSHKeyFile))
+	own, err := callerkey.Ensure(config.Path(cfg.SSHKeyFile))
 	if err != nil {
 		return devpod.Deps{}, nil, err
 	}

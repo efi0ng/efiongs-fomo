@@ -1,19 +1,16 @@
-// Package config is the project's dev-pod file: who the pod's session is, what is set up on it and which files it is
-// given. Every value is the project's to give (nothing has a default, except where the key says), unknown keys are refused, and no secret is ever
-// in the file: a secret file names the environment variable that holds its text.
+// Package config is a dev pod's settings: the project's file (who the pod's session is, what is set up on it and which
+// files it is given) and the machine's file (this machine's keys, logins and folders), read together. Every value is the
+// project's or the machine's to give (nothing has a default, except where the key says), unknown keys are refused, and no
+// secret is ever in either file: a secret file names an environment variable or a local file.
 package config
 
 import (
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/BurntSushi/toml"
 )
 
 // Harnesses are the sessions a pod can be brought up for.
@@ -38,19 +35,22 @@ type Config struct {
 	Report             *Report      `toml:"report"`    // absent: the pod does not report
 	Progress           *Progress    `toml:"progress"`  // absent: the pod sends no progress entries (it needs [report]: the session that holds the login)
 	NeedsYou           *NeedsYou    `toml:"needs_you"` // absent: the pod sends no questions to the owner (it needs [report]: the session that holds the login)
+	NeverSend          NeverSend    `toml:"never_send"`
+
+	// The machine's facts, which the machine file holds (a project file may hold them too).
+	StateDir    string            `toml:"state_dir"`     // the folder for the records of pods, feeds and known hosts; the user config folder's dev-pod when empty
+	PaidKeyFile string            `toml:"paid_key_file"` // the file of the paid model key
+	PaidKeyName string            `toml:"paid_key_name"` // the key's name in that file
+	Files       map[string]string `toml:"files"`         // names for local files, which a secret file's path may use
+
+	// Notes are what Load skipped, a line each. Not a key.
+	Notes []string `toml:"-"`
 }
 
 // Commands run on the pod as the work user, with bash. A command's own failure is a nonzero exit.
 type Commands struct {
 	Setup  string            `toml:"setup"`  // makes the pod ready: the clone, the settings, the folders
 	Update map[string]string `toml:"update"` // for `--latest`: one command for each harness it can bring up
-}
-
-// SecretFile is a key the caller holds in an environment variable, uploaded to File on the pod (mode 600, owned by the
-// work user, never on a command line).
-type SecretFile struct {
-	Env  string `toml:"env"`
-	File string `toml:"file"` // an absolute path on the pod
 }
 
 // Pool is how to reach the pod pool's broker: the agents' login (request, release) and the monitor's (list).
@@ -121,22 +121,6 @@ var (
 	pathRe = regexp.MustCompile(`^/[A-Za-z0-9._/-]+$`)
 )
 
-// Load reads a dev-pod file and refuses unknown keys and missing or unusable values.
-func Load(path string) (Config, error) {
-	var c Config
-	meta, err := toml.DecodeFile(path, &c)
-	if err != nil {
-		return Config{}, err
-	}
-	if keys := meta.Undecoded(); len(keys) > 0 {
-		return Config{}, fmt.Errorf("%s: unknown key %s", path, keys[0])
-	}
-	if err := c.Validate(); err != nil {
-		return Config{}, fmt.Errorf("%s: %w", path, err)
-	}
-	return c, nil
-}
-
 // Validate names the first value that is missing or not usable.
 func (c Config) Validate() error {
 	for name, v := range map[string]string{"ssh_key_file": c.SSHKeyFile, "pool_ssh_key_file": c.PoolSSHKeyFile, "work_user": c.WorkUser,
@@ -192,7 +176,10 @@ func (c Config) Validate() error {
 			return err
 		}
 	}
-	return c.validateSecretFiles()
+	if err := c.validateSecretFiles(); err != nil {
+		return err
+	}
+	return c.NeverSend.validate()
 }
 
 func (c Config) validateProgress() error {
@@ -244,20 +231,6 @@ func (r Report) validate() error {
 	return nil
 }
 
-func (c Config) validateSecretFiles() error {
-	envs, files := map[string]bool{}, map[string]bool{}
-	for i, f := range c.SecretFiles {
-		switch {
-		case !envRe.MatchString(f.Env) || !pathRe.MatchString(f.File) || strings.Contains(f.File, ".."):
-			return fmt.Errorf("secret_files[%d]: env is a variable name and file an absolute plain path on the pod (letters, digits, . _ - and /, no ..)", i)
-		case envs[f.Env] || files[f.File]:
-			return fmt.Errorf("secret_files[%d]: %s or %s is used twice", i, f.Env, f.File)
-		}
-		envs[f.Env], files[f.File] = true, true
-	}
-	return nil
-}
-
 // Known is whether a harness is one a pod can be brought up for.
 func Known(harness string) bool {
 	for _, h := range Harnesses {
@@ -273,13 +246,3 @@ func SafeName(s string) bool { return nameRe.MatchString(s) }
 
 func (c Config) Wait() time.Duration { return time.Duration(c.WaitMinutes) * time.Minute }
 func (c Config) Idle() time.Duration { return time.Duration(c.IdleMinutes) * time.Minute }
-
-// Path is a file name of this machine with a leading "~" expanded.
-func Path(p string) string {
-	if p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
-		if home, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(home, p[1:])
-		}
-	}
-	return p
-}

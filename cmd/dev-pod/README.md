@@ -5,15 +5,17 @@ Brings up, lists and drops a **dev pod**: a machine the pod pool rents for one a
 A dev pod idle for the project file's `idle_minutes` (for example 30) with everything pushed is removed; idle with unpushed work, it is kept; the pool's age limit (for example 12 hours) is the hard limit and removes it whatever it holds. The pool alone does not remove an idle dev pod: the guard this tool starts on the pod does (see "The idle guard").
 
 ```
-dev-pod up   --config F --plan P --harness claude|pi|opencode [--gpu] [--latest] [--asked-by BY] [--asked-for WHAT] [--json]
-dev-pod drop --config F NAME [--force]
-dev-pod list --config F [--json]
+dev-pod up   [--config F] [--machine F] --plan P --harness claude|pi|opencode [--idle-minutes N] [--gpu] [--latest] [--asked-by BY] [--asked-for WHAT] [--json]
+dev-pod drop [--config F] [--machine F] NAME [--force]
+dev-pod list [--config F] [--machine F] [--json]
 ```
 
 * `up` asks the pool for a CPU dev pod (`--gpu`: one with a graphics card), confirms its lease, logs in as root with the pool's key, puts the caller's own key on root and on the work user, uploads the secret files, runs `commands.setup` as the work user (with `--latest`, `commands.update.<harness>` too; so the set-up can use a secret file), asks for the pod's job token when the file has `[report]` (see "Reports"), and starts the idle guard. It prints the pod's name, price and an `ssh` line (`--json`: `name`, `price_per_hour`, `address`, `port`, `user` (the work user), `host_key`, `reports`, `report_note`, `key_file`, `ssh`). A pod that will not report (no `[report]`, a token that was refused or could not be put on the pod) is brought up all the same, and `up` says so: `the pod will not report (<why>)` (`--json`: `reports` false and `report_note`). The lease is confirmed (the one renew) as the last stage, once the guard runs: the pool ends a lease nobody confirmed after its first `lease_minutes`, so an `up` that is killed leaves no pod, and the whole set-up must fit in that time. A failure at any stage after the grant, Ctrl-C included, removes the pod; the reason names the stage. A failed set-up's output is in the reason, with every secret removed.
 * `up --asked-by` (`session`, `daemon` or `schedule`) and `--asked-for` (an issue or pull request, free text) are sent to the pool with this machine's host name as the request's `origin`, for the pod's record; without them the pool reads "unknown".
 * `drop` looks on the pod, as the work user, for unpushed work: uncommitted files, stashes, and commits no remote-tracking branch contains (any local branch, any detached head), in every worktree of each repository in `repos` and of every other repository under the work user's home (hidden folders directly under the home and `node_modules` are skipped; a worktree whose folder was deleted counts by its recorded head). It names each in one line (a worktree's uncommitted files are one line: its folder's name, the number of files, and the lines added and removed, untracked files included) and stops with exit 1 on any, on a look that failed or timed out (those count as unpushed) and on a pod that does not answer. `--force` skips the look. Either way it then releases the pod by name with removal. When the pool does not answer, it clears the pod's lease marker over SSH (root, the caller's key) and the pod removes itself within minutes; with neither answering, it says the pod is still running and that the pool removes it at its cap. The pod's address then comes from a record `up` keeps in the user's config folder (`dev-pod/pods`; address and host key, no secret).
 * `list` prints each dev pod: name, plan, age, price, cost, whether the session is working or idle, and whether anything is unpushed (`can't tell` for a pod that does not answer). `--json` prints an array.
+
+`--config` is the project's file; without it, `factory.toml`'s `[dev_pod] config` names it (a path from the folder holding the nearest `factory.toml`, inside it). `--machine` is this machine's file (see "The machine file"); without it, `<user config folder>/efiongs-fomo/dev-pod.toml`. `up --idle-minutes N` is `idle_minutes` for that pod alone.
 
 The look needs each repository to be a full clone: in a single-branch clone, a branch pushed under another name leaves no remote-tracking branch, and its commits count as unpushed.
 
@@ -98,7 +100,7 @@ The `usage` command (the pod's tokens by model; `up` places `model-use` at `/usr
 
 ## The project file
 
-TOML; every key is needed except `idle_ignore_children`, `[commands.update]`, `[[secret_files]]`, `[report]` (in which `cistore`, `status` and `usage` are optional) and `[needs_you]` (in which `binary` is optional); unknown keys are refused. A secret is never in the file: a secret file names the environment variable that holds its text.
+TOML; every key is needed except `idle_ignore_children`, `[commands.update]`, `[[secret_files]]`, `[never_send]`, `[report]` (in which `cistore`, `status` and `usage` are optional) and `[needs_you]` (in which `binary` is optional); unknown keys are refused. A secret is never in the file, nor in the machine file: a secret file names an environment variable or a local file. The machine's keys (`ssh_key_file`, `pool_ssh_key_file`, `[pool]`, the broker and driver login of `[report]`) may be left out when the machine file holds them; a key in both files is refused. A project file that holds them all needs no machine file.
 
 ```toml
 ssh_key_file      = "~/.ssh/dev-pod"   # the caller's own key; made (ed25519) when missing
@@ -121,6 +123,18 @@ claude = "my-harness update"
 [[secret_files]]
 env  = "PROJECT_TOKEN"                 # the caller's variable holding the text
 file = "/home/worker/.secrets/token"   # mode 600, owned by the work user
+
+[[secret_files]]                       # a local file in place of a variable (see "Secret files")
+path = "login_env"                     # "~" and "{config}" (the user config folder) expanded, or a key of the machine file's [files]
+keys = ["CLIENT_ID", "CLIENT_SECRET"]  # optional: send only these lines of an env-format file
+rename = { CLIENT_ID = "APP_ID" }      # optional: a value sent under another name
+set = { KEY_PATH = "/home/worker/.secrets/app.pem" }   # optional: lines that are no secret, added as they are
+optional = true                        # optional: a missing or empty file is skipped with one line
+file = "/home/worker/.secrets/logins.env"
+
+[never_send]                           # optional: refused before a pod is rented
+files = ["write-keys.env"]             # a secret file with this name
+equal_to = [{ path = "login_env", key = "WRITE_KEY" }]   # a sent value equal to this key's value in this file
 
 [pool]
 url                      = "nats://broker.example:4222"
@@ -145,3 +159,41 @@ every_seconds   = 60                                           # at least 30
 timeout_seconds = 120                                          # at least 90
 keep_hours      = 12                                           # a pod with an unanswered question is kept this long idle; not below idle_minutes
 ```
+
+## Secret files
+
+A `[[secret_files]]` entry gives the text of one file on the pod (`file`, mode 600, owned by the work user, never on a command line). Its source is one of:
+
+* `env`: the caller's environment variable, sent whole. An empty variable refuses `up`.
+* `path`: a local file (`~` and `{config}` expanded; a bare word is a key of the machine file's `[files]`). `optional = true` skips a missing or empty file with one line (`up` prints it, and `--json` has it in `notes`). With `keys`, `rename` or `set`, or when another entry names the same `file`, the file is read as env format (`KEY=VALUE` lines, comments and blank lines left out) and only the lines of `keys` (all lines without it) are sent; `rename = {FROM = "TO"}` sends a line under another name with its text as written. A key that `keys` or `rename` names and the file lacks is refused, naming the key.
+* `set = {KEY = "text"}`: a line that is no secret (for example a path on the pod), with or without a `path`.
+
+Several entries with the same `file` merge into one pod file, their lines in the order of the entries (`set` lines in key order); a key sent twice to one file is refused, and an `env` entry cannot share its file.
+
+`[never_send]` is held before anything is rented: `files` refuses a secret file by the name it is written with, its expanded path or its file name (case ignored); `equal_to` refuses a sent value (any line, a `set` value or a whole text) equal to the value of `key` in `path`, under whatever name it is sent (a listed file that is absent has nothing to equal). A refusal names the entry, the file and the keys, never a value.
+
+## The machine file
+
+`--machine F`, else `<user config folder>/efiongs-fomo/dev-pod.toml`, holds this machine's facts, so the project's file can be committed without them. TOML; unknown keys are refused:
+
+```toml
+ssh_key_file      = "~/.ssh/dev-pod"   # the caller's key, made (readable by its user alone, on Windows too) when missing
+pool_ssh_key_file = "~/.ssh/pool"
+state_dir         = "~/dev-pod"        # the folder for the records of pods: <state_dir>/pods; default: the user config folder's dev-pod/pods
+paid_key_file     = "~/.config/models/paid.env"   # the paid model key's file
+paid_key_name     = "PAID_API_KEY"                # its name in that file
+
+[pool]                                 # as the project's [pool]
+url = "nats://broker.example:4222"
+credentials_file = "~/.config/pool/agent.json"
+monitor_credentials_file = "~/.config/pool/monitor.json"
+
+[report]                               # the broker and driver login of the project's [report]
+broker = "nats://100.64.0.1:4222"
+driver_credentials_file = "~/.config/cistore/driver.json"
+
+[files]                                # names for local files, which secret files and never_send may use as a path
+login_env = "~/.config/project/logins.env"
+```
+
+A key in both files is refused. A missing machine file is refused (naming it) only when the project's file lacks the machine's keys (or when `--machine` names a file that is missing); a project file of the form above with every key needs none. With no broker and driver login in the merged `[report]`, the pod does not report and `[needs_you]` and `[progress]` are skipped with one line, not refused.

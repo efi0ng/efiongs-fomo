@@ -1,0 +1,83 @@
+package main
+
+import (
+	"bytes"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+const projectText = `
+work_user = "agent"
+wait_minutes = 10
+idle_minutes = 30
+repos = ["/home/agent/project"]
+idle_ignore = ["bash"]
+setup_seconds = 600
+update_seconds = 300
+[commands]
+setup = "true"
+`
+
+const forbidden = "write-secret-9f3"
+
+// `up` refuses before it makes any call to the pool or reads a key: a missing machine file the project needs, and a secret
+// the never-send list forbids, by name and by value. The pool's address is a listener that counts its callers; the refusals
+// name files and keys and hold no value.
+func TestUpRefusesBeforeAnyPoolCall(t *testing.T) {
+	dir := t.TempDir()
+	for _, v := range []string{"AppData", "XDG_CONFIG_HOME", "HOME"} {
+		t.Setenv(v, dir)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	var calls atomic.Int32
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			calls.Add(1)
+			conn.Close()
+		}
+	}()
+	write := func(name, text string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	machine := write("machine.toml", "ssh_key_file = '"+filepath.Join(dir, "key")+"'\npool_ssh_key_file = '"+filepath.Join(dir, "poolkey")+"'\n[pool]\nurl = 'nats://"+listener.Addr().String()+"'\ncredentials_file = 'a'\nmonitor_credentials_file = 'b'\n")
+	write("write.env", "STORE_WRITE_KEY="+forbidden+"\n")
+	write("copy.env", "COPIED="+forbidden+"\n")
+	byName := write("byname.toml", projectText+"[never_send]\nfiles = ['write.env']\n[[secret_files]]\npath = '"+filepath.Join(dir, "write.env")+"'\nfile = '/home/agent/s.env'\n")
+	byValue := write("byvalue.toml", projectText+"[never_send]\nequal_to = [{path = '"+filepath.Join(dir, "write.env")+"', key = 'STORE_WRITE_KEY'}]\n[[secret_files]]\npath = '"+filepath.Join(dir, "copy.env")+"'\nkeys = ['COPIED']\nfile = '/home/agent/s.env'\n")
+	for name, tc := range map[string]struct {
+		args []string
+		want string
+	}{
+		"no machine file": {[]string{"up", "--config", byName, "--plan", "p", "--harness", "claude"}, "machine file"},
+		"by name":         {[]string{"up", "--config", byName, "--machine", machine, "--plan", "p", "--harness", "claude"}, "never-send"},
+		"by value":        {[]string{"up", "--config", byValue, "--machine", machine, "--plan", "p", "--harness", "claude"}, "never goes to a pod"},
+	} {
+		var out, errs bytes.Buffer
+		code := runMain(tc.args, &out, &errs)
+		if code == exitDone || !strings.Contains(errs.String(), tc.want) || strings.Contains(out.String()+errs.String(), forbidden) {
+			t.Errorf("%s: exit %d, out %q, errors %q", name, code, out.String(), errs.String())
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "key")); err == nil {
+		t.Error("a key was made before the refusals")
+	}
+	if n := calls.Load(); n != 0 {
+		t.Errorf("%d connections to the pool", n)
+	}
+}
