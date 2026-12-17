@@ -2,10 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -67,11 +69,15 @@ func upCommand(args []string, out io.Writer) error {
 	ctx, stop := interrupt.Context()
 	defer stop()
 	up, err := devpod.Bring(ctx, deps, cfg, devpod.UpRequest{Plan: plan, Harness: harness, GPU: gpu, Latest: latest, PublicKey: own.PublicKey(), Secrets: secrets, Origin: asked})
-	if err != nil {
+	var kept devpod.Kept
+	if err != nil && !errors.As(err, &kept) {
 		return err
 	}
 	key := config.Path(cfg.SSHKeyFile)
-	line := fmt.Sprintf("ssh -i %s -o StrictHostKeyChecking=accept-new -p %d %s@%s", podssh.Quote(key), up.Port, up.User, up.Address)
+	line := sshLine(key, up)
+	if err != nil { // the pod is kept: the caller decides whether to look at it or drop it
+		return fmt.Errorf("the pod %s is up but no session was started: %v; ssh in with: %s; end it with: %s", up.Name, err, line, dropLine(*source, up.Name))
+	}
 	if asJSON {
 		return json.NewEncoder(out).Encode(upOut{Up: up, KeyFile: key, SSH: line, Notes: notes})
 	}
@@ -196,4 +202,24 @@ func settingsFlags(f *flag.FlagSet) *config.Source {
 	f.StringVar(&s.Project, "config", "", "the project's dev-pod file (when not given: the file factory.toml's [dev_pod] config names)")
 	f.StringVar(&s.Machine, "machine", "", "this machine's file (when not given: <user config folder>/efiongs-fomo/dev-pod.toml, which may be missing)")
 	return s
+}
+
+// sshLine is the line that logs in to a pod as the work user: its host key held to the pinned file when there is one.
+func sshLine(key string, up devpod.Up) string {
+	check := "StrictHostKeyChecking=accept-new"
+	if up.KnownHosts != "" {
+		check = "StrictHostKeyChecking=yes -o UserKnownHostsFile=" + podssh.Quote(filepath.ToSlash(up.KnownHosts))
+	}
+	return fmt.Sprintf("ssh -i %s -o %s -p %d %s@%s", podssh.Quote(key), check, up.Port, up.User, up.Address)
+}
+
+// dropLine is the command that ends a pod, with the settings files this run was given.
+func dropLine(s config.Source, name string) string {
+	line := "dev-pod drop " + podssh.Quote(name)
+	for _, f := range []struct{ flag, value string }{{"--config", s.Project}, {"--machine", s.Machine}} {
+		if f.value != "" {
+			line += " " + f.flag + " " + podssh.Quote(f.value)
+		}
+	}
+	return line
 }

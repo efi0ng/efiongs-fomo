@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 	"github.com/efi0ng/efiongs-fomo/internal/pool/rounds"
 )
@@ -73,7 +74,10 @@ type Deps struct {
 	Dial    func(Role, Access) Pod
 	Clock   rounds.Clock
 	State   State
-	Tokens  Tokens // nil: the project asks for none
+	Tokens  Tokens             // nil: the project asks for none
+	Model   *modellogin.Source // nil: no model login is asked for
+	// Start starts the session on a pod that has its first logins; nil starts none. Its failure keeps the pod.
+	Start func(ctx context.Context, up Up) error
 	// Suite is the release of the suite this tool was built from ("" or "(devel)" for a local build); ReleasesURL is where
 	// its releases are downloaded ("" is the public repository's).
 	Suite, ReleasesURL string

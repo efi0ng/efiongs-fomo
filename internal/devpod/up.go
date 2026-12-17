@@ -11,6 +11,7 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/config"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/guard"
+	"github.com/efi0ng/efiongs-fomo/internal/devpod/logins"
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 	"github.com/efi0ng/efiongs-fomo/internal/pool/rounds"
@@ -31,12 +32,13 @@ type UpRequest struct {
 
 // Up is a pod ready for a session.
 type Up struct {
-	Name      string  `json:"name"`
-	PricePerH float64 `json:"price_per_hour"`
-	Address   string  `json:"address"`
-	Port      int     `json:"port"`
-	User      string  `json:"user"` // the work user: where the session logs in
-	HostKey   string  `json:"host_key"`
+	Name       string  `json:"name"`
+	PricePerH  float64 `json:"price_per_hour"`
+	Address    string  `json:"address"`
+	Port       int     `json:"port"`
+	User       string  `json:"user"` // the work user: where the session logs in
+	HostKey    string  `json:"host_key"`
+	KnownHosts string  `json:"known_hosts,omitempty"` // the machine's known-hosts file the host key is pinned in, when it names one
 	// Reports is whether the pod's guard reports its state; when not, ReportNote says why (the pod is up all the same).
 	Reports    bool   `json:"reports"`
 	ReportNote string `json:"report_note,omitempty"`
@@ -65,6 +67,12 @@ func Bring(ctx context.Context, d Deps, c config.Config, q UpRequest) (Up, error
 	if err := precheck(c, q); err != nil {
 		return Up{}, err
 	}
+	// The route is chosen before anything is rented: a login that is refused rents nothing.
+	lg, err := logins.Resolve(ctx, c, q.Harness, d.Model)
+	if err != nil {
+		return Up{}, errors.New("the model login is refused: " + scrub.Text(err.Error(), keys...))
+	}
+	keys = append(keys, lg.Secrets()...)
 	var last string
 	in := pool.RequestIn{V: pool.ProtocolVersion, Plan: q.Plan, Branch: q.Harness, Run: "dev-" + d.Clock.Now().UTC().Format("20060102-150405"),
 		Kind: pool.KindDev, CPU: !q.GPU, RefuseIfFull: true, Origin: q.Origin}
@@ -72,12 +80,11 @@ func Bring(ctx context.Context, d Deps, c config.Config, q UpRequest) (Up, error
 	if outcome != rounds.Granted {
 		return Up{}, errors.New(last)
 	}
-	b := &bringing{d: d, c: c, q: q, grant: reply, keys: keys}
+	b := &bringing{d: d, c: c, q: q, grant: reply, keys: keys, logins: lg}
 	if err := b.prepare(ctx); err != nil {
 		return Up{}, b.undo(ctx, err)
 	}
-	return Up{Name: reply.Pod.Name, PricePerH: reply.PricePerH, Address: reply.Pod.Address, Port: reply.Pod.Port, User: c.WorkUser, HostKey: reply.Pod.HostKey,
-		Reports: b.reportNote == "", ReportNote: b.reportNote, Package: b.pkg, Warnings: b.warnings}, nil
+	return b.finish(ctx)
 }
 
 func precheck(c config.Config, q UpRequest) error {
@@ -108,6 +115,8 @@ type bringing struct {
 	reportNote string
 	pkg        string
 	warnings   []string
+	logins     logins.Logins
+	pinned     string // the known-hosts file the host key was pinned in
 }
 
 func (b *bringing) access() Access {
@@ -251,20 +260,29 @@ func (b *bringing) command(ctx context.Context, what, script string, seconds int
 
 // secrets uploads each secret file, before the set-up, which may need one (to clone a private repository): the text travels as the upload's input, and the file is the work user's alone.
 func (b *bringing) secrets(ctx context.Context) error {
-	pod := b.d.Dial(AsPool, b.access())
 	for _, s := range b.q.Secrets {
-		file, user := podssh.Quote(s.File), podssh.Quote(b.c.WorkUser)
-		folder := podssh.Quote(path.Dir(s.File))
-		// made by the work user, so every folder it creates is the work user's
-		if _, err := b.root(ctx, podssh.AsUser(b.c.WorkUser, "sh -c "+podssh.Quote("[ -d "+folder+" ] || { mkdir -p "+folder+" && chmod 700 "+folder+"; }")), nil); err != nil {
-			return b.fail("the folder of a secret file could not be made (%v)", err)
+		if err := b.putSecret(ctx, s); err != nil {
+			return err
 		}
-		if err := pod.Upload(ctx, s.File, []byte(s.Value+"\n")); err != nil {
-			return b.fail("a secret file could not be uploaded (%v)", err)
-		}
-		if _, err := b.root(ctx, "chown "+user+" "+file+" && chmod 600 "+file, nil); err != nil {
-			return b.fail("a secret file could not be handed over (%v)", err)
-		}
+	}
+	return nil
+}
+
+// putSecret makes one secret file on the pod: its folder (the work user's), the text as the upload's input, then the file's owner and mode.
+// putSecret makes one secret file on the pod: its folder, the text as the upload's input, then its owner and mode.
+func (b *bringing) putSecret(ctx context.Context, s Secret) error {
+	pod := b.d.Dial(AsPool, b.access())
+	file, user := podssh.Quote(s.File), podssh.Quote(b.c.WorkUser)
+	folder := podssh.Quote(path.Dir(s.File))
+	// made by the work user, so every folder it creates is the work user's
+	if _, err := b.root(ctx, podssh.AsUser(b.c.WorkUser, "sh -c "+podssh.Quote("[ -d "+folder+" ] || { mkdir -p "+folder+" && chmod 700 "+folder+"; }")), nil); err != nil {
+		return b.fail("the folder of a secret file could not be made (%v)", err)
+	}
+	if err := pod.Upload(ctx, s.File, []byte(s.Value+"\n")); err != nil {
+		return b.fail("a secret file could not be uploaded (%v)", err)
+	}
+	if _, err := b.root(ctx, "chown "+user+" "+file+" && chmod 600 "+file, nil); err != nil {
+		return b.fail("a secret file could not be handed over (%v)", err)
 	}
 	return nil
 }

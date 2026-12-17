@@ -38,6 +38,9 @@ type machineFile struct {
 	PaidKeyFile    string            `toml:"paid_key_file"`
 	PaidKeyName    string            `toml:"paid_key_name"`
 	Files          map[string]string `toml:"files"`
+	FeedDir        string            `toml:"feed_dir"`
+	KnownHostsFile string            `toml:"known_hosts_file"`
+	ModelLogin     *ModelLogin       `toml:"model_login"`
 	Pool           Pool              `toml:"pool"`
 	Report         *struct {
 		Broker                string `toml:"broker"`
@@ -107,6 +110,10 @@ func (c *Config) mergeMachine(file, project string, projectMeta toml.MetaData) e
 	c.StateDir, c.PaidKeyFile, c.PaidKeyName = orElse(m.StateDir, c.StateDir), orElse(m.PaidKeyFile, c.PaidKeyFile), orElse(m.PaidKeyName, c.PaidKeyName)
 	if m.Files != nil {
 		c.Files = m.Files
+	}
+	c.FeedDir, c.KnownHostsFile = orElse(m.FeedDir, c.FeedDir), orElse(m.KnownHostsFile, c.KnownHostsFile)
+	if m.ModelLogin != nil {
+		c.ModelLogin = m.ModelLogin
 	}
 	c.Pool = Pool{URL: orElse(m.Pool.URL, c.Pool.URL), CredentialsFile: orElse(m.Pool.CredentialsFile, c.Pool.CredentialsFile),
 		MonitorCredentialsFile: orElse(m.Pool.MonitorCredentialsFile, c.Pool.MonitorCredentialsFile)}

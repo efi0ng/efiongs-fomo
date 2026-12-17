@@ -43,6 +43,11 @@ type Config struct {
 	PaidKeyName string            `toml:"paid_key_name"` // the key's name in that file
 	Files       map[string]string `toml:"files"`         // names for local files, which a secret file's path may use
 
+	FeedDir        string      `toml:"feed_dir"`         // the folder of the feed records the Monitor's renewals read
+	KnownHostsFile string      `toml:"known_hosts_file"` // the file the pods' host keys are pinned in
+	ModelLogin     *ModelLogin `toml:"model_login"`      // absent: no model login is delivered
+	Session        *Session    `toml:"session"`          // the project's: what the pod's session is given
+
 	// Notes are what Load skipped, a line each. Not a key.
 	Notes []string `toml:"-"`
 }
@@ -177,6 +182,9 @@ func (c Config) Validate() error {
 		}
 	}
 	if err := c.validateSecretFiles(); err != nil {
+		return err
+	}
+	if err := c.validateLogins(); err != nil {
 		return err
 	}
 	return c.NeverSend.validate()

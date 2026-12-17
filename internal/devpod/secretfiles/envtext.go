@@ -43,3 +43,13 @@ func quote(v string) string {
 	}
 	return `"` + strings.NewReplacer(`\`, `\`, `"`, `\"`).Replace(v) + `"`
 }
+
+// Lookup is the value of the named key in env-format text, and whether the key is there.
+func Lookup(text, key string) (string, bool) {
+	for _, l := range parse(text) {
+		if l.Key == key {
+			return value(l.Raw), true
+		}
+	}
+	return "", false
+}
