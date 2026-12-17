@@ -289,3 +289,11 @@ func TestHerdrForgetsOnlyTheMachinesOfPodsThatAreGone(t *testing.T) {
 		t.Errorf("a silent pool: runs %v, records %v", l.runs, recs)
 	}
 }
+
+// Windows' quoting is the same on every build: CommandLine(true, ...) is asked for it wherever the tool runs.
+func TestCommandLineQuotesTheWindowsWay(t *testing.T) {
+	got := session.CommandLine(true, []string{"ssh", "a b", `say "x"`, `a b\`, ""})
+	if want := `ssh "a b" "say \"x\"" "a b\\" ""`; got != want {
+		t.Errorf("got %s want %s", got, want)
+	}
+}

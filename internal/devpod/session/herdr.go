@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/devpod"
@@ -58,7 +57,7 @@ func CommandLine(windows bool, argv []string) string {
 	quoted := make([]string, len(argv))
 	for i, a := range argv {
 		if windows {
-			quoted[i] = syscall.EscapeArg(a)
+			quoted[i] = winQuote(a)
 		} else if a == "" || strings.ContainsAny(a, " \t\n'\"\\$`&|;<>()*?[]{}!") {
 			quoted[i] = podssh.Quote(a)
 		} else {
