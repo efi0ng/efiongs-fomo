@@ -11,6 +11,7 @@ type waiter struct {
 	req      RequestIn
 	sort     Sort
 	deadline time.Time
+	pod      string       // a landing request: the pod being rented for it, once one is
 	done     chan outcome // holds the one outcome
 }
 
@@ -39,14 +40,20 @@ func (p *Pool) Request(ctx context.Context, in RequestIn) Reply { return p.Enque
 // Enqueue queues a request at once: requests are granted in the order they were enqueued.
 func (p *Pool) Enqueue(in RequestIn) *Ticket {
 	w := &waiter{req: in, done: make(chan outcome, 1), sort: Sort{Dev: in.Kind == KindDev, CPU: in.CPU}}
+	if in.Kind == KindLanding {
+		w.sort.Landing = true
+		w.sort.Terms = &LandingTerms{MaxPricePerHour: in.MaxPricePerHour, Cards: in.Cards, ExcludeProviders: in.ExcludeProviders}
+	}
 	t := &Ticket{p, w}
 	switch {
 	case versionError(in.V) != "":
 		w.done <- outcome{reply: refuse("%s", versionError(in.V))}
 	case in.Plan == "" || in.Branch == "" || in.WaitS <= 0:
 		w.done <- outcome{reply: refuse("a request needs a plan, a branch and a wait_s above 0")}
-	case in.Kind != "" && in.Kind != KindDev:
-		w.done <- outcome{reply: refuse("kind is %q or left out", KindDev)}
+	case in.Kind != "" && in.Kind != KindDev && in.Kind != KindLanding:
+		w.done <- outcome{reply: refuse("kind is %q, %q or left out", KindDev, KindLanding)}
+	case w.sort.Landing && (in.CPU || !validTerms(*w.sort.Terms) || normalOrigin(in.Origin).For == ""):
+		w.done <- outcome{reply: refuse("a landing request needs origin.for, a price that is not negative, and no cpu")}
 	case w.sort.Dev && p.cfg.Dev == nil:
 		w.done <- outcome{reply: refuse("this pool rents no dev pods")}
 	case w.sort.CPU && p.cfg.CPU == nil:
@@ -56,6 +63,9 @@ func (p *Pool) Enqueue(in RequestIn) *Ticket {
 		defer p.mu.Unlock()
 		if (in.RefuseIfFull || w.sort.Dev) && !p.canServeLocked(w.sort) {
 			o := noPod("no pod is free and the pool is at its limit of %d%s", p.cfg.MaxPods, p.downNoteLocked())
+			if w.sort.Landing {
+				o = noPod("no place is free for a landing%s", p.downNoteLocked())
+			}
 			if w.sort.Dev {
 				o = noPod("no dev pod is free and the pool is at its limit (%d pods, %d of them dev)%s", p.cfg.MaxPods, p.cfg.devLimit(), p.downNoteLocked())
 			}
@@ -94,7 +104,7 @@ func (p *Pool) abandon(w *waiter) {
 	case o := <-w.done:
 		if l := p.leases[o.hash]; l != nil {
 			p.endLeaseLocked(o.hash, p.now())
-			if pd := p.pods[l.Pod]; pd != nil && pd.dev() {
+			if pd := p.pods[l.Pod]; pd != nil && (pd.dev() || pd.landing()) {
 				p.removeAsyncLocked(pd.Name, WhyUnclaimed)
 			}
 		}
@@ -131,8 +141,13 @@ func (p *Pool) answer(ctx context.Context, o outcome) Reply {
 
 // dispatchLocked grants idle pods to the oldest waiters of their sort, then rents for the waiters still without one.
 func (p *Pool) dispatchLocked() {
+	p.dispatchLandingsLocked()
 	kept := make([]*waiter, 0, len(p.waiters))
 	for _, w := range p.waiters {
+		if w.sort.Landing {
+			kept = append(kept, w)
+			continue
+		}
 		if pd := p.oldestIdleLocked(w.sort); pd != nil {
 			p.grantLocked(w, pd)
 			continue
@@ -143,6 +158,9 @@ func (p *Pool) dispatchLocked() {
 	waiting, starting := map[Sort]int{}, map[Sort]int{}
 	var order []Sort
 	for _, w := range p.waiters {
+		if w.sort.Landing {
+			continue
+		}
 		if waiting[w.sort] == 0 {
 			order = append(order, w.sort)
 		}
@@ -155,16 +173,20 @@ func (p *Pool) dispatchLocked() {
 	}
 	for _, s := range order {
 		for need := waiting[s] - starting[s]; need > 0 && p.roomLocked(s) > 0; need-- {
-			if !p.startRentalLocked(s) {
+			if p.startRentalLocked(s, nil) == "" {
 				return
 			}
 		}
 	}
 }
 
-// roomLocked is how many more pods of that sort may be rented: under max_pods, and for a dev pod under the dev limit.
+// roomLocked is how many more pods of that sort may be rented: under max_pods (less the landings' reserve, but for a
+// landing), and for a dev pod under the dev limit.
 func (p *Pool) roomLocked(s Sort) int {
 	room := p.cfg.MaxPods - len(p.pods)
+	if !s.Landing {
+		room -= p.cfg.reserve()
+	}
 	if s.Dev {
 		dev := 0
 		for _, pd := range p.pods {
@@ -177,17 +199,23 @@ func (p *Pool) roomLocked(s Sort) int {
 	return max(0, room)
 }
 
-// grantableLocked is whether a pod may go to a request: ready, not marked for removal, unleased, one the pool rented
-// (not one it found) and at a provider that is not down. A dev pod's lease ending marks it for removal, so a dev pod is
-// granted once.
-func (p *Pool) grantableLocked(pd *pod) bool {
+// availableLocked is whether a pod is ready for a holder: ready, not marked for removal, unleased, one the pool rented
+// (not one it found) and at a provider that is not down.
+func (p *Pool) availableLocked(pd *pod) bool {
 	return pd.ready && !pd.Removing && pd.Lease == "" && !pd.Found && !p.downLocked(pd.Provider)
 }
+
+// grantableLocked is whether an idle pod may go to a request. A dev pod's lease ending marks it for removal, so a dev pod
+// is granted once; a landing pod is granted only to the request it was rented for (dispatchLandingsLocked), never idle.
+func (p *Pool) grantableLocked(pd *pod) bool { return p.availableLocked(pd) && !pd.landing() }
 
 // canServeLocked is whether one more request of that sort, behind those already waiting, gets a pod without waiting for
 // a release: an idle pod of its sort, a rental of its sort under way (a caller asking again in rounds finds the pod it
 // started), or room to rent one.
 func (p *Pool) canServeLocked(s Sort) bool {
+	if s.Landing {
+		return p.landingSupplyLocked() > p.unservedLandingsLocked()
+	}
 	supply, waiting := p.roomLocked(s), 0
 	for _, w := range p.waiters {
 		if w.sort == s {
@@ -241,22 +269,26 @@ func (p *Pool) grantLocked(w *waiter, pd *pod) {
 	w.done <- outcome{id: id, hash: hash}
 }
 
-// startRentalLocked records a starting pod and rents it in the background; false when no name could be made.
-func (p *Pool) startRentalLocked(s Sort) bool {
+// startRentalLocked records a starting pod and rents it in the background, for the landing request w when it is one; it
+// returns the pod's name, empty when no name could be made.
+func (p *Pool) startRentalLocked(s Sort, w *waiter) string {
 	suffix, err := randomID(p.rand, 4)
 	if err != nil {
 		p.log.Error("cannot name a pod", "err", err)
-		return false
+		return ""
 	}
 	name := p.cfg.prefixOf(s) + suffix
 	pd := &pod{Name: name, Started: p.now(), CPU: s.CPU}
 	if s.Dev {
 		pd.Kind = KindDev
 	}
+	if w != nil {
+		pd.Kind, pd.For, w.pod = KindLanding, normalOrigin(w.req.Origin).For, name
+	}
 	p.pods[name] = pd
 	p.wg.Add(1)
 	go p.rent(name, s)
-	return true
+	return name
 }
 
 func (p *Pool) rent(name string, s Sort) {
@@ -271,7 +303,7 @@ func (p *Pool) rent(name string, s Sort) {
 	p.mu.Lock()
 	var up []Provider // a rental needs the list to find and remove the pod, so a provider that is down is skipped
 	for _, prov := range p.providers {
-		if !p.downLocked(prov.Name()) && prov.Rents(s) {
+		if !p.downLocked(prov.Name()) && prov.Rents(s) && !s.LeavesOut(prov.Name()) {
 			up = append(up, prov)
 		}
 	}
@@ -310,19 +342,20 @@ func (p *Pool) rent(name string, s Sort) {
 		p.savePod(pd)
 		p.saveRecord(recordOf(pd, WhyRentalFailed, p.now()))
 		p.health[last.Name()].next = p.now() // listed at the next tick
-		p.failRentalLocked(s)
+		p.failRentalLocked(s, name)
 	default:
 		delete(p.pods, name)
 		p.saveRecord(recordOf(pd, WhyRentalFailed, p.now()))
-		p.failRentalLocked(s)
+		p.failRentalLocked(s, name)
 	}
 	p.dispatchLocked()
 }
 
-// failRentalLocked answers the oldest request of the sort: the rental was for it.
-func (p *Pool) failRentalLocked(s Sort) {
+// failRentalLocked answers the request the rental was for: the landing request that named the pod, else the oldest of
+// the sort.
+func (p *Pool) failRentalLocked(s Sort, name string) {
 	for i, w := range p.waiters {
-		if w.sort == s {
+		if (s.Landing && w.pod == name) || (!s.Landing && w.sort == s) {
 			p.waiters = append(p.waiters[:i], p.waiters[i+1:]...)
 			w.done <- noPod("no provider could rent a pod%s", p.downNoteLocked())
 			return

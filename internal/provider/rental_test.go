@@ -286,3 +286,50 @@ func TestACPUOrDevPodIsRentedAsACPUPodAndNeverFromVast(t *testing.T) {
 		t.Errorf("created %v", created)
 	}
 }
+
+// Claim: a landing request's terms reach the rental: its price ceiling (under the project's), the cards it asks to try
+// first, and the providers it leaves out; the pod is named with the landing prefix when the file has one, with the pool's
+// when it has none; and the landing prefix is listed and removed like the pool's own. Both providers.
+func TestALandingRentalKeepsTheRequestsCeilingCardOrderAndLeftOutProviders(t *testing.T) {
+	cards := []card{{"card-a", 0.57}, {"card-b", 0.65}}
+	for _, kind := range []string{"runpod", "vast"} {
+		t.Run(kind, func(t *testing.T) {
+			rent := func(r *provider.Rental, name string, terms pool.LandingTerms) (pool.Machine, error) {
+				return r.Rent(context.Background(), name, pool.Sort{Landing: true, Terms: &terms})
+			}
+			r, c := rental(t, kind, cards...)
+			if _, err := rent(r, prefix+"1", pool.LandingTerms{}); err != nil {
+				t.Fatalf("no landing table: %v", err)
+			}
+			r.Landing = &pool.Landing{Reserve: 1, NamePrefix: "x-land-"}
+			if _, err := rent(r, prefix+"2", pool.LandingTerms{}); err == nil {
+				t.Error("a landing pod was named with the review prefix")
+			}
+			if m, err := rent(r, "x-land-1", pool.LandingTerms{Cards: []string{"card-b"}}); err != nil || m.Card != "card-b" {
+				t.Fatalf("the card asked for first: %+v, %v", m, err)
+			}
+			if m, err := rent(r, "x-land-2", pool.LandingTerms{MaxPricePerHour: 0.60, Cards: []string{"card-b", "card-a"}}); err != nil || m.Card != "card-a" {
+				t.Fatalf("a ceiling under card-b's price: %+v, %v", m, err)
+			}
+			if _, err := rent(r, "x-land-3", pool.LandingTerms{MaxPricePerHour: 0.50}); err == nil {
+				t.Error("a card over the request's ceiling was rented")
+			}
+			if _, err := rent(r, "x-land-4", pool.LandingTerms{ExcludeProviders: []string{r.Name()}}); err == nil {
+				t.Error("a provider the request leaves out rented")
+			}
+			if _, asked, _ := c.snapshot(); !slices.Equal(asked, []string{"card-a", "card-b", "card-a"}) {
+				t.Errorf("asked for %v", asked)
+			}
+			c.mu.Lock()
+			c.pods["777"], c.other["778"] = "x-land-9", "x-ci-1"
+			c.mu.Unlock()
+			names, err := r.List(context.Background())
+			if err != nil || !slices.Contains(names, "x-land-9") || slices.Contains(names, "x-ci-1") {
+				t.Errorf("listed %v: %v", names, err)
+			}
+			if err := r.Remove(context.Background(), "x-land-9"); err != nil {
+				t.Errorf("a landing pod is not removed: %v", err)
+			}
+		})
+	}
+}

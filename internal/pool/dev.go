@@ -14,8 +14,11 @@ const KindDev = "dev"
 // Sort is the sort of pod a request is for: a dev pod or a review pod (the pool's own kind), with or without a card.
 // An idle pod goes only to a request for its sort.
 type Sort struct {
-	Dev bool
-	CPU bool // a CPU pod, no card
+	Dev     bool
+	CPU     bool // a CPU pod, no card
+	Landing bool // a landing pod: new for each request, never idle
+	// Terms are a landing request's own; set only on the sort a request carries into a rental, nil on a pod's sort.
+	Terms *LandingTerms
 }
 
 // prefixOf is the name prefix of the pods of that sort.
@@ -23,11 +26,14 @@ func (c Config) prefixOf(s Sort) string {
 	if s.Dev {
 		return c.Dev.NamePrefix
 	}
+	if s.Landing && c.Landing != nil {
+		return c.Landing.NamePrefix
+	}
 	return c.Prefix
 }
 
-// devLimit is the most dev pods at once: max_pods less the places kept free.
-func (c Config) devLimit() int { return c.MaxPods - c.Dev.KeepFree }
+// devLimit is the most dev pods at once: max_pods less the places kept free and the landings' reserve.
+func (c Config) devLimit() int { return c.MaxPods - c.Dev.KeepFree - c.reserve() }
 
 // devCap is how long a dev pod may live.
 func (c Config) devCap() time.Duration { return time.Duration(c.Dev.CapHours) * time.Hour }

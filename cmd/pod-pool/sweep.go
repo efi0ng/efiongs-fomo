@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -10,7 +11,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 )
 
-// sweep removes every pod with the pool's prefix through the providers: the way to end the pool's pods when the
+// sweep removes every pod with the pool's prefix, or the landing prefix, through the providers: the way to end the pool's pods when the
 // service is not there to do it.
 func sweep(args []string, out, errs io.Writer) error {
 	_, config, err := flagsFor("sweep", args, errs, func(*flag.FlagSet) {})
@@ -25,9 +26,17 @@ func sweep(args []string, out, errs io.Writer) error {
 	if err != nil {
 		return err
 	}
-	removed, err := pool.RemoveOurs(context.Background(), provs, cfg.Prefix)
-	for _, name := range removed {
-		fmt.Fprintf(out, "removed %s\n", name)
+	prefixes := []string{cfg.Prefix}
+	if cfg.Landing != nil {
+		prefixes = append(prefixes, cfg.Landing.NamePrefix)
 	}
-	return err
+	var failed []error
+	for _, prefix := range prefixes {
+		removed, err := pool.RemoveOurs(context.Background(), provs, prefix)
+		for _, name := range removed {
+			fmt.Fprintf(out, "removed %s\n", name)
+		}
+		failed = append(failed, err)
+	}
+	return errors.Join(failed...)
 }

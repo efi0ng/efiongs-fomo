@@ -71,3 +71,33 @@ func TestListProviderPrintsWhatAnswersThenFailsNamingTheRest(t *testing.T) {
 		t.Fatalf("exit %d, out %q, errs %q", code, out.String(), errs.String())
 	}
 }
+
+// Claim: with a [landing] table `list --provider` shows, and `sweep` removes, the landing prefix as well as the pool's,
+// and nothing that begins with neither.
+func TestListAndSweepCoverTheLandingPrefix(t *testing.T) {
+	fake := pooltest.NewFake(1)
+	for _, name := range []string{"x-review-1", "x-land-1", "x-ci-1"} {
+		fake.Add(name)
+	}
+	was := buildProviders
+	buildProviders = func(pool.Config, bool, *slog.Logger) ([]pool.Provider, error) { return []pool.Provider{fake}, nil }
+	t.Cleanup(func() { buildProviders = was })
+	config := filepath.Join(t.TempDir(), "pool.toml")
+	text := "prefix = \"x-review-\"\nmax_pods = 3\nlease_minutes = 25\nidle_minutes = 5\nbackstop_minutes = 15\n[landing]\nreserve = 1\nname_prefix = \"x-land-\"\n"
+	if err := os.WriteFile(config, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errs bytes.Buffer
+	if code := run([]string{"list", "--config", config, "--provider"}, &out, &errs); code != 0 {
+		t.Fatalf("list: %d %s", code, errs.String())
+	}
+	if want := "x-review-1\tfake\nx-land-1\tfake\tlanding\n"; out.String() != want {
+		t.Fatalf("listed %q, want %q", out.String(), want)
+	}
+	if code := run([]string{"sweep", "--config", config}, &out, &errs); code != 0 {
+		t.Fatalf("sweep: %d %s", code, errs.String())
+	}
+	if want := []string{"x-review-1", "x-land-1"}; !slices.Equal(fake.Removed(), want) || !fake.Has("x-ci-1") {
+		t.Fatalf("removed %v", fake.Removed())
+	}
+}

@@ -21,6 +21,7 @@ type plan struct {
 	cap      time.Duration
 	idle     time.Duration
 	prefix   string
+	first    []string // cards a landing request asks to try first, in order
 }
 
 // Rents is whether the provider rents that sort of pod: only RunPod rents a CPU pod or a dev pod (its account holds the
@@ -45,6 +46,20 @@ func (r *Rental) planFor(s pool.Sort) (plan, error) {
 		}
 		pl.want = Want{Cards: r.CPU.Flavours, MinVCPUs: r.CPU.VCPUs, MinRAMGB: r.CPU.RAMGB, CPU: true, DiskGB: r.CPU.DiskGB}
 		pl.disk, pl.maxPrice = r.CPU.DiskGB, r.CPU.MaxPricePerHour
+	}
+	if s.Landing {
+		if s.LeavesOut(r.Name()) {
+			return pl, errors.New("the request leaves this provider out")
+		}
+		if r.Landing != nil {
+			pl.prefix = r.Landing.NamePrefix
+		}
+		if t := s.Terms; t != nil {
+			pl.first = t.Cards
+			if t.MaxPricePerHour > 0 {
+				pl.maxPrice = min(pl.maxPrice, t.MaxPricePerHour)
+			}
+		}
 	}
 	if s.Dev {
 		if r.Dev == nil {

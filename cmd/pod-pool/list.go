@@ -90,17 +90,36 @@ func listProviders(cfg pool.Config, out, errs io.Writer) error {
 		for _, name := range names {
 			fmt.Fprintf(out, "%s\t%s\n", name, prov.Name())
 		}
-		if cfg.Dev == nil {
-			continue
-		}
-		devs, err := pool.Ours(context.Background(), prov, cfg.Dev.NamePrefix)
-		if err != nil {
-			failed = append(failed, err)
-			continue
-		}
-		for _, name := range devs {
-			fmt.Fprintf(out, "%s\t%s\tdev\n", name, prov.Name())
+		for _, extra := range []struct {
+			prefix, kind string
+		}{{devPrefix(cfg), "dev"}, {landingPrefix(cfg), "landing"}} {
+			if extra.prefix == "" {
+				continue
+			}
+			names, err := pool.Ours(context.Background(), prov, extra.prefix)
+			if err != nil {
+				failed = append(failed, err)
+				continue
+			}
+			for _, name := range names {
+				fmt.Fprintf(out, "%s\t%s\t%s\n", name, prov.Name(), extra.kind)
+			}
 		}
 	}
 	return errors.Join(failed...)
+}
+
+// devPrefix and landingPrefix are the prefixes of the pool file's tables, empty without them.
+func devPrefix(cfg pool.Config) string {
+	if cfg.Dev == nil {
+		return ""
+	}
+	return cfg.Dev.NamePrefix
+}
+
+func landingPrefix(cfg pool.Config) string {
+	if cfg.Landing == nil {
+		return ""
+	}
+	return cfg.Landing.NamePrefix
 }

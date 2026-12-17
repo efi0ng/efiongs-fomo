@@ -53,7 +53,7 @@ func (p *Pool) Tick(ctx context.Context) {
 		switch {
 		case l.held() && !now.Before(l.Expires):
 			p.log.Info("lease not renewed in time", "plan", l.Plan, "pod", l.Pod)
-			if pd := p.pods[l.Pod]; pd.dev() {
+			if pd := p.pods[l.Pod]; pd.dev() || pd.landing() { // neither is ever idled: a lapsed lease removes it
 				why := WhyLapsed
 				if l.Confirmed {
 					why = WhyCap // its lease ran to the cap

@@ -12,6 +12,7 @@ type Machine struct {
 	User         string  `json:"user"`
 	HostKey      string  `json:"host_key"`
 	PricePerHour float64 `json:"price_per_hour"`
+	Card         string  `json:"card,omitempty"` // the card the pod was rented with, when the provider says
 }
 
 // Provider rents pods, one provider each. Its errors and logs must never carry a key.

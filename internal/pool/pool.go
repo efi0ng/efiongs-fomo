@@ -142,8 +142,10 @@ func (p *Pool) dropKey(key string) {
 	}
 }
 
-// ours is whether a provider's pod name is a review pod's: the pool removes such a pod it has no record of.
-func (p *Pool) ours(name string) bool { return strings.HasPrefix(name, p.cfg.Prefix) }
+// ours is whether a provider's pod name is a review or landing pod's: the pool removes such a pod it has no record of.
+func (p *Pool) ours(name string) bool {
+	return strings.HasPrefix(name, p.cfg.Prefix) || (p.cfg.Landing != nil && strings.HasPrefix(name, p.cfg.Landing.NamePrefix))
+}
 
 // devName is whether a provider's pod name is a dev pod's.
 func (p *Pool) devName(name string) bool {

@@ -68,7 +68,7 @@ func (p *Pool) Mine(in LeaseIn) Reply {
 	return p.leaseReply(hash, l)
 }
 
-// Release ends a lease: a dev pod is removed; any other pod is idle and goes to the next request, or with in.Remove is removed through its provider
+// Release ends a lease: a dev pod or a landing pod is removed; any other pod is idle and goes to the next request, or with in.Remove is removed through its provider
 // (it is marked for removal before the next request is dispatched, so none is granted it). Releasing an ended lease only
 // reads it.
 func (p *Pool) Release(ctx context.Context, in LeaseIn) Reply {
@@ -91,7 +91,7 @@ func (p *Pool) Release(ctx context.Context, in LeaseIn) Reply {
 	var pd *pod
 	if wasHeld {
 		pd = p.pods[l.Pod]
-		remove = in.Remove || pd.dev()
+		remove = in.Remove || pd.dev() || pd.landing()
 		pd.Removing = pd.Removing || remove
 		if remove {
 			pd.Reason = firstOf(pd.Reason, WhyReleased)
@@ -128,7 +128,7 @@ func (p *Pool) endLeaseLocked(hash string, now time.Time) {
 	p.saveLease(hash, l)
 	if pd := p.pods[l.Pod]; pd != nil && pd.Lease == hash {
 		pd.Lease, pd.IdleSince, pd.LastLease = "", now, hash
-		pd.Removing = pd.Removing || pd.dev() // a dev pod is never granted again
+		pd.Removing = pd.Removing || pd.dev() || pd.landing() // neither is ever granted again
 		p.savePod(pd)
 	}
 }
@@ -174,6 +174,7 @@ func (p *Pool) leaseReply(hash string, l *lease) Reply {
 		pd := p.pods[l.Pod]
 		r.State, r.ExpiresS = "held", max(0, int64(l.Expires.Sub(now).Seconds()))
 		r.Kind, r.CPU = pd.Kind, pd.CPU
+		r.Card, r.RunningSince = pd.Machine.Card, pd.Ready
 		r.Pod = &PodAccess{Name: pd.Name, Provider: pd.Provider, Address: pd.Machine.Address, Port: pd.Machine.Port,
 			User: pd.Machine.User, HostKey: pd.Machine.HostKey}
 	}
