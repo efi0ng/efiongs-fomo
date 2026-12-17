@@ -69,12 +69,6 @@ func run(args []string, in io.Reader, out io.Writer, e env) int {
 	return exitUsage
 }
 
-// payload is what a Monitor pushes. Access is the token: it is never printed or put in an error.
-type payload struct {
-	Harness string `json:"harness"`
-	Access  string `json:"access"`
-}
-
 // parsePayload takes exactly one JSON object; anything else is refused without echoing it.
 func parsePayload(in io.Reader) (map[string]any, error) {
 	data, err := io.ReadAll(io.LimitReader(in, maxInput))
