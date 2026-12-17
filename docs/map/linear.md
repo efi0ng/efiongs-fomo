@@ -19,7 +19,7 @@ The Factory's Linear client, one Go program with no Python: `linear [--json] <co
 Windows, Mac and Linux. The check workflow's `platform` job runs its tests on Windows and Mac, and the Linux job with `-race`.
 
 ## Used by
-Every project's sessions and the package's skills, as `fomo linear`.
+Every project's sessions and the package's skills, as `fomo linear`. The `quality` tool reads defects through it and reuses its JSON encoder and decoder ([quality](quality.md)).
 
 ## Touches
 Linear's API, and the signed upload address Linear returns for `attach`. The per-user token cache, and the login files. It writes no project file.

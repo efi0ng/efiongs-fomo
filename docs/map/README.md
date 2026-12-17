@@ -19,6 +19,7 @@ One card per mechanism this repository owns, each listing the files it describes
 * [pod-login](pod-login.md): the receiver on a target that writes a pushed ChatGPT login for PI and OpenCode.
 * [cistore](cistore.md): the CI bucket and job broker: uploads, job tokens, reports.
 * [pod-check and soak-check](pod-check.md): a host load reading, and a refusal of untested counted files.
+* [quality](quality.md): the quality figures of a project's landings and its quality report, from the project's settings.
 
 ## Build and release
 
