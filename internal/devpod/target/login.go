@@ -32,6 +32,8 @@ type LoginRequest struct {
 	Getenv func(string) string
 	// Suite and ReleasesURL say where pod-login is downloaded from, as `up` does (devpod.Deps).
 	Suite, ReleasesURL string
+	// ToolsDir is the --pod-tools folder: its pod-login (pod-login.exe for Windows) is placed instead of the release's.
+	ToolsDir string
 }
 
 // Login puts on a target what `up` puts on a pod: the project's secret files and the target's own, the model file, pod-login for
@@ -218,6 +220,23 @@ func (l *loginRun) place(ctx context.Context, program string) error {
 	if err != nil {
 		return fmt.Errorf("the target's machine type could not be read (%v)", err)
 	}
+	if q.ToolsDir != "" {
+		file := loginTool
+		if platform == "windows-amd64" {
+			file += ".exe"
+		}
+		data, sha, found, err := devpod.LocalTool(q.ToolsDir, file)
+		if err != nil {
+			return err
+		}
+		if found {
+			if platform == "linux-arm64" {
+				return fmt.Errorf("%s in --pod-tools is a linux-amd64 build and the target is linux-arm64", loginTool)
+			}
+			l.warn("%s", devpod.NoteLocalTool(loginTool, q.ToolsDir, sha))
+			return l.put(ctx, program, data)
+		}
+	}
 	base := q.ReleasesURL
 	if base == "" {
 		base = devpod.DefaultReleases
@@ -226,6 +245,11 @@ func (l *loginRun) place(ctx context.Context, program string) error {
 	if err != nil {
 		return fmt.Errorf("%s could not be placed: %v", loginTool, err)
 	}
+	return l.put(ctx, program, data)
+}
+
+func (l *loginRun) put(ctx context.Context, program string, data []byte) error {
+	r := l.q.Remote
 	if err := r.Upload(ctx, program, data); err != nil {
 		return fmt.Errorf("%s could not be put on the target (%v)", loginTool, err)
 	}

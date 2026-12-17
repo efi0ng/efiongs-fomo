@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/efi0ng/efiongs-fomo/internal/devpod"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/config"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/session"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/target"
@@ -30,10 +31,14 @@ func targetCommand(args []string, out io.Writer) error {
 	var source *config.Source
 	var name, harness, plan, quickFix, words, cwd, token string
 	var products repeated
+	var podTools string
 	isSession := args[0] == "session"
 	if _, err := parse("target "+args[0], args[1:], func(f *flag.FlagSet) {
 		source = settingsFlags(f)
 		f.StringVar(&name, "target", "", "the machine file's [[targets]] entry")
+		if !isSession {
+			f.StringVar(&podTools, "pod-tools", "", "a folder whose pod-login (pod-login.exe for Windows) is placed on the target in place of the release's")
+		}
 		f.StringVar(&harness, "harness", "", strings.Join(config.Harnesses, ", "))
 		if isSession {
 			f.StringVar(&plan, "plan", "", "the plan's name (a slug): the session orchestrates it")
@@ -49,7 +54,7 @@ func targetCommand(args []string, out io.Writer) error {
 	if isSession {
 		return targetSession(source, name, harness, plan, quickFix, words, cwd, token, products, out)
 	}
-	return targetLogin(source, name, harness, out)
+	return targetLogin(source, name, harness, podTools, out)
 }
 
 // opened is the target's entry and a connection to it with its own key, which is never made when missing.
@@ -77,9 +82,14 @@ func opened(source *config.Source, name string) (config.Config, config.Target, t
 	return cfg, t, target.Remote{Client: client, Target: t}, nil
 }
 
-func targetLogin(source *config.Source, name, harness string, out io.Writer) error {
+func targetLogin(source *config.Source, name, harness, podTools string, out io.Writer) error {
 	if !config.Known(harness) {
 		return usageError("--harness is one of " + strings.Join(config.Harnesses, ", "))
+	}
+	if podTools != "" {
+		if err := devpod.CheckToolsDir(podTools, "pod-login", "pod-login.exe"); err != nil {
+			return usageError(err.Error())
+		}
 	}
 	cfg, t, remote, err := opened(source, name)
 	if err != nil {
@@ -92,7 +102,7 @@ func targetLogin(source *config.Source, name, harness string, out io.Writer) err
 	}
 	ctx, stop := interrupt.Context()
 	defer stop()
-	notes, err := target.Login(ctx, target.LoginRequest{Config: cfg, Target: t, Harness: harness, Remote: remote, Model: model, Getenv: os.Getenv, Suite: suiteVersion()})
+	notes, err := target.Login(ctx, target.LoginRequest{Config: cfg, Target: t, Harness: harness, Remote: remote, Model: model, Getenv: os.Getenv, Suite: suiteVersion(), ToolsDir: podTools})
 	for _, n := range append(append([]string{}, cfg.Notes...), notes...) {
 		fmt.Fprintln(out, n)
 	}

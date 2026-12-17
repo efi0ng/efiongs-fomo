@@ -35,6 +35,7 @@ type upOut struct {
 func upCommand(args []string, out io.Writer) error {
 	var plan, quickFix, words, harness string
 	var gpu, latest, asJSON, noSession bool
+	var podTools string
 	var origin func() (*pool.Origin, error)
 	var source *config.Source
 	if _, err := parse("up", args, func(f *flag.FlagSet) {
@@ -48,6 +49,7 @@ func upCommand(args []string, out io.Writer) error {
 		f.StringVar(&harness, "harness", "", strings.Join(config.Harnesses, ", "))
 		f.BoolVar(&gpu, "gpu", false, "a pod with a graphics card, not a CPU pod")
 		f.BoolVar(&latest, "latest", false, "run the project's update command for the harness on the pod")
+		f.StringVar(&podTools, "pod-tools", "", "a folder whose <tool> files (linux-amd64) are placed on the pod in place of the release's: pod-login, fomo-agents, model-use")
 		f.BoolVar(&asJSON, "json", false, "print the result as JSON")
 	}, "harness"); err != nil {
 		return err
@@ -64,6 +66,11 @@ func upCommand(args []string, out io.Writer) error {
 	if err != nil {
 		return usageError(err.Error())
 	}
+	if podTools != "" {
+		if err := devpod.CheckToolsDir(podTools, devpod.PodTools...); err != nil {
+			return usageError(err.Error())
+		}
+	}
 	built, notes, err := secretfiles.Build(cfg, os.Getenv)
 	if err != nil {
 		return err
@@ -77,6 +84,7 @@ func upCommand(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	deps.ToolsDir = podTools
 	ctx, stop := interrupt.Context()
 	defer stop()
 	began, ready, said := time.Now(), 0, ""

@@ -82,6 +82,8 @@ type Deps struct {
 	// Suite is the release of the suite this tool was built from ("" or "(devel)" for a local build); ReleasesURL is where
 	// its releases are downloaded ("" is the public repository's).
 	Suite, ReleasesURL string
+	// ToolsDir is a folder whose <tool> files replace the release's for the pod tools (--pod-tools); "" places every tool from the release.
+	ToolsDir string
 }
 
 // The reasons a drop is refused: what `drop --json` says in "refused".

@@ -8,6 +8,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -352,3 +354,51 @@ func TestUpWarnsAndGoesOnWhenModelUseCannotBePlaced(t *testing.T) {
 }
 
 func errorsAs(err error, target *devpod.StageError) bool { return errors.As(err, target) }
+
+// A tool in the --pod-tools folder goes on the pod from the folder (those bytes, one note naming its sha256, the release is
+// not asked for it); a tool the folder lacks still comes from the release.
+func TestPodToolsFolderReplacesTheReleaseForTheToolsItHolds(t *testing.T) {
+	released := []byte("released-binary")
+	url, requests := releases(t, released, sum(released), "fomo-agents")
+	dir := t.TempDir()
+	local := []byte("local-model-use")
+	if err := os.WriteFile(filepath.Join(dir, "model-use"), local, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := newRig()
+	r.pod.on = agentsPod("[agents]\n", 0, "")
+	d := r.deps()
+	d.Suite, d.ReleasesURL, d.ToolsDir = suiteTag, url, dir
+	up, err := bringWith(r, "claude", false, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(tool string) []byte {
+		var data []byte
+		for _, c := range r.pod.with(func(c call) bool { return c.command == "upload /usr/local/bin/"+tool }) {
+			data = c.stdin
+		}
+		return data
+	}
+	note := "note: model-use placed from " + dir + " (sha256 " + sum(local) + ")"
+	if string(put("model-use")) != string(local) || string(put("fomo-agents")) != string(released) || requests.Load() != 1 ||
+		!has(r.pod.calls, devpod.AsPool, "chmod 755 '/usr/local/bin/model-use'") || !strings.Contains(strings.Join(up.Warnings, "\n"), note) {
+		t.Errorf("model-use %q, fomo-agents %q, %d release downloads of fomo-agents, warnings %v", put("model-use"), put("fomo-agents"), requests.Load(), up.Warnings)
+	}
+}
+
+// A --pod-tools folder that is missing, or holds none of the pod's tools, is refused with the folder named.
+func TestCheckToolsDirRefusesAMissingOrEmptyFolder(t *testing.T) {
+	empty := t.TempDir()
+	for _, dir := range []string{filepath.Join(empty, "absent"), empty} {
+		if err := devpod.CheckToolsDir(dir, devpod.PodTools...); err == nil || !strings.Contains(err.Error(), dir) {
+			t.Errorf("%s: %v", dir, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(empty, "pod-login"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := devpod.CheckToolsDir(empty, devpod.PodTools...); err != nil {
+		t.Error(err)
+	}
+}

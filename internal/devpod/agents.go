@@ -149,6 +149,19 @@ func (b *bringing) putTool(ctx context.Context, tool string) error {
 		return b.fail("the pod's machine type could not be read (%v)", err)
 	}
 	platform := map[string]string{"x86_64": "linux-amd64", "aarch64": "linux-arm64"}[strings.TrimSpace(arch)]
+	if b.d.ToolsDir != "" {
+		data, sha, found, err := LocalTool(b.d.ToolsDir, tool)
+		if err != nil {
+			return toolRefused{err.Error()}
+		}
+		if found {
+			if platform != "linux-amd64" {
+				return toolRefused{fmt.Sprintf("%s in --pod-tools is a linux-amd64 build and the pod is %q", tool, strings.TrimSpace(arch))}
+			}
+			b.warn("%s", NoteLocalTool(tool, b.d.ToolsDir, sha))
+			return b.upload(ctx, tool, data)
+		}
+	}
 	base := b.d.ReleasesURL
 	if base == "" {
 		base = DefaultReleases
@@ -157,10 +170,15 @@ func (b *bringing) putTool(ctx context.Context, tool string) error {
 	if err != nil {
 		return toolRefused{err.Error()}
 	}
+	return b.upload(ctx, tool, data)
+}
+
+// upload puts the tool's bytes in /usr/local/bin and makes it runnable: the same file, mode and owner (root) whatever its source.
+func (b *bringing) upload(ctx context.Context, tool string, data []byte) error {
 	if err := b.d.Dial(AsPool, b.access()).Upload(ctx, toolDir+tool, data); err != nil {
 		return b.fail("%s could not be put on the pod (%v)", tool, err)
 	}
-	_, err = b.root(ctx, "chmod 755 "+podssh.Quote(toolDir+tool), nil)
+	_, err := b.root(ctx, "chmod 755 "+podssh.Quote(toolDir+tool), nil)
 	return b.wrap(err, tool+" could not be made runnable")
 }
 

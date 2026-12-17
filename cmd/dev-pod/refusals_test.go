@@ -61,6 +61,10 @@ func TestUpRefusesBeforeAnyPoolCall(t *testing.T) {
 	write("copy.env", "COPIED="+forbidden+"\n")
 	byName := write("byname.toml", projectText+"[never_send]\nfiles = ['write.env']\n[[secret_files]]\npath = '"+filepath.Join(dir, "write.env")+"'\nfile = '/home/agent/s.env'\n")
 	byValue := write("byvalue.toml", projectText+"[never_send]\nequal_to = [{path = '"+filepath.Join(dir, "write.env")+"', key = 'STORE_WRITE_KEY'}]\n[[secret_files]]\npath = '"+filepath.Join(dir, "copy.env")+"'\nkeys = ['COPIED']\nfile = '/home/agent/s.env'\n")
+	emptyTools := filepath.Join(dir, "empty-tools")
+	if err := os.Mkdir(emptyTools, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	for name, tc := range map[string]struct {
 		args []string
 		want string
@@ -71,10 +75,12 @@ func TestUpRefusesBeforeAnyPoolCall(t *testing.T) {
 		"a plan that is no slug": {[]string{"up", "--config", byName, "--machine", machine, "--plan", "Bad Plan", "--harness", "claude"}, "must be a slug"},
 		"a key that is no key":   {[]string{"up", "--config", byName, "--machine", machine, "--quick-fix", "ABC123", "--words", "w", "--harness", "claude"}, "issue key"},
 		"a fix with no words":    {[]string{"up", "--config", byName, "--machine", machine, "--quick-fix", "ABC-1", "--harness", "claude"}, "owner's words"},
+		"a missing tools folder": {[]string{"up", "--config", byName, "--machine", machine, "--plan", "p", "--harness", "claude", "--pod-tools", filepath.Join(dir, "absent-tools")}, "absent-tools"},
+		"a folder with no tool":  {[]string{"up", "--config", byName, "--machine", machine, "--plan", "p", "--harness", "claude", "--pod-tools", emptyTools}, "holds none of the tools"},
 	} {
 		var out, errs bytes.Buffer
 		code := runMain(tc.args, &out, &errs)
-		if code == exitDone || !strings.Contains(errs.String(), tc.want) || strings.Contains(out.String()+errs.String(), forbidden) {
+		if code == exitDone || (strings.Contains(name, "tool") && code != exitUsage) || !strings.Contains(errs.String(), tc.want) || strings.Contains(out.String()+errs.String(), forbidden) {
 			t.Errorf("%s: exit %d, out %q, errors %q", name, code, out.String(), errs.String())
 		}
 	}

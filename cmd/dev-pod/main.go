@@ -1,7 +1,7 @@
 // dev-pod brings up, lists and drops a dev pod: a rented machine for one agent session, kept until dropped, idle or at
 // the pool's cap. See README.md for the project file and the results.
 //
-//	dev-pod up [--config F] [--machine F] --plan P --harness claude|pi|opencode [--idle-minutes N] [--gpu] [--latest] [--json]
+//	dev-pod up [--config F] [--machine F] --plan P --harness claude|pi|opencode [--idle-minutes N] [--gpu] [--latest] [--pod-tools DIR] [--json]
 //	dev-pod drop [--config F] [--machine F] NAME [--force]
 //	dev-pod list [--config F] [--machine F] [--json]
 //	dev-pod target login|session --target NAME --harness H [...]
@@ -18,10 +18,10 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/devpod"
 )
 
-const usage = `usage: dev-pod up [--config F] [--machine F] --plan P --harness claude|pi|opencode [--idle-minutes N] [--gpu] [--latest] [--json]
+const usage = `usage: dev-pod up [--config F] [--machine F] --plan P --harness claude|pi|opencode [--idle-minutes N] [--gpu] [--latest] [--pod-tools DIR] [--json]
        dev-pod drop [--config F] [--machine F] NAME [--force]
        dev-pod list [--config F] [--machine F] [--json]
-       dev-pod target login --target NAME --harness claude|pi|opencode [--config F] [--machine F]
+       dev-pod target login --target NAME --harness claude|pi|opencode [--pod-tools DIR] [--config F] [--machine F]
        dev-pod target session --target NAME --harness H (--plan P | --quick-fix KEY --words W) [--product repo[:root]]... [--cwd PATH] [--progress-token FILE] [--config F] [--machine F]
        dev-pod --version`
 
