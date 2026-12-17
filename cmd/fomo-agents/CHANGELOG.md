@@ -1,5 +1,10 @@
 # fomo-agents changelog
 
+## 1.5.0
+
+New `fomo-agents model HARNESS` and `fomo-agents hook session_before|session_after`, which answer a launcher that cannot read TOML: the first prints `[agents.<harness>] model` as written, the second the command of `[account.<hook>]` in the project's `factory.toml` for the operating system (`linux`, or `windows` on Windows), one line each, empty when none. `[account]` is the product's table of hooks for the Factory's session launcher (`session_before`, `session_after`, and `setup`, which only the account's set-up reads); `install`, `check` and `run` ignore it as they ignore every table but `[agents]`.
+A hook declared for the other operating system only gives its empty line with one warning line on stderr, so a launcher passes the warning on.
+
 ## 1.4.0
 
 `fomo-agents check-package [DIR]` checks a package folder against the format `fomo-agents` reads and writes nothing: the agent and skill headers (the YAML subset they use, `name` and `description`), `package.json` (every skill but the PM, `./agents`, the extension, all existing), the agent keys (the shared set, `name` the file's name, `mode: subagent`, `inheritSkills: true`, no bash rule) and the bundled-file paths (they resolve; an agent names no skill folder). It prints one `error:` line for each problem and exits 1 on any. These are the rules the package's own Python tests held.

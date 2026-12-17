@@ -1,5 +1,9 @@
 # pod-pool changelog
 
+## 0.12.2
+
+The SSH client asks for the pinned host key's algorithm, so a server that holds several host keys (a Windows OpenSSH service holds three) is no longer refused as "changed"; a caller that takes no output no longer panics.
+
 ## 0.12.1
 
 The shared pod `Record` gains an optional `usage` field (the pod's last usage message), omitted when empty; no change in behaviour for the pool.

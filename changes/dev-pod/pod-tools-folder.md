@@ -1,2 +1,0 @@
-PATCH
-New option `up --pod-tools DIR` (and `target login --pod-tools DIR`): the pod tools (`pod-login`, `fomo-agents`, `model-use`; for a target `pod-login`, `pod-login.exe` on Windows) are placed from `DIR/<tool>` when that file exists, each with one note naming its sha256, and from the release otherwise; a folder that is missing or holds none of them is refused before anything is rented (exit 2). For testing a build before its release.
