@@ -255,6 +255,7 @@ func TestALandingRentalUnderWayAtTheEndOfARoundIsGrantedToTheNextRound(t *testin
 	r := newRig(t, landingConfig())
 	a, b := r.request("a"), r.request("b") // the two shared places
 	r.release(a.Lease)
+	r.tick(time.Second) // a has been idle longest: pod names are random, so equal idle times would pick by chance
 	r.release(b.Lease)
 	first := r.landing("PR-1") // fills the reserved place
 	r.fake.Hold, r.fake.Entered = make(chan struct{}), make(chan string, 4)
