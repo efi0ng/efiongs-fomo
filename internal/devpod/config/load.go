@@ -89,6 +89,13 @@ func (c *Config) mergeMachine(file, project string, projectMeta toml.MetaData) e
 			return err
 		}
 	}
+	if !explicit && holdsMachineKeys(projectMeta) {
+		// Today's form: the project file is the whole answer, and a machine file made since must not break it.
+		if _, err := os.Stat(file); err == nil {
+			c.Notes = append(c.Notes, fmt.Sprintf("the machine file %s is skipped: %s holds the machine's keys itself (pass --machine to use it)", file, project))
+		}
+		return nil
+	}
 	var m machineFile
 	meta, err := toml.DecodeFile(file, &m)
 	switch {

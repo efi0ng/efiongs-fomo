@@ -176,3 +176,26 @@ func TestSessionKeysAreValidatedAndTheFoundProjectFileIsNamed(t *testing.T) {
 		t.Errorf("given with --config: %q, %v", c.ProjectConfig, err)
 	}
 }
+
+// A project file of today's form (every machine key in it) loads as it did when a machine file sits at the default path:
+// that file is skipped with one note. A machine file named by --machine keeps the rule that a key in both is refused.
+func TestADefaultMachineFileDoesNotBreakTodaysProjectFile(t *testing.T) {
+	dir := isolateConfigFolder(t)
+	whole := write(t, dir, "whole.toml", good)
+	want, err := config.Load(config.Source{Project: whole})
+	if err != nil {
+		t.Fatal(err)
+	}
+	def := write(t, dir, "efiongs-fomo/dev-pod.toml", machineFacts)
+	got, err := config.Load(config.Source{Project: whole})
+	if err != nil || len(got.Notes) != 1 || !strings.Contains(got.Notes[0], def) {
+		t.Fatalf("%v, notes %q", err, got.Notes)
+	}
+	got.Notes = nil
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v\nwant %+v", got, want)
+	}
+	if _, err := config.Load(config.Source{Project: whole, Machine: def}); err == nil || !strings.Contains(err.Error(), "is in both") {
+		t.Errorf("--machine: %v", err)
+	}
+}
