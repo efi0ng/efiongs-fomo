@@ -2,10 +2,14 @@ package devpod
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/config"
 )
@@ -84,6 +88,14 @@ func PinHostKey(file, address string, port int, hostKey string) error {
 	if port == 22 {
 		host = address
 	}
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		return err
+	}
+	unlock, err := lockFile(file + ".lock")
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	var kept []string
 	if data, err := os.ReadFile(file); err == nil {
 		for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
@@ -93,8 +105,33 @@ func PinHostKey(file, address string, port int, hostKey string) error {
 		}
 	}
 	kept = append(kept, host+" "+fields[0]+" "+fields[1])
-	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+	tmp := file + ".tmp"
+	if err := os.WriteFile(tmp, []byte(strings.Join(kept, "\n")+"\n"), 0o600); err != nil {
 		return err
 	}
-	return os.WriteFile(file, []byte(strings.Join(kept, "\n")+"\n"), 0o600)
+	return os.Rename(tmp, file)
 }
+
+// lockFile takes a lock file (created exclusively) so two runs do not rewrite the same file from the same read. A lock
+// older than staleLock is a crashed run's and is taken over; the wait is bounded.
+func lockFile(path string) (unlock func(), err error) {
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			f.Close()
+			return func() { _ = os.Remove(path) }, nil
+		}
+		if !errors.Is(err, fs.ErrExist) && !errors.Is(err, fs.ErrPermission) {
+			return nil, err
+		}
+		if fi, err := os.Stat(path); err == nil && time.Since(fi.ModTime()) > staleLock {
+			_ = os.Remove(path)
+			continue
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("%s is locked by another run", path)
+		}
+	}
+}
+
+const staleLock = 30 * time.Second

@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -334,5 +336,37 @@ func TestAPortTwentyTwoHostIsPinnedByItsBareNameReplacingTheBracketedForm(t *tes
 	got, _ := os.ReadFile(file)
 	if want := "[203.0.113.5]:2222 ssh-ed25519 AAAAother\n203.0.113.5 ssh-ed25519 AAAAnew\n"; string(got) != want {
 		t.Errorf("known_hosts is %q, want %q", got, want)
+	}
+}
+
+// Pins from several runs at once all end up in the file, and no lock or temporary file is left.
+func TestConcurrentPinsAllReachTheKnownHostsFile(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "known_hosts")
+	const n = 12
+	var wg sync.WaitGroup
+	errs := make(chan error, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			errs <- devpod.PinHostKey(file, fmt.Sprintf("203.0.113.%d", i+1), 2222, "ssh-ed25519 AAAA"+fmt.Sprint(i))
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, _ := os.ReadFile(file)
+	for i := 0; i < n; i++ {
+		if !strings.Contains(string(data), fmt.Sprintf("[203.0.113.%d]:2222 ssh-ed25519 AAAA%d\n", i+1, i)) {
+			t.Errorf("pin %d is missing from %q", i, data)
+		}
+	}
+	if left, _ := filepath.Glob(file + ".*"); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
 	}
 }
