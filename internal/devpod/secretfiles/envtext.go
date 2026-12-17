@@ -44,7 +44,7 @@ func quote(v string) string {
 	if plain.MatchString(v) {
 		return v
 	}
-	return `"` + strings.NewReplacer(`\`, `\`, `"`, `\"`).Replace(v) + `"`
+	return `"` + escape.Replace(v) + `"`
 }
 
 // Lookup is the value of the named key in env-format text, and whether the key is there.
