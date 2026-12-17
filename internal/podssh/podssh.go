@@ -53,7 +53,7 @@ func encode(key ssh.PublicKey) string {
 // pod's record.
 func (c *Client) Probe(ctx context.Context, t Target) (string, error) {
 	var seen string
-	_, err := c.run(ctx, t, func(_ string, _ net.Addr, key ssh.PublicKey) error { seen = encode(key); return nil }, "true", nil)
+	_, err := c.run(ctx, t, func(_ string, _ net.Addr, key ssh.PublicKey) error { seen = encode(key); return nil }, nil, "true", nil)
 	return seen, err
 }
 
@@ -61,23 +61,18 @@ func (c *Client) Probe(ctx context.Context, t Target) (string, error) {
 // (or none kept) is refused before anything is sent. A failed command's error carries the tail of its output; the
 // pool puts nothing secret in a command, a file or its output.
 func (c *Client) Run(ctx context.Context, t Target, hostKey, command string, stdin []byte) (string, error) {
-	if hostKey == "" {
-		return "", errors.New("no host key is kept for the pod")
+	check, algos, err := pin(hostKey)
+	if err != nil {
+		return "", err
 	}
-	check := func(_ string, _ net.Addr, key ssh.PublicKey) error {
-		if encode(key) != hostKey {
-			return ErrHostKeyChanged
-		}
-		return nil
-	}
-	return c.run(ctx, t, check, command, stdin)
+	return c.run(ctx, t, check, algos, command, stdin)
 }
 
-func (c *Client) run(ctx context.Context, t Target, check ssh.HostKeyCallback, command string, stdin []byte) (string, error) {
+func (c *Client) run(ctx context.Context, t Target, check ssh.HostKeyCallback, algos []string, command string, stdin []byte) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.Timeout) // the whole command, not only the handshake
 	defer cancel()
 	var out lockedBuffer // the session copies stdout and stderr on two goroutines
-	code, err := c.exec(ctx, t, check, command, stdin, &out)
+	code, err := c.exec(ctx, t, check, algos, command, stdin, &out)
 	if err == nil && code != 0 {
 		err = fmt.Errorf("exit status %d: %s", code, tail(out.String()))
 	}
@@ -87,16 +82,11 @@ func (c *Client) run(ctx context.Context, t Target, check ssh.HostKeyCallback, c
 // Exec is Run for a long command: what it prints goes to out as it comes, and a command that ran and failed is its exit status, not an error. The error is for a
 // command that could not be run or a connection that was lost; ctx ending closes the connection.
 func (c *Client) Exec(ctx context.Context, t Target, hostKey, command string, stdin []byte, out io.Writer) (int, error) {
-	if hostKey == "" {
-		return 0, errors.New("no host key is kept for the pod")
+	check, algos, err := pin(hostKey)
+	if err != nil {
+		return 0, err
 	}
-	check := func(_ string, _ net.Addr, key ssh.PublicKey) error {
-		if encode(key) != hostKey {
-			return ErrHostKeyChanged
-		}
-		return nil
-	}
-	return c.exec(ctx, t, check, command, stdin, out)
+	return c.exec(ctx, t, check, algos, command, stdin, out)
 }
 
 // Upload writes data to path on the pod, readable by its user only, creating the folder. The data travels as the
@@ -118,10 +108,32 @@ func dir(path string) string {
 	return "."
 }
 
+// pin is the check that holds a connection to hostKey, and the signature algorithms to ask for: a server with several host keys shows the
+// algorithm the client prefers, which is not the pinned key's unless the client asks for it (a Windows OpenSSH service holds three).
+func pin(hostKey string) (ssh.HostKeyCallback, []string, error) {
+	if hostKey == "" {
+		return nil, nil, errors.New("no host key is kept for the pod")
+	}
+	check := func(_ string, _ net.Addr, key ssh.PublicKey) error {
+		if encode(key) != hostKey {
+			return ErrHostKeyChanged
+		}
+		return nil
+	}
+	pinned, _, _, _, err := ssh.ParseAuthorizedKey([]byte(hostKey))
+	if err != nil {
+		return check, nil, nil // not a key: the check refuses whatever the server shows
+	}
+	if pinned.Type() == ssh.KeyAlgoRSA {
+		return check, []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256}, nil
+	}
+	return check, []string{pinned.Type()}, nil
+}
+
 // Quote is s as one word for the pod's shell.
 func Quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-func (c *Client) exec(ctx context.Context, t Target, check ssh.HostKeyCallback, command string, stdin []byte, out io.Writer) (int, error) {
+func (c *Client) exec(ctx context.Context, t Target, check ssh.HostKeyCallback, algos []string, command string, stdin []byte, out io.Writer) (int, error) {
 	addr := net.JoinHostPort(t.Address, strconv.Itoa(t.Port))
 	conn, err := (&net.Dialer{Timeout: c.Timeout}).DialContext(ctx, "tcp", addr)
 	if err != nil {
@@ -132,7 +144,7 @@ func (c *Client) exec(ctx context.Context, t Target, check ssh.HostKeyCallback, 
 	defer stop()
 	_ = conn.SetDeadline(time.Now().Add(c.Timeout)) // the handshake only
 	cc, chans, reqs, err := ssh.NewClientConn(conn, addr, &ssh.ClientConfig{
-		User: t.User, Auth: []ssh.AuthMethod{ssh.PublicKeys(c.signer)}, HostKeyCallback: check, Timeout: c.Timeout})
+		User: t.User, Auth: []ssh.AuthMethod{ssh.PublicKeys(c.signer)}, HostKeyCallback: check, HostKeyAlgorithms: algos, Timeout: c.Timeout})
 	if err != nil {
 		return 0, err
 	}
@@ -144,6 +156,9 @@ func (c *Client) exec(ctx context.Context, t Target, check ssh.HostKeyCallback, 
 		return 0, err
 	}
 	defer session.Close()
+	if out == nil {
+		out = io.Discard // a caller that wants no output: a nil writer would panic in the copy
+	}
 	w := &syncWriter{w: out} // stdout and stderr are copied on two goroutines; a bytes.Buffer's ReadFrom is not safe for that
 	session.Stdout, session.Stderr = w, w
 	if stdin != nil {

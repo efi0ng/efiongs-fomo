@@ -1,0 +1,2 @@
+PATCH
+Trial fixes for `target`: the SSH client asks for the pinned host key's algorithm (a Windows OpenSSH service holds an ECDSA, an RSA and an ed25519 key and was refused as "changed"); a port-22 target is pinned in `known_hosts_file` by its bare name, as OpenSSH looks it up (`[host]:22` is never matched); a second upload to a Windows target replaces the file instead of failing on `Set-Acl` (SeSecurityPrivilege), and an upload that prints no longer panics.

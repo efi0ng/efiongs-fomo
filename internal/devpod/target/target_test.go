@@ -479,10 +479,13 @@ func TestAWindowsTargetsUploadIsReadableByItsUserAlone(t *testing.T) {
 	}
 	cmds := w.srv.Commands()
 	args := strings.Fields(cmds[len(cmds)-1].Line)[1:] // the recorded command, run by this machine's PowerShell
-	run := exec.Command(pwsh, args...)
-	run.Stdin = strings.NewReader(cmds[len(cmds)-1].Stdin)
-	if out, err := run.CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
+	// The second run replaces the file the first made, as every later session's upload does.
+	for range 2 {
+		run := exec.Command(pwsh, args...)
+		run.Stdin = strings.NewReader(cmds[len(cmds)-1].Stdin)
+		if out, err := run.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
 	}
 	if data, _ := os.ReadFile(file); string(data) != cmds[len(cmds)-1].Stdin {
 		t.Errorf("the file holds %q", data)

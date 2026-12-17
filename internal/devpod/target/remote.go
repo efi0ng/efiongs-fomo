@@ -151,13 +151,21 @@ func uploadScript(file string) string {
 	p := psQuote(file)
 	return `$path = ` + p + `
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $path) | Out-Null
-if (-not (Test-Path -LiteralPath $path)) { New-Item -ItemType File -Path $path | Out-Null }
 $me = [Security.Principal.WindowsIdentity]::GetCurrent().User
-$acl = Get-Acl -LiteralPath $path
-$acl.SetAccessRuleProtection($true, $false)
-foreach ($rule in @($acl.Access)) { [void]$acl.RemoveAccessRule($rule) }
-$acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($me, 'FullControl', 'Allow')))
-Set-Acl -LiteralPath $path -AclObject $acl
+# A file this script made earlier is kept as it is: Set-Acl on it asks for SeSecurityPrivilege, which a standard user's ssh logon lacks. Any other file is replaced.
+if (Test-Path -LiteralPath $path) {
+    $held = Get-Acl -LiteralPath $path
+    $rules = @($held.Access)
+    if (-not ($held.AreAccessRulesProtected -and $rules.Count -eq 1 -and $rules[0].IdentityReference.Translate([Security.Principal.SecurityIdentifier]) -eq $me)) { Remove-Item -LiteralPath $path -Force }
+}
+if (-not (Test-Path -LiteralPath $path)) {
+    New-Item -ItemType File -Path $path | Out-Null
+    $acl = Get-Acl -LiteralPath $path
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($rule in @($acl.Access)) { [void]$acl.RemoveAccessRule($rule) }
+    $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($me, 'FullControl', 'Allow')))
+    Set-Acl -LiteralPath $path -AclObject $acl
+}
 $source = [Console]::OpenStandardInput()
 $stream = [IO.File]::Open($path, 'Truncate', 'Write')
 try { $source.CopyTo($stream) } finally { $stream.Dispose() }`

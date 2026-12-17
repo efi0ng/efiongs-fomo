@@ -5,7 +5,9 @@ package sshtest
 
 import (
 	"bytes"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/pem"
@@ -62,7 +64,13 @@ func NewKey(t testing.TB) (private []byte, public string) {
 }
 
 // Start listens on a free local port and lets in the client that holds the key whose public line is allowed.
-func Start(t testing.TB, allowed string) *Server {
+func Start(t testing.TB, allowed string) *Server { return start(t, allowed, false) }
+
+// StartWithEcdsaHostKey is Start for a server that holds an ECDSA host key too, as a Windows OpenSSH service does: a client that does not ask for the
+// ed25519 key (HostKey) is shown the ECDSA one, which Go's client prefers.
+func StartWithEcdsaHostKey(t testing.TB, allowed string) *Server { return start(t, allowed, true) }
+
+func start(t testing.TB, allowed string, ecdsaToo bool) *Server {
 	t.Helper()
 	_, hostPriv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -83,6 +91,17 @@ func Start(t testing.TB, allowed string) *Server {
 		return nil, io.ErrUnexpectedEOF
 	}}
 	config.AddHostKey(hostSigner)
+	if ecdsaToo {
+		ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ecSigner, err := ssh.NewSignerFromKey(ecKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		config.AddHostKey(ecSigner)
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

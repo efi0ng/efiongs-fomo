@@ -321,3 +321,18 @@ func TestAFailedFirstPushKeepsThePodAndAFailedSessionStartKeepsTheRecord(t *test
 		}
 	})
 }
+
+// OpenSSH looks a port-22 host up by its bare name: "[host]:22" is never matched, so an ssh line holding its host to the file would find no key.
+func TestAPortTwentyTwoHostIsPinnedByItsBareNameReplacingTheBracketedForm(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "known_hosts")
+	if err := os.WriteFile(file, []byte("[203.0.113.5]:22 ssh-ed25519 AAAAold\n[203.0.113.5]:2222 ssh-ed25519 AAAAother\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := devpod.PinHostKey(file, "203.0.113.5", 22, "ssh-ed25519 AAAAnew comment"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(file)
+	if want := "[203.0.113.5]:2222 ssh-ed25519 AAAAother\n203.0.113.5 ssh-ed25519 AAAAnew\n"; string(got) != want {
+		t.Errorf("known_hosts is %q, want %q", got, want)
+	}
+}

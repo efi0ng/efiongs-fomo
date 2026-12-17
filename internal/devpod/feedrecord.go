@@ -78,11 +78,16 @@ func PinHostKey(file, address string, port int, hostKey string) error {
 	if len(fields) < 2 {
 		return os.ErrInvalid
 	}
-	host := "[" + address + "]:" + strconv.Itoa(port)
+	// OpenSSH writes and looks up the bare name for port 22, the bracketed form for any other: "[host]:22" is never matched.
+	bracketed := "[" + address + "]:" + strconv.Itoa(port)
+	host := bracketed
+	if port == 22 {
+		host = address
+	}
 	var kept []string
 	if data, err := os.ReadFile(file); err == nil {
 		for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
-			if line != "" && strings.Fields(line)[0] != host {
+			if line != "" && strings.Fields(line)[0] != host && strings.Fields(line)[0] != bracketed {
 				kept = append(kept, line)
 			}
 		}
