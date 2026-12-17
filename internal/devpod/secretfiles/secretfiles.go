@@ -46,6 +46,9 @@ func Build(c config.Config, getenv func(string) string) ([]File, []string, error
 				return nil, nil, fmt.Errorf("%s must be set", sf.Env)
 			}
 			values = append(values, sent{i, "", text})
+			for _, l := range parse(text) {
+				values = append(values, sent{i, l.Key, value(l.Raw)})
+			}
 			add(&order, texts, sf.File, text)
 			continue
 		case sf.Path != "":

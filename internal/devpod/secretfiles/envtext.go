@@ -25,7 +25,10 @@ func parse(text string) []line {
 
 // value is what a line's text says: without its quotes, and a trailing comment of an unquoted value.
 func value(raw string) string {
-	if len(raw) >= 2 && (raw[0] == '"' || raw[0] == '\'') && raw[len(raw)-1] == raw[0] {
+	if len(raw) >= 2 && raw[0] == '"' && raw[len(raw)-1] == '"' {
+		return unescape.Replace(raw[1 : len(raw)-1])
+	}
+	if len(raw) >= 2 && raw[0] == '\'' && raw[len(raw)-1] == '\'' {
 		return raw[1 : len(raw)-1]
 	}
 	if i := strings.Index(raw, " #"); i >= 0 {
@@ -53,3 +56,9 @@ func Lookup(text, key string) (string, bool) {
 	}
 	return "", false
 }
+
+// escape and unescape are the double-quote rules of a dotenv or sh reader: a backslash and a quote are escaped.
+var (
+	escape   = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
+	unescape = strings.NewReplacer(`\\`, `\`, `\"`, `"`)
+)

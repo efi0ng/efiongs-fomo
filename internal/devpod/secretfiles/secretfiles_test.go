@@ -186,3 +186,32 @@ func TestAValueEqualToAListedKeyIsRefusedAndAFilteredOneIsNot(t *testing.T) {
 		t.Errorf("notes %q", notes)
 	}
 }
+
+// An env-var source of several lines is held to the never-send list line by line, as a local file is.
+func TestAnEnvironmentVariableLineEqualToAListedKeyIsRefused(t *testing.T) {
+	c := layers(t)
+	c.NeverSend = config.NeverSend{EqualTo: []config.EqualTo{{Path: "session_env", Key: "STORE_WRITE_KEY"}}}
+	c.SecretFiles = []config.SecretFile{{Env: "BUNDLE", File: "/home/agent/.secrets/s.env"}}
+	text := "OTHER=1\nCOPY=" + writeKey + "\n"
+	files, _, err := secretfiles.Build(c, func(string) string { return text })
+	if err == nil || !strings.Contains(err.Error(), "never goes to a pod") || files != nil {
+		t.Fatalf("%v %q", err, files)
+	}
+	if strings.Contains(err.Error(), writeKey) {
+		t.Errorf("the error holds the value: %v", err)
+	}
+}
+
+// A set value with backslashes is written so a reader of the file's own rules gets it back.
+func TestASetValueWithBackslashesRoundTrips(t *testing.T) {
+	for _, v := range []string{`C:\dir\file`, `ends with \`, `say "hi" \`, `a\"b`} {
+		c := config.Config{SecretFiles: []config.SecretFile{{Set: map[string]string{"K": v}, File: "/home/agent/.secrets/s.env"}}}
+		files, _, err := build(c)
+		if err != nil || len(files) != 1 {
+			t.Fatalf("%v %q", err, files)
+		}
+		if got, ok := secretfiles.Lookup(files[0].Text, "K"); !ok || got != v {
+			t.Errorf("%q written as %q, read back as %q", v, files[0].Text, got)
+		}
+	}
+}
