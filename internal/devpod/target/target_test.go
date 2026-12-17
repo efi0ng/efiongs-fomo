@@ -462,6 +462,24 @@ func TestTheDefaultProductIsTheRepositoryAWorktreeBelongsTo(t *testing.T) {
 	}
 }
 
+// The product is named by the origin remote when there is one, whatever the clone's folder is called.
+func TestTheDefaultProductIsNamedByTheOriginRemote(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	for _, url := range []string{"https://example.com/owner/my-repo.git", "git@example.com:owner/my-repo.git", "https://example.com/owner/my-repo"} {
+		clone := filepath.Join(t.TempDir(), "checkout-3")
+		for _, args := range [][]string{{"init", "-q", clone}, {"-C", clone, "remote", "add", "origin", url}} {
+			if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v: %s", args, err, out)
+			}
+		}
+		if p, err := target.ProductOf(context.Background(), clone); err != nil || p.String() != "my-repo:." {
+			t.Errorf("%s: %v, %v", url, p, err)
+		}
+	}
+}
+
 // Claim 8: the file a Windows target's user is sent (the model file holds Claude's token) is readable by that user alone: the
 // upload's own script is run for real, and the file's access list is one entry for this user with inheritance cut.
 func TestAWindowsTargetsUploadIsReadableByItsUserAlone(t *testing.T) {
