@@ -73,7 +73,11 @@ func newPSWorld(t *testing.T) *psWorld {
 	if err != nil {
 		t.Skip("PowerShell 7 (pwsh) is not installed here, so the Windows launcher was not run")
 	}
-	root := t.TempDir()
+	// A runner's temp folder may be an 8.3 short path; PowerShell reports the long one.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	w := &psWorld{t: t, pwsh: pwsh, root: root, d: filepath.Join(root, "stub"), cloneA: filepath.Join(root, "clone a"), cloneB: filepath.Join(root, "clone b")}
 	self, _ := os.Executable()
 	data, err := os.ReadFile(self)
