@@ -76,3 +76,20 @@ func TestReportRefusesHTMLWithJSONAndWritesThePageInPlace(t *testing.T) {
 		t.Errorf("--html: exit %d, %q, %q, %.40s", code, out, errs, text)
 	}
 }
+
+func TestReportReadsTheSettingsFileItIsGiven(t *testing.T) {
+	root, ciLogs := reportRepo(t)
+	elsewhere := filepath.Join(t.TempDir(), "settings.toml")
+	if err := os.WriteFile(elsewhere, []byte(strings.Replace(settings, "[quality]", "[quality]\ndefect_label = \"other\"", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(root, "factory.toml")); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errs := reportWith("--root", root, "--ci-logs", ciLogs, "--target", "main"); code != 2 || !strings.Contains(errs, "factory.toml") {
+		t.Errorf("without the file and without --config: exit %d: %s", code, errs)
+	}
+	if code, _, errs := reportWith("--root", root, "--ci-logs", ciLogs, "--target", "main", "--config", elsewhere); code != 0 {
+		t.Errorf("--config: exit %d: %s", code, errs)
+	}
+}

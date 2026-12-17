@@ -20,7 +20,7 @@ func report(args []string, out, errs io.Writer, environ []string) int {
 	fs := flag.NewFlagSet("report", flag.ContinueOnError)
 	fs.SetOutput(io.Discard) // a wrong option is reported once, below
 	fs.Usage = func() {}
-	var until, htmlFile, root, ciLogs, target, scope string
+	var until, htmlFile, root, ciLogs, target, scope, config string
 	var asJSON bool
 	fs.StringVar(&until, "until", "", "leave out runs and landings after this day (YYYY-MM-DD)")
 	fs.BoolVar(&asJSON, "json", false, "print the figures as JSON")
@@ -29,6 +29,7 @@ func report(args []string, out, errs io.Writer, environ []string) int {
 	fs.StringVar(&ciLogs, "ci-logs", "", "the local copy of ci-logs holding the landing runs (required; never synced here)")
 	fs.StringVar(&target, "target", "origin/master", "the branch the plans land on")
 	fs.StringVar(&scope, "scope", "full", "the landing scope whose pod times are compared")
+	fs.StringVar(&config, "config", "", "the settings file (default: factory.toml in --root)")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Fprintf(out, "usage: quality report --ci-logs FOLDER [options]\n\n")
@@ -71,7 +72,7 @@ func report(args []string, out, errs io.Writer, environ []string) int {
 		}
 		root = top
 	}
-	settings, err := quality.Load(root, "")
+	settings, err := quality.Load(root, config)
 	if err != nil {
 		fmt.Fprintf(errs, "quality report: %v\n", err)
 		return exitUsage
