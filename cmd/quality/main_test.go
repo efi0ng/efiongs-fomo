@@ -60,7 +60,7 @@ func TestLandingExitsTwoOnlyForAUsageErrorOrUnusableSettings(t *testing.T) {
 	}
 	for name, args := range map[string][]string{
 		"no command":      {},
-		"unknown command": {"report"},
+		"unknown command": {"bogus"},
 		"unknown option":  {"--bogus"},
 		"no head":         {"landing", "--root", p.Main, "--base", "main"},
 		"unknown flag":    {"landing", "--root", p.Main, "--base", "main", "--head", "feat", "--bogus"},

@@ -250,3 +250,19 @@ func SuccessfulByHead(jobs []Job) map[string]string {
 	}
 	return found
 }
+
+// Load is the pod's 1-minute load at the suite's start and end; a figure the result lacks is nil.
+func (r *Run) Load() (start, end *Num) {
+	if cpu, ok := r.Result.Get("cpu").(*linear.Object); ok {
+		start = numOf(cpu.Get("load"))
+	}
+	return start, numOf(r.Result.Get("load_end"))
+}
+
+// Slowdown is how many times longer the pod's CPU test took on all workers than on one; nil for a run without a reading.
+func (r *Run) Slowdown() *Num {
+	if fitness, ok := r.Result.Get("fitness").(*linear.Object); ok {
+		return numOf(fitness.Get("slowdown"))
+	}
+	return nil
+}

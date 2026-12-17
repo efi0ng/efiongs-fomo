@@ -51,6 +51,11 @@ type Settings struct {
 	KnownFlaky   string
 	ScopeFamily  string
 
+	// DefectLabel is the Linear label of an issue that records a defect found after landing (measure 5); absent: the
+	// measure is not made. TestDefinition is the test-definition pattern as written, for the narrowing `git grep`.
+	DefectLabel    string
+	TestDefinition string
+
 	testLine  *regexp.Regexp // a test definition at the start of a line of a file
 	patchLine *regexp.Regexp // the same in a patch, after its + or -
 }
@@ -92,6 +97,7 @@ type table struct {
 	CausesLabels string   `toml:"causes_labels"`
 	KnownFlaky   string   `toml:"known_flaky"`
 	ScopeFamily  string   `toml:"scope_family"`
+	DefectLabel  string   `toml:"defect_label"`
 }
 
 // Load reads and checks the [quality] table and the linear_team and linear_label keys of the file (the project's
@@ -130,7 +136,8 @@ func Load(root, file string) (*Settings, error) {
 
 func (t *table) settings() (*Settings, error) {
 	s := &Settings{TestSuffix: t.TestSuffix, CodeSuffixes: t.CodeSuffixes, SuiteOutput: t.SuiteOutput,
-		StaticOutput: t.StaticOutput, CausesLabels: t.CausesLabels, KnownFlaky: t.KnownFlaky, ScopeFamily: t.ScopeFamily}
+		StaticOutput: t.StaticOutput, CausesLabels: t.CausesLabels, KnownFlaky: t.KnownFlaky, ScopeFamily: t.ScopeFamily,
+		DefectLabel: t.DefectLabel, TestDefinition: t.TestDefinition}
 	for _, need := range [][2]string{{"test_suffix", t.TestSuffix}, {"suite_output", t.SuiteOutput},
 		{"static_output", t.StaticOutput}, {"test_definition", t.TestDefinition}, {"failed_test", t.FailedTest},
 		{"error_line", t.ErrorLine}, {"static_failed", t.StaticFailed}} {

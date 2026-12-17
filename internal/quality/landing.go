@@ -43,11 +43,12 @@ func PodFigures(result *linear.Object, log []TestTime) (PodTime, error) {
 // FixtureShare is the set-up and teardown seconds over all the tests' seconds, rounded to 3 places; nil without a log or
 // without any time in it.
 func FixtureShare(log []TestTime) *float64 {
-	var call, fixture float64
+	var calls, fixtures []float64
 	for _, t := range log {
-		call += t.Call
-		fixture += t.Setup + t.Teardown
+		calls = append(calls, t.Call)
+		fixtures = append(fixtures, t.Setup+t.Teardown)
 	}
+	call, fixture := pySum(calls), pySum(fixtures)
 	if len(log) == 0 || call+fixture == 0 {
 		return nil
 	}

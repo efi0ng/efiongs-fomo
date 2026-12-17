@@ -36,6 +36,7 @@ func versionLine() string {
 func usage(w io.Writer) {
 	fmt.Fprintf(w, "usage: quality COMMAND [options]\n       quality --version\n\n%s\n\noptions:\n  --version  print the version\n\ncommands:\n", description)
 	fmt.Fprintf(w, "  %-9s%s\n", "landing", "one landing's figures and, for a red run, its cause, as JSON")
+	fmt.Fprintf(w, "  %-9s%s\n", "report", "the quality report: text tables, JSON or one HTML page")
 }
 
 func main() {
@@ -43,6 +44,11 @@ func main() {
 }
 
 func run(args []string, out, errs io.Writer) int {
+	return runEnv(args, out, errs, os.Environ())
+}
+
+// runEnv is run with the environment the Linear login is found in.
+func runEnv(args []string, out, errs io.Writer, environ []string) int {
 	if len(args) > 0 && strings.HasPrefix(args[0], "-") {
 		switch args[0] {
 		case "--version":
@@ -64,6 +70,8 @@ func run(args []string, out, errs io.Writer) int {
 	switch args[0] {
 	case "landing":
 		return landing(args[1:], out, errs)
+	case "report":
+		return report(args[1:], out, errs, environ)
 	}
 	fmt.Fprintf(errs, "quality: unknown command %q (run quality --help)\n", args[0])
 	return exitUsage
