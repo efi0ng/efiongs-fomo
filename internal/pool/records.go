@@ -22,6 +22,7 @@ const (
 	WhyNotPrepared  = "not prepared"  // its lease marker could not be written
 	WhyRentalFailed = "rental failed" // no provider could rent it
 	WhyGone         = "gone"          // it vanished from its provider and nobody knows why
+	WhyMadeRoom     = "made room"     // an idle pod removed so a landing could be rented
 )
 
 // RecordVersion is the version of Record.
@@ -42,7 +43,7 @@ type Try struct {
 type Record struct {
 	V            int             `json:"v"`
 	Pod          string          `json:"pod"`
-	Kind         string          `json:"kind"` // "session" for a dev pod, "review" for any other
+	Kind         string          `json:"kind"` // "session" for a dev pod, "landing" for a landing pod, "review" for any other
 	CPU          bool            `json:"cpu"`
 	Provider     string          `json:"provider"`
 	PricePerHour float64         `json:"price_per_hour"`
@@ -52,6 +53,7 @@ type Record struct {
 	Why          string          `json:"why"`
 	RentUSD      float64         `json:"rent_usd"`
 	Adopted      bool            `json:"adopted"`
+	For          string          `json:"for,omitempty"` // a landing pod: the pull request it served
 	Tries        []Try           `json:"tries,omitempty"`
 	Uses         []RecordUse     `json:"uses,omitempty"`
 	Report       json.RawMessage `json:"report,omitempty"`
@@ -118,11 +120,14 @@ func normalOrigin(o *Origin) Origin {
 // recordOf is the record of a pod that ended at end for that reason; its leases are settled.
 func recordOf(pd *pod, why string, end time.Time) Record {
 	kind := "review"
-	if pd.dev() {
+	switch {
+	case pd.dev():
 		kind = "session"
+	case pd.landing():
+		kind = KindLanding
 	}
 	r := Record{V: RecordVersion, Pod: pd.Name, Kind: kind, CPU: pd.CPU, Provider: pd.Provider, PricePerHour: pd.Machine.PricePerHour,
-		Asked: at(pd.Started), Ready: at(pd.Ready), Ended: end.UTC(), Why: why, Adopted: pd.Found, Tries: pd.Tries}
+		Asked: at(pd.Started), Ready: at(pd.Ready), Ended: end.UTC(), Why: why, Adopted: pd.Found, Tries: pd.Tries, For: pd.For}
 	if pd.Machine.PricePerHour > 0 {
 		r.RentUSD = round(pd.Machine.PricePerHour * hours(end.Sub(pd.Started)))
 	}

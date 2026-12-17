@@ -6,6 +6,7 @@ paths:
   - internal/watchdog
   - internal/podssh
   - internal/brokerconf
+  - internal/lease
 ---
 # pod-pool
 
@@ -14,18 +15,19 @@ The service that rents pods from GPU/CPU providers, leases each to one holder at
 
 * `serve`: the pool service (`internal/pool`). The only writer of its JetStream bucket `pool`; callers use the subjects `pods.request`, `pods.renew`, `pods.mine`, `pods.release` and `pods.list`, all carrying `ProtocolVersion` (`protocol.go`).
 * `list [--json]`: the service's pods, as monitors read them; `list --provider` reads the providers directly, no broker.
-* `sweep`: removes every pod with the pool's name prefix through the providers, for when the service is not there.
+* `lease [flags] -- COMMAND...` (`cmd/pod-pool/lease.go`, `internal/lease`): holds one landing pod for a project's command. It asks in rounds, checks the pod is fit (the host's reading, then the project's check), runs COMMAND with the pod's address and key path in its environment, renews the lease, releases it with removal at the end and writes a JSON report.
+* `sweep`: removes every pod with the pool's name prefix (and the landing prefix) through the providers, for when the service is not there.
 * `broker-config --out DIR`: writes the nats-server config and a login for each role: pool, agent, monitor, `cistore serve`, driver, job service, job caller, needs-you service, the owner and the auth callout's issuer seed (`internal/brokerconf`). It is the one place the broker's accounts and their rights are defined for every service of the suite. The MONITOR account also exports `models.login` (the owner's ChatGPT login, `internal/modellogin`) to AGENT only, and agent users may not subscribe to it.
 * Providers (`internal/provider`): `runpod` (Secure Cloud) and `vast`, tried in the file's order; each rents the cheapest allowed card within `max_price_per_hour`, waits until the pod answers over SSH, takes its host key and puts the watchdog on it.
 * `internal/watchdog`: the shell script the pool installs on each pod. One process ends an idle pod, another ends it at the age cap, so a dead idle loop still ends at the cap.
 * `internal/podssh`: the suite's SSH in pure Go (a pod's host key is taken on first contact and any change is refused). Also used by `dev-pod`, `review` and `internal/devpod`.
-* Kinds: review pods (`prefix`), CPU pods (`[cpu]`) and dev pods (`[dev]`, with their own `name_prefix`; a dev request is refused without the table).
+* Kinds: review pods (`prefix`), CPU pods (`[cpu]`), dev pods (`[dev]`, with their own `name_prefix`; a dev request is refused without the table) and landing pods (`internal/pool/landing.go`; optional `[landing]` with `reserve` and `name_prefix`).
 
 ## Runs on
 `serve` on the CI box beside the nats-server that `broker-config` configures. `list` and `sweep` on any machine with the provider keys (`sweep` and `list --provider` need no SSH key).
 
 ## Used by
-`review` and `dev-pod` request and release leases through `internal/pool/client` and `internal/pool/rounds`. Monitors call `pods.list`. `internal/brokerconf` is imported by `cistore`, `dev-pod`, `job-runner` and `needs-you` for their logins.
+`review` and `dev-pod` request and release leases through `internal/pool/client` and `internal/pool/rounds`. `pod-pool lease` asks for landing pods the same way. Monitors call `pods.list`. `internal/brokerconf` is imported by `cistore`, `dev-pod`, `job-runner` and `needs-you` for their logins.
 
 ## Touches
 The providers' REST APIs (keys read from the variable each provider names in `key_env`, never from the file), the broker, each rented pod over SSH, and with `POD_POOL_RECORDS` set a folder that gets one record file for each gone pod, which may hold the pod's last usage message in `usage` ([cistore](cistore.md) stores them).
@@ -38,6 +40,13 @@ The providers' REST APIs (keys read from the variable each provider names in `ke
 * `broker-config` makes new logins each run: every earlier credentials file stops working.
 * A dev lease is not renewed like a review lease: its first renew confirms it and extends it to the cap. A dev lease nobody confirms ends and its pod is removed. `sweep` never removes dev pods.
 * A lease id is the only credential: the pool keys leases by its hash and no listing shows it.
+* A landing request needs `origin.for` and is refused with `cpu` set. It always gets a newly rented pod, ahead of every other waiter, never idle-granted; the pod is removed at release, lease lapse, give-up and, when no request has taken it for a minute (or after a restart), as unclaimed. A request whose round ended while its rental was under way finds that rental again: the next request of the same `origin.for` takes over the pod, never one granted before; a failure of a rental whose request had gone is told to that next request. The pod is saved (kind, `for`, pending) before the provider is called, so a restart removes it as a landing pod. With no `[landing]` table it carries the pool's prefix and no place is kept.
+* `reserve` places are for landings only: reviews and dev pods rent only while the total stays under `max_pods` less the reserve not yet filled by landing pods (a landing pod in a reserved place fills it; counted once), and the dev limit is `max_pods - keep_free - reserve`. A waiting landing request with no pod and no free place removes the longest-idle review pod (reason `made room`) once, not while a removal or its own rental is under way. A landing request that leaves out every provider is refused at once, naming them.
+* A landing's ceiling is the lower of the project's cap and the request's; preferred cards are tried first, then price; `exclude_providers` are skipped in the pool and refused by the rental plan.
+* A grant carries `card` and `running_since` (when the provider reported the pod running, before the wait for it to be reachable; the lease's ready limit and cap count from it); a landing's record has kind `landing` and `for`. `reconcile`, the provider's `ours`, `sweep` and `list --provider` cover the landing prefix.
+* The lease treats only a `no pod` reply that names a `provider` (the one whose pod failed) as a rental the pool gave up (a failed start); a plain `no pod`, also "no allowed card is on offer" (the provider's `ErrNoStock`: nothing rented, no record), is a `waiting` progress line and is asked again in rounds within the renting limit. A pool that predates kind `landing` refuses it, which ends the run as `no pod`.
+* The lease prints neither the lease id nor key content; COMMAND gets the key's path. At the cap and after the stop grace the lease kills COMMAND only, not its children, after releasing the pod.
+* Lease exit codes: 0 done, 1 done but COMMAND failed, 2 usage, 3 cap, 4 stopped, 5 no pod, 6 the lease's own failure (pool, key, config, progress file or report; the report ends `error` when it can be written). A refused renewal ends as stopped. A hard-killed lease is left to lease lapse.
 * Only RunPod rents CPU and dev pods; a provider without that API is skipped for them.
 * `podssh` asks the server for the pinned key's algorithm (RSA: SHA-2 forms), because a server with several host keys shows the client's preferred one, not the pinned one.
 

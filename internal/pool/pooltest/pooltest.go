@@ -40,10 +40,12 @@ func (c *Clock) Advance(d time.Duration) {
 // Fake is a provider with no machines, called "fake" unless Label says otherwise. Hold, when set, makes Rent wait for it
 // (after telling Entered), so a test decides when a rental ends. ListErr and RemoveErr make those calls fail.
 type Fake struct {
-	Label   string
-	Price   float64
-	Hold    chan struct{}
-	Entered chan string
+	Label string
+	Price float64
+	Hold  chan struct{}
+	// RunningAt, when set, is the time Rent reports the pod running (a rental that took time after that).
+	RunningAt time.Time
+	Entered   chan string
 
 	mu         sync.Mutex
 	pods       map[string]bool
@@ -109,7 +111,7 @@ func (f *Fake) Rent(ctx context.Context, name string, s pool.Sort) (pool.Machine
 	f.rented = append(f.rented, name)
 	f.sorts = append(f.sorts, s)
 	return pool.Machine{Address: "192.0.2." + fmt.Sprint(len(f.rented)), Port: 22, User: "root",
-		HostKey: "ssh-ed25519 AAAAfakehostkey", PricePerHour: f.Price}, nil
+		HostKey: "ssh-ed25519 AAAAfakehostkey", PricePerHour: f.Price, RunningAt: f.RunningAt}, nil
 }
 
 // Add puts a pod in the provider that the pool did not rent (an unknown or a foreign one).

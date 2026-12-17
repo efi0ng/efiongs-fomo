@@ -25,6 +25,8 @@ type Config struct {
 	// CPU and Dev are nil without their tables: no CPU pod is rented and every dev request is refused.
 	CPU *CPU `toml:"cpu"`
 	Dev *Dev `toml:"dev"`
+	// Landing is nil without its table: a landing request is still served, with no place kept for it.
+	Landing *Landing `toml:"landing"`
 }
 
 // Broker is where the broker listens (broker-config) and how a client reaches it.
@@ -68,7 +70,12 @@ func (c Config) Validate() error {
 		}
 	}
 	if c.Dev != nil {
-		return c.validateDev()
+		if err := c.validateDev(); err != nil {
+			return err
+		}
+	}
+	if c.Landing != nil {
+		return c.validateLanding()
 	}
 	return nil
 }

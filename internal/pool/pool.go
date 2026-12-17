@@ -47,6 +47,8 @@ type Pool struct {
 	pods    map[string]*pod
 	leases  map[string]*lease // by the hash of the lease id
 	waiters []*waiter         // arrival order
+	// lostFails holds the failure of a landing rental whose request had gone by then, by pull request, for its next request.
+	lostFails map[string]lostFail
 
 	health map[string]*health // by provider name
 }
@@ -69,7 +71,7 @@ func Open(ctx context.Context, o Options) (*Pool, error) {
 	if p.log == nil {
 		p.log = slog.New(slog.DiscardHandler)
 	}
-	p.health = map[string]*health{}
+	p.health, p.lostFails = map[string]*health{}, map[string]lostFail{}
 	for _, prov := range o.Providers {
 		p.byName[prov.Name()] = prov
 		p.health[prov.Name()] = &health{}
@@ -142,8 +144,10 @@ func (p *Pool) dropKey(key string) {
 	}
 }
 
-// ours is whether a provider's pod name is a review pod's: the pool removes such a pod it has no record of.
-func (p *Pool) ours(name string) bool { return strings.HasPrefix(name, p.cfg.Prefix) }
+// ours is whether a provider's pod name is a review or landing pod's: the pool removes such a pod it has no record of.
+func (p *Pool) ours(name string) bool {
+	return strings.HasPrefix(name, p.cfg.Prefix) || (p.cfg.Landing != nil && strings.HasPrefix(name, p.cfg.Landing.NamePrefix))
+}
 
 // devName is whether a provider's pod name is a dev pod's.
 func (p *Pool) devName(name string) bool {

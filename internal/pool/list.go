@@ -21,6 +21,9 @@ func (p *Pool) List(in ListIn) ListReply {
 		if pd.dev() {
 			v.Kind, v.Address, v.Port, v.User, v.HostKey = pd.Kind, pd.Machine.Address, pd.Machine.Port, pd.Machine.User, pd.Machine.HostKey
 		}
+		if pd.landing() {
+			v.Kind = pd.Kind
+		}
 		if v.Status == StatusIdle {
 			v.IdleS = seconds(now.Sub(pd.IdleSince))
 		}

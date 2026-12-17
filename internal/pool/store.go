@@ -27,8 +27,10 @@ type pod struct {
 
 	// Kind is "dev" for a dev pod and CPU is a pod without a card. Found marks a dev pod the pool recorded from a
 	// provider's list, not one it rented: it is never granted.
-	Kind  string `json:"kind,omitempty"`
-	CPU   bool   `json:"cpu,omitempty"`
+	Kind string `json:"kind,omitempty"`
+	CPU  bool   `json:"cpu,omitempty"`
+	// For is the pull request a landing pod serves, kept so its record names it even when its rental failed.
+	For   string `json:"for,omitempty"`
 	Found bool   `json:"found,omitempty"`
 	// Pending marks a dev pod being rented, saved so a restart finds it: a record loaded still pending is marked for
 	// removal (the pod may exist at the provider).
@@ -51,7 +53,7 @@ type pod struct {
 
 func (p *pod) dev() bool { return p.Kind == KindDev }
 
-func (p *pod) sort() Sort { return Sort{Dev: p.dev(), CPU: p.CPU} }
+func (p *pod) sort() Sort { return Sort{Dev: p.dev(), CPU: p.CPU, Landing: p.landing()} }
 
 func (p *pod) status() string {
 	switch {

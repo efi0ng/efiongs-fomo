@@ -49,11 +49,16 @@ func (p *Pool) Tick(ctx context.Context) {
 		w.done <- noPod("no pod within %d s%s", w.req.WaitS, p.downNoteLocked())
 	}
 	p.waiters = kept
+	for forPR, f := range p.lostFails {
+		if now.Sub(f.at) >= lostFailKeep {
+			delete(p.lostFails, forPR)
+		}
+	}
 	for hash, l := range p.leases {
 		switch {
 		case l.held() && !now.Before(l.Expires):
 			p.log.Info("lease not renewed in time", "plan", l.Plan, "pod", l.Pod)
-			if pd := p.pods[l.Pod]; pd.dev() {
+			if pd := p.pods[l.Pod]; pd.dev() || pd.landing() { // neither is ever idled: a lapsed lease removes it
 				why := WhyLapsed
 				if l.Confirmed {
 					why = WhyCap // its lease ran to the cap

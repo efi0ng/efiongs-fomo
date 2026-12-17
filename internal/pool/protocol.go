@@ -2,6 +2,8 @@
 // every pod's cost. It is the only writer of its JetStream key-value bucket; agents and monitors call it by subject.
 package pool
 
+import "time"
+
 // ProtocolVersion is the version every request carries and every reply names. A request of another version is refused.
 const ProtocolVersion = 1
 
@@ -39,11 +41,18 @@ type RequestIn struct {
 	Run          string `json:"run"`
 	WaitS        int    `json:"wait_s"`
 	RefuseIfFull bool   `json:"refuse_if_full,omitempty"`
-	Kind         string `json:"kind,omitempty"` // "dev": a pod kept until released or the cap, never renewed
+	Kind         string `json:"kind,omitempty"` // "dev": a pod kept until released or the cap, never renewed; "landing": see the landing fields
 	CPU          bool   `json:"cpu,omitempty"`  // a CPU pod, no card
 	// Origin says where the request came from, for the pod's record. Optional, so the protocol version stays: a request
 	// without it, or with another "by", reads "unknown".
 	Origin *Origin `json:"origin,omitempty"`
+	// The landing fields, for kind "landing" only (origin.for names the pull request it serves, and is needed). All
+	// optional, so the protocol version stays: a pool that predates kind "landing" refuses the request. A landing is
+	// always given a new pod, never an idle one; the price is the highest an hour (0: the project's cap), Cards are
+	// tried first and ExcludeProviders are left out of the rental.
+	MaxPricePerHour  float64  `json:"max_price_per_hour,omitempty"`
+	Cards            []string `json:"cards,omitempty"`
+	ExcludeProviders []string `json:"exclude_providers,omitempty"`
 }
 
 // The values of Origin.By; anything else, or nothing, is OriginUnknown.
@@ -102,7 +111,9 @@ type Reply struct {
 	OK    bool   `json:"ok"`
 	Error string `json:"error,omitempty"`
 	NoPod bool   `json:"no_pod,omitempty"`
-	Full  bool   `json:"full,omitempty"` // with no_pod: the refusal is because the pool is full (refuse_if_full), not a wait that timed out
+	// Provider, with no_pod, is the provider whose rental the pool gave up (a pool that predates it leaves it out).
+	Provider string `json:"provider,omitempty"`
+	Full     bool   `json:"full,omitempty"` // with no_pod: the refusal is because the pool is full (refuse_if_full), not a wait that timed out
 
 	Lease     string     `json:"lease,omitempty"` // a grant only
 	State     string     `json:"state,omitempty"` // held or released (mine, release)
@@ -118,6 +129,9 @@ type Reply struct {
 	// a card to a dev or CPU request, and the caller sees it here.
 	Kind string `json:"kind,omitempty"`
 	CPU  bool   `json:"cpu,omitempty"`
+	// Card and RunningSince, on a grant, are the pod's card and when it began to run (a pool that predates them leaves them out).
+	Card         string    `json:"card,omitempty"`
+	RunningSince time.Time `json:"running_since,omitzero"`
 }
 
 // PodAccess is what the holder needs to reach its pod: an address, never a key of any kind.
@@ -171,7 +185,7 @@ type PodView struct {
 	// Ended is the leases the pod has already ended, oldest first, so spend counts a review as soon as it ends.
 	Ended []EndedLease `json:"ended,omitempty"`
 
-	// A dev pod only: its kind, and where to reach it.
+	// Kind is "dev" or "landing" for those pods; a dev pod also shows where to reach it.
 	Kind    string `json:"kind,omitempty"`
 	Address string `json:"address,omitempty"`
 	Port    int    `json:"port,omitempty"`
