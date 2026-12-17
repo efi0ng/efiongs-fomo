@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // FileState keeps one small file for each pod, in a folder of this user's: an address and a host key, never a secret.
@@ -30,6 +31,15 @@ func (s FileState) Load(name string) (Access, bool) {
 		return Access{}, false
 	}
 	return a, true
+}
+
+// Saved is when the pod's record was written (the file's time).
+func (s FileState) Saved(name string) (time.Time, bool) {
+	fi, err := os.Stat(s.path(name))
+	if err != nil {
+		return time.Time{}, false
+	}
+	return fi.ModTime(), true
 }
 
 func (s FileState) Delete(name string) { _ = os.Remove(s.path(name)) }

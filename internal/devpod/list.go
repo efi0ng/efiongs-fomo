@@ -108,11 +108,28 @@ func Gone(ctx context.Context, d Deps) ([]string, error) {
 	for _, p := range pods {
 		live[p.Name] = true
 	}
+	now := time.Now()
+	if d.Clock != nil {
+		now = d.Clock.Now()
+	}
+	dated, _ := d.State.(interface {
+		Saved(name string) (time.Time, bool)
+	})
 	var gone []string
 	for _, name := range d.State.Names() {
-		if !live[name] {
-			gone = append(gone, name)
+		if live[name] {
+			continue
 		}
+		if dated != nil {
+			if at, ok := dated.Saved(name); ok && now.Sub(at) < RecordSettle {
+				continue // the pool may not list a pod just rented yet
+			}
+		}
+		gone = append(gone, name)
 	}
 	return gone, nil
 }
+
+// RecordSettle is how long a pod's record is kept although the pool does not list the pod: the pool's list lags a
+// rental by minutes (the Monitor's feeder waits the same).
+const RecordSettle = 10 * time.Minute

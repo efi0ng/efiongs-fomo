@@ -297,3 +297,34 @@ func TestCommandLineQuotesTheWindowsWay(t *testing.T) {
 		t.Errorf("got %s want %s", got, want)
 	}
 }
+
+// aged is records with a time each was written.
+type aged struct {
+	records
+	at map[string]time.Time
+}
+
+func (a aged) Saved(name string) (time.Time, bool) { at, ok := a.at[name]; return at, ok }
+
+// A record younger than the settle time stays, with its Herdr machine, although the pool does not list the pod yet (a
+// concurrent `up`'s pod); an older one is forgotten.
+func TestAYoungRecordIsNotForgottenButAnOldOneIs(t *testing.T) {
+	l := &fakeLocal{has: map[string]bool{"hc": true}, ans: func(argv []string) (int, string) {
+		if argv[2] == "ls" {
+			return 0, `{"machines":[{"name":"young-pod","state":"unreachable"},{"name":"old-pod","state":"unreachable"}]}`
+		}
+		return 0, ""
+	}}
+	now := time.Now()
+	recs := aged{records{"young-pod": true, "old-pod": true}, map[string]time.Time{"young-pod": now.Add(-time.Minute), "old-pod": now.Add(-devpod.RecordSettle - time.Minute)}}
+	session.ForgetGone(context.Background(), devpod.Deps{Monitor: listing{}, State: recs}, l, "")
+	var removed []string
+	for _, r := range l.runs {
+		if r[2] == "rm" {
+			removed = append(removed, r[3])
+		}
+	}
+	if strings.Join(removed, ",") != "old-pod" || !recs.records["young-pod"] || recs.records["old-pod"] {
+		t.Errorf("removed %v, records %v", removed, recs.records)
+	}
+}
