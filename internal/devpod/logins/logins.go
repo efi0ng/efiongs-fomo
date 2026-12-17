@@ -57,6 +57,11 @@ func Resolve(ctx context.Context, c config.Config, harness string, src *modellog
 	l := Logins{Set: true}
 	claude, note := claudeToken(c, *m)
 	l.Claude = claude
+	if harness == "claude" { // a Claude pod without its token or a file to put it in would be rented to no use
+		if claude == "" {
+			return Logins{}, errors.New("a claude session needs Claude's token, and " + strings.TrimSuffix(note, ": the pod has no Claude login"))
+		}
+	}
 	if note != "" {
 		l.Notes = append(l.Notes, note)
 	}

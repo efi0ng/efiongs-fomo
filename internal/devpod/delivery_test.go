@@ -370,3 +370,29 @@ func TestConcurrentPinsAllReachTheKnownHostsFile(t *testing.T) {
 		t.Errorf("left behind: %v", left)
 	}
 }
+
+// A Claude pod with [model_login] and no token (or no model file to put it in) is refused before anything is rented, naming
+// the file or key, never a value; a pi pod without the token is still brought up.
+func TestAClaudePodWithoutItsTokenIsRefusedBeforeRenting(t *testing.T) {
+	missing := func(l *login) { l.cfg.ModelLogin.ClaudeTokenFile = filepath.Join(l.dir, "nothing.json") }
+	noFile := func(l *login) { l.cfg.Session = nil }
+	for name, tc := range map[string]struct {
+		change func(*login)
+		want   string
+	}{"no token file": {missing, "cannot be read"}, "no model file": {noFile, "model_file"}} {
+		l := newLogin(t, modellogin.Answer{V: 1, Token: chatgptCanary}, completed)
+		tc.change(l)
+		_, err := l.bring("claude")
+		if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), claudeCanary) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if len(l.pool.requests) != 0 || len(l.pod.calls) != 0 {
+			t.Errorf("%s rented: %d requests, %d calls", name, len(l.pool.requests), len(l.pod.calls))
+		}
+	}
+	l := newLogin(t, modellogin.Answer{V: 1, Token: chatgptCanary}, completed)
+	missing(l)
+	if _, err := l.bring("pi"); err != nil {
+		t.Errorf("a pi pod: %v", err)
+	}
+}

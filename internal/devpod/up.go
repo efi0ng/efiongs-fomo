@@ -73,6 +73,9 @@ func Bring(ctx context.Context, d Deps, c config.Config, q UpRequest) (Up, error
 		return Up{}, errors.New("the model login is refused: " + scrub.Text(err.Error(), keys...))
 	}
 	keys = append(keys, lg.Secrets()...)
+	if q.Harness == "claude" && lg.Set && (c.Session == nil || c.Session.ModelFile == "") { // a target has its own model file; a pod has this one
+		return Up{}, errors.New("the model login is refused: Claude's token has no place on the pod, the project's file has no [session] model_file")
+	}
 	var last string
 	in := pool.RequestIn{V: pool.ProtocolVersion, Plan: q.Plan, Branch: q.Harness, Run: "dev-" + d.Clock.Now().UTC().Format("20060102-150405"),
 		Kind: pool.KindDev, CPU: !q.GPU, RefuseIfFull: true, Origin: q.Origin}
