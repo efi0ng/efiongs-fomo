@@ -234,3 +234,14 @@ func TestALandingPrefixThatCouldMatchOtherPodsIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// Claim: a landing request whose rental every provider failed is answered "no pod" naming the provider that failed last,
+// so the holder can count it against that provider.
+func TestAGivenUpLandingRentalIsAnsweredNamingItsProvider(t *testing.T) {
+	r := newRig(t, landingConfig())
+	r.fake.RentErr, r.other.RentErr = errors.New("sold out"), errors.New("sold out")
+	got := r.pool.Request(r.ctx, landingIn("PR-3"))
+	if !got.NoPod || got.Provider == "" || !strings.Contains(got.Error, "no provider could rent a pod") {
+		t.Fatalf("answer %+v", got)
+	}
+}

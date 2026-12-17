@@ -342,22 +342,26 @@ func (p *Pool) rent(name string, s Sort) {
 		p.savePod(pd)
 		p.saveRecord(recordOf(pd, WhyRentalFailed, p.now()))
 		p.health[last.Name()].next = p.now() // listed at the next tick
-		p.failRentalLocked(s, name)
+		p.failRentalLocked(s, name, last)
 	default:
 		delete(p.pods, name)
 		p.saveRecord(recordOf(pd, WhyRentalFailed, p.now()))
-		p.failRentalLocked(s, name)
+		p.failRentalLocked(s, name, last)
 	}
 	p.dispatchLocked()
 }
 
 // failRentalLocked answers the request the rental was for: the landing request that named the pod, else the oldest of
-// the sort.
-func (p *Pool) failRentalLocked(s Sort, name string) {
+// the sort. The reply names the provider that failed last, so a landing's holder can count it.
+func (p *Pool) failRentalLocked(s Sort, name string, last Provider) {
 	for i, w := range p.waiters {
 		if (s.Landing && w.pod == name) || (!s.Landing && w.sort == s) {
 			p.waiters = append(p.waiters[:i], p.waiters[i+1:]...)
-			w.done <- noPod("no provider could rent a pod%s", p.downNoteLocked())
+			o := noPod("no provider could rent a pod%s", p.downNoteLocked())
+			if last != nil {
+				o.reply.Provider = last.Name()
+			}
+			w.done <- o
 			return
 		}
 	}
