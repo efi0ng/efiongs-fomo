@@ -18,6 +18,8 @@ type Machine struct {
 	HostKey      string  `json:"host_key"`
 	PricePerHour float64 `json:"price_per_hour"`
 	Card         string  `json:"card,omitempty"` // the card the pod was rented with, when the provider says
+	// RunningAt is when the provider reported the pod running, before the wait for it to be reachable; zero when unknown.
+	RunningAt time.Time `json:"running_at,omitzero"`
 }
 
 // Provider rents pods, one provider each. Its errors and logs must never carry a key.

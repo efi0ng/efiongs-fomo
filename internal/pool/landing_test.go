@@ -364,3 +364,16 @@ func TestALandingRentalThatFailsBetweenRoundsIsToldToTheNextRequest(t *testing.T
 		t.Fatalf("the next request: %+v", got)
 	}
 }
+
+// A rental that takes time after the provider reports the pod running (reachability, the watchdog) does not move the
+// grant's running_since: the ready limit and the spend cap count from the running time.
+func TestAGrantsRunningSinceIsWhenTheProviderReportedRunning(t *testing.T) {
+	r := newRig(t, landingConfig())
+	running := r.clock.Now()
+	r.fake.RunningAt = running
+	r.clock.Advance(2 * time.Minute) // the rental's remaining work: Rent returns this much later
+	l := r.landing("PR-8")
+	if !l.OK || !l.RunningSince.Equal(running) {
+		t.Fatalf("running_since %v, want %v (the grant: %+v)", l.RunningSince, running, l)
+	}
+}

@@ -156,6 +156,7 @@ func (r *Rental) rentOne(ctx context.Context, name string, o Offer, pl plan) (m 
 	if err != nil {
 		return m, err
 	}
+	running := time.Now()
 	if !Fits(found.Price, pl.maxPrice) {
 		return m, fmt.Errorf("the pod costs %.2f an hour, above the cap", found.Price)
 	}
@@ -164,7 +165,7 @@ func (r *Rental) rentOne(ctx context.Context, name string, o Offer, pl plan) (m 
 	if err != nil {
 		return m, err
 	}
-	m = pool.Machine{Address: target.Address, Port: target.Port, User: target.User, HostKey: hostKey, PricePerHour: found.Price, Card: o.Card}
+	m = pool.Machine{Address: target.Address, Port: target.Port, User: target.User, HostKey: hostKey, PricePerHour: found.Price, Card: o.Card, RunningAt: running}
 	script := watchdog.Script(r.API.SelfRemoval())
 	remaining := pl.cap - time.Since(created)
 	if _, err := r.SSH.Run(ctx, target, hostKey, watchdog.InstallCommand(pl.idle, remaining), []byte(script)); err != nil {
