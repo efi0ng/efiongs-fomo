@@ -53,8 +53,8 @@ func hcReason(text string) string {
 	return text
 }
 
-// commandLine is argv as one line for `hc machine add --via`: Windows' own quoting there, sh's elsewhere.
-func commandLine(windows bool, argv []string) string {
+// CommandLine is argv as one line for `hc machine add --via`: Windows' own quoting there, sh's elsewhere.
+func CommandLine(windows bool, argv []string) string {
 	quoted := make([]string, len(argv))
 	for i, a := range argv {
 		if windows {
@@ -71,7 +71,7 @@ func commandLine(windows bool, argv []string) string {
 // herdr puts the pod in Herdr as a machine and the session in a space and tab named for the task, in Herdr's window where
 // there is one; where there is none, the session runs in Herdr unseen and the words say why.
 func (s Starter) herdr(ctx context.Context, machine string, ssh []string, clone, launcher string) (string, error) {
-	if code, out, err := s.Local.Run(ctx, []string{"hc", "machine", "add", "--name", machine, "--via", commandLine(s.Windows, ssh), "--install"}, 5*time.Minute); err != nil || code != 0 {
+	if code, out, err := s.Local.Run(ctx, []string{"hc", "machine", "add", "--name", machine, "--via", CommandLine(s.Windows, ssh), "--install"}, 5*time.Minute); err != nil || code != 0 {
 		return "", fmt.Errorf("hc machine add refused (%s)", reason(out, err))
 	}
 	unseen := "herdr-app is not installed"
@@ -161,4 +161,18 @@ func ForgetGone(ctx context.Context, d devpod.Deps, l Local, own string) []strin
 		d.State.Delete(name)
 	}
 	return notes
+}
+
+// OpenTab runs argv (a terminal on a machine that is no pod: an ssh line) in a Herdr space and tab named for the task, in
+// Herdr's window; where `herdr-app` is not installed it says the line that starts the session by hand.
+func OpenTab(ctx context.Context, l Local, name string, argv []string, windows bool) (string, error) {
+	if !l.Has("herdr-app") {
+		return "herdr-app is not installed; run in a terminal: " + CommandLine(windows, argv), nil
+	}
+	space, _ := json.Marshal(map[string]any{"name": name, "tab": name, "argv": argv, "focus": false})
+	code, out, err := l.Run(ctx, []string{"herdr-app", "do", "space.new", string(space)}, 2*time.Minute)
+	if err != nil || code != 0 {
+		return "", fmt.Errorf("herdr-app space.new refused (%s)", reason(out, err))
+	}
+	return fmt.Sprintf("session in Herdr's window, as %s", name), nil
 }

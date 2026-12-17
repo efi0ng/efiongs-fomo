@@ -108,7 +108,7 @@ func (s Starter) clone(ctx context.Context, work devpod.Pod) (string, error) {
 // placeLauncher puts the launcher on the pod as root, for the clone and the project's model file.
 func (s Starter) placeLauncher(ctx context.Context, acc devpod.Access, clone string) error {
 	pod := s.Dial(devpod.AsRoot, acc)
-	script := LauncherScript(LauncherSettings{Clone: clone, ModelFile: s.Config.Session.ModelFile, ToolsDir: ToolsDir})
+	script := LauncherScript(LauncherSettings{Clone: clone, ModelFile: s.Config.Session.ModelFile, ToolsDir: ToolsDir, Place: PlacePod})
 	if err := pod.Upload(ctx, LauncherPath, []byte(script)); err != nil {
 		return fmt.Errorf("the launcher could not be put on the pod (%v)", err)
 	}
@@ -137,7 +137,7 @@ func (s Starter) tmux(ctx context.Context, work devpod.Pod, ssh []string, clone,
 		return "", fmt.Errorf("the tmux session did not start or did not stay up (%v)", err)
 	}
 	attach := append(append([]string{}, ssh...), "-t", "tmux", "attach", "-t", s.Task.Name())
-	return "session in tmux on the pod; attach with: " + commandLine(s.Windows, attach), nil
+	return "session in tmux on the pod; attach with: " + CommandLine(s.Windows, attach), nil
 }
 
 // Wanted is whether `up` starts a session: the project's file has a [session] table, and --no-session was not given.

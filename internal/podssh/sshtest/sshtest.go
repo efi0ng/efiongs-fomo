@@ -35,6 +35,9 @@ type Server struct {
 	// Shell, set before the first client connects, runs every command with this bash (stdout and stderr on the two
 	// channel streams, the exit status sent back) instead of answering 0 to it.
 	Shell string
+	// Reply, set before the first client connects, answers a command it handles with what it prints and its exit status, in
+	// place of the answer 0 with no output (or Shell's); the command is recorded either way.
+	Reply func(command string) (out string, code uint32, handled bool)
 
 	mu       sync.Mutex
 	commands []Command
@@ -141,10 +144,13 @@ func (s *Server) session(ch ssh.Channel, requests <-chan *ssh.Request) {
 		stdin, _ := io.ReadAll(ch)
 		s.mu.Lock()
 		s.commands = append(s.commands, Command{Line: line, Stdin: string(stdin)})
-		shell := s.Shell
+		shell, reply := s.Shell, s.Reply
 		s.mu.Unlock()
 		code := uint32(0)
-		if shell != "" {
+		if out, c, ok := replyTo(reply, line); ok {
+			_, _ = io.WriteString(ch, out)
+			code = c
+		} else if shell != "" {
 			cmd := exec.Command(shell, "-c", line)
 			cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(stdin), ch, ch.Stderr()
 			if err := cmd.Run(); err != nil {
@@ -158,4 +164,11 @@ func (s *Server) session(ch ssh.Channel, requests <-chan *ssh.Request) {
 		_, _ = ch.SendRequest("exit-status", false, binary.BigEndian.AppendUint32(nil, code))
 		return
 	}
+}
+
+func replyTo(reply func(string) (string, uint32, bool), line string) (string, uint32, bool) {
+	if reply == nil {
+		return "", 0, false
+	}
+	return reply(line)
 }

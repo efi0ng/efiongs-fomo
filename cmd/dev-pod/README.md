@@ -6,9 +6,10 @@ A dev pod idle for the project file's `idle_minutes` (for example 30) with every
 
 ```
 dev-pod up   [--config F] [--machine F] (--plan P | --quick-fix KEY --words W) --harness claude|pi|opencode [--no-session] [--idle-minutes N] [--gpu] [--latest] [--asked-by BY] [--asked-for WHAT] [--json]
-dev-pod drop [--config F] [--machine F] NAME [--force] [--json]|pi|opencode [--idle-minutes N] [--gpu] [--latest] [--asked-by BY] [--asked-for WHAT] [--json]
-dev-pod drop [--config F] [--machine F] NAME [--force]
+dev-pod drop [--config F] [--machine F] NAME [--force] [--json]
 dev-pod list [--config F] [--machine F] [--json]
+dev-pod target login   [--config F] [--machine F] --target NAME --harness claude|pi|opencode
+dev-pod target session [--config F] [--machine F] --target NAME --harness H (--plan P | --quick-fix KEY --words W) [--product repo[:root]]... [--cwd PATH] [--progress-token FILE]
 ```
 
 * `up` asks the pool for a CPU dev pod (`--gpu`: one with a graphics card), confirms its lease, logs in as root with the pool's key, puts the caller's own key on root and on the work user, uploads the secret files, runs `commands.setup` as the work user (with `--latest`, `commands.update.<harness>` too; so the set-up can use a secret file), asks for the pod's job token when the file has `[report]` (see "Reports"), and starts the idle guard. It prints the pod's name, price and an `ssh` line (`--json`: `name`, `price_per_hour`, `address`, `port`, `user` (the work user), `host_key`, `known_hosts` (when pinned), `reports`, `report_note`, `key_file`, `ssh`). A pod that will not report (no `[report]`, a token that was refused or could not be put on the pod) is brought up all the same, and `up` says so: `the pod will not report (<why>)` (`--json`: `reports` false and `report_note`). The lease is confirmed (the one renew) as the last stage, once the guard runs: the pool ends a lease nobody confirmed after its first `lease_minutes`, so an `up` that is killed leaves no pod, and the whole set-up must fit in that time. A failure at any stage after the grant, Ctrl-C included, removes the pod; the reason names the stage. A failed set-up's output is in the reason, with every secret removed.
@@ -242,8 +243,38 @@ note       = "Your own words for the session."  # appended to the first prompt, 
   [account.setup]          # accepted, not read here
   ```
 
-  Each runs as its own process (`sh -c`, in the clone, `FOMO_PLACE=pod` in its environment, no input): `session_before` before the harness, `session_after` once after it, whatever the harness's exit and also when the launcher gets HUP, INT or TERM (a closed tab, a dropped ssh): the harness is told to stop and `session_after` runs when it has. A hook that fails only warns on stderr and the session goes on. The launcher's exit is the harness's.
+  Each runs as its own process (`sh -c`, in the clone, `FOMO_PLACE=pod` in its environment (`target` on a target, below), no input): `session_before` before the harness, `session_after` once after it, whatever the harness's exit and also when the launcher gets HUP, INT or TERM (a closed tab, a dropped ssh): the harness is told to stop and `session_after` runs when it has. A hook that fails only warns on stderr and the session goes on. The launcher's exit is the harness's.
 * **Where it runs**: where `hc` is on the caller's path, in Herdr: the pod as a machine (`hc machine add`, its name the last 32 characters of the pod's, over the ssh line with the host key held to `known_hosts_file`), and, where `herdr-app` is installed, a space and tab named for the plan (else `hc run`, which keeps it running unseen, and the output says why). Without `hc`, in a tmux session named for the plan on the pod, over the tool's own ssh, which is checked to stay up for 5 s; the output has the line that attaches. The host key is the one `up` pinned in `known_hosts_file`, so nothing asks; without that file ssh takes the first key it sees.
 * **`[session] command`**: a project that still sets it has its own launcher started as `command HARNESS` in the first of `repos`, with the first prompt at `prompt_file` (the Factory's place when unset); the Factory's launcher is not placed. It works until the project drops the key.
 * A failure to start (no clone names the file, an upload or the start itself) keeps the pod, as a failed login does: exit 3 with the cause, the ssh line and the drop line.
 * **Herdr's machines**: `up` and `list` make Herdr forget the machines of dev pods this machine kept a record of that the pool no longer lists and Herdr cannot reach (a pool that does not answer forgets none; the pod just brought up is never one); `drop` forgets its own once the pod is removed. A missing `hc` or machine is no failure; another failure is one line.
+
+## Targets
+
+A **target** is an ssh machine that is no pool pod: an account the Factory runs sessions in, on Linux or Windows. It is a `[[targets]]` entry of the machine file, and only there (a project file with one is refused, and a pool pod never reads a target: a login a product keeps for its own account reaches no pod). A target has no lease, no guard and no idle removal (the guard is sh and Linux's, and a target is not rented): nothing here ends it or looks for unpushed work.
+
+```toml
+[[targets]]
+name      = "account"
+address   = "10.0.0.7"
+port      = 22
+user      = "worker"
+key_file  = "~/.ssh/account"        # the private key that logs in; ssh_key_file when left out
+host_key  = "ssh-ed25519 AAAA..."   # the target's host key: a login that meets another is refused before anything is sent
+os        = "windows"               # or "linux"
+folder    = 'C:\fomo'               # where the Factory's files go: launcher, prompts, model.env, bin\pod-login.exe
+path_first = ['C:\tools\bin']       # put first on the launcher's path: the target's pinned harnesses (fomo-agents must be on the path)
+products  = { "repo" = 'C:\work\repo' }   # each product's clone on the target, used as it is
+[[targets.secret_files]]            # as the project's [[secret_files]]; goes to this target only, its file a path on the target
+env  = "ACCOUNT_LOGIN"
+file = 'C:\fomo\login.env'
+```
+
+The machine file needs `known_hosts_file` (the target's host key is pinned there for the ssh line and the Monitor). Windows runs PowerShell 7 (`pwsh`): every command is one `pwsh -NoProfile -NonInteractive -EncodedCommand ...`, which works whether ssh's shell is cmd.exe or PowerShell. Paths on a Windows target have a drive, no `..`, none of `" % < > | * ?` and no trailing slash.
+
+* `dev-pod target login --target T --harness H` delivers what `up` does: the project's secret files (to a Linux target at their pod paths; a Windows target gets the target's own only, with one line saying so), the target's own secret files, the model file `<folder>/model.env` (Claude's token; mode 600 on Linux, and on Windows an access list of the target's user alone, set before the first byte is written), `pod-login` for the target's system from the suite release (sha256 against the manifest; Windows is amd64), the session's ChatGPT login pushed through it, and the feed record `<feed_dir>/dev_pod_feed-<target>.json` with the pods' fields and `"local": true` (the pool never deletes it), naming the target's own known-hosts file, so the Monitor renews it. The paid-key route is refused for a target, before anything is sent. A secret is only ever a command's input.
+* `dev-pod target session --target T --harness H (--plan P | --quick-fix KEY --words W)` places the Factory's launcher (`fomo-session` in sh on Linux, `fomo-session.ps1` on Windows) and the first prompt (`<folder>/prompts/<name>.txt`, the command's input), then opens a Herdr tab running ssh to the launcher (where `herdr-app` is missing, it prints the line to run). The line holds paths and product names only: no prompt text, no secret. It does not deliver logins: run `login` first.
+  * `--product repo[:root]` is repeatable and defaults to the plan's product, the repository the plan's worktree (the working folder) belongs to. A product is a root folder in a repository; only the repository root, `.`, is taken for now: any other root is refused before anything is sent (roots other than `.` wait for monorepo support). Each product's clone is the `products` entry of its repository. The plan's product with no entry or no folder there is refused before anything is placed; another missing product is one warning and is skipped.
+  * `--cwd PATH` is the folder on the target the harness starts in (default: the plan's product's clone); `--progress-token FILE` is a file on the target that the launcher exports as `FOMO_PROGRESS_TOKEN_FILE` (absent: not set). The caller makes both.
+* **The launcher** puts the target's `path_first` folders first on the path, sets `TEMP` and `TMP` (Windows: `<folder>\tmp`), loads `model.env` into the harness's environment only, appends the needs-you format to the system prompt, checks OpenCode's model list, then runs the hooks and the harness through `fomo-agents run`. It takes `HARNESS --prompt-file F --product NAME=DIR... --cwd D [--progress-token F]` (Windows: `HARNESS -PromptFile F -Products "NAME=DIR|NAME=DIR" -Cwd D [-ProgressToken F]`).
+* **The hooks** are each product's `factory.toml` at its root, in its clone on the target, with `windows` (PowerShell) and `linux` (sh) commands (the table is in "The session"; `plan` and `fomo-agents` read the file as before). `session_before` runs in each product's clone, in the order the products were given, before the harness starts, as a process of its own with `FOMO_PLACE=target`: a drive it maps holds for that logon; an environment variable it sets does not reach the harness. A failing hook, and a hook declared for the other system only, is one warning line, and the harness still starts; a product with no `session_before` at all is silent. `session_after` runs the same way when the harness exits, whatever its exit, in the reverse order. On Windows a `try`/`finally` runs it after a failing harness and Ctrl-C; **a console window closed by hand ends the launcher with no chance to run it**. The `setup` hook is declared beside them and not run here.

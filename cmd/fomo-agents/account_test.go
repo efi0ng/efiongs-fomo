@@ -49,6 +49,14 @@ func TestModelAndHookAnswers(t *testing.T) {
 	if code, _, errs := ask(file, "hook", "setup"); code != exitUsage || !strings.Contains(errs, "session_before") {
 		t.Errorf("hook setup: exit %d, err %q", code, errs)
 	}
+	other := filepath.Join(dir, "other.toml")
+	os.WriteFile(other, []byte("[account.session_before]\nwindows = \"echo win\"\n"), 0o644)
+	if code, out, errs := ask(other, "hook", "session_before"); code != 0 || out != "\n" || errs != "fomo-agents: warning: the session_before hook is declared for windows only, so it does not run on linux\n" {
+		t.Errorf("a hook for the other system only: exit %d, out %q, err %q", code, out, errs)
+	}
+	if code, _, errs := ask(other, "hook", "session_after"); code != 0 || errs != "" {
+		t.Errorf("a hook declared nowhere is silent: exit %d, err %q", code, errs)
+	}
 	bad := filepath.Join(dir, "bad.toml")
 	os.WriteFile(bad, []byte("[account.session_before]\nlinux = \"x\"\nmac = \"y\"\n"), 0o644)
 	if code, _, errs := ask(bad, "hook", "session_before"); code != exitFailed || !strings.Contains(errs, "account.session_before.mac") {

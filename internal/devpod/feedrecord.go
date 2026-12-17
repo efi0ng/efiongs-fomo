@@ -18,9 +18,10 @@ const (
 	loginReceiver = toolDir + loginTool
 )
 
-// feedRecord is what the Monitor needs to renew a pod's ChatGPT login over ssh: the ssh line's parts, the harness (either
-// value fills both stores) and the receiver's command. It holds no secret. The field order is the file's.
-type feedRecord struct {
+// FeedRecord is what the Monitor needs to renew a machine's ChatGPT login over ssh: the ssh line's parts, the harness (either
+// value fills both stores) and the receiver's command. It holds no secret. The field order is the file's. Local marks a
+// machine that is no pool pod (a target): the pool never deletes its record.
+type FeedRecord struct {
 	Name       string `json:"name"`
 	Address    string `json:"address"`
 	Port       int    `json:"port"`
@@ -29,24 +30,30 @@ type feedRecord struct {
 	KeyFile    string `json:"key_file"`
 	KnownHosts string `json:"known_hosts"`
 	Receiver   string `json:"receiver"`
+	Local      bool   `json:"local,omitempty"`
 }
 
 func feedPath(c config.Config, name string) string {
 	return filepath.Join(config.Path(c.FeedDir), feedPrefix+name+feedSuffix)
 }
 
-// writeFeedRecord keeps the pod's record, readable by this user alone; it is written whole and then moved in place, so the
-// Monitor never reads half of it.
+// writeFeedRecord keeps the pod's record.
 func writeFeedRecord(c config.Config, name string, a Access, harness string) error {
-	if harness == "claude" {
-		harness = "pi" // the receiver fills both stores, whichever the record says
+	return WriteFeed(c, FeedRecord{Name: name, Address: a.Address, Port: a.Port, User: c.WorkUser, Harness: harness,
+		KeyFile: config.Path(c.SSHKeyFile), KnownHosts: config.Path(c.KnownHostsFile), Receiver: loginReceiver})
+}
+
+// WriteFeed keeps a machine's record in the feed folder, readable by this user alone; it is written whole and then moved in
+// place, so the Monitor never reads half of it.
+func WriteFeed(c config.Config, r FeedRecord) error {
+	if r.Harness == "claude" {
+		r.Harness = "pi" // the receiver fills both stores, whichever the record says
 	}
-	data, err := json.MarshalIndent(feedRecord{Name: name, Address: a.Address, Port: a.Port, User: c.WorkUser, Harness: harness,
-		KeyFile: config.Path(c.SSHKeyFile), KnownHosts: config.Path(c.KnownHostsFile), Receiver: loginReceiver}, "", " ")
+	data, err := json.MarshalIndent(r, "", " ")
 	if err != nil {
 		return err
 	}
-	path := feedPath(c, name)
+	path := feedPath(c, r.Name)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -64,9 +71,9 @@ func removeFeedRecord(c config.Config, name string) {
 	}
 }
 
-// pinHostKey puts the pod's host key in the machine's known-hosts file, in place of any earlier line for the same address
+// PinHostKey puts the pod's host key in the machine's known-hosts file, in place of any earlier line for the same address
 // and port, so an ssh line that holds it to that file works.
-func pinHostKey(file, address string, port int, hostKey string) error {
+func PinHostKey(file, address string, port int, hostKey string) error {
 	fields := strings.Fields(hostKey)
 	if len(fields) < 2 {
 		return os.ErrInvalid

@@ -2,18 +2,15 @@ package devpod
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
-	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/config"
+	"github.com/efi0ng/efiongs-fomo/internal/devpod/logins"
 	"github.com/efi0ng/efiongs-fomo/internal/review/scrub"
 )
 
 const (
-	pushSeconds    = 90
-	prepareSeconds = 180
 	claudeTokenVar = "CLAUDE_CODE_OAUTH_TOKEN"
 	paidKeyVar     = "OPENAI_API_KEY"
 )
@@ -34,7 +31,7 @@ func (k Kept) Unwrap() error { return k.Err }
 func (b *bringing) deliver(ctx context.Context) error {
 	b.stage = "delivery"
 	if file := b.c.KnownHostsFile; file != "" {
-		if err := pinHostKey(config.Path(file), b.grant.Pod.Address, b.grant.Pod.Port, b.grant.Pod.HostKey); err != nil {
+		if err := PinHostKey(config.Path(file), b.grant.Pod.Address, b.grant.Pod.Port, b.grant.Pod.HostKey); err != nil {
 			b.warn("warning: the pod's host key could not be pinned in %s (%v)", file, err)
 		} else {
 			b.pinned = config.Path(file)
@@ -100,7 +97,19 @@ func (b *bringing) deliverOther(ctx context.Context) {
 // modelFile puts the model logins that are lines of the model file on the pod: Claude's token whatever the harness, and the
 // paid key on the paid route. The text is the upload's input and the file is the work user's alone.
 func (b *bringing) modelFile(ctx context.Context) error {
-	l := b.logins
+	text := ModelFileText(b.logins)
+	if text == "" {
+		return nil
+	}
+	if b.c.Session == nil || b.c.Session.ModelFile == "" {
+		b.warn("warning: the project's file has no [session] model_file, so Claude's token was not put on the pod")
+		return nil
+	}
+	return b.putSecret(ctx, Secret{File: b.c.Session.ModelFile, Value: text})
+}
+
+// ModelFileText is the lines of the model file: Claude's token and the paid key, as KEY=VALUE lines ("" when there is none).
+func ModelFileText(l logins.Logins) string {
 	var lines []string
 	if l.Claude != "" {
 		lines = append(lines, claudeTokenVar+"="+l.Claude)
@@ -108,42 +117,26 @@ func (b *bringing) modelFile(ctx context.Context) error {
 	if l.PaidKey != "" {
 		lines = append(lines, paidKeyVar+"="+l.PaidKey)
 	}
-	if len(lines) == 0 {
-		return nil
-	}
-	if b.c.Session == nil || b.c.Session.ModelFile == "" {
-		b.warn("warning: the project's file has no [session] model_file, so Claude's token was not put on the pod")
-		return nil
-	}
-	return b.putSecret(ctx, Secret{File: b.c.Session.ModelFile, Value: strings.Join(lines, "\n")})
+	return strings.Join(lines, "\n")
 }
 
-// push is one login put on the pod through pod-login, as the work user with the caller's key: the payload is the command's
-// input, never its text.
+// feeder is the pod's receiver, run as the work user with the caller's key.
+func (b *bringing) feeder() Feeder {
+	return Feeder{Receiver: loginReceiver, Run: func(ctx context.Context, command string, stdin []byte) (string, error) {
+		return b.run(ctx, AsWork, command, stdin)
+	}}
+}
+
+// push is one login put on the pod through pod-login.
 func (b *bringing) push(ctx context.Context, harness, token string) (string, error) {
-	data, err := json.Marshal(map[string]string{"harness": harness, "access": token})
-	if err != nil {
-		return "", err
-	}
-	ctx, cancel := context.WithTimeout(ctx, pushSeconds*time.Second)
-	defer cancel()
-	return b.run(ctx, AsWork, loginReceiver, append(data, '\n'))
+	return b.feeder().Push(ctx, harness, token)
 }
 
-func (b *bringing) prepareOpenCode(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, prepareSeconds*time.Second)
-	defer cancel()
-	_, err := b.run(ctx, AsWork, loginReceiver+" prepare-opencode", nil)
-	return err
-}
+func (b *bringing) prepareOpenCode(ctx context.Context) error { return b.feeder().PrepareOpenCode(ctx) }
 
 // storeLines says of a push the lines of the receiver that are neither a success nor the work of the store that matters.
 func (b *bringing) storeLines(answer string) {
-	for _, line := range strings.Split(answer, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasSuffix(line, ": written") || strings.HasSuffix(line, ": updated") || strings.HasSuffix(line, ": created") {
-			continue
-		}
+	for _, line := range NoteLines(answer) {
 		b.warn("warning: the pod %s: %s", b.grant.Pod.Name, line)
 	}
 }

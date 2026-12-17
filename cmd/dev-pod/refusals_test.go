@@ -85,3 +85,15 @@ func TestUpRefusesBeforeAnyPoolCall(t *testing.T) {
 		t.Errorf("%d connections to the pool", n)
 	}
 }
+
+// Claim 1: a product root other than "." (and a product that is none) is a usage error that names the reason, and it comes
+// before any file is read or any machine is asked: the command has no settings to read here, so a later step would name them.
+func TestATargetSessionRefusesARootOtherThanTheRepositoryRootFirst(t *testing.T) {
+	for product, want := range map[string]string{"repo:sub": "roots other than \".\" wait for monorepo support", "re po": "is not repo or repo:root"} {
+		var out, errs bytes.Buffer
+		code := runMain([]string{"target", "session", "--target", "acct", "--harness", "claude", "--plan", "p1", "--product", product, "--config", filepath.Join(t.TempDir(), "absent.toml")}, &out, &errs)
+		if code != exitUsage || !strings.Contains(errs.String(), want) || strings.Contains(errs.String(), "absent.toml") {
+			t.Errorf("%q: exit %d, %q", product, code, errs.String())
+		}
+	}
+}

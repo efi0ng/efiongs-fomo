@@ -41,6 +41,7 @@ type machineFile struct {
 	FeedDir        string            `toml:"feed_dir"`
 	KnownHostsFile string            `toml:"known_hosts_file"`
 	ModelLogin     *ModelLogin       `toml:"model_login"`
+	Targets        []Target          `toml:"targets"`
 	Pool           Pool              `toml:"pool"`
 	Report         *struct {
 		Broker                string `toml:"broker"`
@@ -116,6 +117,7 @@ func (c *Config) mergeMachine(file, project string, projectMeta toml.MetaData) e
 	if m.ModelLogin != nil {
 		c.ModelLogin = m.ModelLogin
 	}
+	c.Targets = m.Targets
 	c.Pool = Pool{URL: orElse(m.Pool.URL, c.Pool.URL), CredentialsFile: orElse(m.Pool.CredentialsFile, c.Pool.CredentialsFile),
 		MonitorCredentialsFile: orElse(m.Pool.MonitorCredentialsFile, c.Pool.MonitorCredentialsFile)}
 	if m.Report != nil && c.Report != nil {

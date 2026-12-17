@@ -153,7 +153,7 @@ func (b *bringing) putTool(ctx context.Context, tool string) error {
 	if base == "" {
 		base = DefaultReleases
 	}
-	data, err := downloadTool(ctx, http.DefaultClient, base, b.d.Suite, platform, tool)
+	data, err := DownloadTool(ctx, http.DefaultClient, base, b.d.Suite, platform, tool)
 	if err != nil {
 		return toolRefused{err.Error()}
 	}
@@ -164,9 +164,9 @@ func (b *bringing) putTool(ctx context.Context, tool string) error {
 	return b.wrap(err, tool+" could not be made runnable")
 }
 
-// downloadTool is the binary of the named tool for the platform in the suite's release: the release's manifest is read first
+// DownloadTool is the binary of the named tool for the platform in the suite's release: the release's manifest is read first
 // and the binary is refused unless its sha256 is the manifest's. A local build has no release to download from.
-func downloadTool(ctx context.Context, c *http.Client, base, suite, platform, tool string) ([]byte, error) {
+func DownloadTool(ctx context.Context, c *http.Client, base, suite, platform, tool string) ([]byte, error) {
 	if suite == "" || suite == "(devel)" {
 		return nil, errors.New("this dev-pod is a local build (devel), so it has no release to download " + tool + " from")
 	}

@@ -23,7 +23,8 @@ type shWorld struct {
 const stubAgents = `#!/bin/sh
 # hook NAME: the command text in $D/hook-NAME; model HARNESS: $D/model; run HARNESS -- ARGS: logs them, then does what $D/harness says.
 case $1 in
-  hook) [ -f "$D/hook-$2" ] && cat "$D/hook-$2"; exit 0 ;;
+  # A product's own hook file beside its factory.toml, else the shared one.
+  hook) own=$(dirname "$4")/hook-$2; if [ -f "$own" ]; then cat "$own"; elif [ -f "$D/hook-$2" ]; then cat "$D/hook-$2"; fi; exit 0 ;;
   model) cat "$D/model"; exit 0 ;;
   run)
     echo run >> "$D/log"
@@ -223,5 +224,59 @@ func TestAnInterruptToAForegroundLauncherRunsSessionAfterOnce(t *testing.T) {
 	err := cmd.Wait()
 	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 130 || w.read("log") != "session_before\nplace=pod\nrun\nsession_after\nplace=pod\n" {
 		t.Errorf("%v, log %q", err, w.read("log"))
+	}
+}
+
+// Claims 4, 5, 11, 12 on Linux and macOS targets: the launcher placed for a target takes the products' clones, the folder to
+// start in and the progress token's file on its command line; session_before of each product runs in its own clone in the
+// order given with FOMO_PLACE=target, a failing one warns by its product's name and the harness still starts, the harness
+// starts in --cwd and exits with a failure, and session_after then runs in reverse order.
+func TestTheTargetLauncherRunsEachProductsHooksInOrderInItsOwnClone(t *testing.T) {
+	w := newShWorld(t, "model.env")
+	other := filepath.Join(filepath.Dir(w.clone), "other clone")
+	for _, dir := range []string{w.clone, other} {
+		if err := os.MkdirAll(filepath.Join(dir, ".fomo/skills/efiongs-fomo-linear/references"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		w.write(filepath.Join(dir, ".fomo/skills/efiongs-fomo-linear/references/needs-you-format.md"), "FORMAT TEXT")
+	}
+	for name, dir := range map[string]string{"one": w.clone, "two": other} {
+		fail := ""
+		if name == "one" {
+			fail = "; exit 7"
+		}
+		for _, hook := range []string{"session_before", "session_after"} {
+			w.write(filepath.Join(dir, "hook-"+hook), `echo `+hook+` `+name+` "$FOMO_PLACE $(basename "$(pwd)")" >> "$D/log"`+fail)
+		}
+	}
+	os.Remove(filepath.Join(w.d, "hook-session_before"))
+	os.Remove(filepath.Join(w.d, "hook-session_after"))
+	w.write(filepath.Join(w.d, "harness"), "pwd > \"$D/run-cwd\"; exit 3")
+	script := filepath.Join(filepath.Dir(w.script), "target-fomo-session")
+	w.write(script, session.LauncherScript(session.LauncherSettings{ModelFile: filepath.ToSlash(filepath.Join(filepath.Dir(w.script), "model.env")), Place: session.PlaceTarget,
+		ToolsDir: filepath.ToSlash(filepath.Join(filepath.Dir(w.script), "no-tools")), PathFirst: []string{filepath.ToSlash(w.d)}}))
+	prompt := filepath.ToSlash(filepath.Join(w.home, ".fomo/session-prompt.txt"))
+	cmd := exec.Command(w.sh, filepath.ToSlash(script), "claude", "--prompt-file", prompt, "--product", "a:.="+filepath.ToSlash(w.clone), "--product", "b:.="+filepath.ToSlash(other),
+		"--cwd", filepath.ToSlash(other), "--progress-token", "/tokens/progress.json")
+	cmd.Env = w.env()
+	var errs strings.Builder
+	cmd.Stderr = &errs
+	err := cmd.Run()
+	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 3 {
+		t.Fatalf("the launcher exits with the harness's 3: %v", err)
+	}
+	c, o := "clone", "other clone"
+	want := "session_before one target " + c + "\nsession_before two target " + o + "\nrun\nsession_after two target " + o + "\nsession_after one target " + c + "\n"
+	if log := w.read("log"); log != want {
+		t.Errorf("log %q, want %q", log, want)
+	}
+	if n := strings.Count(errs.String(), "the session_before hook of a:. failed (exit 7)"); n != 1 || strings.Contains(errs.String(), "of b:.") {
+		t.Errorf("warnings %q", errs.String())
+	}
+	if cwd := strings.TrimSpace(w.read("run-cwd")); !strings.HasSuffix(cwd, "other clone") {
+		t.Errorf("the harness started in %q", cwd)
+	}
+	if !strings.Contains(w.read("run-env"), "FOMO_PROGRESS_TOKEN_FILE=/tokens/progress.json\n") {
+		t.Errorf("the progress token's file is not in the harness's environment")
 	}
 }

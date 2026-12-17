@@ -16,14 +16,51 @@ const (
 	PromptName = "session-prompt.txt"
 )
 
+// Where a session runs, as FOMO_PLACE tells a hook.
+const (
+	PlacePod    = "pod"
+	PlaceTarget = "target"
+)
+
 //go:embed fomosession.sh
 var launcherScript string
 
-// LauncherSettings are what the launcher is given: the clone it starts in and reads factory.toml from, the model file
-// (a path on the pod; "" when the project has none) and the pinned harnesses' folder.
-type LauncherSettings struct{ Clone, ModelFile, ToolsDir string }
+//go:embed fomosession.ps1
+var windowsLauncherScript string
 
-// LauncherScript is the launcher with its settings in place, quoted for sh.
-func LauncherScript(s LauncherSettings) string {
-	return strings.NewReplacer("__CLONE__", podssh.Quote(s.Clone), "__MODEL_FILE__", podssh.Quote(s.ModelFile), "__TOOLS_DIR__", podssh.Quote(s.ToolsDir)).Replace(launcherScript)
+// LauncherSettings are what the launcher is given: the clone it starts in when it is given no product (a pod's), the model
+// file (a path on the machine; "" when the project has none) and the pinned harnesses' folder. Place is PlacePod when empty;
+// PathFirst are folders put first on the path after ToolsDir's bin.
+type LauncherSettings struct {
+	Clone, ModelFile, ToolsDir, Place string
+	PathFirst                         []string
 }
+
+// LauncherScript is the sh launcher with its settings in place, quoted for sh.
+func LauncherScript(s LauncherSettings) string {
+	place := s.Place
+	if place == "" {
+		place = PlacePod
+	}
+	return strings.NewReplacer("__CLONE__", podssh.Quote(s.Clone), "__MODEL_FILE__", podssh.Quote(s.ModelFile), "__TOOLS_DIR__", podssh.Quote(s.ToolsDir),
+		"__PLACE__", podssh.Quote(place), "__PATH_FIRST__", podssh.Quote(strings.Join(s.PathFirst, "\n"))).Replace(launcherScript)
+}
+
+// WindowsSettings are what the PowerShell launcher is given: the model file, the folder TEMP and TMP point at, and the folders
+// put first on the path (the target's pinned harnesses).
+type WindowsSettings struct {
+	ModelFile, Temp string
+	PathFirst       []string
+}
+
+// WindowsLauncherScript is the PowerShell launcher with its settings in place, each a single-quoted PowerShell string.
+func WindowsLauncherScript(s WindowsSettings) string {
+	quoted := make([]string, len(s.PathFirst))
+	for i, p := range s.PathFirst {
+		quoted[i] = psQuote(p)
+	}
+	return strings.NewReplacer("__MODEL_FILE__", psQuote(s.ModelFile), "__TEMP__", psQuote(s.Temp), "__PATH_FIRST__", strings.Join(quoted, ", ")).Replace(windowsLauncherScript)
+}
+
+// psQuote is s as one single-quoted PowerShell string.
+func psQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }

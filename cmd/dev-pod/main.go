@@ -4,6 +4,7 @@
 //	dev-pod up [--config F] [--machine F] --plan P --harness claude|pi|opencode [--idle-minutes N] [--gpu] [--latest] [--json]
 //	dev-pod drop [--config F] [--machine F] NAME [--force]
 //	dev-pod list [--config F] [--machine F] [--json]
+//	dev-pod target login|session --target NAME --harness H [...]
 package main
 
 import (
@@ -20,6 +21,8 @@ import (
 const usage = `usage: dev-pod up [--config F] [--machine F] --plan P --harness claude|pi|opencode [--idle-minutes N] [--gpu] [--latest] [--json]
        dev-pod drop [--config F] [--machine F] NAME [--force]
        dev-pod list [--config F] [--machine F] [--json]
+       dev-pod target login --target NAME --harness claude|pi|opencode [--config F] [--machine F]
+       dev-pod target session --target NAME --harness H (--plan P | --quick-fix KEY --words W) [--product repo[:root]]... [--cwd PATH] [--progress-token FILE] [--config F] [--machine F]
        dev-pod --version`
 
 // Exit statuses: what a caller that is a program needs to tell apart.
@@ -46,7 +49,7 @@ func runMain(args []string, out, errs io.Writer) int {
 		fmt.Fprintln(out, versionLine())
 		return exitDone
 	}
-	commands := map[string]func([]string, io.Writer) error{"up": upCommand, "drop": dropCommand, "list": listCommand}
+	commands := map[string]func([]string, io.Writer) error{"up": upCommand, "drop": dropCommand, "list": listCommand, "target": targetCommand}
 	command, ok := commands[args[0]]
 	if !ok {
 		fmt.Fprintf(errs, "dev-pod: unknown command %q\n%s\n", args[0], usage)

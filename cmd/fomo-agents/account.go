@@ -57,11 +57,16 @@ func printHook(name, path string, out, errs io.Writer, windows bool) int {
 	if err == nil {
 		var c accounthooks.Command
 		if c, err = hooks.Named(name); err == nil {
-			goos := "linux"
+			goos, other := "linux", "windows"
 			if windows {
-				goos = "windows"
+				goos, other = other, goos
 			}
-			fmt.Fprintln(out, c.For(goos))
+			command := c.For(goos)
+			if command == "" && c.For(other) != "" {
+				// One line for the launcher to pass on: the product declared the hook for the other system only.
+				fmt.Fprintf(errs, "fomo-agents: warning: the %s hook is declared for %s only, so it does not run on %s\n", name, other, goos)
+			}
+			fmt.Fprintln(out, command)
 			return exitDone
 		}
 		fmt.Fprintf(errs, "fomo-agents: %v\n%s\n", err, usage)

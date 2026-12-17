@@ -46,6 +46,7 @@ type Config struct {
 	FeedDir        string      `toml:"feed_dir"`         // the folder of the feed records the Monitor's renewals read
 	KnownHostsFile string      `toml:"known_hosts_file"` // the file the pods' host keys are pinned in
 	ModelLogin     *ModelLogin `toml:"model_login"`      // absent: no model login is delivered
+	Targets        []Target    `toml:"-"`                // the machine file's [[targets]]: ssh machines that are no pool pod
 	Session        *Session    `toml:"session"`          // the project's: what the pod's session is given
 
 	// ProjectConfig is factory.toml's [dev_pod] config that found the project's file ("" when --config named it): the session starts in the clone whose factory.toml names the same. Not a key.
@@ -188,6 +189,9 @@ func (c Config) Validate() error {
 		return err
 	}
 	if err := c.validateLogins(); err != nil {
+		return err
+	}
+	if err := c.validateTargets(); err != nil {
 		return err
 	}
 	return c.NeverSend.validate()
