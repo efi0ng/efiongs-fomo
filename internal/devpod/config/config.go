@@ -48,6 +48,9 @@ type Config struct {
 	ModelLogin     *ModelLogin `toml:"model_login"`      // absent: no model login is delivered
 	Session        *Session    `toml:"session"`          // the project's: what the pod's session is given
 
+	// ProjectConfig is factory.toml's [dev_pod] config that found the project's file ("" when --config named it): the session starts in the clone whose factory.toml names the same. Not a key.
+	ProjectConfig string `toml:"-"`
+
 	// Notes are what Load skipped, a line each. Not a key.
 	Notes []string `toml:"-"`
 }

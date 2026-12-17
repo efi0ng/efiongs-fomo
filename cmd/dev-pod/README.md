@@ -5,7 +5,8 @@ Brings up, lists and drops a **dev pod**: a machine the pod pool rents for one a
 A dev pod idle for the project file's `idle_minutes` (for example 30) with everything pushed is removed; idle with unpushed work, it is kept; the pool's age limit (for example 12 hours) is the hard limit and removes it whatever it holds. The pool alone does not remove an idle dev pod: the guard this tool starts on the pod does (see "The idle guard").
 
 ```
-dev-pod up   [--config F] [--machine F] --plan P --harness claude|pi|opencode [--idle-minutes N] [--gpu] [--latest] [--asked-by BY] [--asked-for WHAT] [--json]
+dev-pod up   [--config F] [--machine F] (--plan P | --quick-fix KEY --words W) --harness claude|pi|opencode [--no-session] [--idle-minutes N] [--gpu] [--latest] [--asked-by BY] [--asked-for WHAT] [--json]
+dev-pod drop [--config F] [--machine F] NAME [--force] [--json]|pi|opencode [--idle-minutes N] [--gpu] [--latest] [--asked-by BY] [--asked-for WHAT] [--json]
 dev-pod drop [--config F] [--machine F] NAME [--force]
 dev-pod list [--config F] [--machine F] [--json]
 ```
@@ -14,6 +15,7 @@ dev-pod list [--config F] [--machine F] [--json]
 * `up --asked-by` (`session`, `daemon` or `schedule`) and `--asked-for` (an issue or pull request, free text) are sent to the pool with this machine's host name as the request's `origin`, for the pod's record; without them the pool reads "unknown".
 * `drop` looks on the pod, as the work user, for unpushed work: uncommitted files, stashes, and commits no remote-tracking branch contains (any local branch, any detached head), in every worktree of each repository in `repos` and of every other repository under the work user's home (hidden folders directly under the home and `node_modules` are skipped; a worktree whose folder was deleted counts by its recorded head). It names each in one line (a worktree's uncommitted files are one line: its folder's name, the number of files, and the lines added and removed, untracked files included) and stops with exit 1 on any, on a look that failed or timed out (those count as unpushed) and on a pod that does not answer. `--force` skips the look. Either way it then releases the pod by name with removal. When the pool does not answer, it clears the pod's lease marker over SSH (root, the caller's key) and the pod removes itself within minutes; with neither answering, it says the pod is still running and that the pool removes it at its cap. The pod's address then comes from a record `up` keeps in the user's config folder (`dev-pod/pods`; address and host key, no secret).
 * `list` prints each dev pod: name, plan, age, price, cost, whether the session is working or idle, and whether anything is unpushed (`can't tell` for a pod that does not answer). `--json` prints an array.
+* `drop --json` prints one object, whatever the outcome: `{"name", "dropped", "refused", "lines"}`. `refused` is `"unpushed"` (the pod holds unpushed work; `lines` are what the look printed), `"look_failed"` (the look ran and failed, so its work counts as unpushed) or `"no_answer"` (the pod, or the pool that knows it, did not answer), else `null`; `lines` says what happened (for a drop that worked, its result line). The exit status is as without `--json`, 1 for a refusal, and stderr still holds `dev-pod: <reason>`.
 
 `--config` is the project's file; without it, `factory.toml`'s `[dev_pod] config` names it (a path from the folder holding the nearest `factory.toml`, inside it). `--machine` is this machine's file (see "The machine file"); without it, `<user config folder>/efiongs-fomo/dev-pod.toml`. `up --idle-minutes N` is `idle_minutes` for that pod alone.
 
@@ -38,7 +40,7 @@ A non-zero exit of `fomo-agents` in any repository (a bad `[agents]`, a version 
 
 ## Exit codes and output
 
-`0` done. `1` `drop` refused for unpushed work, a failed look or a pod that does not answer. `2` wrong command line. `3` anything else (no pod, a failed stage, a pool that gave no answer). Results go to stdout; stderr holds only `dev-pod: <reason>`. Nothing prints while `up` works.
+`0` done. `1` `drop` refused for unpushed work, a failed look or a pod that does not answer. `2` wrong command line. `3` anything else (no pod, a failed stage, a pool that gave no answer). Results go to stdout; stderr holds only `dev-pod: <reason>`. `up` prints, without `--json`, a start line (`bringing up a CPU pod for P (claude)`), then the pod's name, price and time to ready (`NAME is ready in 142 s at $0.31 an hour`), where the session runs (or the ssh line), the notes and warnings; one `dev-pod: <cause>` line on stderr for each failure. With `--json` the result is one object (`ready_s` and `session` are in it) and nothing else is printed.
 
 ## The idle guard
 
@@ -213,3 +215,35 @@ With `[model_login]` in the machine file, `up` delivers the model logins (the fi
 * The guard counts `pod-login` (and what it runs) as no work, so the renewals never keep a pod up.
 
 A key in both files is refused. A missing machine file is refused (naming it) only when the project's file lacks the machine's keys (or when `--machine` names a file that is missing); a project file of the form above with every key needs none. With no broker and driver login in the merged `[report]`, the pod does not report and `[needs_you]` and `[progress]` are skipped with one line, not refused.
+
+## The session
+
+With a `[session]` table in the project's file, `up` starts the agent session once the pod is up and its first logins are on it; without the table (or with `--no-session`) it starts none and prints the ssh line. `up --plan P` starts a session that orchestrates the plan `P` (a slug: lower-case letters, digits and hyphens); `up --quick-fix KEY --words W` one that makes the quick fix for the issue `KEY` (`ABC-123`, any case) with the owner's words `W`, quoted in the prompt. A plan that is no slug, a key that is not of that form and a quick fix without words are refused before anything is rented (exit 2). The pod's request and the session are named by the plan, or by the key in lower case.
+
+```toml
+[session]
+model_file = "/home/agent/.config/model.env"   # where Claude's token (and the paid key) goes on the pod (see "The model logins")
+note       = "Your own words for the session."  # appended to the first prompt, after a blank line
+# command    = "/home/agent/bin/launcher"          # the project's own launcher, in place of the Factory's (below)
+# prompt_file = "/home/agent/launcher/prompt.txt"  # where the first prompt goes for that command
+```
+
+* **The first prompt** is the Factory's ("Orchestrate the plan P", naming the Factory's orchestration skill, and what to do when the plan is In Review already; or the quick fix for KEY with the owner's words), then `note`. It is put on the pod as the command's input, never in a command line, at `~/.fomo/session-prompt.txt` (work user's home, mode 600), and the harness gets it as one argument: nothing the owner wrote is run by a shell.
+* **The launcher** is an sh script, `fomo-session`, which `up` places at `/usr/local/bin/fomo-session` as root. `fomo-session HARNESS` starts in the clone (one of `repos`) whose `factory.toml` has `[dev_pod] config` naming the project's file (any clone with a `[dev_pod] config`, when `--config` gave the file), checks that the placed skills are there (else it stops with `fomo-agents install`), puts the pinned harnesses' folder (`/opt/agent-tools/bin`, when there) first on the path, writes the harness's name to `~/.fomo/session-harness` (a status line reads it) and starts the harness through `fomo-agents run HARNESS` with the first prompt and the needs-you format appended to the system prompt (Claude: `--permission-mode auto`, no question tool; PI: `--approve`; OpenCode: `--standalone`, after its model list was checked for the model `fomo-agents model opencode` reports). The model file's `KEY=VALUE` lines are in the harness's environment and nowhere else: not in a hook's, never run as shell.
+* **The product's hooks** are the `[account]` table of that clone's `factory.toml`, read through `fomo-agents hook` (a product with none is silent):
+
+  ```toml
+  [account.session_before]
+  linux = "..."
+  windows = "..."
+  [account.session_after]
+  linux = "..."
+  windows = "..."
+  [account.setup]          # accepted, not read here
+  ```
+
+  Each runs as its own process (`sh -c`, in the clone, `FOMO_PLACE=pod` in its environment, no input): `session_before` before the harness, `session_after` once after it, whatever the harness's exit and also when the launcher gets HUP, INT or TERM (a closed tab, a dropped ssh): the harness is told to stop and `session_after` runs when it has. A hook that fails only warns on stderr and the session goes on. The launcher's exit is the harness's.
+* **Where it runs**: where `hc` is on the caller's path, in Herdr: the pod as a machine (`hc machine add`, its name the last 32 characters of the pod's, over the ssh line with the host key held to `known_hosts_file`), and, where `herdr-app` is installed, a space and tab named for the plan (else `hc run`, which keeps it running unseen, and the output says why). Without `hc`, in a tmux session named for the plan on the pod, over the tool's own ssh, which is checked to stay up for 5 s; the output has the line that attaches. The host key is the one `up` pinned in `known_hosts_file`, so nothing asks; without that file ssh takes the first key it sees.
+* **`[session] command`**: a project that still sets it has its own launcher started as `command HARNESS` in the first of `repos`, with the first prompt at `prompt_file` (the Factory's place when unset); the Factory's launcher is not placed. It works until the project drops the key.
+* A failure to start (no clone names the file, an upload or the start itself) keeps the pod, as a failed login does: exit 3 with the cause, the ssh line and the drop line.
+* **Herdr's machines**: `up` and `list` make Herdr forget the machines of dev pods this machine kept a record of that the pool no longer lists and Herdr cannot reach (a pool that does not answer forgets none; the pod just brought up is never one); `drop` forgets its own once the pod is removed. A missing `hc` or machine is no failure; another failure is one line.

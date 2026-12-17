@@ -51,7 +51,7 @@ type machineFile struct {
 // Load reads the project's file and the machine's and merges them. A key in both is refused, an unknown key is refused,
 // and the machine file may be missing only when the project's file holds every machine key itself.
 func Load(s Source) (Config, error) {
-	project, err := locateProject(s.Project)
+	project, ref, err := locateProject(s.Project)
 	if err != nil {
 		return Config{}, err
 	}
@@ -69,6 +69,7 @@ func Load(s Source) (Config, error) {
 	if s.IdleMinutes > 0 {
 		c.IdleMinutes = s.IdleMinutes
 	}
+	c.ProjectConfig = ref
 	c.settleReport()
 	if err := c.Validate(); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", project, err)
@@ -168,13 +169,13 @@ func (c *Config) settleReport() {
 
 // locateProject is the project's file: the one given, else the one factory.toml's [dev_pod] config names, a path from the
 // repository root (the folder of the nearest factory.toml above the working folder).
-func locateProject(given string) (string, error) {
+func locateProject(given string) (path, ref string, err error) {
 	if given != "" {
-		return given, nil
+		return given, "", nil
 	}
 	factory, err := agentconf.Find("", ".")
 	if err != nil {
-		return "", fmt.Errorf("no --config, and %w", err)
+		return "", "", fmt.Errorf("no --config, and %w", err)
 	}
 	var doc struct {
 		DevPod *struct {
@@ -182,13 +183,13 @@ func locateProject(given string) (string, error) {
 		} `toml:"dev_pod"`
 	}
 	if _, err := toml.DecodeFile(factory, &doc); err != nil {
-		return "", err
+		return "", "", err
 	}
 	if doc.DevPod == nil || doc.DevPod.Config == "" {
-		return "", fmt.Errorf("no --config, and %s has no [dev_pod] config", factory)
+		return "", "", fmt.Errorf("no --config, and %s has no [dev_pod] config", factory)
 	}
 	if !filepath.IsLocal(filepath.FromSlash(doc.DevPod.Config)) {
-		return "", fmt.Errorf("%s: dev_pod.config is a path from the repository root, inside it", factory)
+		return "", "", fmt.Errorf("%s: dev_pod.config is a path from the repository root, inside it", factory)
 	}
-	return filepath.Join(filepath.Dir(factory), filepath.FromSlash(doc.DevPod.Config)), nil
+	return filepath.Join(filepath.Dir(factory), filepath.FromSlash(doc.DevPod.Config)), doc.DevPod.Config, nil
 }

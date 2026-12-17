@@ -149,3 +149,30 @@ func TestTheProjectFileIsFoundThroughFactoryToml(t *testing.T) {
 		t.Errorf("outside the root: %v", err)
 	}
 }
+
+// [session] takes the project's note and, for a project that still starts its own launcher, a command and the prompt's file
+// (absolute plain paths on the pod, the file only with a command); the project's file found through factory.toml says which
+// [dev_pod] config found it, which names the clone the session starts in.
+func TestSessionKeysAreValidatedAndTheFoundProjectFileIsNamed(t *testing.T) {
+	dir := isolateConfigFolder(t)
+	for table, want := range map[string]string{
+		"[session]\nnote = 'n'\ncommand = '/home/agent/bin/own'\nprompt_file = '/home/agent/p.txt'\n": "",
+		"[session]\ncommand = 'own'\n":                   "session.command is an absolute plain path",
+		"[session]\ncommand = '/home/agent/../x'\n":      "session.command is an absolute plain path",
+		"[session]\nprompt_file = '/home/agent/p.txt'\n": "session.prompt_file needs session.command",
+	} {
+		_, err := config.Load(config.Source{Project: write(t, dir, "p.toml", good+table)})
+		if (want == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v", table, err)
+		}
+	}
+	write(t, dir, "repo/factory.toml", "[dev_pod]\nconfig = 'ci/dev-pod.toml'\n")
+	write(t, dir, "repo/ci/dev-pod.toml", good)
+	t.Chdir(filepath.Join(dir, "repo", "ci"))
+	if c, err := config.Load(config.Source{}); err != nil || c.ProjectConfig != "ci/dev-pod.toml" {
+		t.Errorf("found through factory.toml: %q, %v", c.ProjectConfig, err)
+	}
+	if c, err := config.Load(config.Source{Project: filepath.Join(dir, "repo", "ci", "dev-pod.toml")}); err != nil || c.ProjectConfig != "" {
+		t.Errorf("given with --config: %q, %v", c.ProjectConfig, err)
+	}
+}

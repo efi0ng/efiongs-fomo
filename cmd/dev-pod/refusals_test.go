@@ -24,7 +24,8 @@ setup = "true"
 
 const forbidden = "write-secret-9f3"
 
-// `up` refuses before it makes any call to the pool or reads a key: a missing machine file the project needs, and a secret
+// `up` refuses before it makes any call to the pool or reads a key: a plan that is no slug, a quick fix without a key or
+// words, a missing machine file the project needs, and a secret
 // the never-send list forbids, by name and by value. The pool's address is a listener that counts its callers; the refusals
 // name files and keys and hold no value.
 func TestUpRefusesBeforeAnyPoolCall(t *testing.T) {
@@ -64,9 +65,12 @@ func TestUpRefusesBeforeAnyPoolCall(t *testing.T) {
 		args []string
 		want string
 	}{
-		"no machine file": {[]string{"up", "--config", byName, "--plan", "p", "--harness", "claude"}, "machine file"},
-		"by name":         {[]string{"up", "--config", byName, "--machine", machine, "--plan", "p", "--harness", "claude"}, "never-send"},
-		"by value":        {[]string{"up", "--config", byValue, "--machine", machine, "--plan", "p", "--harness", "claude"}, "never goes to a pod"},
+		"no machine file":        {[]string{"up", "--config", byName, "--plan", "p", "--harness", "claude"}, "machine file"},
+		"by name":                {[]string{"up", "--config", byName, "--machine", machine, "--plan", "p", "--harness", "claude"}, "never-send"},
+		"by value":               {[]string{"up", "--config", byValue, "--machine", machine, "--plan", "p", "--harness", "claude"}, "never goes to a pod"},
+		"a plan that is no slug": {[]string{"up", "--config", byName, "--machine", machine, "--plan", "Bad Plan", "--harness", "claude"}, "must be a slug"},
+		"a key that is no key":   {[]string{"up", "--config", byName, "--machine", machine, "--quick-fix", "ABC123", "--words", "w", "--harness", "claude"}, "issue key"},
+		"a fix with no words":    {[]string{"up", "--config", byName, "--machine", machine, "--quick-fix", "ABC-1", "--harness", "claude"}, "owner's words"},
 	} {
 		var out, errs bytes.Buffer
 		code := runMain(tc.args, &out, &errs)

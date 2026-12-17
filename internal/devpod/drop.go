@@ -64,7 +64,7 @@ func locate(ctx context.Context, d Deps, name string) (Access, error) {
 
 func lookBeforeDrop(ctx context.Context, d Deps, c config.Config, name string, acc Access, locErr error) error {
 	cannot := func(why string) error {
-		return Refused{fmt.Sprintf("cannot look at %s for unpushed work: %s; --force drops it anyway", name, why)}
+		return Refused{Reason: fmt.Sprintf("cannot look at %s for unpushed work: %s; --force drops it anyway", name, why), Kind: RefusedNoAnswer, Lines: []string{why}}
 	}
 	switch {
 	case locErr != nil && !acc.Usable():
@@ -79,9 +79,10 @@ func lookBeforeDrop(ctx context.Context, d Deps, c config.Config, name string, a
 	case rc == 0:
 		return nil
 	case lines == "":
-		return Refused{fmt.Sprintf("the look at %s for unpushed work failed (exit %d), so its work counts as unpushed; --force drops it anyway", name, rc)}
+		why := fmt.Sprintf("the look at %s for unpushed work failed (exit %d), so its work counts as unpushed", name, rc)
+		return Refused{Reason: why + "; --force drops it anyway", Kind: RefusedLookFailed, Lines: []string{why}}
 	}
-	return Refused{fmt.Sprintf("%s holds unpushed work:\n%s\n--force drops it anyway", name, lines)}
+	return Refused{Reason: fmt.Sprintf("%s holds unpushed work:\n%s\n--force drops it anyway", name, lines), Kind: RefusedUnpushed, Lines: strings.Split(lines, "\n")}
 }
 
 // look is the look at unpushed work, as the work user: what it printed, its exit status, and an error when the pod could

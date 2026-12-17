@@ -29,21 +29,13 @@ type Row struct {
 // List is the pool's dev pods, each asked on the pod whether it works and holds unpushed work; one that does not answer
 // is left unsaid ("can't tell"), not failed.
 func List(ctx context.Context, d Deps, c config.Config) ([]Row, error) {
-	lctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	list, err := d.Monitor.List(lctx, pool.ListIn{V: pool.ProtocolVersion})
-	if err == nil && list.Error != "" {
-		err = errors.New(list.Error)
-	}
+	pods, err := devPods(ctx, d)
 	if err != nil {
 		return nil, err
 	}
 	var rows []Row
 	var views []pool.PodView
-	for _, p := range list.Pods {
-		if p.Kind != pool.KindDev {
-			continue
-		}
+	for _, p := range pods {
 		row := Row{Name: p.Name, AgeS: p.AgeS, PricePerH: p.CostPerHour, Cost: p.Cost}
 		if p.Leased != nil {
 			row.Plan = p.Leased.Plan
@@ -83,4 +75,44 @@ func ask(ctx context.Context, d Deps, c config.Config, row *Row, acc Access) {
 	if unpushed && lines != "" {
 		row.Detail = strings.Split(lines, "\n")
 	}
+}
+
+// devPods is the pool's dev pods now; an error when it cannot say.
+func devPods(ctx context.Context, d Deps) ([]pool.PodView, error) {
+	lctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	list, err := d.Monitor.List(lctx, pool.ListIn{V: pool.ProtocolVersion})
+	if err == nil && list.Error != "" {
+		err = errors.New(list.Error)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var pods []pool.PodView
+	for _, p := range list.Pods {
+		if p.Kind == pool.KindDev {
+			pods = append(pods, p)
+		}
+	}
+	return pods, nil
+}
+
+// Gone are the pods this machine kept a record of that the pool no longer lists: they removed themselves or were removed.
+// Nothing is gone when the pool could not say, so a pool that does not answer never makes a live pod look gone.
+func Gone(ctx context.Context, d Deps) ([]string, error) {
+	pods, err := devPods(ctx, d)
+	if err != nil {
+		return nil, err
+	}
+	live := map[string]bool{}
+	for _, p := range pods {
+		live[p.Name] = true
+	}
+	var gone []string
+	for _, name := range d.State.Names() {
+		if !live[name] {
+			gone = append(gone, name)
+		}
+	}
+	return gone, nil
 }

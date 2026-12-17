@@ -25,12 +25,27 @@ func (m ModelLogin) Field() string {
 	return m.ClaudeTokenField
 }
 
-// Session is what the project's file says of the pod's session.
+// Session is what the project's file says of the pod's session. Absent: `up` starts none.
 type Session struct {
 	ModelFile string `toml:"model_file"` // a path on the pod: where Claude's token (and the paid key) goes, mode 600, as KEY=VALUE lines
+	Note      string `toml:"note"`       // the project's own words, after the Factory's first prompt
+	// Command is the project's own launcher, an absolute path on the pod: started as `Command HARNESS` in the first of
+	// repos instead of the Factory's, with the first prompt at PromptFile (the Factory's own place when empty).
+	Command    string `toml:"command"`
+	PromptFile string `toml:"prompt_file"`
 }
 
 func (c Config) validateLogins() error {
+	if s := c.Session; s != nil {
+		for name, v := range map[string]string{"command": s.Command, "prompt_file": s.PromptFile} {
+			if v != "" && (!pathRe.MatchString(v) || strings.Contains(v, "..")) {
+				return errors.New("session." + name + " is an absolute plain path on the pod (letters, digits, . _ - and /, no ..)")
+			}
+		}
+		if s.PromptFile != "" && s.Command == "" {
+			return errors.New("session.prompt_file needs session.command")
+		}
+	}
 	if c.Session != nil && c.Session.ModelFile != "" && (!pathRe.MatchString(c.Session.ModelFile) || strings.Contains(c.Session.ModelFile, "..")) {
 		return errors.New("session.model_file is an absolute plain path on the pod (letters, digits, . _ - and /, no ..)")
 	}

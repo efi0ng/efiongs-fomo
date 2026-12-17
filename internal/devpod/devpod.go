@@ -59,6 +59,7 @@ type State interface {
 	Save(name string, a Access) error
 	Load(name string) (Access, bool)
 	Delete(name string)
+	Names() []string // every pod with a record
 }
 
 // Tokens asks for a job token for a pod: the text of the job file `cistore report` reads on the pod. It is a secret: it is
@@ -83,8 +84,20 @@ type Deps struct {
 	Suite, ReleasesURL string
 }
 
-// Refused is a drop stopped for the caller to decide: the exit status 1.
-type Refused struct{ Reason string }
+// The reasons a drop is refused: what `drop --json` says in "refused".
+const (
+	RefusedUnpushed   = "unpushed"    // the pod holds unpushed work
+	RefusedLookFailed = "look_failed" // the look at it ran and failed, so its work counts as unpushed
+	RefusedNoAnswer   = "no_answer"   // the pod, or the pool that knows it, did not answer
+)
+
+// Refused is a drop stopped for the caller to decide: the exit status 1. Kind is one of the reasons above; Lines is what
+// the look printed (unpushed), else the reason on one line.
+type Refused struct {
+	Reason string
+	Kind   string
+	Lines  []string
+}
 
 func (r Refused) Error() string { return r.Reason }
 

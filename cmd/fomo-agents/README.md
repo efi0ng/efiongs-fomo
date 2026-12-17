@@ -7,6 +7,8 @@ fomo-agents install [--config F] [--repo URL] [--cache DIR] [DIR]
 fomo-agents check   [--config F] [DIR]
 fomo-agents check-package [DIR]
 fomo-agents run     claude|opencode|pi [--exe PATH] [--exe-arg A]... [--config F] [--repo URL] [--cache DIR] [-- args...]
+fomo-agents model   claude|opencode|pi [--config F]
+fomo-agents hook    session_before|session_after [--config F]
 ```
 
 `--project` is still accepted and does nothing: `install` and `check` are project mode with or without it. `--ref` is refused (exit 2): with no home mode there is no way to place an unreleased package.
@@ -119,3 +121,12 @@ opencode.json           {"skills": ["./.fomo/skills"], "plugins": ["./.fomo/open
 ## A fresh machine
 
 Download the suite's release asset `fomo-agents-<os>-<arch>` for the machine (`windows-amd64`, `linux-amd64` or `darwin-arm64`, the three the release builds) from `https://github.com/efi0ng/efiongs-fomo/releases`, check its SHA-256 against the entry for the tool and platform in the same release's `manifest.json`, and put it on the path. Where a project already has a `.fomo/`, its launcher (`.fomo-bin/fomo`, [cmd/fomo](../fomo/README.md)) runs the tool. A clone with none takes the package's joining guide's first-download line, which fetches `fomo` the same checked way and runs `fomo fomo-agents install`. `dev-pod up` does this on a pod, from its own suite's release.
+
+## Answers for a launcher
+
+A launcher in sh cannot read TOML, so two commands answer it from the project's `factory.toml` (`--config`, else the nearest one upward) and write one line to stdout:
+
+* `model HARNESS` is the orchestrator model of `[agents.<harness>] model` as written, `:level` suffix included (an empty line when the file names none, or when `harnesses` leaves the harness out). The Factory's session launcher checks OpenCode's model list with it.
+* `hook NAME` (`session_before` or `session_after`) is the command of `[account.<NAME>]` for this operating system, `linux` on Linux and macOS, `windows` on Windows (an empty line when the table, the hook or the command is missing). The `[account]` table holds the product's hooks, each with a `linux` and a `windows` command, and `[account.setup]` which only the account's set-up reads; a key inside it that is no hook, or inside a hook that is no operating system, is refused (exit 3) naming it. The table is no part of `[agents]`: `install`, `check` and `run` ignore it as they ignore every other table.
+
+Exit codes: 0 done, 2 a wrong command line (a harness or hook name that is none), 3 a `factory.toml` that cannot be read.

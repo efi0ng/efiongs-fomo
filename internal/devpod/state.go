@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // FileState keeps one small file for each pod, in a folder of this user's: an address and a host key, never a secret.
@@ -32,3 +33,12 @@ func (s FileState) Load(name string) (Access, bool) {
 }
 
 func (s FileState) Delete(name string) { _ = os.Remove(s.path(name)) }
+
+func (s FileState) Names() []string {
+	files, _ := filepath.Glob(filepath.Join(s.Dir, "*.json"))
+	names := make([]string, len(files))
+	for i, f := range files {
+		names[i] = strings.TrimSuffix(filepath.Base(f), ".json")
+	}
+	return names
+}

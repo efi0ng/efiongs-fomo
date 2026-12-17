@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -15,6 +16,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/devpod"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/config"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/secretfiles"
+	"github.com/efi0ng/efiongs-fomo/internal/devpod/session"
 	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
@@ -25,25 +27,34 @@ type upOut struct {
 	devpod.Up
 	KeyFile string   `json:"key_file"`
 	SSH     string   `json:"ssh"`
-	Notes   []string `json:"notes,omitempty"` // what the settings skipped
+	Notes   []string `json:"notes,omitempty"`   // what the settings skipped
+	ReadyS  int      `json:"ready_s"`           // seconds from the call to the pod ready for its session
+	Session string   `json:"session,omitempty"` // where the session runs, when one was started
 }
 
 func upCommand(args []string, out io.Writer) error {
-	var plan, harness string
-	var gpu, latest, asJSON bool
+	var plan, quickFix, words, harness string
+	var gpu, latest, asJSON, noSession bool
 	var origin func() (*pool.Origin, error)
 	var source *config.Source
 	if _, err := parse("up", args, func(f *flag.FlagSet) {
 		origin = pool.OriginFlags(f)
 		source = settingsFlags(f)
 		f.IntVar(&source.IdleMinutes, "idle-minutes", 0, "idle_minutes for this pod, in place of the file's")
-		f.StringVar(&plan, "plan", "", "the plan's name (a plain name)")
+		f.StringVar(&plan, "plan", "", "the plan's name (a slug): the session orchestrates it")
+		f.StringVar(&quickFix, "quick-fix", "", "an issue key such as ABC-123: the session makes its quick fix (needs --words; in place of --plan)")
+		f.StringVar(&words, "words", "", "the owner's words for --quick-fix, quoted in the first prompt")
+		f.BoolVar(&noSession, "no-session", false, "start no session: print the ssh line")
 		f.StringVar(&harness, "harness", "", strings.Join(config.Harnesses, ", "))
 		f.BoolVar(&gpu, "gpu", false, "a pod with a graphics card, not a CPU pod")
 		f.BoolVar(&latest, "latest", false, "run the project's update command for the harness on the pod")
 		f.BoolVar(&asJSON, "json", false, "print the result as JSON")
-	}, "plan", "harness"); err != nil {
+	}, "harness"); err != nil {
 		return err
+	}
+	task, err := taskOf(plan, quickFix, words)
+	if err != nil {
+		return usageError(err.Error())
 	}
 	cfg, err := config.Load(*source)
 	if err != nil {
@@ -62,26 +73,47 @@ func upCommand(args []string, out io.Writer) error {
 		secrets[i] = devpod.Secret{File: f.Path, Value: f.Text}
 	}
 	notes = append(cfg.Notes, notes...)
-	deps, own, err := newDeps(cfg, connection{agent: true}, true)
+	deps, own, err := newDeps(cfg, connection{agent: true, monitor: true}, true)
 	if err != nil {
 		return err
 	}
 	ctx, stop := interrupt.Context()
 	defer stop()
-	up, err := devpod.Bring(ctx, deps, cfg, devpod.UpRequest{Plan: plan, Harness: harness, GPU: gpu, Latest: latest, PublicKey: own.PublicKey(), Secrets: secrets, Origin: asked})
+	began, ready, said := time.Now(), 0, ""
+	if session.Wanted(cfg, noSession) {
+		starter := newStarter(cfg, task, harness, deps, func(words string) { said = words })
+		deps.Start = func(ctx context.Context, up devpod.Up) error {
+			ready = int(time.Since(began).Seconds())
+			return starter.Start(ctx, up)
+		}
+	}
+	if !asJSON {
+		fmt.Fprintf(out, "bringing up a %s pod for %s (%s); the pool and the pod's set-up take a few minutes\n", map[bool]string{true: "GPU", false: "CPU"}[gpu], task.Name(), harness)
+	}
+	up, err := devpod.Bring(ctx, deps, cfg, devpod.UpRequest{Plan: task.Name(), Harness: harness, GPU: gpu, Latest: latest, PublicKey: own.PublicKey(), Secrets: secrets, Origin: asked})
 	var kept devpod.Kept
 	if err != nil && !errors.As(err, &kept) {
 		return err
 	}
+	if ready == 0 {
+		ready = int(time.Since(began).Seconds())
+	}
+	notes = append(notes, session.ForgetGone(ctx, deps, session.System{}, up.Name)...)
 	key := config.Path(cfg.SSHKeyFile)
 	line := sshLine(key, up)
 	if err != nil { // the pod is kept: the caller decides whether to look at it or drop it
 		return fmt.Errorf("the pod %s is up but no session was started: %v; ssh in with: %s; end it with: %s", up.Name, err, line, dropLine(*source, up.Name))
 	}
 	if asJSON {
-		return json.NewEncoder(out).Encode(upOut{Up: up, KeyFile: key, SSH: line, Notes: notes})
+		return json.NewEncoder(out).Encode(upOut{Up: up, KeyFile: key, SSH: line, Notes: notes, ReadyS: ready, Session: said})
 	}
-	_, err = fmt.Fprintf(out, "%s $%.2f an hour\n%s\n", up.Name, up.PricePerH, line)
+	_, err = fmt.Fprintf(out, "%s is ready in %d s at $%.2f an hour\n", up.Name, ready, up.PricePerH)
+	if err == nil && said != "" {
+		_, err = fmt.Fprintln(out, said)
+	}
+	if err == nil && said == "" {
+		_, err = fmt.Fprintf(out, "ssh in with: %s\n", line)
+	}
 	if err == nil && up.Package != "" {
 		_, err = fmt.Fprintf(out, "workflow package %s\n", up.Package)
 	}
@@ -103,7 +135,7 @@ func upCommand(args []string, out io.Writer) error {
 
 func dropCommand(args []string, out io.Writer) error {
 	var source *config.Source
-	var force bool
+	var force, asJSON bool
 	name := ""
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") { // the name may come first
 		name, args = args[0], args[1:]
@@ -111,6 +143,7 @@ func dropCommand(args []string, out io.Writer) error {
 	rest, err := parse("drop", args, func(f *flag.FlagSet) {
 		source = settingsFlags(f)
 		f.BoolVar(&force, "force", false, "drop it without looking for unpushed work")
+		f.BoolVar(&asJSON, "json", false, "print the outcome as JSON (name, dropped, refused, lines); a refusal still exits 1")
 	})
 	if err != nil {
 		return err
@@ -134,10 +167,22 @@ func dropCommand(args []string, out io.Writer) error {
 	ctx, stop := interrupt.Context()
 	defer stop()
 	msg, err := devpod.Drop(ctx, deps, cfg, name, force)
+	var notes []string
+	if err == nil { // Herdr forgets the machine only once the pod is gone
+		if note := session.Forget(ctx, session.System{}, name); note != "" {
+			notes = append(notes, note)
+		}
+	}
+	if asJSON {
+		if werr := writeDrop(out, name, msg, err, notes); werr != nil {
+			return werr
+		}
+		return err
+	}
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintln(out, msg)
+	_, err = fmt.Fprintln(out, strings.Join(append([]string{msg}, notes...), "\n"))
 	return err
 }
 
@@ -164,6 +209,7 @@ func listCommand(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	notes := session.ForgetGone(ctx, deps, session.System{}, "")
 	if rows == nil {
 		rows = []devpod.Row{}
 	}
@@ -176,7 +222,13 @@ func listCommand(args []string, out io.Writer) error {
 		fmt.Fprintf(table, "%s\t%s\t%s\t$%.2f/h\t$%.2f\t%s\t%s\n", r.Name, r.Plan, (time.Duration(r.AgeS) * time.Second).Round(time.Minute), r.PricePerH, r.Cost,
 			orCantTell(r.State), unpushedWord(r))
 	}
-	return table.Flush()
+	if err := table.Flush(); err != nil {
+		return err
+	}
+	for _, n := range notes {
+		fmt.Fprintln(out, n)
+	}
+	return nil
 }
 
 func orCantTell(s string) string {
