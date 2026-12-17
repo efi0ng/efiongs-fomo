@@ -2,8 +2,13 @@ package pool
 
 import (
 	"context"
+	"errors"
 	"time"
 )
+
+// ErrNoStock is what a provider's Rent wraps when no pod was made because no allowed card is on offer: nothing was rented
+// and nothing was paid, so the pool does not count it as a failed rental.
+var ErrNoStock = errors.New("no stock")
 
 // Machine is a rented pod as the provider gives it: where to reach it and its price.
 type Machine struct {

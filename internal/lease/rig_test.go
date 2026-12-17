@@ -144,6 +144,11 @@ func gaveUp(provider string) pool.Reply {
 	return pool.Reply{V: 1, NoPod: true, Provider: provider, Error: "no provider could rent a pod"}
 }
 
+// noStock is a rental the pool could not make for want of a card on offer: it names no provider.
+func noStock() pool.Reply {
+	return pool.Reply{V: 1, NoPod: true, Error: "no allowed card is on offer at or under the price cap"}
+}
+
 var fitHost = Reading{Free: 16, Slowdown: 1.1}
 
 type rig struct {

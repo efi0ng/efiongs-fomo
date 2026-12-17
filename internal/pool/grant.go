@@ -2,7 +2,9 @@ package pool
 
 import (
 	"context"
+	"errors"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -61,6 +63,17 @@ func (p *Pool) Enqueue(in RequestIn) *Ticket {
 	default:
 		p.mu.Lock()
 		defer p.mu.Unlock()
+		if w.sort.Landing {
+			if left := p.leftOutLocked(w.sort); left != "" {
+				w.done <- outcome{reply: refuse("every provider that rents a landing pod is left out of this request (%s)", left)}
+				return t
+			}
+			if o, ok := p.lostFails[normalOrigin(in.Origin).For]; ok { // its rental failed between two rounds
+				delete(p.lostFails, normalOrigin(in.Origin).For)
+				w.done <- o.outcome
+				return t
+			}
+		}
 		if (in.RefuseIfFull || w.sort.Dev) && !p.canServeLocked(w.sort) {
 			o := noPod("no pod is free and the pool is at its limit of %d%s", p.cfg.MaxPods, p.downNoteLocked())
 			if w.sort.Landing {
@@ -180,12 +193,18 @@ func (p *Pool) dispatchLocked() {
 	}
 }
 
-// roomLocked is how many more pods of that sort may be rented: under max_pods (less the landings' reserve, but for a
-// landing), and for a dev pod under the dev limit.
+// roomLocked is how many more pods of that sort may be rented: under max_pods (less the places still kept for landings,
+// but for a landing), and for a dev pod under the dev limit.
 func (p *Pool) roomLocked(s Sort) int {
 	room := p.cfg.MaxPods - len(p.pods)
 	if !s.Landing {
-		room -= p.cfg.reserve()
+		held := 0 // a landing pod in a place kept for landings fills it: it is not kept free as well
+		for _, pd := range p.pods {
+			if pd.landing() {
+				held++
+			}
+		}
+		room -= max(0, p.cfg.reserve()-held)
 	}
 	if s.Dev {
 		dev := 0
@@ -296,7 +315,8 @@ func (p *Pool) rent(name string, s Sort) {
 	var (
 		machine Machine
 		by      Provider
-		last    Provider
+		last    Provider // the last provider tried
+		failed  Provider // the last whose rental made a pod that failed: no stock made none
 	)
 	tries := &tryCollector{now: p.now}
 	ctx := context.WithValue(p.ctx, tryKey{}, tries)
@@ -307,7 +327,7 @@ func (p *Pool) rent(name string, s Sort) {
 			up = append(up, prov)
 		}
 	}
-	if s.Dev && len(up) > 0 { // the pod may exist at the provider from the first call: a record that outlives a restart
+	if (s.Dev || s.Landing) && len(up) > 0 { // the pod may exist at the provider from the first call: a record that outlives a restart
 		pd := p.pods[name]
 		pd.Provider, pd.Pending = up[0].Name(), true
 		p.savePod(pd)
@@ -321,6 +341,9 @@ func (p *Pool) rent(name string, s Sort) {
 		}
 		tries.note(prov.Name(), err)
 		last = prov
+		if !errors.Is(err, ErrNoStock) {
+			failed = prov
+		}
 		p.log.Warn("a provider could not rent a pod", "provider", prov.Name(), "err", err)
 	}
 	p.mu.Lock()
@@ -342,29 +365,52 @@ func (p *Pool) rent(name string, s Sort) {
 		p.savePod(pd)
 		p.saveRecord(recordOf(pd, WhyRentalFailed, p.now()))
 		p.health[last.Name()].next = p.now() // listed at the next tick
-		p.failRentalLocked(s, name, last)
+		p.failRentalLocked(s, pd, failed, last != nil && failed == nil)
 	default:
 		delete(p.pods, name)
-		p.saveRecord(recordOf(pd, WhyRentalFailed, p.now()))
-		p.failRentalLocked(s, name, last)
+		if pd.Pending { // a landing pod saved before its rental
+			p.dropKey(podPrefix + name)
+		}
+		if !(s.Landing && last != nil && failed == nil) { // a landing that found no stock rented nothing: no record
+			p.saveRecord(recordOf(pd, WhyRentalFailed, p.now()))
+		}
+		p.failRentalLocked(s, pd, failed, last != nil && failed == nil)
 	}
 	p.dispatchLocked()
 }
 
 // failRentalLocked answers the request the rental was for: the landing request that named the pod, else the oldest of
-// the sort. The reply names the provider that failed last, so a landing's holder can count it.
-func (p *Pool) failRentalLocked(s Sort, name string, last Provider) {
+// the sort. The reply names the provider whose pod failed, so a landing's holder can count it; with no stock (no card was
+// on offer, nothing was rented) it names none. A landing whose request is gone (its round ended) leaves the answer for the
+// same pull request's next request.
+func (p *Pool) failRentalLocked(s Sort, pd *pod, failed Provider, noStock bool) {
+	o := noPod("no provider could rent a pod%s", p.downNoteLocked())
+	if noStock {
+		o = noPod("no allowed card is on offer%s", p.downNoteLocked())
+	}
+	if failed != nil {
+		o.reply.Provider = failed.Name()
+	}
 	for i, w := range p.waiters {
-		if (s.Landing && w.pod == name) || (!s.Landing && w.sort == s) {
+		if (s.Landing && w.pod == pd.Name) || (!s.Landing && w.sort == s) {
 			p.waiters = append(p.waiters[:i], p.waiters[i+1:]...)
-			o := noPod("no provider could rent a pod%s", p.downNoteLocked())
-			if last != nil {
-				o.reply.Provider = last.Name()
-			}
 			w.done <- o
 			return
 		}
 	}
+	if s.Landing && failed != nil {
+		p.lostFails[pd.For] = lostFail{o, p.now()}
+	}
+}
+
+// leftOutLocked names the providers a landing request leaves out when none of the others rents a landing pod, else "".
+func (p *Pool) leftOutLocked(s Sort) string {
+	for _, prov := range p.providers {
+		if prov.Rents(s) && !s.LeavesOut(prov.Name()) {
+			return ""
+		}
+	}
+	return strings.Join(s.Terms.ExcludeProviders, ", ")
 }
 
 // removeAsyncLocked removes a pod in the background.

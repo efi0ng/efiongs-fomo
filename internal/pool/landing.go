@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 )
 
 // KindLanding is the kind of a pod rented for one landing: always new, never granted again, removed when its lease
@@ -71,17 +72,54 @@ func (s Sort) LeavesOut(provider string) bool {
 	return s.Terms != nil && slices.Contains(s.Terms.ExcludeProviders, provider)
 }
 
-// dispatchLandingsLocked serves the waiting landing requests before any other: it grants each the pod rented for it once
-// that is ready, starts a rental for each that has none while there is room, makes room by removing an idle review pod
-// when there is none, and removes a landing pod no request waits for.
+// lostFail is a landing rental's failure whose request had gone, kept for the same pull request's next request.
+type lostFail struct {
+	outcome outcome
+	at      time.Time
+}
+
+// lostFailKeep is how long it waits: a caller asking in rounds is back within seconds.
+const lostFailKeep = 2 * time.Minute
+
+// orphanLocked is the landing pod of the request's pull request that no request waits for any more (its round ended, or
+// its caller came back): a rental under way or a ready pod, never one granted before. The next request takes it over, as
+// a review's next round finds the pod it started.
+func (p *Pool) orphanLocked(w *waiter, owned map[string]bool) *pod {
+	forPR := normalOrigin(w.req.Origin).For
+	var found *pod
+	for _, pd := range p.pods {
+		if pd.landing() && pd.For == forPR && !owned[pd.Name] && !pd.Removing && pd.Lease == "" && pd.LastLease == "" && len(pd.Uses) == 0 &&
+			(found == nil || pd.Started.Before(found.Started)) {
+			found = pd
+		}
+	}
+	return found
+}
+
+// dispatchLandingsLocked serves the waiting landing requests before any other: it gives each the pod rented for its
+// pull request that nobody waits for (a rental under way at the end of its last round), grants each the pod rented for it
+// once that is ready, starts a rental for each that has none while there is room, makes room by removing an idle review
+// pod for each that has none (once: a rental that is under way, or a pod being removed, is counted), and removes a
+// landing pod no request has taken for a minute.
 func (p *Pool) dispatchLandingsLocked() {
+	now := p.now()
 	owned := map[string]bool{}
-	kept := make([]*waiter, 0, len(p.waiters))
 	for _, w := range p.waiters {
-		pd := p.pods[w.pod]
 		if w.sort.Landing && w.pod != "" {
 			owned[w.pod] = true
-			if pd != nil && p.availableLocked(pd) {
+		}
+	}
+	for _, w := range p.waiters {
+		if w.sort.Landing && w.pod == "" {
+			if pd := p.orphanLocked(w, owned); pd != nil {
+				w.pod, owned[pd.Name] = pd.Name, true
+			}
+		}
+	}
+	kept := make([]*waiter, 0, len(p.waiters))
+	for _, w := range p.waiters {
+		if w.sort.Landing && w.pod != "" {
+			if pd := p.pods[w.pod]; pd != nil && p.availableLocked(pd) {
 				p.grantLocked(w, pd)
 				continue
 			}
@@ -98,8 +136,9 @@ func (p *Pool) dispatchLandingsLocked() {
 	}
 	for need := p.unservedLandingsLocked() - p.removingLocked(); need > 0 && p.evictIdleLocked(); need-- {
 	}
-	for _, pd := range p.pods { // its request gave up, or the pool restarted: nobody will take it
-		if pd.landing() && pd.ready && !pd.Removing && pd.Lease == "" && !owned[pd.Name] && !p.downLocked(pd.Provider) {
+	for _, pd := range p.pods { // its request gave up, or the pool restarted: nobody has taken it
+		if pd.landing() && pd.ready && !pd.Removing && pd.Lease == "" && !owned[pd.Name] && !p.downLocked(pd.Provider) &&
+			now.Sub(pd.IdleSince) >= devUnclaimed {
 			pd.Removing, pd.Reason = true, firstOf(pd.Reason, WhyUnclaimed)
 			p.savePod(pd)
 			p.removeAsyncLocked(pd.Name, WhyUnclaimed)

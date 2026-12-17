@@ -100,30 +100,39 @@ func leaseCommand(args []string, _, errs io.Writer) error {
 	case *failedStarts < 1 || *removed < 1 || *renting <= 0 || *renew <= 0 || *poll <= 0 || *grace < 0:
 		return usageError("--max-failed-starts, --removed-before-use, --renting, --renew and --poll must be above 0")
 	}
+	// What fails from here to the end of the run is the lease's own failure (exit 6, a report that says so), never COMMAND's.
+	failed := func(err error) error {
+		rep := lease.Report{End: lease.EndError, Reason: err.Error(), Pods: []lease.PodReport{}, FailedStarts: []lease.FailedStart{}}
+		if werr := rep.Write(*reportPath); werr != nil {
+			err = fmt.Errorf("%w (and the report cannot be written: %v)", err, werr)
+		}
+		fmt.Fprintf(errs, "pod-pool: %v\n", err)
+		return exitError(lease.ExitLeaseFailed)
+	}
 	cfg, err := pool.LoadConfig(*config)
 	if err != nil {
-		return err
+		return failed(err)
 	}
 	keyData, err := os.ReadFile(*key)
 	if err != nil {
-		return fmt.Errorf("the key file cannot be read: %w", err)
+		return failed(fmt.Errorf("the key file cannot be read: %w", err))
 	}
 	reader, err := leaseReader(keyData, *reading, 2*time.Minute)
 	if err != nil {
-		return err
+		return failed(err)
 	}
 	var progress io.Writer
 	if *progressPath != "" {
 		f, err := os.OpenFile(*progressPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 		if err != nil {
-			return fmt.Errorf("the progress file cannot be opened: %w", err)
+			return failed(fmt.Errorf("the progress file cannot be opened: %w", err))
 		}
 		defer f.Close()
 		progress = f
 	}
 	p, closePool, err := leasePool(cfg, *credentials)
 	if err != nil {
-		return err
+		return failed(err)
 	}
 	defer closePool()
 	ctx, stop := leaseContext()
@@ -137,7 +146,8 @@ func leaseCommand(args []string, _, errs io.Writer) error {
 		KeyFile: *key, Check: strings.Fields(*check), Command: flags.Args(), Stdout: os.Stdout, Stderr: errs,
 	})
 	if err := report.Write(*reportPath); err != nil {
-		return fmt.Errorf("the report cannot be written: %w", err)
+		fmt.Fprintf(errs, "pod-pool: the report cannot be written: %v\n", err)
+		return exitError(lease.ExitLeaseFailed)
 	}
 	if report.End == lease.EndNoPod && report.Reason != "" {
 		fmt.Fprintf(errs, "pod-pool: no pod: %s\n", report.Reason)

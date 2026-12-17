@@ -311,8 +311,8 @@ func TestALandingRentalKeepsTheRequestsCeilingCardOrderAndLeftOutProviders(t *te
 			if m, err := rent(r, "x-land-2", pool.LandingTerms{MaxPricePerHour: 0.60, Cards: []string{"card-b", "card-a"}}); err != nil || m.Card != "card-a" {
 				t.Fatalf("a ceiling under card-b's price: %+v, %v", m, err)
 			}
-			if _, err := rent(r, "x-land-3", pool.LandingTerms{MaxPricePerHour: 0.50}); err == nil {
-				t.Error("a card over the request's ceiling was rented")
+			if _, err := rent(r, "x-land-3", pool.LandingTerms{MaxPricePerHour: 0.50}); !errors.Is(err, pool.ErrNoStock) { // nothing rented: no stock to the pool
+				t.Errorf("a card over the request's ceiling: %v", err)
 			}
 			if _, err := rent(r, "x-land-4", pool.LandingTerms{ExcludeProviders: []string{r.Name()}}); err == nil {
 				t.Error("a provider the request leaves out rented")

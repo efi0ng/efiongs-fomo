@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,10 +19,16 @@ import (
 const testLeaseID = "the-other-marker"
 
 // busyPool grants a pod to every request and counts the releases.
-type busyPool struct{ requests, releases int }
+type busyPool struct {
+	requests, releases int
+	progress           string // the progress file: its lines at each request are kept in seen
+	seen               []int
+}
 
 func (p *busyPool) Request(_ context.Context, _ pool.RequestIn) (pool.Reply, error) {
 	p.requests++
+	data, _ := os.ReadFile(p.progress)
+	p.seen = append(p.seen, strings.Count(string(data), "\n"))
 	return pool.Reply{V: 1, OK: true, Lease: testLeaseID, PricePerH: 1, RunningSince: time.Now(),
 		Pod: &pool.PodAccess{Name: "pod", Provider: "prov", Address: "10.0.0.1", Port: 22, User: "runner", HostKey: "k"}}, nil
 }
@@ -48,7 +56,8 @@ func leaseFiles(t *testing.T) (config, key, report, progress string) {
 // Claim: with the settings left at their defaults the 5th failed start stops the run ("no pod", exit 5), every pod is
 // released, and neither the output, the report nor the progress file shows the lease id.
 func TestTheFifthFailedStartStopsTheLeaseAndNothingShowsTheLeaseID(t *testing.T) {
-	p := &busyPool{}
+	config, key, report, progress := leaseFiles(t)
+	p := &busyPool{progress: progress}
 	oldPool, oldReader := leasePool, leaseReader
 	leasePool = func(pool.Config, string) (lease.Pool, func(), error) { return p, func() {}, nil }
 	leaseReader = func([]byte, string, time.Duration) (lease.Reader, error) {
@@ -57,7 +66,6 @@ func TestTheFifthFailedStartStopsTheLeaseAndNothingShowsTheLeaseID(t *testing.T)
 		}, nil
 	}
 	t.Cleanup(func() { leasePool, leaseReader = oldPool, oldReader })
-	config, key, report, progress := leaseFiles(t)
 
 	var out, errs bytes.Buffer
 	code := run([]string{"lease", "--config", config, "--plan", "p", "--branch", "b", "--for", "PR-1", "--cap", "1h",
@@ -67,6 +75,10 @@ func TestTheFifthFailedStartStopsTheLeaseAndNothingShowsTheLeaseID(t *testing.T)
 	}
 	if p.requests != 5 || p.releases != 5 {
 		t.Errorf("%d requests and %d releases, want 5 each", p.requests, p.releases)
+	}
+	// each event is in the file as it happens: before the 2nd request the 1st waiting, running, dropped and failed start
+	if want := []int{1, 5, 9, 13, 17}; !slices.Equal(p.seen, want) {
+		t.Errorf("progress lines in the file at each request: %v, want %v", p.seen, want)
 	}
 	data, err := os.ReadFile(report)
 	if err != nil {
@@ -106,5 +118,28 @@ func TestALeaseWithMissingOrOutOfRangeSettingsIsAUsageError(t *testing.T) {
 	}
 	if p.requests != 0 {
 		t.Errorf("the pool was asked %d times", p.requests)
+	}
+}
+
+// Claim: a lease's own failure (the pool cannot be reached) is exit 6, apart from COMMAND's failure (1), and leaves a
+// report that says so.
+func TestALeaseThatCannotReachThePoolExitsSixWithAReport(t *testing.T) {
+	oldPool, oldReader := leasePool, leaseReader
+	leasePool = func(pool.Config, string) (lease.Pool, func(), error) {
+		return nil, nil, errors.New("connection refused")
+	}
+	leaseReader = func([]byte, string, time.Duration) (lease.Reader, error) { return nil, nil }
+	t.Cleanup(func() { leasePool, leaseReader = oldPool, oldReader })
+	config, key, report, _ := leaseFiles(t)
+	var out, errs bytes.Buffer
+	code := run([]string{"lease", "--config", config, "--plan", "p", "--branch", "b", "--for", "PR-1", "--cap", "1h",
+		"--key-file", key, "--report", report, "--", "true"}, &out, &errs)
+	if code != lease.ExitLeaseFailed || !strings.Contains(errs.String(), "connection refused") {
+		t.Fatalf("exit %d: %s", code, errs.String())
+	}
+	data, err := os.ReadFile(report)
+	var rep lease.Report
+	if err != nil || json.Unmarshal(data, &rep) != nil || rep.End != lease.EndError || !strings.Contains(rep.Reason, "connection refused") {
+		t.Fatalf("report %s (%v)", data, err)
 	}
 }

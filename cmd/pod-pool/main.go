@@ -8,7 +8,8 @@
 // environment. It releases the pod with removal when COMMAND ends, when it is interrupted and at --cap. The report
 // (--report, JSON) names each pod, the failed starts and the cost; --progress gets a JSON line for each renting event.
 // Exit status: 0 done, 1 done with COMMAND failed (its status is in the report), 2 wrong command line, 3 cap, 4 stopped,
-// 5 no pod. Every limit and name comes from a config
+// 5 no pod, 6 the lease command itself failed (the pool, the key, the progress file or the report; the report says
+// "error" when it can be written). Every limit and name comes from a config
 // file the project gives (--config), for example:
 //
 //	prefix = "pool-"        # every pool pod's name starts with it; must end in "-"
@@ -87,6 +88,7 @@ const usage = `usage: pod-pool serve --config F [--credentials F]
        pod-pool sweep --config F
        pod-pool broker-config --config F --out DIR
        pod-pool lease --config F --plan P --branch B --for PR --cap D --key-file F --report F [settings] -- COMMAND...
+         lease exits 0 done, 1 COMMAND failed, 2 wrong command line, 3 cap, 4 stopped, 5 no pod, 6 the lease itself failed
        pod-pool --version`
 
 func main() {

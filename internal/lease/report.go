@@ -11,10 +11,11 @@ const (
 	EndDone    = "done"    // COMMAND ran to its end (its exit status is CommandExit)
 	EndCap     = "cap"     // the spend cap ended the pod while COMMAND ran
 	EndStopped = "stopped" // the lease command was interrupted, or the lease could not be kept
+	EndError   = "error"   // the lease command itself failed (the pool, the key or a file), not COMMAND
 	EndNoPod   = "no pod"  // no fit pod was had: the pool refused, renting ran out, or too many starts failed
 )
 
-// The exit status of the lease command for each ending. A failed COMMAND under "done" is exitCommandFailed; its own
+// The exit status of the lease command for each ending. A failed COMMAND under "done" is ExitCommandFailed; its own
 // status is in the report.
 const (
 	ExitDone          = 0
@@ -22,6 +23,7 @@ const (
 	ExitCap           = 3
 	ExitStopped       = 4
 	ExitNoPod         = 5
+	ExitLeaseFailed   = 6 // the lease command itself failed: the pool, the key, the progress file or the report
 )
 
 // PodReport is one pod the run held: why it ended and what it cost, in dollars.
@@ -64,6 +66,8 @@ func (r Report) ExitCode() int {
 		return ExitCap
 	case EndStopped:
 		return ExitStopped
+	case EndError:
+		return ExitLeaseFailed
 	}
 	return ExitNoPod
 }

@@ -49,6 +49,11 @@ func (p *Pool) Tick(ctx context.Context) {
 		w.done <- noPod("no pod within %d s%s", w.req.WaitS, p.downNoteLocked())
 	}
 	p.waiters = kept
+	for forPR, f := range p.lostFails {
+		if now.Sub(f.at) >= lostFailKeep {
+			delete(p.lostFails, forPR)
+		}
+	}
 	for hash, l := range p.leases {
 		switch {
 		case l.held() && !now.Before(l.Expires):

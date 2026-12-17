@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -127,7 +128,7 @@ func TestALandingPodIsRemovedAtReleaseAndAtLapseAndNeverGrantedAgain(t *testing.
 	}
 }
 
-// Claim 4: a landing pod whose request gave up while it was being rented is removed as soon as it is ready.
+// Claim 4: a landing pod whose request gave up while it was being rented is removed when nobody has taken it in a minute.
 func TestALandingPodNobodyWaitsForIsRemoved(t *testing.T) {
 	r := newRig(t, landingConfig())
 	r.fake.Hold, r.fake.Entered = make(chan struct{}), make(chan string, 1)
@@ -138,6 +139,8 @@ func TestALandingPodNobodyWaitsForIsRemoved(t *testing.T) {
 	cancel() // the request gives up while its pod is being rented
 	<-got
 	close(r.fake.Hold)
+	r.pool.Wait()
+	r.tick(61 * time.Second) // a minute for the caller to come back
 	r.pool.Wait()
 	if r.fake.Has(name) {
 		t.Fatalf("the pod %s nobody waits for stays", name)
@@ -243,5 +246,121 @@ func TestAGivenUpLandingRentalIsAnsweredNamingItsProvider(t *testing.T) {
 	got := r.pool.Request(r.ctx, landingIn("PR-3"))
 	if !got.NoPod || got.Provider == "" || !strings.Contains(got.Error, "no provider could rent a pod") {
 		t.Fatalf("answer %+v", got)
+	}
+}
+
+// Claim: a landing rental still under way when its caller's round ends is granted to the same pull request's next
+// round, one pod rented in all; and a landing that makes room by removing an idle review pod removes one, not one a round.
+func TestALandingRentalUnderWayAtTheEndOfARoundIsGrantedToTheNextRound(t *testing.T) {
+	r := newRig(t, landingConfig())
+	a, b := r.request("a"), r.request("b") // the two shared places
+	r.release(a.Lease)
+	r.release(b.Lease)
+	first := r.landing("PR-1") // fills the reserved place
+	r.fake.Hold, r.fake.Entered = make(chan struct{}), make(chan string, 4)
+	t1 := r.pool.Enqueue(landingIn("PR-2")) // makes room by removing the idle review pod that has been idle longest
+	name := <-r.fake.Entered
+	r.tick(61 * time.Second) // its round ends with the rental still under way
+	if got := t1.Wait(r.ctx); !got.NoPod {
+		t.Fatalf("the first round: %+v", got)
+	}
+	t2 := r.pool.Enqueue(landingIn("PR-2"))
+	close(r.fake.Hold)
+	got := t2.Wait(r.ctx)
+	if !got.OK || got.Pod.Name != name || r.fake.Rented() != 4 {
+		t.Fatalf("the next round: %+v, %d rented", got, r.fake.Rented())
+	}
+	if removed := r.fake.Removed(); len(removed) != 1 || removed[0] != a.Pod.Name {
+		t.Errorf("removed %v: the landing took the place of more than one review pod, or of the wrong one", removed)
+	}
+	if first.Pod.Name == name || !r.fake.Has(first.Pod.Name) {
+		t.Errorf("the first landing's pod: %s", first.Pod.Name)
+	}
+}
+
+// Claim: no card on offer is not a failed rental: the answer names no provider, and a pod that failed is blamed on the
+// provider whose rental failed, not the last one tried.
+func TestNoStockNamesNoProviderAndAFailedPodNamesItsOwn(t *testing.T) {
+	r := newRig(t, landingConfig())
+	noStock := fmt.Errorf("%w: no allowed card is on offer", pool.ErrNoStock)
+	r.fake.RentErr, r.other.RentErr = noStock, noStock
+	got := r.pool.Request(r.ctx, landingIn("PR-1"))
+	if !got.NoPod || got.Provider != "" {
+		t.Fatalf("no stock: %+v", got)
+	}
+	r.fake.RentErr = errors.New("the pod did not start") // the first tried failed with a pod; the last had no stock
+	got = r.pool.Request(r.ctx, landingIn("PR-1"))
+	if !got.NoPod || got.Provider != "fake" {
+		t.Fatalf("a failed pod: %+v", got)
+	}
+}
+
+// Claim: the places kept for landings are not taken off reviews and dev pods twice: with a landing pod holding the
+// reserved place the other places are theirs.
+func TestAHeldLandingPodIsThePlaceKeptForLandings(t *testing.T) {
+	cfg := devConfig()
+	cfg.MaxPods = 5
+	cfg.Dev.KeepFree = 1
+	cfg.Landing = &pool.Landing{Reserve: 1, NamePrefix: "land-"}
+	r := newRig(t, cfg)
+	if l := r.landing("PR-1"); !l.OK {
+		t.Fatalf("the landing: %+v", l)
+	}
+	for _, plan := range []string{"d1", "d2", "d3"} {
+		if d := r.devRequest(plan, false); !d.OK {
+			t.Fatalf("dev %s: %+v", plan, d)
+		}
+	}
+	if rv := r.askIfFull("a"); !rv.OK { // 5 places: the landing, 3 dev and this one
+		t.Fatalf("a review with the landing holding the reserved place: %+v", rv)
+	}
+	if full := r.devRequest("d4", false); full.OK || !full.Full {
+		t.Fatalf("a fourth dev pod: %+v", full)
+	}
+}
+
+// Claim: a landing request that leaves out every provider is refused at once, naming them, not made to wait.
+func TestALandingThatLeavesOutEveryProviderIsRefusedAtOnce(t *testing.T) {
+	r := newRig(t, landingConfig())
+	in := landingIn("PR-1")
+	in.ExcludeProviders = []string{"fake", "other"}
+	got := r.pool.Request(r.ctx, in)
+	if got.OK || got.NoPod || !strings.Contains(got.Error, "fake") || !strings.Contains(got.Error, "other") {
+		t.Fatalf("answer %+v", got)
+	}
+}
+
+// Claim: a landing pod being rented is saved before the provider is called, so a restart that loses the rental still
+// has its record, with the pull request, and removes the pod instead of recording a pod it found.
+func TestALandingPodIsSavedBeforeItsRentalSoARestartKeepsItsRecord(t *testing.T) {
+	r := newRig(t, landingConfig())
+	r.fake.Hold, r.fake.Entered = make(chan struct{}), make(chan string, 1)
+	r.pool.Enqueue(landingIn("PR-5"))
+	name := <-r.fake.Entered
+	r.fake.Add(name) // the provider made the pod before the service stopped
+	r.open(landingConfig())
+	r.pool.Sweep(r.ctx)
+	if r.fake.Has(name) {
+		t.Fatalf("the pod of a rental under way at a restart stays")
+	}
+	if rec := r.saved()[name]; rec.Kind != pool.KindLanding || rec.For != "PR-5" {
+		t.Errorf("the record: %+v", rec)
+	}
+}
+
+// Claim: a landing rental that fails after its caller's round ended is not lost: the same pull request's next request
+// is told, naming the provider, so the lease counts the failed start.
+func TestALandingRentalThatFailsBetweenRoundsIsToldToTheNextRequest(t *testing.T) {
+	r := newRig(t, landingConfig())
+	r.fake.Hold, r.fake.Entered = make(chan struct{}), make(chan string, 2)
+	t1 := r.pool.Enqueue(landingIn("PR-3"))
+	<-r.fake.Entered
+	r.tick(61 * time.Second)
+	t1.Wait(r.ctx)
+	r.fake.RentErr, r.other.RentErr = errors.New("the pod did not start"), errors.New("the pod did not start")
+	close(r.fake.Hold)
+	r.pool.Wait()
+	if got := r.pool.Request(r.ctx, landingIn("PR-3")); !got.NoPod || got.Provider == "" {
+		t.Fatalf("the next request: %+v", got)
 	}
 }

@@ -97,6 +97,25 @@ func TestAnUnfitOrLateOrRefusedPodAndAGivenUpRentalAreFailedStarts(t *testing.T)
 	}
 }
 
+// Claim: a rental that found no card on offer is no failed start: the run says it is waiting (with why), asks again, and
+// the pod it is then granted is its first.
+func TestNoCardOnOfferIsWaitedForAndIsNoFailedStart(t *testing.T) {
+	g := newRig(t, noStock(), noStock(), grant("pod-a", "a"))
+	rep := g.run(context.Background())
+	if rep.End != EndDone || len(rep.FailedStarts) != 0 {
+		t.Fatalf("report: %+v", rep)
+	}
+	waits := 0
+	for _, e := range g.events() {
+		if e.Event == "waiting" && strings.Contains(e.Why, "no allowed card") {
+			waits++
+		}
+	}
+	if waits != 2 {
+		t.Errorf("%d waiting lines naming why, want 2: %s", waits, g.progress.String())
+	}
+}
+
 // Claim: the Nth failed start stops the run, and renting stops after the renting limit; each is "no pod" with exit 5.
 func TestTooManyFailedStartsAndTheRentingLimitEndTheRun(t *testing.T) {
 	g := newRig(t, grant("p1", "a"), grant("p2", "a"), grant("p3", "b"))

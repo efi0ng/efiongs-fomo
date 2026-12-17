@@ -127,7 +127,8 @@ func (r *run) loop(ctx context.Context) {
 func (r *run) noPod(why string) { r.rep.End, r.rep.Reason = EndNoPod, why }
 
 // watcher sees each reply, to count a rental the pool gave up (a "no pod" naming its provider) as a failed start and
-// end its round, so the next round asks with that provider counted.
+// end its round, so the next round asks with that provider counted. A "no pod" naming none (no card on offer, no place
+// free) is no failed start: it is a "waiting" line, and the round's rest is waited out within the renting limit.
 type watcher struct {
 	Pool
 	r *run
@@ -135,10 +136,13 @@ type watcher struct {
 
 func (w watcher) Request(ctx context.Context, in pool.RequestIn) (pool.Reply, error) {
 	reply, err := w.Pool.Request(ctx, in)
-	if err == nil && reply.NoPod && reply.Provider != "" {
+	switch {
+	case err == nil && reply.NoPod && reply.Provider != "":
 		w.r.failedStart(reply.Provider, "the pool gave up the rental: "+reply.Error)
 		w.r.gaveUp = true
 		reply.NoPod = false
+	case err == nil && reply.NoPod: // no card on offer or no place yet: nothing was rented, the rounds go on
+		w.r.prog.say(event{Event: "waiting", Cards: w.r.s.Cards, Why: reply.Error, FailedStarts: len(w.r.rep.FailedStarts)})
 	}
 	return reply, err
 }
