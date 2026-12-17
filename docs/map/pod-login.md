@@ -17,7 +17,7 @@ Exit 0 done; 1 refused or the payload's own harness's store failed (the other st
 A Linux pod, placed by [dev-pod](dev-pod.md) like `model-use`, and a Windows or Linux account machine reached by ssh. Paths come from the user's home; OpenCode's database from `XDG_DATA_HOME`, else `~/.local/share`. Pure Go, no cgo (`modernc.org/sqlite`).
 
 ## Used by
-The dev pod's login delivery and the Monitor's renewals, over ssh with the payload on standard input (never a command line).
+[dev-pod](dev-pod.md) places it on a pod (`/usr/local/bin/pod-login`) or a target and pushes the first login to it; the Monitor's renewals call it the same way, over ssh with the payload on standard input (never a command line).
 
 ## Touches
 PI's `auth.json` and OpenCode's `opencode.db` (the `credential` table), in the user's home.
@@ -36,8 +36,4 @@ PI's `auth.json` and OpenCode's `opencode.db` (the `credential` table), in the u
 None known.
 
 ## Quality
-* **Invariants:**
-  * No token reaches standard output or an error, whatever fails (FOMO-163).
-  * A payload with no token or an unknown harness, or input that is not one JSON object, writes nothing (FOMO-163).
-  * After a push exactly one `openai` row is active in OpenCode's database, and it is the Factory's own (FOMO-163).
-  * PI's other `auth.json` entries are kept; a file that is not a JSON object is left as it is (FOMO-163).
+None known
