@@ -1,5 +1,9 @@
 # review changelog
 
+## 0.9.3
+
+The pool's answers may carry the new optional fields `card`, `running_since` and `provider` (landing leases); this tool sends no landing request and behaves as before. A pool request that finds no allowed card on offer now answers `no pod` naming no provider.
+
 ## 0.9.2
 
 The SSH client asks for the pinned host key's algorithm, so a server that holds several host keys (a Windows OpenSSH service holds three) is no longer refused as "changed"; a caller that takes no output no longer panics.

@@ -1,5 +1,9 @@
 # dev-pod changelog
 
+## 1.2.1
+
+The pool's answers may carry the new optional fields `card`, `running_since` and `provider` (landing leases); this tool sends no landing request and behaves as before. A pool request that finds no allowed card on offer now answers `no pod` naming no provider.
+
 ## 1.2.0
 
 A machine file (`--machine`, default `<user config folder>/efiongs-fomo/dev-pod.toml`) holds the machine's keys, pool login and report broker, so a project file may leave them out; the project file is found through `factory.toml`'s `[dev_pod] config` when `--config` is not given. `[[secret_files]]` takes `path` (with `keys`, `rename`, `set`, `optional`) in place of `env`, several sources merging into one pod file, and `[never_send]` refuses a listed file or a sent value equal to a listed key before a pod is rented. `up --idle-minutes N` overrides `idle_minutes` for that pod. Without a report broker, `[needs_you]` and `[progress]` are skipped with one line instead of refused. The caller key `up` makes is readable by its user alone on Windows too. A project file of the earlier form works unchanged.
