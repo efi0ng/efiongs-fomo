@@ -93,3 +93,18 @@ func TestReportReadsTheSettingsFileItIsGiven(t *testing.T) {
 		t.Errorf("--config: exit %d: %s", code, errs)
 	}
 }
+
+func TestReportTargetDefaultsToOriginOfThePlanBaseElseIsRequired(t *testing.T) {
+	root, ciLogs := reportRepo(t)
+	if code, _, errs := reportWith("--root", root, "--ci-logs", ciLogs); code != 2 || !strings.Contains(errs, "--target is required") {
+		t.Errorf("no [plan] base, no --target: exit %d: %s", code, errs)
+	}
+	with := filepath.Join(t.TempDir(), "settings.toml")
+	if err := os.WriteFile(with, []byte(settings+"\n[plan]\nbase = \"trunk\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The default is origin/trunk, which this repository lacks: the read fails (exit 1) naming it, not a usage error.
+	if code, _, errs := reportWith("--root", root, "--ci-logs", ciLogs, "--config", with); code != 1 || !strings.Contains(errs, "origin/trunk") {
+		t.Errorf("[plan] base = trunk: exit %d: %s", code, errs)
+	}
+}

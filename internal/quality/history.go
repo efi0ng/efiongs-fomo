@@ -206,14 +206,9 @@ func (s *Settings) MasterTests(root, target, until string, ends []string) map[st
 	return found
 }
 
-// grepTestLines are the lines of the test folder at sha that may define a test. git grep narrows them with the
-// settings' pattern, which is Perl-style (the Factory's own, not POSIX); a git without Perl patterns, or a pattern it
-// refuses, gets every line of the folder instead, and the settings' pattern then picks the definitions.
+// grepTestLines are the lines of the test folder at sha, the same on every platform; the settings' pattern then picks
+// the definitions.
 func (s *Settings) grepTestLines(root, sha string) string {
-	base := []string{"grep", "-h", "--no-line-number", "--no-column", "--no-color"}
-	if text, ok := Git(root, append(base, "-P", s.TestDefinition, sha, "--", s.TestDir+"/")...); ok {
-		return text
-	}
-	text, _ := Git(root, append(base, "-e", "", sha, "--", s.TestDir+"/")...)
+	text, _ := Git(root, "grep", "-h", "--no-line-number", "--no-column", "--no-color", "-e", "", sha, "--", s.TestDir+"/")
 	return text
 }

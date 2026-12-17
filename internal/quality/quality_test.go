@@ -20,6 +20,7 @@ test_definition = '\s*(?:async\s+)?test "'
 suite_output = "suite.out"
 static_output = "static.out"
 failed_test = '^(?:FAIL|ERR) (tests/\S+)'
+test_file = '^([^:]+)::'
 error_line = '^! .*$'
 static_failed = '^(\S+): (?:\d+ new|failed|not updated)'
 causes_labels = "meta/causes.toml"
@@ -58,15 +59,17 @@ func load(t *testing.T, text string) *Settings {
 
 func TestSettingsRefusedByName(t *testing.T) {
 	cases := map[string]struct{ text, want string }{
-		"no table":        {`linear_team = "X"`, "has no [quality] table"},
-		"no team":         {strings.Replace(settingsText, `linear_team = "TST"`, "", 1), "linear_team is missing"},
-		"unknown key":     {strings.Replace(settingsText, `test_dir = "tests"`, "bogus = 1\ntest_dir = \"tests\"", 1), "unknown key quality.bogus"},
-		"missing key":     {strings.Replace(settingsText, `suite_output = "suite.out"`, "", 1), "[quality] suite_output is missing"},
-		"bad pattern":     {strings.Replace(settingsText, `error_line = '^! .*$'`, `error_line = '('`, 1), "[quality] error_line is not a pattern"},
-		"no group":        {strings.Replace(settingsText, `(tests/\S+)`, `tests/\S+`, 1), "[quality] failed_test needs a group"},
-		"outside":         {strings.Replace(settingsText, `"tests/flaky.toml"`, `"../flaky.toml"`, 1), "[quality] known_flaky"},
-		"cause not named": {strings.Replace(settingsText, `cause = "portability"`, `cause = "bad luck"`, 1), `error_rules[1].cause "bad luck" is not one of`},
-		"merge no slug":   {strings.Replace(settingsText, `(?P<slug>\S+?)`, `\S+?`, 1), "merge_titles[0] has no (?P<slug>...) group"},
+		"no table":           {`linear_team = "X"`, "has no [quality] table"},
+		"no team":            {strings.Replace(settingsText, `linear_team = "TST"`, "", 1), "linear_team is missing"},
+		"unknown key":        {strings.Replace(settingsText, `test_dir = "tests"`, "bogus = 1\ntest_dir = \"tests\"", 1), "unknown key quality.bogus"},
+		"missing key":        {strings.Replace(settingsText, `suite_output = "suite.out"`, "", 1), "[quality] suite_output is missing"},
+		"bad pattern":        {strings.Replace(settingsText, `error_line = '^! .*$'`, `error_line = '('`, 1), "[quality] error_line is not a pattern"},
+		"no group":           {strings.Replace(settingsText, `(tests/\S+)`, `tests/\S+`, 1), "[quality] failed_test needs a group"},
+		"test file no group": {strings.Replace(settingsText, `'^([^:]+)::'`, `'^[^:]+::'`, 1), "[quality] test_file needs a group"},
+		"test file missing":  {strings.Replace(settingsText, "test_file = '^([^:]+)::'", "", 1), "[quality] test_file is missing"},
+		"outside":            {strings.Replace(settingsText, `"tests/flaky.toml"`, `"../flaky.toml"`, 1), "[quality] known_flaky"},
+		"cause not named":    {strings.Replace(settingsText, `cause = "portability"`, `cause = "bad luck"`, 1), `error_rules[1].cause "bad luck" is not one of`},
+		"merge no slug":      {strings.Replace(settingsText, `(?P<slug>\S+?)`, `\S+?`, 1), "merge_titles[0] has no (?P<slug>...) group"},
 	}
 	for name, c := range cases {
 		root := t.TempDir()
@@ -132,6 +135,15 @@ func TestCauseRulesApplyInTheFactorysOrder(t *testing.T) {
 		got := s.Classify(c.run, c.failed, c.touched, window, c.labels)
 		if got.Cause != c.cause || got.Why != c.why {
 			t.Errorf("%s: got %v, want %s: %s", c.name, got, c.cause, c.why)
+		}
+	}
+}
+
+func TestFileOfAFailedTestID(t *testing.T) {
+	s := load(t, settingsText)
+	for id, want := range map[string][2]any{"a/b.py": {"a/b.py", false}, "a/b.py::T::name": {"a/b.py", true}} {
+		if file, isTest := s.FileOf(id); file != want[0] || isTest != want[1] {
+			t.Errorf("%s: got %q %v, want %v", id, file, isTest, want)
 		}
 	}
 }

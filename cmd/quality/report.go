@@ -27,7 +27,7 @@ func report(args []string, out, errs io.Writer, environ []string) int {
 	fs.StringVar(&htmlFile, "html", "", "write the report as one self-contained HTML page to `FILE` (overwritten) instead of printing it")
 	fs.StringVar(&root, "root", "", "the repository to read (default: the git top level of the current directory)")
 	fs.StringVar(&ciLogs, "ci-logs", "", "the local copy of ci-logs holding the landing runs (required; never synced here)")
-	fs.StringVar(&target, "target", "origin/master", "the branch the plans land on")
+	fs.StringVar(&target, "target", "", "the branch the plans land on (default: origin/<[plan] base> of the settings file)")
 	fs.StringVar(&scope, "scope", "full", "the landing scope whose pod times are compared")
 	fs.StringVar(&config, "config", "", "the settings file (default: factory.toml in --root)")
 	if err := fs.Parse(args); err != nil {
@@ -76,6 +76,13 @@ func report(args []string, out, errs io.Writer, environ []string) int {
 	if err != nil {
 		fmt.Fprintf(errs, "quality report: %v\n", err)
 		return exitUsage
+	}
+	if target == "" {
+		if settings.PlanBase == "" {
+			fmt.Fprintln(errs, "quality report: --target is required: the settings file has no [plan] base to default it from")
+			return exitUsage
+		}
+		target = "origin/" + settings.PlanBase
 	}
 	today := time.Now().Format(time.DateOnly)
 	home, _ := os.UserHomeDir()

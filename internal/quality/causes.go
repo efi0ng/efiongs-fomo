@@ -140,7 +140,7 @@ func (s *Settings) Classify(run *Run, failed []string, touched map[string]bool, 
 	}
 	if touched != nil {
 		for _, test := range failed {
-			if touched[strings.SplitN(test, "::", 2)[0]] {
+			if file, _ := s.FileOf(test); touched[file] {
 				return Verdict{CauseBranch, "a failing test is in a file the branch changed"}
 			}
 		}

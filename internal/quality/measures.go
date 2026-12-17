@@ -4,7 +4,6 @@ import (
 	"math"
 	"slices"
 	"sort"
-	"strings"
 	"time"
 )
 
@@ -286,7 +285,7 @@ func identity(day string) string { return day }
 // untouchedFailures is measure 2: per test, the failures in runs whose branch did not change the test's file, over the
 // runs that ran it, for landing runs and (apart) soak runs. A run whose branch diff is unknown is left out; the second
 // result is the ids of those runs.
-func untouchedFailures(runs []*Run, touched map[string]map[string]bool, failedBy map[string][]string) ([]Untouched, []string) {
+func (s *Settings) untouchedFailures(runs []*Run, touched map[string]map[string]bool, failedBy map[string][]string) ([]Untouched, []string) {
 	var known []*Run
 	var unknown []string
 	for _, run := range runs {
@@ -300,7 +299,8 @@ func untouchedFailures(runs []*Run, touched map[string]map[string]bool, failedBy
 		}
 	}
 	sort.Strings(unknown)
-	file := func(test string) string { return strings.SplitN(test, "::", 2)[0] }
+	file := func(test string) string { f, _ := s.FileOf(test); return f }
+	isTest := func(test string) bool { _, ok := s.FileOf(test); return ok }
 	failing := map[string]bool{}
 	for _, run := range known {
 		for _, test := range failedBy[run.Folder] {
@@ -331,7 +331,7 @@ func untouchedFailures(runs []*Run, touched map[string]map[string]bool, failedBy
 		}
 		start, end := run.Load()
 		for test := range failing {
-			if touched[run.Folder][file(test)] || !(ran[test] || (!strings.Contains(test, "::") && files[test])) {
+			if touched[run.Folder][file(test)] || !(ran[test] || (!isTest(test) && files[test])) {
 				continue
 			}
 			if tallies[test] == nil {
@@ -393,7 +393,7 @@ func (s *Settings) Build(in Inputs) *Report {
 	sort.SliceStable(plans, func(i, j int) bool { return plans[i].Date < plans[j].Date })
 	r := &Report{Until: in.Until, Runs: len(in.Runs), LandingRuns: len(landing), SoakRuns: len(in.Runs) - len(landing),
 		Skipped: in.Skipped, Plans: plans, Scope: in.Scope, Defects: in.Defects, CausesLabels: s.CausesLabels, DefectLabel: s.DefectLabel}
-	r.Untouched, r.RunsWithoutDiff = untouchedFailures(in.Runs, in.Touched, failedBy)
+	r.Untouched, r.RunsWithoutDiff = s.untouchedFailures(in.Runs, in.Touched, failedBy)
 
 	counts := map[string]int{}
 	merged := map[string]bool{}

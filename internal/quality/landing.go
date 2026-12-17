@@ -158,12 +158,16 @@ func (s *Settings) landingCause(a LandingArgs, result *linear.Object) (Verdict, 
 		ref = a.Head
 	}
 	entries, err := s.KnownFlakyAt(a.Root, ref)
-	if err != nil || a.Base == "" || a.Head == "" {
+	if err != nil {
 		return Verdict{}, false
 	}
-	touched := ChangedFiles(a.Root, a.Base, a.Head)
-	if touched == nil {
-		return Verdict{}, false
+	// With no base or no head nothing is known of what the branch changed: the branch rule is skipped. A diff that
+	// cannot be read when both are given leaves the cause out.
+	var touched map[string]bool
+	if a.Base != "" && a.Head != "" {
+		if touched = ChangedFiles(a.Root, a.Base, a.Head); touched == nil {
+			return Verdict{}, false
+		}
 	}
 	result.Set("outcome", outcome)
 	run := &Run{ID: id, Result: result, Out: out}

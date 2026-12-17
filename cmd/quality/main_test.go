@@ -21,6 +21,7 @@ test_definition = '\s*test "'
 suite_output = "suite.out"
 static_output = "static.out"
 failed_test = '^FAIL (tests/\S+)'
+test_file = '^([^:]+)::'
 error_line = '^! .*$'
 static_failed = '^(\S+): failed'
 causes_labels = "causes.toml"

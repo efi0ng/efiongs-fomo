@@ -18,6 +18,8 @@ import (
 type Settings struct {
 	LinearTeam  string
 	LinearLabel string // absent: the team alone filters
+	// PlanBase is the file's [plan] base, the branch plans land on; absent: "". Only the report's default target.
+	PlanBase string
 
 	// TestDir is the project's test folder, without a trailing slash; a file under it ending in TestSuffix is a test
 	// file. A file outside it ending in one of CodeSuffixes is code.
@@ -32,7 +34,9 @@ type Settings struct {
 
 	// FailedTest finds the failed test ids in the suite's output (group 1); ErrorLine finds the lines that say what
 	// went wrong; StaticFailed matches the start of a static check's failed line (group 1 is the check's name).
-	FailedTest   *regexp.Regexp
+	FailedTest *regexp.Regexp
+	// TestFile finds the test file a failed test id names (group 1); an id it does not match is its own file.
+	TestFile     *regexp.Regexp
 	ErrorLine    *regexp.Regexp
 	StaticFailed *regexp.Regexp
 
@@ -82,6 +86,7 @@ type table struct {
 	SuiteOutput    string   `toml:"suite_output"`
 	StaticOutput   string   `toml:"static_output"`
 	FailedTest     string   `toml:"failed_test"`
+	TestFile       string   `toml:"test_file"`
 	ErrorLine      string   `toml:"error_line"`
 	StaticFailed   string   `toml:"static_failed"`
 	Downloads      []struct {
@@ -110,6 +115,9 @@ func Load(root, file string) (*Settings, error) {
 		LinearTeam  string `toml:"linear_team"`
 		LinearLabel string `toml:"linear_label"`
 		Quality     *table `toml:"quality"`
+		Plan        struct {
+			Base string `toml:"base"`
+		} `toml:"plan"`
 	}
 	md, err := toml.DecodeFile(file, &doc)
 	if err != nil {
@@ -130,7 +138,7 @@ func Load(root, file string) (*Settings, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
-	s.LinearTeam, s.LinearLabel = doc.LinearTeam, doc.LinearLabel
+	s.LinearTeam, s.LinearLabel, s.PlanBase = doc.LinearTeam, doc.LinearLabel, doc.Plan.Base
 	return s, nil
 }
 
@@ -139,7 +147,7 @@ func (t *table) settings() (*Settings, error) {
 		StaticOutput: t.StaticOutput, CausesLabels: t.CausesLabels, KnownFlaky: t.KnownFlaky, ScopeFamily: t.ScopeFamily,
 		DefectLabel: t.DefectLabel, TestDefinition: t.TestDefinition}
 	for _, need := range [][2]string{{"test_suffix", t.TestSuffix}, {"suite_output", t.SuiteOutput},
-		{"static_output", t.StaticOutput}, {"test_definition", t.TestDefinition}, {"failed_test", t.FailedTest},
+		{"static_output", t.StaticOutput}, {"test_definition", t.TestDefinition}, {"failed_test", t.FailedTest}, {"test_file", t.TestFile},
 		{"error_line", t.ErrorLine}, {"static_failed", t.StaticFailed}} {
 		if need[1] == "" {
 			return nil, fmt.Errorf("[quality] %s is missing", need[0])
@@ -168,6 +176,9 @@ func (t *table) settings() (*Settings, error) {
 		return nil, err
 	}
 	if s.FailedTest, err = compileGroup("failed_test", "(?m)"+t.FailedTest); err != nil {
+		return nil, err
+	}
+	if s.TestFile, err = compileGroup("test_file", t.TestFile); err != nil {
 		return nil, err
 	}
 	if s.StaticFailed, err = compileGroup("static_failed", "(?m)"+t.StaticFailed); err != nil {
@@ -243,6 +254,15 @@ func inside(key, path string) (string, error) {
 		return "", fmt.Errorf("[quality] %s %q must be a path inside the checkout", key, path)
 	}
 	return clean, nil
+}
+
+// FileOf is the test file a failed test id names, and whether the id names a test inside it: an id the TestFile
+// pattern does not match is itself a file.
+func (s *Settings) FileOf(test string) (file string, isTest bool) {
+	if m := s.TestFile.FindStringSubmatch(test); m != nil {
+		return m[1], true
+	}
+	return test, false
 }
 
 // IsTestFile reports whether path is one of the project's test files.

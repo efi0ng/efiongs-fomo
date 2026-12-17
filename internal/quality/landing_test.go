@@ -81,6 +81,18 @@ func TestLandingFiguresAndCauseOnARealRepository(t *testing.T) {
 		}
 	}
 
+	// No base or no head: the cause is still found, with the branch rule skipped (the file a failing test is in is
+	// unknown, so the failure that the branch changed reads as any other).
+	changed := write("c.json", `{"outcome":"suite_red","run_id":"20261125-100000-x","failed_tests":["tests/a.t::one"]}`)
+	for name, a := range map[string]LandingArgs{
+		"no base": {Root: root, Head: "feat", ResultFile: changed},
+		"no head": {Root: root, Base: "main", FlakyRef: "main", ResultFile: changed},
+	} {
+		if got, want := causeOf(s.Landing(a)), fmt.Sprint([]any{CauseUnclassified, "no rule matched"}); fmt.Sprint(got) != want {
+			t.Errorf("%s: cause %v, want %v", name, got, want)
+		}
+	}
+
 	// A landing is never held up by its own measuring: every key is there, null where it could not be found, and a
 	// failing pod part leaves the branch figures.
 	slow := write("slow.json", `{"outcome":"landed","run_id":"20261125-100000-x","setup_s":"slow","suite_s":9}`)
