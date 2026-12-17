@@ -30,6 +30,19 @@ type upOut struct {
 	Notes   []string `json:"notes,omitempty"`   // what the settings skipped
 	ReadyS  int      `json:"ready_s"`           // seconds from the call to the pod ready for its session
 	Session string   `json:"session,omitempty"` // where the session runs, when one was started
+	Error   string   `json:"error,omitempty"`   // set when the pod is kept and no session was started
+}
+
+// keptResult is a kept pod's outcome: the failure is the error (exit 3, stderr as ever), and with --json stdout also names the
+// pod and the failure, for a caller that reads only stdout.
+func keptResult(out io.Writer, asJSON bool, pod upOut, failure error) error {
+	if asJSON {
+		pod.Error = failure.Error()
+		if err := json.NewEncoder(out).Encode(pod); err != nil {
+			return err
+		}
+	}
+	return failure
 }
 
 // upOptions are the flags of `dev-pod up`.
@@ -116,7 +129,8 @@ func upCommand(args []string, out io.Writer) error {
 	key := config.Path(cfg.SSHKeyFile)
 	line := sshLine(key, up)
 	if err != nil { // the pod is kept: the caller decides whether to look at it or drop it
-		return fmt.Errorf("the pod %s is up but no session was started: %v; ssh in with: %s; end it with: %s", up.Name, err, line, dropLine(*o.source, up.Name))
+		failure := fmt.Errorf("the pod %s is up but no session was started: %v; ssh in with: %s; end it with: %s", up.Name, err, line, dropLine(*o.source, up.Name))
+		return keptResult(out, o.asJSON, upOut{Up: up, KeyFile: key, SSH: line, Notes: notes, ReadyS: ready, Session: said}, failure)
 	}
 	if o.asJSON {
 		return json.NewEncoder(out).Encode(upOut{Up: up, KeyFile: key, SSH: line, Notes: notes, ReadyS: ready, Session: said})
