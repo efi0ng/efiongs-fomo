@@ -5,11 +5,11 @@ Brings up, lists and drops a **dev pod**: a machine the pod pool rents for one a
 A dev pod idle for the project file's `idle_minutes` (for example 30) with everything pushed is removed; idle with unpushed work, it is kept; the pool's age limit (for example 12 hours) is the hard limit and removes it whatever it holds. The pool alone does not remove an idle dev pod: the guard this tool starts on the pod does (see "The idle guard").
 
 ```
-dev-pod up   [--config F] [--machine F] (--plan P | --quick-fix KEY --words W) --harness claude|pi [--pod-tools DIR]|opencode [--no-session] [--idle-minutes N] [--gpu] [--latest] [--pod-tools DIR] [--asked-by BY] [--asked-for WHAT] [--json]
+dev-pod up   [--config F] [--machine F] (--plan P | --quick-fix KEY --words W) --harness claude|pi|opencode [--no-session] [--idle-minutes N] [--gpu] [--latest] [--pod-tools DIR] [--asked-by BY] [--asked-for WHAT] [--json]
 dev-pod drop [--config F] [--machine F] NAME [--force] [--json]
 dev-pod list [--config F] [--machine F] [--json]
-dev-pod target login   [--config F] [--machine F] --target NAME --harness claude|pi|opencode
-dev-pod target session [--config F] [--machine F] --target NAME --harness H (--plan P | --quick-fix KEY --words W) [--product repo[:root]]... [--cwd PATH] [--progress-token FILE]
+dev-pod target login   [--config F] [--machine F] --target NAME --harness claude|pi|opencode [--pod-tools DIR]
+dev-pod target session [--config F] [--machine F] --target NAME --harness claude|pi|opencode (--plan P | --quick-fix KEY --words W) [--product repo[:root]]... [--cwd PATH] [--progress-token FILE]
 ```
 
 * `up` asks the pool for a CPU dev pod (`--gpu`: one with a graphics card), confirms its lease, logs in as root with the pool's key, puts the caller's own key on root and on the work user, uploads the secret files, runs `commands.setup` as the work user (with `--latest`, `commands.update.<harness>` too; so the set-up can use a secret file), asks for the pod's job token when the file has `[report]` (see "Reports"), and starts the idle guard. It prints the pod's name, price and an `ssh` line (`--json`: `name`, `price_per_hour`, `address`, `port`, `user` (the work user), `host_key`, `known_hosts` (when pinned), `reports`, `report_note`, `key_file`, `ssh`). A pod that will not report (no `[report]`, a token that was refused or could not be put on the pod) is brought up all the same, and `up` says so: `the pod will not report (<why>)` (`--json`: `reports` false and `report_note`). The lease is confirmed (the one renew) as the last stage, once the guard runs: the pool ends a lease nobody confirmed after its first `lease_minutes`, so an `up` that is killed leaves no pod, and the whole set-up must fit in that time. A failure at any stage after the grant, Ctrl-C included, removes the pod; the reason names the stage. A failed set-up's output is in the reason, with every secret removed.
@@ -19,6 +19,8 @@ dev-pod target session [--config F] [--machine F] --target NAME --harness H (--p
 * `drop --json` prints one object, whatever the outcome: `{"name", "dropped", "refused", "lines"}`. `refused` is `"unpushed"` (the pod holds unpushed work; `lines` are what the look printed), `"look_failed"` (the look ran and failed, so its work counts as unpushed) or `"no_answer"` (the pod, or the pool that knows it, did not answer), else `null`; `lines` says what happened (for a drop that worked, its result line). The exit status is as without `--json`, 1 for a refusal, and stderr still holds `dev-pod: <reason>`.
 
 * `--pod-tools DIR` (on `up` and `target login`) is for testing a build before its release, when the release has no such tool yet. For each of `pod-login`, `fomo-agents` and `model-use` (a target: `pod-login`, or `pod-login.exe` for a Windows target), `DIR/<tool>` is placed when that file exists, a linux-amd64 binary (the pod's platform), with the same mode and owner as a release-placed one and one line `note: <tool> placed from DIR (sha256 <hex>), not from the release`; a tool not in `DIR` comes from the release as usual, with its manifest check. A folder that does not exist or holds none of the tools is refused before anything is rented (exit 2), naming it. Without the option nothing changes.
+
+Flags may come before or after a positional name (`drop NAME --json` and `drop --json NAME` are the same); a missing name, two names or an unknown flag is exit 2.
 
 `--config` is the project's file; without it, `factory.toml`'s `[dev_pod] config` names it (a path from the folder holding the nearest `factory.toml`, inside it). `--machine` is this machine's file (see "The machine file"); without it, `<user config folder>/efiongs-fomo/dev-pod.toml`. `up --idle-minutes N` is `idle_minutes` for that pod alone.
 

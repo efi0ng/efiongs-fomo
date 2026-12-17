@@ -1,8 +1,8 @@
 // dev-pod brings up, lists and drops a dev pod: a rented machine for one agent session, kept until dropped, idle or at
 // the pool's cap. See README.md for the project file and the results.
 //
-//	dev-pod up [--config F] [--machine F] --plan P --harness claude|pi|opencode [--idle-minutes N] [--gpu] [--latest] [--pod-tools DIR] [--json]
-//	dev-pod drop [--config F] [--machine F] NAME [--force]
+//	dev-pod up [--config F] [--machine F] (--plan P | --quick-fix KEY --words W) --harness claude|pi|opencode [--no-session] [--idle-minutes N] [--gpu] [--latest] [--pod-tools DIR] [--asked-by BY] [--asked-for WHAT] [--json]
+//	dev-pod drop [--config F] [--machine F] NAME [--force] [--json]
 //	dev-pod list [--config F] [--machine F] [--json]
 //	dev-pod target login|session --target NAME --harness H [...]
 package main
@@ -17,13 +17,6 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/devpod"
 )
-
-const usage = `usage: dev-pod up [--config F] [--machine F] --plan P --harness claude|pi|opencode [--idle-minutes N] [--gpu] [--latest] [--pod-tools DIR] [--json]
-       dev-pod drop [--config F] [--machine F] NAME [--force]
-       dev-pod list [--config F] [--machine F] [--json]
-       dev-pod target login --target NAME --harness claude|pi|opencode [--pod-tools DIR] [--config F] [--machine F]
-       dev-pod target session --target NAME --harness H (--plan P | --quick-fix KEY --words W) [--product repo[:root]]... [--cwd PATH] [--progress-token FILE] [--config F] [--machine F]
-       dev-pod --version`
 
 // Exit statuses: what a caller that is a program needs to tell apart.
 const (
@@ -83,13 +76,21 @@ func suiteVersion() string {
 	return "(devel)"
 }
 
-// parse reads a command's flags; every name in required must be given. It returns the arguments that are no flag.
+// parse reads a command's flags, before and after its positional arguments (Go's flag stops at the first one); every
+// name in required must be given. It returns the arguments that are no flag, in order.
 func parse(name string, args []string, set func(*flag.FlagSet), required ...string) ([]string, error) {
 	flags := flag.NewFlagSet(name, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	set(flags)
-	if err := flags.Parse(args); err != nil {
-		return nil, usageError(err.Error())
+	var positional []string
+	for {
+		if err := flags.Parse(args); err != nil {
+			return nil, usageError(err.Error())
+		}
+		if flags.NArg() == 0 {
+			break
+		}
+		positional, args = append(positional, flags.Arg(0)), flags.Args()[1:]
 	}
 	given := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { given[f.Name] = true })
@@ -98,5 +99,5 @@ func parse(name string, args []string, set func(*flag.FlagSet), required ...stri
 			return nil, usageError("--" + r + " is needed")
 		}
 	}
-	return flags.Args(), nil
+	return positional, nil
 }

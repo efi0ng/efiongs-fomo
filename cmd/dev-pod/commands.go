@@ -32,42 +32,48 @@ type upOut struct {
 	Session string   `json:"session,omitempty"` // where the session runs, when one was started
 }
 
+// upOptions are the flags of `dev-pod up`.
+type upOptions struct {
+	plan, quickFix, words, harness, podTools string
+	gpu, latest, asJSON, noSession           bool
+	origin                                   func() (*pool.Origin, error)
+	source                                   *config.Source
+}
+
+func (o *upOptions) define(f *flag.FlagSet) {
+	o.origin = pool.OriginFlags(f)
+	o.source = settingsFlags(f)
+	f.IntVar(&o.source.IdleMinutes, "idle-minutes", 0, "idle_minutes for this pod, in place of the file's")
+	f.StringVar(&o.plan, "plan", "", "the plan's name (a slug): the session orchestrates it")
+	f.StringVar(&o.quickFix, "quick-fix", "", "an issue key such as ABC-123: the session makes its quick fix (needs --words; in place of --plan)")
+	f.StringVar(&o.words, "words", "", "the owner's words for --quick-fix, quoted in the first prompt")
+	f.BoolVar(&o.noSession, "no-session", false, "start no session: print the ssh line")
+	f.StringVar(&o.harness, "harness", "", strings.Join(config.Harnesses, ", "))
+	f.BoolVar(&o.gpu, "gpu", false, "a pod with a graphics card, not a CPU pod")
+	f.BoolVar(&o.latest, "latest", false, "run the project's update command for the harness on the pod")
+	f.StringVar(&o.podTools, "pod-tools", "", "a folder whose <tool> files (linux-amd64) are placed on the pod in place of the release's: pod-login, fomo-agents, model-use")
+	f.BoolVar(&o.asJSON, "json", false, "print the result as JSON")
+}
+
 func upCommand(args []string, out io.Writer) error {
-	var plan, quickFix, words, harness string
-	var gpu, latest, asJSON, noSession bool
-	var podTools string
-	var origin func() (*pool.Origin, error)
-	var source *config.Source
-	if _, err := parse("up", args, func(f *flag.FlagSet) {
-		origin = pool.OriginFlags(f)
-		source = settingsFlags(f)
-		f.IntVar(&source.IdleMinutes, "idle-minutes", 0, "idle_minutes for this pod, in place of the file's")
-		f.StringVar(&plan, "plan", "", "the plan's name (a slug): the session orchestrates it")
-		f.StringVar(&quickFix, "quick-fix", "", "an issue key such as ABC-123: the session makes its quick fix (needs --words; in place of --plan)")
-		f.StringVar(&words, "words", "", "the owner's words for --quick-fix, quoted in the first prompt")
-		f.BoolVar(&noSession, "no-session", false, "start no session: print the ssh line")
-		f.StringVar(&harness, "harness", "", strings.Join(config.Harnesses, ", "))
-		f.BoolVar(&gpu, "gpu", false, "a pod with a graphics card, not a CPU pod")
-		f.BoolVar(&latest, "latest", false, "run the project's update command for the harness on the pod")
-		f.StringVar(&podTools, "pod-tools", "", "a folder whose <tool> files (linux-amd64) are placed on the pod in place of the release's: pod-login, fomo-agents, model-use")
-		f.BoolVar(&asJSON, "json", false, "print the result as JSON")
-	}, "harness"); err != nil {
+	o := &upOptions{}
+	if _, err := parse("up", args, o.define, "harness"); err != nil {
 		return err
 	}
-	task, err := taskOf(plan, quickFix, words)
+	task, err := taskOf(o.plan, o.quickFix, o.words)
 	if err != nil {
 		return usageError(err.Error())
 	}
-	cfg, err := config.Load(*source)
+	cfg, err := config.Load(*o.source)
 	if err != nil {
 		return usageError(err.Error())
 	}
-	asked, err := origin()
+	asked, err := o.origin()
 	if err != nil {
 		return usageError(err.Error())
 	}
-	if podTools != "" {
-		if err := devpod.CheckToolsDir(podTools, devpod.PodTools...); err != nil {
+	if o.podTools != "" {
+		if err := devpod.CheckToolsDir(o.podTools, devpod.PodTools...); err != nil {
 			return usageError(err.Error())
 		}
 	}
@@ -84,21 +90,21 @@ func upCommand(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	deps.ToolsDir = podTools
+	deps.ToolsDir = o.podTools
 	ctx, stop := interrupt.Context()
 	defer stop()
 	began, ready, said := time.Now(), 0, ""
-	if session.Wanted(cfg, noSession) {
-		starter := newStarter(cfg, task, harness, deps, func(words string) { said = words })
+	if session.Wanted(cfg, o.noSession) {
+		starter := newStarter(cfg, task, o.harness, deps, func(words string) { said = words })
 		deps.Start = func(ctx context.Context, up devpod.Up) error {
 			ready = int(time.Since(began).Seconds())
 			return starter.Start(ctx, up)
 		}
 	}
-	if !asJSON {
-		fmt.Fprintf(out, "bringing up a %s pod for %s (%s); the pool and the pod's set-up take a few minutes\n", map[bool]string{true: "GPU", false: "CPU"}[gpu], task.Name(), harness)
+	if !o.asJSON {
+		fmt.Fprintf(out, "bringing up a %s pod for %s (%s); the pool and the pod's set-up take a few minutes\n", map[bool]string{true: "GPU", false: "CPU"}[o.gpu], task.Name(), o.harness)
 	}
-	up, err := devpod.Bring(ctx, deps, cfg, devpod.UpRequest{Plan: task.Name(), Harness: harness, GPU: gpu, Latest: latest, PublicKey: own.PublicKey(), Secrets: secrets, Origin: asked})
+	up, err := devpod.Bring(ctx, deps, cfg, devpod.UpRequest{Plan: task.Name(), Harness: o.harness, GPU: o.gpu, Latest: o.latest, PublicKey: own.PublicKey(), Secrets: secrets, Origin: asked})
 	var kept devpod.Kept
 	if err != nil && !errors.As(err, &kept) {
 		return err
@@ -110,9 +116,9 @@ func upCommand(args []string, out io.Writer) error {
 	key := config.Path(cfg.SSHKeyFile)
 	line := sshLine(key, up)
 	if err != nil { // the pod is kept: the caller decides whether to look at it or drop it
-		return fmt.Errorf("the pod %s is up but no session was started: %v; ssh in with: %s; end it with: %s", up.Name, err, line, dropLine(*source, up.Name))
+		return fmt.Errorf("the pod %s is up but no session was started: %v; ssh in with: %s; end it with: %s", up.Name, err, line, dropLine(*o.source, up.Name))
 	}
-	if asJSON {
+	if o.asJSON {
 		return json.NewEncoder(out).Encode(upOut{Up: up, KeyFile: key, SSH: line, Notes: notes, ReadyS: ready, Session: said})
 	}
 	_, err = fmt.Fprintf(out, "%s is ready in %d s at $%.2f an hour\n", up.Name, ready, up.PricePerH)
@@ -141,29 +147,28 @@ func upCommand(args []string, out io.Writer) error {
 	return err
 }
 
+// dropOptions are the flags of `dev-pod drop NAME`.
+type dropOptions struct {
+	source        *config.Source
+	force, asJSON bool
+}
+
+func (o *dropOptions) define(f *flag.FlagSet) {
+	o.source = settingsFlags(f)
+	f.BoolVar(&o.force, "force", false, "drop it without looking for unpushed work")
+	f.BoolVar(&o.asJSON, "json", false, "print the outcome as JSON (name, dropped, refused, lines); a refusal still exits 1")
+}
+
 func dropCommand(args []string, out io.Writer) error {
-	var source *config.Source
-	var force, asJSON bool
-	name := ""
-	if len(args) > 0 && !strings.HasPrefix(args[0], "-") { // the name may come first
-		name, args = args[0], args[1:]
-	}
-	rest, err := parse("drop", args, func(f *flag.FlagSet) {
-		source = settingsFlags(f)
-		f.BoolVar(&force, "force", false, "drop it without looking for unpushed work")
-		f.BoolVar(&asJSON, "json", false, "print the outcome as JSON (name, dropped, refused, lines); a refusal still exits 1")
-	})
+	o := &dropOptions{}
+	rest, err := parse("drop", args, o.define)
 	if err != nil {
 		return err
 	}
-	if name == "" && len(rest) == 1 {
-		name = rest[0]
-	} else if len(rest) > 0 {
+	if len(rest) != 1 {
 		return usageError("one pod name is needed")
 	}
-	if name == "" {
-		return usageError("the pod's name is needed")
-	}
+	source, force, asJSON, name := o.source, o.force, o.asJSON, rest[0]
 	cfg, err := config.Load(*source)
 	if err != nil {
 		return usageError(err.Error())
@@ -194,16 +199,24 @@ func dropCommand(args []string, out io.Writer) error {
 	return err
 }
 
+// listOptions are the flags of `dev-pod list`.
+type listOptions struct {
+	source *config.Source
+	asJSON bool
+}
+
+func (o *listOptions) define(f *flag.FlagSet) {
+	o.source = settingsFlags(f)
+	f.BoolVar(&o.asJSON, "json", false, "print the pods as JSON")
+}
+
 func listCommand(args []string, out io.Writer) error {
-	var source *config.Source
-	var asJSON bool
-	if _, err := parse("list", args, func(f *flag.FlagSet) {
-		source = settingsFlags(f)
-		f.BoolVar(&asJSON, "json", false, "print the pods as JSON")
-	}); err != nil {
+	o := &listOptions{}
+	if _, err := parse("list", args, o.define); err != nil {
 		return err
 	}
-	cfg, err := config.Load(*source)
+	asJSON := o.asJSON
+	cfg, err := config.Load(*o.source)
 	if err != nil {
 		return usageError(err.Error())
 	}

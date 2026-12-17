@@ -1,0 +1,35 @@
+package main
+
+import (
+	"flag"
+	"strings"
+)
+
+// subcommand is one line of the usage text with the flag set it describes, so a test can keep the two in step.
+type subcommand struct {
+	name  string
+	usage string
+	flags func(*flag.FlagSet)
+}
+
+var subcommands = []subcommand{
+	{"up", "dev-pod up [--config F] [--machine F] (--plan P | --quick-fix KEY --words W) --harness claude|pi|opencode [--no-session] [--idle-minutes N] [--gpu] [--latest] [--pod-tools DIR] [--asked-by BY] [--asked-for WHAT] [--json]",
+		func(f *flag.FlagSet) { (&upOptions{}).define(f) }},
+	{"drop", "dev-pod drop [--config F] [--machine F] NAME [--force] [--json]",
+		func(f *flag.FlagSet) { (&dropOptions{}).define(f) }},
+	{"list", "dev-pod list [--config F] [--machine F] [--json]",
+		func(f *flag.FlagSet) { (&listOptions{}).define(f) }},
+	{"target login", "dev-pod target login [--config F] [--machine F] --target NAME --harness claude|pi|opencode [--pod-tools DIR]",
+		func(f *flag.FlagSet) { (&targetOptions{}).define(f) }},
+	{"target session", "dev-pod target session [--config F] [--machine F] --target NAME --harness claude|pi|opencode (--plan P | --quick-fix KEY --words W) [--product repo[:root]]... [--cwd PATH] [--progress-token FILE]",
+		func(f *flag.FlagSet) { (&targetOptions{session: true}).define(f) }},
+}
+
+var usage = func() string {
+	lines := make([]string, 0, len(subcommands)+1)
+	for _, c := range subcommands {
+		lines = append(lines, c.usage)
+	}
+	lines = append(lines, "dev-pod --version")
+	return "usage: " + strings.Join(lines, "\n       ")
+}()

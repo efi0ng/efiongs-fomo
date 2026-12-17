@@ -28,33 +28,40 @@ func targetCommand(args []string, out io.Writer) error {
 	if len(args) == 0 || (args[0] != "login" && args[0] != "session") {
 		return usageError("target needs login or session")
 	}
-	var source *config.Source
-	var name, harness, plan, quickFix, words, cwd, token string
-	var products repeated
-	var podTools string
 	isSession := args[0] == "session"
-	if _, err := parse("target "+args[0], args[1:], func(f *flag.FlagSet) {
-		source = settingsFlags(f)
-		f.StringVar(&name, "target", "", "the machine file's [[targets]] entry")
-		if !isSession {
-			f.StringVar(&podTools, "pod-tools", "", "a folder whose pod-login (pod-login.exe for Windows) is placed on the target in place of the release's")
-		}
-		f.StringVar(&harness, "harness", "", strings.Join(config.Harnesses, ", "))
-		if isSession {
-			f.StringVar(&plan, "plan", "", "the plan's name (a slug): the session orchestrates it")
-			f.StringVar(&quickFix, "quick-fix", "", "an issue key such as ABC-123: the session makes its quick fix (needs --words; in place of --plan)")
-			f.StringVar(&words, "words", "", "the owner's words for --quick-fix, quoted in the first prompt")
-			f.Var(&products, "product", "a product repo[:root] whose session hooks run, in the order given (repeatable; default: the plan's product); only the root . is taken")
-			f.StringVar(&cwd, "cwd", "", "the folder on the target the harness starts in (default: the plan's product's clone)")
-			f.StringVar(&token, "progress-token", "", "a file on the target the launcher exports as FOMO_PROGRESS_TOKEN_FILE")
-		}
-	}, "target", "harness"); err != nil {
+	o := &targetOptions{session: isSession}
+	if _, err := parse("target "+args[0], args[1:], o.define, "target", "harness"); err != nil {
 		return err
 	}
 	if isSession {
-		return targetSession(source, name, harness, plan, quickFix, words, cwd, token, products, out)
+		return targetSession(o.source, o.name, o.harness, o.plan, o.quickFix, o.words, o.cwd, o.token, o.products, out)
 	}
-	return targetLogin(source, name, harness, podTools, out)
+	return targetLogin(o.source, o.name, o.harness, o.podTools, out)
+}
+
+// targetOptions are the flags of `dev-pod target login` and, with session set, of `target session`.
+type targetOptions struct {
+	session                                                    bool
+	source                                                     *config.Source
+	name, harness, plan, quickFix, words, cwd, token, podTools string
+	products                                                   repeated
+}
+
+func (o *targetOptions) define(f *flag.FlagSet) {
+	o.source = settingsFlags(f)
+	f.StringVar(&o.name, "target", "", "the machine file's [[targets]] entry")
+	if !o.session {
+		f.StringVar(&o.podTools, "pod-tools", "", "a folder whose pod-login (pod-login.exe for Windows) is placed on the target in place of the release's")
+	}
+	f.StringVar(&o.harness, "harness", "", strings.Join(config.Harnesses, ", "))
+	if o.session {
+		f.StringVar(&o.plan, "plan", "", "the plan's name (a slug): the session orchestrates it")
+		f.StringVar(&o.quickFix, "quick-fix", "", "an issue key such as ABC-123: the session makes its quick fix (needs --words; in place of --plan)")
+		f.StringVar(&o.words, "words", "", "the owner's words for --quick-fix, quoted in the first prompt")
+		f.Var(&o.products, "product", "a product repo[:root] whose session hooks run, in the order given (repeatable; default: the plan's product); only the root . is taken")
+		f.StringVar(&o.cwd, "cwd", "", "the folder on the target the harness starts in (default: the plan's product's clone)")
+		f.StringVar(&o.token, "progress-token", "", "a file on the target the launcher exports as FOMO_PROGRESS_TOKEN_FILE")
+	}
 }
 
 // opened is the target's entry and a connection to it with its own key, which is never made when missing.
