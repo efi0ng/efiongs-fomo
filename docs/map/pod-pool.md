@@ -39,6 +39,7 @@ The providers' REST APIs (keys read from the variable each provider names in `ke
 * A dev lease is not renewed like a review lease: its first renew confirms it and extends it to the cap. A dev lease nobody confirms ends and its pod is removed. `sweep` never removes dev pods.
 * A lease id is the only credential: the pool keys leases by its hash and no listing shows it.
 * Only RunPod rents CPU and dev pods; a provider without that API is skipped for them.
+* `podssh` asks the server for the pinned key's algorithm (RSA: SHA-2 forms), because a server with several host keys shows the client's preferred one, not the pinned one.
 
 ## Avoid
 * A provider key, a private key or a token in the config file: keys come from the environment variable named by `key_env`.

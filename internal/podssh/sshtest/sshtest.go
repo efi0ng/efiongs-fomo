@@ -5,7 +5,9 @@ package sshtest
 
 import (
 	"bytes"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/pem"
@@ -35,6 +37,9 @@ type Server struct {
 	// Shell, set before the first client connects, runs every command with this bash (stdout and stderr on the two
 	// channel streams, the exit status sent back) instead of answering 0 to it.
 	Shell string
+	// Reply, set before the first client connects, answers a command it handles with what it prints and its exit status, in
+	// place of the answer 0 with no output (or Shell's); the command is recorded either way.
+	Reply func(command string) (out string, code uint32, handled bool)
 
 	mu       sync.Mutex
 	commands []Command
@@ -59,7 +64,13 @@ func NewKey(t testing.TB) (private []byte, public string) {
 }
 
 // Start listens on a free local port and lets in the client that holds the key whose public line is allowed.
-func Start(t testing.TB, allowed string) *Server {
+func Start(t testing.TB, allowed string) *Server { return start(t, allowed, false) }
+
+// StartWithEcdsaHostKey is Start for a server that holds an ECDSA host key too, as a Windows OpenSSH service does: a client that does not ask for the
+// ed25519 key (HostKey) is shown the ECDSA one, which Go's client prefers.
+func StartWithEcdsaHostKey(t testing.TB, allowed string) *Server { return start(t, allowed, true) }
+
+func start(t testing.TB, allowed string, ecdsaToo bool) *Server {
 	t.Helper()
 	_, hostPriv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -80,6 +91,17 @@ func Start(t testing.TB, allowed string) *Server {
 		return nil, io.ErrUnexpectedEOF
 	}}
 	config.AddHostKey(hostSigner)
+	if ecdsaToo {
+		ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ecSigner, err := ssh.NewSignerFromKey(ecKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		config.AddHostKey(ecSigner)
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -141,10 +163,13 @@ func (s *Server) session(ch ssh.Channel, requests <-chan *ssh.Request) {
 		stdin, _ := io.ReadAll(ch)
 		s.mu.Lock()
 		s.commands = append(s.commands, Command{Line: line, Stdin: string(stdin)})
-		shell := s.Shell
+		shell, reply := s.Shell, s.Reply
 		s.mu.Unlock()
 		code := uint32(0)
-		if shell != "" {
+		if out, c, ok := replyTo(reply, line); ok {
+			_, _ = io.WriteString(ch, out)
+			code = c
+		} else if shell != "" {
 			cmd := exec.Command(shell, "-c", line)
 			cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(stdin), ch, ch.Stderr()
 			if err := cmd.Run(); err != nil {
@@ -158,4 +183,11 @@ func (s *Server) session(ch ssh.Channel, requests <-chan *ssh.Request) {
 		_, _ = ch.SendRequest("exit-status", false, binary.BigEndian.AppendUint32(nil, code))
 		return
 	}
+}
+
+func replyTo(reply func(string) (string, uint32, bool), line string) (string, uint32, bool) {
+	if reply == nil {
+		return "", 0, false
+	}
+	return reply(line)
 }

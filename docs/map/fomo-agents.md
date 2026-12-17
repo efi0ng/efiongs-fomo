@@ -1,6 +1,7 @@
 ---
 paths:
   - cmd/fomo-agents
+  - internal/accounthooks
   - internal/agentcheck
   - internal/agentconf
   - internal/agentpkg
@@ -17,6 +18,7 @@ Places the workflow package (skills and agents, `agentpkg.DefaultRepo`) into a p
 * `check [DIR]`: writes nothing; warns for each pointer setting the project should track and does not, for the old Claude plugin source in `.claude/settings*.json`, and for a project skill or agent named like one in `.fomo/` (`internal/agentproject/check.go`).
 * After placing, `install` puts the pinned suite's `fomo` for the machine at `.fomo-bin/fomo` (`fomo.exe` on Windows), checked against the pin's sha256 (`launcher.go`; [fomo](fomo.md)). `GIT_DIR`, `GIT_INDEX_FILE` and `GIT_WORK_TREE` are cleared at start, so a run from a git hook acts on the project it names.
 * `run claude|opencode|pi [-- ARGS]` (`run.go`): places `.fomo/` first only when it is missing, damaged, of an older layout, rendered from other `[agents]` choices or no longer meets `package`, then starts the harness with `.fomo/` loaded and the orchestrator model.
+* `model HARNESS` and `hook NAME` (`account.go`, `internal/accounthooks`): answer a launcher that cannot read TOML. `model` prints the orchestrator model of `[agents.<harness>]`; `hook session_before|session_after` prints the command of `[account.<NAME>]` for this system, and warns on stderr when it is declared for the other system only. Empty when none.
 * `check-package [DIR]` (`checkpackage.go`, `internal/pkgcheck`): checks a package folder against the format this tool reads and writes nothing. It prints one `error: <file>: <problem>` line for each problem; exit 1 on any, 2 a wrong command line, 3 no `package.json`. `agentpkg.Layout` (with `Extensions`) and `agentrender.Head` serve it.
 * Packages: `agentconf` reads the `[agents]` table (other tables ignored, an unknown key inside it refused); `agentpkg` lists release tags and clones one shallow and anonymous into the cache; `agentproject` builds and swaps the tree; `agentrender` renders each agent file with the harness's model; `agentcheck` asks the harness which models it takes.
 * The placed tree: `.fomo/skills` (every harness), `.fomo/agents` with `.claude-plugin` (Claude Code), `.fomo/pi/agents`, `.fomo/opencode/` (`agents.json` and a fixed plugin) and `placed.json` (release, commit, hash of every file).
@@ -25,10 +27,10 @@ Places the workflow package (skills and agents, `agentpkg.DefaultRepo`) into a p
 The work user on a dev pod, or any machine that wants the package; Linux, macOS and Windows (the `platform` job's Windows leg of `check.yml` tests the placing and fetching packages, which rename folders, hold an OS file lock and compare paths without case, and an install while a launcher runs).
 
 ## Used by
-`dev-pod up` downloads it from its own suite's release and runs `install` in each repository whose `factory.toml` has an `[agents]` table ([dev-pod](dev-pod.md)). A project's launcher runs `run`.
+`dev-pod up` downloads it from its own suite's release and runs `install` in each repository whose `factory.toml` has an `[agents]` table ([dev-pod](dev-pod.md)). The Factory's session launcher, on a pod and on a target, runs `model`, `hook` and `run`; a project's own launcher runs `run`.
 
 ## Touches
-The project's `factory.toml`, the package repository and the cache folder. In the project it writes only `.fomo/`, `.fomo.lock`, `.fomo-bin/fomo` and lines in the clone's git exclude file; never the project's own `.claude`, `.opencode`, `.pi` or tracked settings. `opencode models` and `pi --list-models` for the model check.
+The project's `factory.toml` (`[account]` is a product's hooks and is ignored by `install`, `check` and `run`), the package repository and the cache folder. In the project it writes only `.fomo/`, `.fomo.lock`, `.fomo-bin/fomo` and lines in the clone's git exclude file; never the project's own `.claude`, `.opencode`, `.pi` or tracked settings. `opencode models` and `pi --list-models` for the model check.
 
 ## Gotchas
 * The swap (`.fomo.new` to `.fomo/`, the old one to `.fomo.old`) runs under an OS lock on `.fomo.lock`; a swap killed between its renames is put right by the next run.

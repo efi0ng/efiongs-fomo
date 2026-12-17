@@ -5,16 +5,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/brokerconf"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod"
+	"github.com/efi0ng/efiongs-fomo/internal/devpod/callerkey"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/config"
 	"github.com/efi0ng/efiongs-fomo/internal/jobtoken"
+	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
 	"github.com/efi0ng/efiongs-fomo/internal/pool/client"
+	"github.com/nats-io/nats.go"
 )
 
 type realClock struct{}
@@ -22,8 +26,11 @@ type realClock struct{}
 func (realClock) Now() time.Time                         { return time.Now() }
 func (realClock) After(d time.Duration) <-chan time.Time { return time.After(d) }
 
-// stateDir is where this user's pods are recorded: what `drop` needs when the pool does not answer.
-func stateDir() (string, error) {
+// stateDir is where this user's pods are recorded: what `drop` needs when the pool does not answer. The machine file may name another folder.
+func stateDir(cfg config.Config) (string, error) {
+	if cfg.StateDir != "" {
+		return filepath.Join(config.Path(cfg.StateDir), "pods"), nil
+	}
 	base, err := os.UserConfigDir()
 	if err != nil {
 		return "", fmt.Errorf("this user has no folder for the record of its pods: %w", err)
@@ -38,11 +45,11 @@ type connection struct{ agent, monitor bool }
 // newDeps opens the keys and the pool logins the command needs, and closes nothing: the process ends with the command.
 // poolKey is for `up` only.
 func newDeps(cfg config.Config, c connection, poolKey bool) (devpod.Deps, *podssh.Client, error) {
-	dir, err := stateDir()
+	dir, err := stateDir(cfg)
 	if err != nil {
 		return devpod.Deps{}, nil, err
 	}
-	own, err := devpod.EnsureKey(config.Path(cfg.SSHKeyFile))
+	own, err := callerkey.Ensure(config.Path(cfg.SSHKeyFile))
 	if err != nil {
 		return devpod.Deps{}, nil, err
 	}
@@ -65,10 +72,14 @@ func newDeps(cfg config.Config, c connection, poolKey bool) (devpod.Deps, *podss
 		d.Tokens = cistoreTokens{*cfg.Report}
 	}
 	if c.agent {
-		d.Agent = connect(cfg, cfg.Pool.CredentialsFile)
+		agent, nc, cerr := connect(cfg, cfg.Pool.CredentialsFile)
+		d.Agent = agent
+		if poolKey && cfg.ModelLogin != nil {
+			d.Model = modelSource(nc, cerr, cfg.ModelLogin.Model) // the agents' login is an AGENT login, the account that may ask models.login
+		}
 	}
 	if c.monitor {
-		d.Monitor = connect(cfg, cfg.Pool.MonitorCredentialsFile)
+		d.Monitor, _, _ = connect(cfg, cfg.Pool.MonitorCredentialsFile)
 	}
 	d.Dial = func(role devpod.Role, a devpod.Access) devpod.Pod {
 		user, ssh := orRoot(a.User), ownClient
@@ -90,12 +101,28 @@ func orRoot(user string) string {
 	return user
 }
 
-func connect(cfg config.Config, credentials string) devpod.Login {
+func connect(cfg config.Config, credentials string) (devpod.Login, *nats.Conn, error) {
 	nc, err := client.Connect(cfg.Pool.URL, config.Path(credentials), "dev-pod")
 	if err != nil {
-		return devpod.Unreachable(err)
+		return devpod.Unreachable(err), nil, err
 	}
-	return client.NATS{Conn: nc}
+	return client.NATS{Conn: nc}, nc, nil
+}
+
+// modelSource is the Monitor's model login: asked for over the broker, proved against OpenAI, its switch kept in the user's cache folder.
+func modelSource(nc *nats.Conn, connectErr error, model string) *modellogin.Source {
+	hc := &http.Client{}
+	ask := func(context.Context) (modellogin.Answer, error) { return modellogin.Answer{}, connectErr }
+	if connectErr == nil {
+		ask = modellogin.AskNATS(nc)
+	}
+	return &modellogin.Source{
+		AskRaw: ask,
+		Check: func(ctx context.Context, token string) (modellogin.Verdict, error) {
+			return modellogin.Check(ctx, hc, modellogin.OpenAIURL, model, token)
+		},
+		Switch: modellogin.DefaultSwitchFile(),
+	}
 }
 
 var errNotUsed = errors.New("this command does not use that login")

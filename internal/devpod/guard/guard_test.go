@@ -808,7 +808,7 @@ func TestAPodWithAQuestionOpenIsKeptAndAFailingOrHungSyncKeepsNoPodAndNeverHolds
 			t.Error("the sync does not run as the work user")
 		}
 		cmd := s.InstallCommand()
-		for _, want := range []string{"IGNORE='bash needs-you'", "IGNORE_CHILDREN='needs-you'", "NEEDS_CMD='/usr/local/bin/needs-you sync --bus-stdio --config /etc/ny.toml'", "NEEDS_KEEP_S=43200", "NEEDS_S=120"} {
+		for _, want := range []string{"IGNORE='bash pod-login needs-you'", "IGNORE_CHILDREN='pod-login needs-you'", "NEEDS_CMD='/usr/local/bin/needs-you sync --bus-stdio --config /etc/ny.toml'", "NEEDS_KEEP_S=43200", "NEEDS_S=120"} {
 			if !strings.Contains(cmd, want) {
 				t.Errorf("the guard's command lacks %s:\n%s", want, cmd)
 			}

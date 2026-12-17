@@ -27,18 +27,24 @@ func lookRuns(r *rig) []call {
 // failed and on a pod that does not answer, and releases nothing; a clean look drops by name with removal; --force skips
 // the look.
 func TestDropRefusesOnUnpushedWorkAFailedLookOrASilentPodAndForceSkipsTheLook(t *testing.T) {
-	for name, look := range map[string]func(call) (int, string, error){
-		"unpushed work": func(call) (int, string, error) {
+	for name, c := range map[string]struct {
+		look func(call) (int, string, error)
+		kind string
+	}{
+		"unpushed work": {func(call) (int, string, error) {
 			return 1, "/home/agent/project: branch x has 2 commit(s) on no remote branch", nil
-		},
-		"a failed look": func(call) (int, string, error) { return 124, "", nil },
-		"a silent pod":  func(call) (int, string, error) { return 0, "", errLost },
+		}, devpod.RefusedUnpushed},
+		"a failed look": {func(call) (int, string, error) { return 124, "", nil }, devpod.RefusedLookFailed},
+		"a silent pod":  {func(call) (int, string, error) { return 0, "", errLost }, devpod.RefusedNoAnswer},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := dropRig(look)
+			r := dropRig(c.look)
 			_, err := devpod.Drop(context.Background(), r.deps(), r.cfg, "dev-pod-1", false)
 			if !devpod.IsRefused(err) || !strings.Contains(err.Error(), "--force") {
 				t.Fatalf("the error is %v", err)
+			}
+			if r := err.(devpod.Refused); r.Kind != c.kind || len(r.Lines) == 0 {
+				t.Errorf("the refusal is %q with lines %q, want %q", r.Kind, r.Lines, c.kind)
 			}
 			if name == "unpushed work" && !strings.Contains(err.Error(), "branch x has 2 commit(s)") {
 				t.Errorf("the unpushed work is not named: %v", err)

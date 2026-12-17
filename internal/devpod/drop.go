@@ -31,11 +31,12 @@ func Drop(ctx context.Context, d Deps, c config.Config, name string, force bool)
 	switch {
 	case err == nil && rel.OK:
 		d.State.Delete(name)
+		removeFeedRecord(c, name)
 		return "dropped " + name, nil
 	case err == nil:
 		return "", fmt.Errorf("the pool refused to drop %s: %s", name, rel.Error)
 	}
-	return clearMarker(ctx, d, name, acc, locErr, err)
+	return clearMarker(ctx, d, c, name, acc, err)
 }
 
 // locate is where the pod is: the monitor's list, or the record this machine kept when it was brought up.
@@ -63,7 +64,7 @@ func locate(ctx context.Context, d Deps, name string) (Access, error) {
 
 func lookBeforeDrop(ctx context.Context, d Deps, c config.Config, name string, acc Access, locErr error) error {
 	cannot := func(why string) error {
-		return Refused{fmt.Sprintf("cannot look at %s for unpushed work: %s; --force drops it anyway", name, why)}
+		return Refused{Reason: fmt.Sprintf("cannot look at %s for unpushed work: %s; --force drops it anyway", name, why), Kind: RefusedNoAnswer, Lines: []string{why}}
 	}
 	switch {
 	case locErr != nil && !acc.Usable():
@@ -78,9 +79,10 @@ func lookBeforeDrop(ctx context.Context, d Deps, c config.Config, name string, a
 	case rc == 0:
 		return nil
 	case lines == "":
-		return Refused{fmt.Sprintf("the look at %s for unpushed work failed (exit %d), so its work counts as unpushed; --force drops it anyway", name, rc)}
+		why := fmt.Sprintf("the look at %s for unpushed work failed (exit %d), so its work counts as unpushed", name, rc)
+		return Refused{Reason: why + "; --force drops it anyway", Kind: RefusedLookFailed, Lines: []string{why}}
 	}
-	return Refused{fmt.Sprintf("%s holds unpushed work:\n%s\n--force drops it anyway", name, lines)}
+	return Refused{Reason: fmt.Sprintf("%s holds unpushed work:\n%s\n--force drops it anyway", name, lines), Kind: RefusedUnpushed, Lines: strings.Split(lines, "\n")}
 }
 
 // look is the look at unpushed work, as the work user: what it printed, its exit status, and an error when the pod could
@@ -95,7 +97,7 @@ func look(ctx context.Context, d Deps, c config.Config, acc Access) (string, int
 
 // clearMarker is the way out when the pool does not answer: the pod's own watchdog removes it a minute after its lease
 // marker goes.
-func clearMarker(ctx context.Context, d Deps, name string, acc Access, locErr, poolErr error) (string, error) {
+func clearMarker(ctx context.Context, d Deps, c config.Config, name string, acc Access, poolErr error) (string, error) {
 	still := fmt.Sprintf("the pool did not answer (%v) and the pod %s could not be reached: it is still running and ends at the pool's cap on its age", poolErr, name)
 	if !acc.Usable() {
 		return "", errors.New(still)
@@ -107,6 +109,7 @@ func clearMarker(ctx context.Context, d Deps, name string, acc Access, locErr, p
 	if err != nil || rc != 0 {
 		return "", errors.New(still)
 	}
+	removeFeedRecord(c, name)
 	d.State.Delete(name)
 	return fmt.Sprintf("the pool did not answer (%v): the lease marker of %s is cleared, and the pod removes itself within minutes", strings.TrimSpace(poolErr.Error()), name), nil
 }

@@ -5,6 +5,8 @@
 //	fomo-agents check   [--project] [--config F] [DIR]
 //	fomo-agents check-package [DIR]
 //	fomo-agents run     claude|opencode|pi [--exe PATH] [--exe-arg A]... [--config F] [--repo URL] [--cache DIR] [-- args...]
+//	fomo-agents model   claude|opencode|pi [--config F]
+//	fomo-agents hook    session_before|session_after [--config F]
 package main
 
 import (
@@ -27,6 +29,8 @@ const usage = `usage: fomo-agents install [--project] [--config F] [--repo URL] 
        fomo-agents check [--project] [--config F] [DIR]
        fomo-agents check-package [DIR]
        fomo-agents run claude|opencode|pi [--exe PATH] [--exe-arg A]... [--config F] [--repo URL] [--cache DIR] [-- args...]
+       fomo-agents model claude|opencode|pi [--config F]
+       fomo-agents hook session_before|session_after [--config F]
        fomo-agents --version`
 
 // Exit statuses: 0 done (warnings included), 1 `check-package` found a problem, 2 a wrong command line, 3 a bad config,
@@ -91,6 +95,9 @@ func run(args []string, out, errs io.Writer, e env) int {
 	}
 	if args[0] == "check-package" {
 		return checkPackage(args[1:], out, errs, e)
+	}
+	if args[0] == "model" || args[0] == "hook" {
+		return accountCommand(args, out, errs, e)
 	}
 	if args[0] == "run" {
 		return runCommand(args[1:], errs, e) // its own lines go to stderr: a harness's output is parsed from stdout

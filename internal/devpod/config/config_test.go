@@ -35,12 +35,13 @@ monitor_credentials_file = "/c/monitor.json"
 // The project's file is refused for an unknown key, a work user of root, a repository or secret file path that is not a
 // plain absolute one, a harness that does not exist and a missing value; the good file loads.
 func TestTheProjectFileIsHeldToItsRules(t *testing.T) {
+	isolateConfigFolder(t)
 	load := func(text string) error {
 		path := filepath.Join(t.TempDir(), "dev-pod.toml")
 		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_, err := config.Load(path)
+		_, err := config.Load(config.Source{Project: path})
 		return err
 	}
 	if err := load(good); err != nil {
@@ -54,7 +55,7 @@ func TestTheProjectFileIsHeldToItsRules(t *testing.T) {
 	if err := os.WriteFile(withUsage, []byte(good+report+"usage = \"model-use usage\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if c, err := config.Load(withUsage); err != nil || c.Report == nil || c.Report.Usage != "model-use usage" {
+	if c, err := config.Load(config.Source{Project: withUsage}); err != nil || c.Report == nil || c.Report.Usage != "model-use usage" {
 		t.Errorf("[report] usage: %+v, %v", c.Report, err)
 	}
 	const needs = "\n[needs_you]\nfile = \"/etc/needs-you.toml\"\nevery_seconds = 60\ntimeout_seconds = 120\nkeep_hours = 12\n"
@@ -66,10 +67,8 @@ func TestTheProjectFileIsHeldToItsRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	for want, text := range map[string]string{
-		"[progress] needs [report]": good + progress,
 		"progress.spool":            good + report + strings.Replace(progress, "/var/spool/progress", "spool", 1),
 		"progress.gitleaks":         good + report + progress + "gitleaks = \"../g\"\n",
-		"needs [report]":            good + needs,
 		"every_seconds is needed":   good + report + strings.Replace(needs, "every_seconds = 60", "every_seconds = 5", 1),
 		"timeout_seconds is needed": good + report + strings.Replace(needs, "timeout_seconds = 120", "timeout_seconds = 60", 1),
 		"keep_hours is needed":      good + report + strings.Replace(needs, "keep_hours = 12", "keep_hours = 0", 1),

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 	"github.com/efi0ng/efiongs-fomo/internal/pool/rounds"
 )
@@ -58,6 +59,7 @@ type State interface {
 	Save(name string, a Access) error
 	Load(name string) (Access, bool)
 	Delete(name string)
+	Names() []string // every pod with a record
 }
 
 // Tokens asks for a job token for a pod: the text of the job file `cistore report` reads on the pod. It is a secret: it is
@@ -73,14 +75,31 @@ type Deps struct {
 	Dial    func(Role, Access) Pod
 	Clock   rounds.Clock
 	State   State
-	Tokens  Tokens // nil: the project asks for none
+	Tokens  Tokens             // nil: the project asks for none
+	Model   *modellogin.Source // nil: no model login is asked for
+	// Start starts the session on a pod that has its first logins; nil starts none. Its failure keeps the pod.
+	Start func(ctx context.Context, up Up) error
 	// Suite is the release of the suite this tool was built from ("" or "(devel)" for a local build); ReleasesURL is where
 	// its releases are downloaded ("" is the public repository's).
 	Suite, ReleasesURL string
+	// ToolsDir is a folder whose <tool> files replace the release's for the pod tools (--pod-tools); "" places every tool from the release.
+	ToolsDir string
 }
 
-// Refused is a drop stopped for the caller to decide: the exit status 1.
-type Refused struct{ Reason string }
+// The reasons a drop is refused: what `drop --json` says in "refused".
+const (
+	RefusedUnpushed   = "unpushed"    // the pod holds unpushed work
+	RefusedLookFailed = "look_failed" // the look at it ran and failed, so its work counts as unpushed
+	RefusedNoAnswer   = "no_answer"   // the pod, or the pool that knows it, did not answer
+)
+
+// Refused is a drop stopped for the caller to decide: the exit status 1. Kind is one of the reasons above; Lines is what
+// the look printed (unpushed), else the reason on one line.
+type Refused struct {
+	Reason string
+	Kind   string
+	Lines  []string
+}
 
 func (r Refused) Error() string { return r.Reason }
 

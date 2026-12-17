@@ -76,9 +76,13 @@ type NeedsYou struct {
 	Every, Timeout, Keep time.Duration
 }
 
+// ReceiverName is the program that takes a pod's model-login renewals; the idle check never counts it.
+const ReceiverName = "pod-login"
+
 // InstallCommand starts the installed guard, detached.
 func (s Settings) InstallCommand() string {
-	ignore, children := s.Ignore, s.IgnoreChildren
+	// The receiver of the Monitor's renewals runs as the work user every ten minutes: it, and the database it makes, are no work.
+	ignore, children := append(slices.Clone(s.Ignore), ReceiverName), append(slices.Clone(s.IgnoreChildren), ReceiverName)
 	needs := ""
 	if n := s.NeedsYou; n != nil && s.Cistore != "" {
 		// Its own program, and what it runs to read the sessions and type, are no work, whatever the project's list says.

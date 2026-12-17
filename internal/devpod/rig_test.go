@@ -112,6 +112,12 @@ type memState map[string]devpod.Access
 func (m memState) Save(name string, a devpod.Access) error { m[name] = a; return nil }
 func (m memState) Load(name string) (devpod.Access, bool)  { a, ok := m[name]; return a, ok }
 func (m memState) Delete(name string)                      { delete(m, name) }
+func (m memState) Names() (names []string) {
+	for name := range m {
+		names = append(names, name)
+	}
+	return names
+}
 
 // clock never waits: a request that is not granted is not asked again in these tests.
 type clock struct{}
