@@ -1,5 +1,12 @@
 # needs-you changelog
 
+## 0.3.11
+
+* The questions of a Claude Code tab started through the launcher (`fomo fomo-agents run claude`) on Windows are listed again, and their answers reach the tab.
+* A `Settled: <key>` line clears its question also when the agent's message goes on to a tool call (Claude Code, PI and OpenCode). Before, the question stayed listed.
+
+A running `watch` ends when its program is replaced: start it again after installing.
+
 ## 0.3.10
 
 Built with the SSH test server as extended for the landing tool's tests (a test helper); nothing changes in this tool.
