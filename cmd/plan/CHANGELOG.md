@@ -1,5 +1,9 @@
 # plan changelog
 
+## 0.1.6
+
+Built with the GitHub App package, which gained a read-only call for a commit's statuses (the landing tool's); nothing changes in this tool.
+
 ## 0.1.5
 
 Rebuilt only: the module's `go.mod` and `go.sum` gained `modernc.org/sqlite` for `model-use`, and both are part of every tool's source hash. Nothing changes in this tool.

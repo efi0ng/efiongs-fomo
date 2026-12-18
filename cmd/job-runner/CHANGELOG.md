@@ -1,5 +1,9 @@
 # job-runner changelog
 
+## 0.1.18
+
+Built with the SSH test server as extended for the landing tool's tests (a test helper); nothing changes in this tool.
+
 ## 0.1.17
 
 Built with the pod pool's package as changed for landing leases (the request's optional landing fields, the grant's `card` and `running_since`); nothing changes in this tool.

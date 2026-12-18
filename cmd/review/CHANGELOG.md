@@ -1,5 +1,9 @@
 # review changelog
 
+## 0.9.4
+
+Built with the GitHub App package, which gained a read-only call for a commit's statuses (the landing tool's); nothing changes in this tool.
+
 ## 0.9.3
 
 The pool's answers may carry the new optional fields `card`, `running_since` and `provider` (landing leases); this tool sends no landing request and behaves as before. A pool request that finds no allowed card on offer now answers `no pod` naming no provider.
