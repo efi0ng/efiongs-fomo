@@ -47,6 +47,7 @@ The providers' REST APIs (keys read from the variable each provider names in `ke
 * The lease treats only a `no pod` reply that names a `provider` (the one whose pod failed) as a rental the pool gave up (a failed start); a plain `no pod`, also "no allowed card is on offer" (the provider's `ErrNoStock`: nothing rented, no record), is a `waiting` progress line and is asked again in rounds within the renting limit. A pool that predates kind `landing` refuses it, which ends the run as `no pod`.
 * The lease prints neither the lease id nor key content; COMMAND gets the key's path. At the cap and after the stop grace the lease kills COMMAND only, not its children, after releasing the pod.
 * Lease exit codes: 0 done, 1 done but COMMAND failed, 2 usage, 3 cap, 4 stopped, 5 no pod, 6 the lease's own failure (pool, key, config, progress file or report; the report ends `error` when it can be written). A refused renewal ends as stopped. A hard-killed lease is left to lease lapse.
+* Where the pool's start script is the container's first process (RunPod, and Vast in `args` mode), every orphan on the pod becomes its child: it ends in a bash loop that waits on a short `sleep` and so reaps them. `exec sleep infinity` reaped none, and the zombies failed tests that wait for a process to go (FOMO-189).
 * Only RunPod rents CPU and dev pods; a provider without that API is skipped for them.
 * `podssh` asks the server for the pinned key's algorithm (RSA: SHA-2 forms), because a server with several host keys shows the client's preferred one, not the pinned one.
 

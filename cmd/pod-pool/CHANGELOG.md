@@ -1,5 +1,9 @@
 # pod-pool changelog
 
+## 0.13.1
+
+A pod the pool starts with its own start script (RunPod, and Vast in `args` mode) now reaps its dead processes: the script ends with a bash loop that waits on a short `sleep` instead of `exec sleep infinity`, so an orphan that ends leaves no zombie in `/proc`. Pods started before the release keep the old script until they are removed.
+
 ## 0.13.0
 
 `pods.request` takes `kind` "landing" (a pool that predates it refuses the request, which a lease reports as "no pod"), with the pull request in `origin.for` and the optional `max_price_per_hour`, `cards` (tried first) and `exclude_providers`. A landing is always given a newly rented pod, ahead of every waiting request (a rental still under way when a caller's round ends is given to the same pull request's next request; a pod nobody takes for a minute is removed); its pod is removed when released or when its lease lapses, never idled or granted again. The pool file takes an optional `[landing]` table: `reserve` (places only landings may take; a landing pod in one fills it, so it comes off the other pods' room only while empty, and always off the dev pods' limit) and `name_prefix` (a prefix that no other prefix begins or is begun by); the start-up check, `sweep` and `list --provider` cover it. Without the table a landing is still served, with a pod named by `prefix` and no place kept. A grant carries `card` and `running_since`; a pod's record has kind "landing" and a `for` field. The protocol version stays 1.

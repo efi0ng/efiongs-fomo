@@ -1,5 +1,9 @@
 # dev-pod changelog
 
+## 1.2.2
+
+Built with the pool's start-script package as changed to reap dead processes on the pod; the pool, not this tool, starts pods with it, so nothing changes in this tool.
+
 ## 1.2.1
 
 The pool's answers may carry the new optional fields `card`, `running_since` and `provider` (landing leases); this tool sends no landing request and behaves as before. A pool request that finds no allowed card on offer now answers `no pod` naming no provider.
