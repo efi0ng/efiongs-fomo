@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/brokerconf"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod"
@@ -20,11 +19,6 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/pool/client"
 	"github.com/nats-io/nats.go"
 )
-
-type realClock struct{}
-
-func (realClock) Now() time.Time                         { return time.Now() }
-func (realClock) After(d time.Duration) <-chan time.Time { return time.After(d) }
 
 // stateDir is where this user's pods are recorded: what `drop` needs when the pool does not answer. The machine file may name another folder.
 func stateDir(cfg config.Config) (string, error) {
@@ -67,7 +61,7 @@ func newDeps(cfg config.Config, c connection, poolKey bool) (devpod.Deps, *podss
 			return devpod.Deps{}, nil, err
 		}
 	}
-	d := devpod.Deps{Clock: realClock{}, Suite: suiteVersion(), State: devpod.FileState{Dir: dir}, Agent: devpod.Unreachable(errNotUsed), Monitor: devpod.Unreachable(errNotUsed)}
+	d := devpod.Deps{Clock: client.RealClock{}, Suite: suiteVersion(), State: devpod.FileState{Dir: dir}, Agent: devpod.Unreachable(errNotUsed), Monitor: devpod.Unreachable(errNotUsed)}
 	if poolKey && cfg.Report != nil {
 		d.Tokens = cistoreTokens{*cfg.Report}
 	}

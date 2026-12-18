@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
+	"github.com/efi0ng/efiongs-fomo/internal/pool/client"
 	"github.com/efi0ng/efiongs-fomo/internal/review/ask"
 	"github.com/efi0ng/efiongs-fomo/internal/review/config"
 	"github.com/efi0ng/efiongs-fomo/internal/review/prmarker"
@@ -71,7 +72,7 @@ func askCommand(args []string, out, errs io.Writer) (int, error) {
 	if err != nil {
 		return ask.ExitRefused, err
 	}
-	code := ask.Run(ctx, ask.Deps{PR: gh, Store: store, Clock: realClock{}, Say: func(line string) { fmt.Fprintln(errs, line) }},
+	code := ask.Run(ctx, ask.Deps{PR: gh, Store: store, Clock: client.RealClock{}, Say: func(line string) { fmt.Fprintln(errs, line) }},
 		ask.Job{Marker: marker, PR: pr, Plan: plan, Head: head, ConfigFile: configFile, ResultPath: resultPath, RecordDir: cfg.RecordDir, StorePrefix: cfg.Store.Prefix})
 	return code, nil
 }

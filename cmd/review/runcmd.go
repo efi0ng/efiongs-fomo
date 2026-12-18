@@ -167,7 +167,7 @@ func launch(q request, errs io.Writer) (int, error) {
 			return podssh.Pod{Client: ssh, Target: podssh.Target{Address: a.Address, Port: a.Port, User: a.User}, HostKey: a.HostKey}
 		},
 		Publisher: publish.For(cfg, deployKey),
-		Clock:     realClock{},
+		Clock:     client.RealClock{},
 		Say:       func(line string) { fmt.Fprintln(errs, line) },
 	}
 	if cfg.ModelLogin.Set() {
@@ -202,11 +202,6 @@ func modelSource(nc *nats.Conn, model string, say func(string)) *modellogin.Sour
 		Say:    say,
 	}
 }
-
-type realClock struct{}
-
-func (realClock) Now() time.Time                         { return time.Now() }
-func (realClock) After(d time.Duration) <-chan time.Time { return time.After(d) }
 
 // keys reads the model key, and the deploy key of an ssh repo_url, from the environment, else from the secrets files
 // of the settings checkout's .env; the deploy key then from --deploy-key-file. A refusal names a variable, never a value.
