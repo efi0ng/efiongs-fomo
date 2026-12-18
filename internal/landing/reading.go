@@ -38,8 +38,9 @@ func (e Env) Reading() (string, error) {
 // is not sha256 is never kept or run.
 func readingCommand(file, url, sha256 string) string {
 	part := file + ".part"
-	fetch := fmt.Sprintf("mkdir -p %s && curl -fsSL %s -o %s && echo %s | sha256sum -c --status && chmod +x %s && mv %s %s",
-		shQuote(path.Dir(file)), shQuote(url), shQuote(part), shQuote(sha256+"  "+part), shQuote(part), shQuote(part), shQuote(file))
+	// The sum is compared as sha256sum prints it: GNU's and the BSDs' share that output, not their check flags.
+	fetch := fmt.Sprintf(`mkdir -p %s && curl -fsSL %s -o %s && [ "$(sha256sum %s | cut -d ' ' -f 1)" = %s ] && chmod +x %s && mv %s %s`,
+		shQuote(path.Dir(file)), shQuote(url), shQuote(part), shQuote(part), shQuote(sha256), shQuote(part), shQuote(part), shQuote(file))
 	return fmt.Sprintf("{ [ -x %s ] || { %s; } || { rm -f %s; false; }; } && %s reading", shQuote(file), fetch, shQuote(part), shQuote(file))
 }
 
