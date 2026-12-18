@@ -13,7 +13,7 @@ The job that tests a pull request before it merges, or the whole suite of a bran
 * Scope (`scope.go`): the merged commit's own scope command, run in a temporary worktree as `scope_user` through `sudo -n -H -u` where the host has that user and the process is not it, as the process itself where there is none, never as root; kept environment `PATH`, `SYSTEMROOT`, `HOME`, `USERPROFILE`, `XDG_CONFIG_HOME`, `GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL`; the `scope_seconds` limit. A failed, contradictory or uncovered scope is `full`. The host's floor (`floor_paths`, `floor_tests`) holds; a cards-only diff is `none` with the note `cards only`; an empty diff is `none` only on `audit_branch_prefix`. In path globs `*` stays inside a folder and `**` crosses.
 * Static-only retest (`static.go`): the head merges exactly (parent, base); the parent has the landing bot's newest `landing/tests` status, a success on an ancestor of the base; only prose changed since (`prose_only` command, NUL-separated paths on stdin); the merge of parent and base equals the head's tree.
 * The spend ceiling (`spend.go`) is read from `HEAD:factory.toml` at an annotated tag matching `release_tags`, else `origin/<target>:factory.toml`; unreadable leaves the default and says so; the floor is $0.10. The lease's highest hourly price is derived from `pod_cap_seconds`.
-* The verdict: a pod's `result.json` counts only when it is a result, its outcome is the exit status's (with the connection lost, its own), it is of the pinned head and base, and its figures fit its outcome; a green stands only on a result that counts, else `result_unreadable`; a red that does not count stays red with `result_read` false. A failed suite is excused only when every failure passed its rerun or is accepted. `after_pass` runs after a counted `tested` that had a pod, with `LANDING_*` variables, and its failure changes nothing (`slow_tests_filed` says how it ended). Measures and Cause come from `internal/quality`, read with the release's settings.
+* The verdict: a pod's `result.json` counts only when it is a result, its outcome is the exit status's (with the connection lost, its own), it is of the pinned head and base, and its figures fit its outcome; a green stands only on a result that counts, else `result_unreadable`; a red that does not count stays red with `result_read` false, unless the result.json is there but is no result: that is `result_unreadable` under any exit status. A failed suite is excused only when every failure passed its rerun or is accepted. `after_pass` runs after a counted `tested` that had a pod, with `LANDING_*` variables, and its failure changes nothing (`slow_tests_filed` says how it ended). Measures and Cause come from `internal/quality`, read with the release's settings.
 * The result document keeps every key of the Python job's, null where unknown; its last stdout line is `result: <json>`; it is saved at `jobs/<run id>.json` in ci-logs (`scheduled/<run id>/job.json` for a suite) whenever the run got a run id, also when it stopped. Exit status: 0 counted (a suite's job: 0 once its answer is written), 1 stopped or not counted, 2 usage, 10, 11, 12, 13, 14, 15, 16 and 20 the pod's outcomes (`ExitCodes`).
 * Pod paths: `/root/.ssh/deploy`, `/work/ci/<start script name>`, `/work/ci/scope.env`, `/work/out`, `/work/job-logs`, `/root/.ci/job.json` (0600), `/usr/local/bin/cistore`. `outcome.json` is `{code, result, fitness, ci_logs}`. After a lost connection the `written` event is checked with `get --sha256`, else the host's own upload is used; only `cistore wait`'s `event` answer is provenance.
 
@@ -35,12 +35,13 @@ The project's daemon, which starts `test` and `suite` as job-service kinds with 
 * A stop interrupts the job's process tree, then kills it after `grace_seconds` ([job-runner](job-runner.md)); the lease releases its pod on the interrupt.
 
 ## Avoid
-* A project's name, path, label, command or pod default in the Go code or its tests: the `[landing]` table carries them.
-* A setting, the ceiling or the author taken from the pull request's tree.
-* A green outcome that does not rest on a counted result.
+None known.
 
 ## Removed
 The by-hand merge and push of the target.
 
 ## Quality
-Not assessed.
+* **What matters most:** reliability first (a verdict rests on a result that counts), then compatibility, maintainability, performance.
+* **Invariants:** None known.
+* **Evidence a change needs:** the review run, `go test -race ./internal/landing ./cmd/landing` (the git and scope rig tests skip on Windows: proved on Linux), `map-check check` and `coupling`.
+* **Only the owner checks:** None known.
