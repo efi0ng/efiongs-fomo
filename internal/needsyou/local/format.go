@@ -127,6 +127,12 @@ func ParseBlock(text string) (b Block, ok bool) {
 	return b, len(b.Questions) > 0 || len(b.Settled) > 0
 }
 
+// settledIn is the keys a message's text settles.
+func settledIn(text string) []string {
+	b, _ := ParseBlock(text)
+	return b.Settled
+}
+
 // settledKeys is the keys a line names when it is a `Settled:` line, bold or plain.
 func settledKeys(l string) ([]string, bool) {
 	if m := fieldRe.FindStringSubmatch(l); m != nil && m[1] == "Settled" {

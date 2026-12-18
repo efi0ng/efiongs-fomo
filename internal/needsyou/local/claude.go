@@ -108,12 +108,14 @@ func claudeEvents() lineReader {
 					return
 				}
 				boxID = id
+				settled := claudeSettled(l.Message.Content)
 				if l.Message.ID != "" && l.Message.ID == lastID && len(events) > 0 && !events[len(events)-1].Prompt {
-					events[len(events)-1].Text, events[len(events)-1].Box = text, box
+					e := &events[len(events)-1]
+					e.Text, e.Box, e.Settled = text, box, append(e.Settled, settled...)
 					return
 				}
 				lastID = l.Message.ID
-				events = append(events, Event{At: at, Text: text, Box: box})
+				events = append(events, Event{At: at, Text: text, Box: box, Settled: settled})
 			case "user":
 				if l.Origin.Kind == "" { // a tool result, or the program's own line
 					if n := len(events); n > 0 && events[n-1].Box != "" && claudeClosesBox(l, boxID) {
@@ -163,6 +165,19 @@ func claudeEnd(raw json.RawMessage) (text, box, boxID string, ended bool) {
 		return "", "", "", true
 	}
 	return "", "", "", false
+}
+
+// claudeSettled is the keys a message's text blocks settle, whatever block it ends in.
+func claudeSettled(raw json.RawMessage) []string {
+	var blocks []claudeBlock
+	_ = json.Unmarshal(raw, &blocks)
+	var keys []string
+	for _, b := range blocks {
+		if b.Type == "text" {
+			keys = append(keys, settledIn(b.Text)...)
+		}
+	}
+	return keys
 }
 
 func claudeText(raw json.RawMessage) string {

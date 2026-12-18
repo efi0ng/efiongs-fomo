@@ -64,7 +64,7 @@ func (p Pi) Read(_ context.Context, t Terminal, peers []Terminal) (Record, error
 			case "assistant":
 				text, _, _, ended := claudeEnd(l.Message.Content)
 				if ended {
-					events = append(events, Event{At: at, Text: text})
+					events = append(events, Event{At: at, Text: text, Settled: claudeSettled(l.Message.Content)})
 				}
 			}
 		},

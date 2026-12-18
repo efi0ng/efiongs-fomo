@@ -135,6 +135,11 @@ func (f *fakeOpenCode) say(text string) {
 	f.msgs = append(f.msgs, ocMessage{"assistant", []ocPart{{kind: "step-start"}, {kind: "text", text: text}, {kind: "step-finish"}}})
 }
 
+// sayUse is a message with text that goes on to a tool call.
+func (f *fakeOpenCode) sayUse(text string) {
+	f.msgs = append(f.msgs, ocMessage{"assistant", []ocPart{{kind: "step-start"}, {kind: "text", text: text}, {kind: "tool", tool: "bash", status: "completed"}, {kind: "step-finish"}}})
+}
+
 // box is a message that ends in a question box that is still waiting.
 func (f *fakeOpenCode) box(question string) {
 	f.msgs = append(f.msgs, ocMessage{"assistant", []ocPart{{kind: "step-start"}, {kind: "tool", tool: "question", status: "running", text: question}}})
@@ -173,11 +178,17 @@ func (p *piDir) say(text string) {
 	p.message("assistant", []any{map[string]any{"type": "text", "text": text}})
 }
 
+// sayUse is a message with text that goes on to a tool call.
+func (p *piDir) sayUse(text string) {
+	p.message("assistant", []any{map[string]any{"type": "text", "text": text}, map[string]any{"type": "toolCall", "id": "call_1", "name": "bash", "arguments": map[string]any{}}})
+}
+
 // A harness is one of the three programs, with what a test does to its record.
 type harness struct {
 	name   string
 	rig    func(r *rig, address string) // adds a live terminal with an empty session
 	say    func(text string)
+	sayUse func(text string) // a message with text that goes on to a tool call
 	owner  map[string]func() // prompts the record has as a person's own
 	notOwn map[string]func() // prompts it has as anything else
 }
@@ -188,6 +199,10 @@ func (r *rig) harnesses() []harness {
 		name: "claude-code",
 		rig:  func(r *rig, address string) { r.addClaude(address, 100, "sess-c") },
 		say:  func(text string) { cd.say("sess-c", text) },
+		sayUse: func(text string) {
+			cd.say("sess-c", text)
+			cd.use("sess-c")
+		},
 		owner: map[string]func(){
 			"typed":               func() { cd.prompt("sess-c", "human", "typed", "go on") },
 			"queued":              func() { cd.prompt("sess-c", "human", "queued", "go on") },
@@ -211,6 +226,7 @@ func (r *rig) harnesses() []harness {
 			r.hc.set(Terminal{Address: address, Agent: "opencode", Cwd: "/work", PID: 200})
 		},
 		say:    oc.say,
+		sayUse: oc.sayUse,
 		owner:  map[string]func(){"typed": func() { oc.prompt("go on", false) }},
 		notOwn: map[string]func(){"hc tag": func() { oc.prompt(`<hc from="t1">go on</hc>`, false) }, "synthetic": func() { oc.prompt("injected", true) }},
 	}
@@ -221,6 +237,7 @@ func (r *rig) harnesses() []harness {
 			r.hc.set(Terminal{Address: address, Agent: "opencode", Cwd: "/work", PID: 200})
 		},
 		say:    oc2.say,
+		sayUse: oc2.sayUse,
 		owner:  map[string]func(){"typed": func() { oc2.prompt("go on", false) }},
 		notOwn: map[string]func(){"hc tag": func() { oc2.prompt(`<hc from="t1">go on</hc>`, false) }, "synthetic": func() { oc2.prompt("injected", true) }},
 	}
@@ -235,6 +252,7 @@ func (r *rig) harnesses() []harness {
 			r.hc.set(Terminal{Address: address, Agent: "pi", Cwd: "/work", PID: 300})
 		},
 		say:    pi.say,
+		sayUse: pi.sayUse,
 		owner:  map[string]func(){"typed": func() { pi.message("user", "go on") }},
 		notOwn: map[string]func(){"hc tag": func() { pi.message("user", `<hc from="t1">go on</hc>`) }, "extension message": func() { pi.message("custom", "injected") }},
 	}
