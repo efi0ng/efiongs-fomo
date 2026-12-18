@@ -1,5 +1,9 @@
 # job-runner changelog
 
+## 0.1.19
+
+* A leased pod dropped at its ready limit is named with the last read that failed on its own, not with the read the limit cut off (`i/o timeout`).
+
 ## 0.1.18
 
 Built with the SSH test server as extended for the landing tool's tests (a test helper); nothing changes in this tool.

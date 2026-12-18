@@ -1,5 +1,9 @@
 # review changelog
 
+## 0.9.5
+
+* A leased pod dropped at its ready limit is named with the last read that failed on its own, not with the read the limit cut off (`i/o timeout`).
+
 ## 0.9.4
 
 Built with the GitHub App package, which gained a read-only call for a commit's statuses (the landing tool's); nothing changes in this tool.

@@ -1,5 +1,9 @@
 # needs-you changelog
 
+## 0.3.12
+
+* A leased pod dropped at its ready limit is named with the last read that failed on its own, not with the read the limit cut off (`i/o timeout`).
+
 ## 0.3.11
 
 * The questions of a Claude Code tab started through the launcher (`fomo fomo-agents run claude`) on Windows are listed again, and their answers reach the tab.

@@ -1,5 +1,9 @@
 # dev-pod changelog
 
+## 1.2.4
+
+* A leased pod dropped at its ready limit is named with the last read that failed on its own, not with the read the limit cut off (`i/o timeout`).
+
 ## 1.2.3
 
 Built with the SSH test server as extended for the landing tool's tests (a test helper); nothing changes in this tool.

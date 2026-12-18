@@ -1,5 +1,9 @@
 # pod-pool changelog
 
+## 0.13.3
+
+* A leased pod dropped at its ready limit is named with the last read that failed on its own, not with the read the limit cut off (`i/o timeout`).
+
 ## 0.13.2
 
 The broker connection and the lease's clock now live in the shared client package (the `landing` tool uses them too); nothing changes in this tool.
