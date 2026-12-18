@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
+	"github.com/efi0ng/efiongs-fomo/internal/pool/client"
 )
 
 // list asks the service for its pods; --json prints the reply as received, what monitors read.
@@ -33,7 +34,7 @@ func list(args []string, out, errs io.Writer) error {
 	if *direct {
 		return listProviders(cfg, out, errs)
 	}
-	nc, err := connect(cfg, *credentials)
+	nc, err := client.ConnectConfig(cfg, *credentials, "pod-pool")
 	if err != nil {
 		return err
 	}

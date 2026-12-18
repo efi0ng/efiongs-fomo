@@ -49,15 +49,23 @@ func ReadRequest(dir string) (r Request, ok bool, err error) {
 	if err := json.Unmarshal(data, &r); err != nil {
 		return r, false, fmt.Errorf("%s is not a request: %w", RequestName, err)
 	}
-	switch {
-	case r.Job == "" || filepath.Base(r.Job) != r.Job:
-		return r, false, fmt.Errorf("%s has no usable job id", RequestName)
-	case !sha.MatchString(r.Head) || !sha.MatchString(r.Base):
-		return r, false, fmt.Errorf("%s: the head or the base is not a commit id", RequestName)
-	case !refName.MatchString(r.Branch) || !refName.MatchString(r.Target):
-		return r, false, fmt.Errorf("%s: the branch or the target is not a branch name", RequestName)
+	if err := r.Check(); err != nil {
+		return r, false, fmt.Errorf("%s: %w", RequestName, err)
 	}
 	return r, true, nil
+}
+
+// Check is why the request is unusable, or nil.
+func (r Request) Check() error {
+	switch {
+	case r.Job == "" || filepath.Base(r.Job) != r.Job:
+		return errors.New("no usable job id")
+	case !sha.MatchString(r.Head) || !sha.MatchString(r.Base):
+		return errors.New("the head or the base is not a commit id")
+	case !refName.MatchString(r.Branch) || !refName.MatchString(r.Target):
+		return errors.New("the branch or the target is not a branch name")
+	}
+	return nil
 }
 
 // ResultPath is where the job's result for the request goes.

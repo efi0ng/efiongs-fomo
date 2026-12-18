@@ -1,0 +1,90 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/landing"
+)
+
+func noEnv(string) string { return "" }
+
+// Claim 5 (probe): a job asked to test with no request, or another branch's, is a wrong command line (2) and writes
+// nothing; so is a command nobody has and a command line without its folder.
+func TestAJobWithNoMatchingRequestOrNoFolderIsAUsageError(t *testing.T) {
+	dir := t.TempDir()
+	other := `{"job":"j1","try":1,"head":"` + strings.Repeat("a", 40) + `","base":"` + strings.Repeat("b", 40) + `","branch":"feat","pr":3,"plan":"p","target":"other","accept_flaky":false}`
+	if err := os.WriteFile(filepath.Join(dir, landing.RequestName), []byte(other), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"test", "--dir", t.TempDir(), "--target", "main"}, {"test", "--dir", dir, "--target", "main"}, {"test", "--target", "main"},
+		{"suite", "--dir", dir}, {"run", "--dir", dir, "--target", "main"}, {"nonsense"}, {}} {
+		var out, errs bytes.Buffer
+		if code := run(args, &out, &errs, noEnv); code != landing.ExitUsage || out.Len() != 0 || errs.Len() == 0 {
+			t.Errorf("%v: exit %d, out %q, errors %q", args, code, out.String(), errs.String())
+		}
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 1 {
+		t.Fatalf("the folder was written to: %v", entries)
+	}
+}
+
+func TestTheVersionNamesTheSuiteRelease(t *testing.T) {
+	var out bytes.Buffer
+	if code := run([]string{"--version"}, &out, &out, noEnv); code != 0 || !strings.HasPrefix(out.String(), "landing v") || !strings.Contains(out.String(), "(efiongs-fomo ") {
+		t.Fatalf("exit %d: %q", code, out.String())
+	}
+}
+
+// The whole-suite job's answer: its folder is cleared, and job.json says when it started and either the head, the exit
+// status and the result, or why nothing ran.
+func TestTheSuiteAnswerHoldsTheResultOrTheReasonNothingRan(t *testing.T) {
+	dir := t.TempDir()
+	stale := filepath.Join(dir, suiteFolder, "old.txt")
+	if err := os.MkdirAll(filepath.Dir(stale), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stale, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	read := func() map[string]any {
+		var done map[string]any
+		data, err := os.ReadFile(filepath.Join(dir, suiteFolder, "job.json"))
+		if err != nil || json.Unmarshal(data, &done) != nil {
+			t.Fatalf("job.json: %v", err)
+		}
+		return done
+	}
+	d := landing.NewDocument(landing.SuitePlan, "main", "main", true, true, true, "2026-12-18T10:00:00Z")
+	d.Finish("stopped", "the clone failed")
+	if err := writeSuiteAnswer(dir, d, started); err != nil {
+		t.Fatal(err)
+	}
+	if done := read(); done["not_started"] != "the clone failed" || done["result"] != nil || done["started"] != "2026-12-18T10:00:00.000000+00:00" {
+		t.Fatalf("%v", done)
+	}
+	if _, err := os.Stat(stale); err == nil {
+		t.Fatal("the earlier run's file was kept")
+	}
+	run, head := "20261218-100000-scheduled-aaaaaaa", strings.Repeat("a", 40)
+	d.RunID, d.BranchHead = &run, &head
+	d.Finish("suite_red", "NOT landed")
+	if err := writeSuiteAnswer(dir, d, started); err != nil {
+		t.Fatal(err)
+	}
+	done := read()
+	result, _ := done["result"].(map[string]any)
+	if done["head"] != head || done["code"] != float64(10) || result["outcome"] != "suite_red" || done["not_started"] != nil {
+		t.Fatalf("%v", done)
+	}
+	if _, err := os.Stat(filepath.Join(dir, suiteFolder, "result.json")); err != nil {
+		t.Fatal(err)
+	}
+}

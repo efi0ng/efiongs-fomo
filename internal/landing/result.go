@@ -2,7 +2,6 @@ package landing
 
 import (
 	"encoding/json"
-	"math"
 	"sort"
 )
 
@@ -47,8 +46,8 @@ func ResultProblem(text []byte) string {
 	}
 	for _, name := range resultInts {
 		if raw, has := doc[name]; has {
-			var n float64
-			if isNull(raw) || json.Unmarshal(raw, &n) != nil || n != math.Trunc(n) {
+			var n int // 5.0 and 1e2 are numbers but not the integers a pod writes
+			if isNull(raw) || json.Unmarshal(raw, &n) != nil {
 				return name + " is not an integer"
 			}
 		}
