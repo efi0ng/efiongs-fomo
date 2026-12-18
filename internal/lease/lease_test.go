@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -226,5 +228,39 @@ func TestTheSSHReaderRunsTheReadingOnThePodAndRefusesAChangedHostKey(t *testing.
 	pod.HostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOtherKeyOtherKeyOtherKeyOtherKeyOtherKeyOtherK"
 	if _, err := reader(context.Background(), pod); err == nil {
 		t.Error("a pod showing another host key was read")
+	}
+}
+
+// Claim: a pod dropped at its ready limit is reported with the last read that failed on its own (here a reading command
+// the pod does not have), not with the read the limit cut off; a pod whose every read was cut off is reported with that.
+func TestALatePodIsReportedWithItsLastRealFailure(t *testing.T) {
+	g := newRig(t, grant("pod-missing", "a"), grant("pod-silent", "b"), grant("pod-good", "c"))
+	g.settings.Ready = 300 * time.Millisecond
+	var mu sync.Mutex
+	reads := map[string]int{}
+	g.reader = func(ctx context.Context, a pool.PodAccess) (Reading, error) {
+		mu.Lock()
+		reads[a.Name]++
+		n := reads[a.Name]
+		mu.Unlock()
+		switch {
+		case a.Name == "pod-missing" && n == 1:
+			return Reading{}, errors.New("exit status 127: sh: 1: pod-check: not found")
+		case a.Name != "pod-good": // the read hangs until the limit cuts it off
+			<-ctx.Done()
+			return Reading{}, errors.New("dial tcp 10.0.0.7:2222: i/o timeout")
+		}
+		return fitHost, nil
+	}
+	rep := g.run(context.Background())
+
+	if rep.End != EndDone || len(rep.FailedStarts) != 2 {
+		t.Fatalf("report: %+v", rep)
+	}
+	if why := rep.FailedStarts[0].Why; !strings.Contains(why, "exit status 127") || strings.Contains(why, "i/o timeout") {
+		t.Errorf("the pod without the reading command was dropped as %q, want its exit status 127", why)
+	}
+	if why := rep.FailedStarts[1].Why; !strings.Contains(why, "i/o timeout") {
+		t.Errorf("the pod that never answered was dropped as %q, want the cut-off read", why)
 	}
 }

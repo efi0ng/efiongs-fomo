@@ -55,6 +55,10 @@ func (e Env) Rent(ctx context.Context, p Prepared, r Rental) (Leased, error) {
 	if price <= 0 {
 		return leased, stopped("the spend cap $%.2f buys no pod for %d s", cap, e.Settings.Limits.PodCap)
 	}
+	reading, err := e.Reading()
+	if err != nil {
+		return leased, stopped("%v", err)
+	}
 	ready, problem := e.readyLimit()
 	if problem != "" {
 		e.Say(problem)
@@ -93,7 +97,7 @@ func (e Env) Rent(ctx context.Context, p Prepared, r Rental) (Leased, error) {
 		kind = "scheduled"
 	}
 	spec := Spec{RunID: r.RunID, LogKind: kind, DeployKey: deployFile, StartScript: startFile, StartName: startName, ScopeEnv: ScopeEnv(p.Scope),
-		Environment: e.StartEnvironment(p, r, origin), ReadingCommand: e.Settings.Reading(), Out: folder, StageFile: r.StageFile, Cistore: r.Cistore}
+		Environment: e.StartEnvironment(p, r, origin), ReadingCommand: reading, Out: folder, StageFile: r.StageFile, Cistore: r.Cistore}
 	data, _ := json.Marshal(spec)
 	specFile := filepath.Join(folder, "spec.json")
 	if err := os.WriteFile(specFile, data, 0o600); err != nil {

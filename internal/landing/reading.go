@@ -1,0 +1,46 @@
+package landing
+
+import (
+	"fmt"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/internal/launcher"
+)
+
+// podCheckPath is where the reading command leaves the pinned pod-check on the pod: the pod image does not hold it,
+// and the lease reads the pod before the pod's steps run.
+const podCheckPath = "/work/bin/pod-check"
+
+// podCheckPlatform is the pod's platform in the release manifest.
+const podCheckPlatform = "linux-amd64"
+
+// Reading is the command run on a pod to read how busy its host is: the table's reading_command, else the release's
+// pinned pod-check, fetched once, checked against its pinned sha-256, then run. An error means the release pins no
+// pod-check, and no pod can be read.
+func (e Env) Reading() (string, error) {
+	if e.Settings.ReadingCommand != "" {
+		return e.Settings.ReadingCommand, nil
+	}
+	pin, err := launcher.LoadPin(filepath.Join(e.Release, launcher.PinFile))
+	if err != nil {
+		return "", fmt.Errorf("the release pins no pod-check: %v", err)
+	}
+	file, err := launcher.File(pin, "pod-check", podCheckPlatform)
+	if err != nil {
+		return "", fmt.Errorf("the release pins no pod-check: %v", err)
+	}
+	return readingCommand(podCheckPath, launcher.Default().AssetURL(pin.Suite, file.Name), file.SHA256), nil
+}
+
+// readingCommand runs the pod-check at file, after fetching it from url when it is not there; a download whose sha-256
+// is not sha256 is never kept or run.
+func readingCommand(file, url, sha256 string) string {
+	part := file + ".part"
+	fetch := fmt.Sprintf("mkdir -p %s && curl -fsSL %s -o %s && echo %s | sha256sum -c --status && chmod +x %s && mv %s %s",
+		shQuote(path.Dir(file)), shQuote(url), shQuote(part), shQuote(sha256+"  "+part), shQuote(part), shQuote(part), shQuote(file))
+	return fmt.Sprintf("{ [ -x %s ] || { %s; } || { rm -f %s; false; }; } && %s reading", shQuote(file), fetch, shQuote(part), shQuote(file))
+}
+
+func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }

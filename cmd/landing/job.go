@@ -214,7 +214,7 @@ func newJob(o options, command string, say func(string)) (landing.Job, error) {
 	store := landing.Cistore{Program: o.cistore, Config: o.cistoreConfig, Secrets: o.secrets, Run: landing.ExecRunner}
 	j := landing.NewJob(env, rental, store)
 	j.Rent = func(ctx context.Context, p landing.Prepared, r landing.Rental) (landing.Leased, error) {
-		deps, closePool, err := leaseDeps(o, env.Settings)
+		deps, closePool, err := leaseDeps(o, env)
 		if err != nil {
 			return landing.Leased{}, &landing.Stopped{Outcome: "stopped", Reason: err.Error()}
 		}
@@ -233,7 +233,7 @@ func orElse(a, b string) string {
 }
 
 // leaseDeps are what a lease reaches: the pool over its broker, the clock and the reader of the pod's host.
-func leaseDeps(o options, s landing.Settings) (lease.Deps, func(), error) {
+func leaseDeps(o options, env landing.Env) (lease.Deps, func(), error) {
 	switch {
 	case o.poolConfig == "" || o.podKey == "":
 		return lease.Deps{}, nil, fmt.Errorf("the pool is not set up here: --pool-config and --pod-key are needed")
@@ -248,7 +248,11 @@ func leaseDeps(o options, s landing.Settings) (lease.Deps, func(), error) {
 	if err != nil {
 		return lease.Deps{}, nil, fmt.Errorf("the pod key cannot be read: %w", err)
 	}
-	reader, err := lease.SSHReader(key, s.Reading(), 2*time.Minute)
+	reading, err := env.Reading()
+	if err != nil {
+		return lease.Deps{}, nil, err
+	}
+	reader, err := lease.SSHReader(key, reading, 2*time.Minute)
 	if err != nil {
 		return lease.Deps{}, nil, err
 	}

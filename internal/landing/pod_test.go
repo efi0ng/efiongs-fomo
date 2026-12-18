@@ -33,6 +33,9 @@ func TestARunGoesFromLeaseToResultsFolderAndTheKeyAndTokenReachThePodOnlyAsUploa
 	if l.Outcome.Code == nil || *l.Outcome.Code != 18 || string(l.Outcome.Result) != goodResult {
 		t.Fatalf("outcome %+v (%s)", l.Outcome, l.Outcome.Result)
 	}
+	if !strings.Contains(string(l.Outcome.Fitness), `"free":16`) { // the pod has no pod-check: the reading puts the pinned one there
+		t.Errorf("the pod's reading: %s", l.Outcome.Fitness)
+	}
 	for _, name := range []string{"result.json", "pytest.out"} {
 		if _, err := os.Stat(filepath.Join(l.Results, name)); err != nil {
 			t.Errorf("results folder: %v", err)
@@ -495,7 +498,7 @@ func TestTheStartEnvironmentTheLimitsAndTheOriginAreWhatTheJobDecides(t *testing
 	}
 	if !reflect.DeepEqual(ScopeEnv(Scope{Key: Full}), map[string]string{}) ||
 		!reflect.DeepEqual(ScopeEnv(Scope{Key: TestsOnly, Tests: []string{"a", "b"}}), map[string]string{"SCOPE": "tests-only", "TESTS": "a b"}) ||
-		!reflect.DeepEqual(ScopeEnv(Scope{Key: StaticOnly}), map[string]string{"SCOPE": "static-only", "TESTS": ""}) || (Settings{}).Reading() != "pod-check reading" {
+		!reflect.DeepEqual(ScopeEnv(Scope{Key: StaticOnly}), map[string]string{"SCOPE": "static-only", "TESTS": ""}) {
 		t.Error("scope environment or reading")
 	}
 }
