@@ -170,6 +170,11 @@ func TestBeforePodStopsTheRunOnExitOneAndOtherwiseOnlyReports(t *testing.T) {
 	if s := stoppedWith(t, err, "stopped"); s.Reason != "a download is gone" {
 		t.Fatalf("reason %q", s.Reason)
 	}
+	ended = Result{Code: 1}
+	_, err = r.env.Prepare(context.Background(), r.request("feat", head, base))
+	if s := stoppedWith(t, err, "stopped"); !strings.Contains(s.Reason, "gave no reason") {
+		t.Fatalf("a refusal with no words: %q", s.Reason)
+	}
 	ended = Result{Code: 2}
 	if p := mustPrepare(t, r, r.request("feat", head, base)); p.Cap == 0 || len(r.said) == 0 {
 		t.Fatal("a check that could not say stopped the run, or said nothing")

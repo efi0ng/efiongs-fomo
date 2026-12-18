@@ -154,10 +154,10 @@ func finish(command string, o options, req landing.Request, doc landing.Document
 		fmt.Fprintf(errs, "landing %s: the result could not be written: %v\n", command, wrote)
 	}
 	fmt.Fprintln(out, doc.Line())
+	if wrote != nil { // whoever asked finds no answer: never a green end
+		return landing.ExitStopped
+	}
 	if command == "suite" {
-		if wrote != nil {
-			return landing.ExitStopped
-		}
 		fmt.Fprintf(out, "full suite job: the landing job ended: %s\n", doc.Outcome)
 		return 0
 	}

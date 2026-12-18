@@ -138,7 +138,10 @@ func (e Env) beforePod(ctx context.Context) string {
 	case done.Err == nil && done.Code == 0:
 		return ""
 	case done.Err == nil && done.Code == 1:
-		return strings.TrimSpace(strings.Join(strings.Fields(done.Stdout+" "+done.Stderr), " "))
+		if reason := strings.Join(strings.Fields(done.Stdout+" "+done.Stderr), " "); reason != "" {
+			return reason
+		}
+		return "before_pod refused the run and gave no reason"
 	}
 	e.Say(fmt.Sprintf("before_pod could not say (%s)", orElse(done.Err, fmt.Sprintf("exit status %d", done.Code))))
 	return ""

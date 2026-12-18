@@ -62,6 +62,8 @@ func (e Env) scopeArgv(base, merge string) ([]string, error) {
 	uid, has := e.Host.Lookup(e.Settings.ScopeUser)
 	euid := e.Host.EUID()
 	switch {
+	case has && uid == 0:
+		return nil, scopeFailed(fmt.Sprintf("%s is root, which the branch's code never runs as", e.Settings.ScopeUser))
 	case !has && euid == 0:
 		return nil, scopeFailed(fmt.Sprintf("running as root and there is no %s user to run the branch's code as", e.Settings.ScopeUser))
 	case has && euid >= 0 && euid != uid:
@@ -71,7 +73,7 @@ func (e Env) scopeArgv(base, merge string) ([]string, error) {
 }
 
 func (e Env) cleanEnvironment() []string {
-	var env []string
+	env := []string{} // never nil, which a command takes as this process's own environment
 	for _, name := range keptEnvironment {
 		if value, ok := e.lookup(name); ok {
 			env = append(env, name+"="+value)
@@ -174,9 +176,10 @@ func (e Env) cardsOnly(ctx context.Context, tree, revisions, branch string, chan
 func glob(pattern string) *regexp.Regexp {
 	var b strings.Builder
 	b.WriteString("^")
-	for i := 0; i < len(pattern); i++ {
-		switch c := pattern[i]; {
-		case c == '*' && i+1 < len(pattern) && pattern[i+1] == '*':
+	runes := []rune(pattern)
+	for i := 0; i < len(runes); i++ {
+		switch c := runes[i]; {
+		case c == '*' && i+1 < len(runes) && runes[i+1] == '*':
 			b.WriteString(".*")
 			i++
 		case c == '*':

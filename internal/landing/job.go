@@ -22,6 +22,9 @@ const SuitePlan = "scheduled"
 // staticExcerptChars is how much of the static checks' output the result keeps.
 const staticExcerptChars = 3000
 
+// stoppedSaveLimit is how long an interrupted run may take to write its record before it is killed.
+const stoppedSaveLimit = 20 * time.Second
+
 // Job is one landing run's host side: it prepares the commits, rents the pod, judges what the pod left and writes the
 // document. The functions are the real ones unless a test sets others.
 type Job struct {
@@ -82,7 +85,13 @@ func (j Job) execute(ctx context.Context, d Document, p Prepared, prepErr error)
 	runID := RunID(d.Plan, p.Head, j.Now())
 	d.RunID = ptr(runID)
 	defer func() {
-		d.Save(ctx, j.Store, j.Env.Dir, say)
+		saving := ctx
+		if ctx.Err() != nil { // an interrupted run still leaves its record, within the time the job has to end
+			var done context.CancelFunc
+			saving, done = context.WithTimeout(context.WithoutCancel(ctx), stoppedSaveLimit)
+			defer done()
+		}
+		d.Save(saving, j.Store, j.Env.Dir, say)
 		say("land: " + d.Message)
 	}()
 

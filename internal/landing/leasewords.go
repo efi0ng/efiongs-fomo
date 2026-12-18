@@ -14,27 +14,22 @@ func LeaseWords(r lease.Report, cap float64) string {
 	if failed := failedWords(r); failed != "" {
 		tail = " " + failed + "."
 	}
-	var stuck []string
-	for _, p := range r.Pods {
-		if p.ReleaseError != "" {
-			stuck = append(stuck, p.ReleaseError)
-		}
-	}
-	if len(stuck) > 0 { // the report says the pod may still run and bill: say so, and where to look
-		tail += fmt.Sprintf(" A pod was not confirmed released (%s): look with `pod-pool list --provider`.", strings.Join(stuck, "; "))
+	stuck := unreleasedWords(r)
+	if stuck != "" {
+		tail += " " + stuck
 	}
 	switch r.End {
 	case lease.EndNoPod:
 		return fmt.Sprintf("No pod was leased: %s.%s", r.Reason, tail)
 	case lease.EndCap:
 		ended := "the pod was removed"
-		if len(stuck) > 0 {
+		if stuck != "" {
 			ended = "the pod was ended"
 		}
 		return fmt.Sprintf("Stopped at the spend cap ($%.2f): %s before the run was done.%s", cap, ended, tail)
 	case lease.EndStopped:
 		released, reason := " and its pod released", ""
-		if len(stuck) > 0 {
+		if stuck != "" {
 			released = ""
 		}
 		if r.Reason != "" {
@@ -52,6 +47,20 @@ func LeaseWords(r lease.Report, cap float64) string {
 		return fmt.Sprintf("The pod steps failed (%s); see the log.%s", why, tail)
 	}
 	return ""
+}
+
+// unreleasedWords says that a pod may still run and bill, and where to look; "" when every pod was confirmed released.
+func unreleasedWords(r lease.Report) string {
+	var stuck []string
+	for _, p := range r.Pods {
+		if p.ReleaseError != "" {
+			stuck = append(stuck, p.ReleaseError)
+		}
+	}
+	if len(stuck) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("A pod was not confirmed released (%s): look with `pod-pool list --provider`.", strings.Join(stuck, "; "))
 }
 
 // failedWords is "3 starts failed (provider-a 2, provider-b 1), $0.10", or "" when none did: the cost is of the pods that were

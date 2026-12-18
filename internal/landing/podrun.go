@@ -216,12 +216,13 @@ func (d PodDeps) follow(ctx context.Context, pod podssh.Pod, show func(string)) 
 	}
 }
 
-// resultFiles are what is brought back from the pod's output folder.
-const resultFiles = podOut + "/*.jsonl " + podOut + "/pytest.out " + podOut + "/static.out " + podOut + "/result.json"
+// listResults names what is brought back from the pod's output folder: regular files only, never a link, which could
+// point at a key of the pod.
+const listResults = "find -P " + podOut + ` -maxdepth 1 -type f \( -name '*.jsonl' -o -name pytest.out -o -name static.out -o -name result.json \) -printf '%f\n' 2>/dev/null || true`
 
 // downloadResults is the run's timing log, output and result from the pod's output folder.
 func downloadResults(ctx context.Context, pod podssh.Pod, dest string) error {
-	list, err := pod.Client.Run(ctx, pod.Target, pod.HostKey, "ls "+resultFiles+" 2>/dev/null || true", nil)
+	list, err := pod.Client.Run(ctx, pod.Target, pod.HostKey, listResults, nil)
 	if err != nil {
 		return err
 	}

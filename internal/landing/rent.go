@@ -112,10 +112,13 @@ func (e Env) Rent(ctx context.Context, p Prepared, r Rental) (Leased, error) {
 		MaxPricePerHour: price, Cards: e.Settings.Cards, ExcludeProviders: e.Settings.ExcludeProviders,
 		Ready: ready, Renting: seconds(l.Renting), MaxFailedStarts: l.FailedMax, RemovedBeforeUse: l.Removed, Cap: seconds(l.PodCap),
 		Renew: seconds(l.Renew), Poll: seconds(l.Poll), Grace: seconds(l.Grace), MinFreeCPUs: l.MinFreeCPUs, MaxSlowdown: l.MaxSlowdown,
-		KeyFile: r.KeyFile, Check: e.Settings.PodCheck, Command: append(append([]string{}, r.Command...), specFile), Stdout: say, Stderr: say,
+		KeyFile: r.KeyFile, Check: e.Settings.PodCheck, CheckDir: e.Release, Command: append(append([]string{}, r.Command...), specFile), Stdout: say, Stderr: say,
 	})
 	if words := LeaseWords(leased.Report, cap); words != "" {
 		return leased, &Stopped{Outcome: "stopped", Reason: words}
+	}
+	if words := unreleasedWords(leased.Report); words != "" { // the run ended well, and its pod may still bill
+		e.Say(words)
 	}
 	raw, err := os.ReadFile(filepath.Join(folder, OutcomeName))
 	if err == nil {

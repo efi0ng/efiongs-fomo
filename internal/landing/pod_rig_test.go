@@ -57,6 +57,7 @@ type fakePod struct {
 	out            map[string]string    // the pod's output folder: name -> text
 	jobFiles       map[string][2]string // the job folder: name -> {"f" or "l", text}
 	catFails       map[string]bool      // a file whose copy breaks off
+	outLinks       map[string]bool      // the names in the output folder that are links
 	loseAfterStart bool                 // the pod goes away once it has started the script
 }
 
@@ -114,10 +115,12 @@ func (p *fakePod) reply(cmd string) (string, uint32, bool) {
 			b.WriteString(p.exitCode)
 		}
 		return b.String() + "\n", 0, true
-	case strings.HasPrefix(cmd, "ls /work/out/"):
+	case strings.HasPrefix(cmd, "find -P /work/out "):
 		var names []string
 		for name := range p.out {
-			names = append(names, "/work/out/"+name)
+			if !p.outLinks[name] || !strings.Contains(cmd, "-type f") {
+				names = append(names, name)
+			}
 		}
 		return strings.Join(names, "\n") + "\n", 0, true
 	case strings.Contains(cmd, "find -P"):
@@ -305,6 +308,7 @@ type fakePool struct {
 	script    []pool.Reply
 	releases  []pool.LeaseIn
 	onRelease func()
+	refuse    error // what a release is answered with
 }
 
 func (p *fakePool) Request(_ context.Context, in pool.RequestIn) (pool.Reply, error) {
@@ -330,6 +334,9 @@ func (p *fakePool) Release(_ context.Context, in pool.LeaseIn) (pool.Reply, erro
 	p.mu.Unlock()
 	if hook != nil {
 		hook()
+	}
+	if p.refuse != nil {
+		return pool.Reply{}, p.refuse
 	}
 	return pool.Reply{V: 1, OK: true, State: "released", Cost: &pool.Cost{Total: 0.25}}, nil
 }

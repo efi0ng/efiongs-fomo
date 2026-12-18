@@ -58,6 +58,8 @@ func TestTheScopeCodeRunsAsTheSeparateUserAndNeverAsRoot(t *testing.T) {
 		{"root with no such user", 0, -1, "", true},
 		{"root with the user", 0, 1500, "sudo -n -H -u scoper sh scope.sh", false},
 		{"the job's own user with the user present", 1000, 1500, "sudo -n -H -u scoper sh scope.sh", false},
+		{"a scope user that is root", 0, 0, "", true},
+		{"the job's own user, and a scope user that is root", 1000, 0, "", true},
 		{"already that user", 1500, 1500, "sh scope.sh", false},
 		{"no such user, not root", 1000, -1, "sh scope.sh", false},
 	}
