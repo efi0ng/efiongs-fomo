@@ -60,7 +60,8 @@ type Settings struct {
 	PodEnv           map[string]string `toml:"pod_env"`           // optional
 
 	// ReadingCommand (optional) is what is run on a pod to read how busy its host is: it prints {"free", "slowdown"} as JSON
-	// on its last line. ReadyKey (optional) names the setting that may set the ready time, in seconds from 30 to 900.
+	// on its last line; without it the release's pinned pod-check is put on the pod and read (reading.go). ReadyKey
+	// (optional) names the setting that may set the ready time, in seconds from 30 to 900.
 	ReadingCommand string `toml:"reading_command"` // optional
 	ReadyKey       string `toml:"ready_key"`       // optional
 
@@ -191,15 +192,4 @@ func (s Settings) validate() error {
 		}
 	}
 	return nil
-}
-
-// DefaultReading is what a pod is asked for its host's reading when the table names no command.
-const DefaultReading = "pod-check reading"
-
-// Reading is the command run on a pod to read how busy its host is.
-func (s Settings) Reading() string {
-	if s.ReadingCommand == "" {
-		return DefaultReading
-	}
-	return s.ReadingCommand
 }

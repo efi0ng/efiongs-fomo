@@ -84,7 +84,7 @@ func TestAPodNotConfirmedReleasedIsSaidAfterAGoodRunToo(t *testing.T) {
 // The project's check of a pod is the installed release's, wherever the job itself was started.
 func TestThePodCheckRunsInTheInstalledRelease(t *testing.T) {
 	r := newRent(t)
-	r.env.Release = t.TempDir()
+	r.env.Release = pinRelease(t)
 	r.env.Settings.PodCheck = []string{"sh", "-c", "[ -f the-release ]"}
 	if err := os.WriteFile(filepath.Join(r.env.Release, "the-release"), nil, 0o600); err != nil {
 		t.Fatal(err)

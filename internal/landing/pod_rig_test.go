@@ -95,8 +95,10 @@ func (p *fakePod) reply(cmd string) (string, uint32, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	switch {
-	case cmd == "pod-check reading":
+	case cmd == pinnedReading: // the pod has curl and sha256sum, and no pod-check until this puts it there
 		return readingText + "\n", 0, true
+	case strings.Contains(cmd, "pod-check reading"):
+		return "sh: 1: pod-check: not found\n", 127, true
 	case strings.HasPrefix(cmd, "mkdir -p /work/out;"): // the start of the script
 		if p.loseAfterStart {
 			defer p.srv.Close()
@@ -251,7 +253,7 @@ func newSteps(t *testing.T) *stepsRig {
 	}
 	s := &stepsRig{t: t, pod: newFakePod(t), store: newFakeStore()}
 	s.spec = Spec{RunID: "20261218-100000-plan-abcdef0", LogKind: "runs", DeployKey: filepath.Join(dir, "deploy"), StartScript: filepath.Join(dir, "start.sh"),
-		StartName: "start.sh", Environment: map[string]string{"BRANCH": "b"}, ReadingCommand: "pod-check reading", Out: filepath.Join(dir, "out"),
+		StartName: "start.sh", Environment: map[string]string{"BRANCH": "b"}, ReadingCommand: pinnedReading, Out: filepath.Join(dir, "out"),
 		Cistore: CistoreSpec{Pod: filepath.Join(dir, "cistore-linux")}}
 	return s
 }
@@ -376,7 +378,7 @@ func newRent(t *testing.T) *rentRig {
 	os.WriteFile(r.landing, []byte(`{"pr": 42, "head": "0123456789abcdef", "started": "2026-12-04T10:00:00+00:00"}`), 0o644)
 	limits := Limits{Scope: 20, Git: 20, Clone: 20, Command: 20, Ready: 300, Renting: 900, PodCap: 1652, Renew: 1, Poll: 1, Grace: 1, FailedMax: 2, Removed: 2, MinFreeCPUs: 8, MaxSlowdown: 2}
 	r.env = Env{Settings: Settings{StartScript: "ci/start.sh", BotName: "The Bot", BotEmail: "bot@example.invalid", Cards: []string{"Card A"}, Limits: limits},
-		Dir: dir, Git: func(context.Context, string, ...string) (int, string) { return 0, "https://example.invalid/o/r.git" },
+		Release: pinRelease(t), Dir: dir, Git: func(context.Context, string, ...string) (int, string) { return 0, "https://example.invalid/o/r.git" },
 		Say: func(line string) { r.mu.Lock(); r.lines = append(r.lines, line); r.mu.Unlock() }}
 	store := filepath.Join(dir, "cistore")
 	os.WriteFile(store, []byte(`#!/bin/sh

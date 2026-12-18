@@ -232,6 +232,7 @@ func (r *run) fit(ctx context.Context, access pool.PodAccess, running time.Time,
 	late := func(what string) (string, string) {
 		return kindLate, fmt.Sprintf("the pod was not fit %s after it began to run: %s", r.s.Ready, what)
 	}
+	var failed error // the last read that ended on its own: one the limit cut off says only that the time was up
 	for {
 		rd, err := r.d.Reader(fctx, access)
 		if err == nil {
@@ -243,8 +244,11 @@ func (r *run) fit(ctx context.Context, access pool.PodAccess, running time.Time,
 		if ctx.Err() != nil {
 			return "", ""
 		}
+		if fctx.Err() == nil || failed == nil {
+			failed = err
+		}
 		if fctx.Err() != nil || r.d.Clock.Now().After(limit) {
-			return late(err.Error())
+			return late(failed.Error())
 		}
 		select {
 		case <-fctx.Done():
