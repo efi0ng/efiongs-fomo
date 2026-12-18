@@ -116,7 +116,12 @@ func replaceFile(path string, data []byte) error {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Rename(tmp.Name(), path)
+		for try := 0; ; try++ { // Windows refuses a rename over a file a reader has open: the reader is quick, so wait for it
+			if err = os.Rename(tmp.Name(), path); err == nil || try == 9 {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
 	}
 	if err != nil {
 		os.Remove(tmp.Name())

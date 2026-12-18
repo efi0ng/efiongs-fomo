@@ -140,7 +140,8 @@ func TestTheHostsRulesHoldWhateverTheMergedTableSays(t *testing.T) {
 }
 
 func TestLoadRefusesAnUnknownAndAMissingKeyByNameAndIgnoresOtherToolsTables(t *testing.T) {
-	good := settingsText("/k", "/p")
+	keys := t.TempDir() // an absolute path on every platform
+	good := settingsText(filepath.Join(keys, "k"), filepath.Join(keys, "p"))
 	cases := []struct{ name, text, want string }{
 		{"an unknown key", strings.Replace(good, "[landing.limits]", "surprise = 1\n\n[landing.limits]", 1), "unknown key landing.surprise"},
 		{"an unknown limit", good + "oops = 1\n", "unknown key landing.limits.oops"},

@@ -68,7 +68,7 @@ func (r podResult) text(name string) string {
 
 // number is the integer called name; ok is false when it is absent.
 func (r podResult) number(name string) (n int, ok bool) {
-	if raw, has := r[name]; has && json.Unmarshal(raw, &n) == nil {
+	if raw, has := r[name]; has && !isNull(raw) && json.Unmarshal(raw, &n) == nil { // null would unmarshal as 0
 		return n, true
 	}
 	return 0, false
@@ -83,8 +83,7 @@ func (r podResult) rc(name string, def int) int {
 }
 
 func (r podResult) list(name string) []string {
-	var l []string
-	_ = json.Unmarshal(r[name], &l)
+	l, _ := stringList(r[name])
 	return l
 }
 
@@ -239,10 +238,20 @@ func validResult(raw json.RawMessage) podResult {
 	return nil
 }
 
+// isUnreadable is the word the pod steps leave for a result.json that is there but is no result.
+func isUnreadable(raw json.RawMessage) bool {
+	var word string
+	return isText(raw) && json.Unmarshal(raw, &word) == nil && word == Unreadable
+}
+
 // PodOutcome is the outcome of a pod run: the exit status's (code nil: the connection was lost, so the result's own, or
 // with neither setup_failed). A green one stands only when a valid result says the same, else it is result_unreadable;
-// a red status keeps its red outcome whatever the result says.
+// a red status keeps its red outcome whatever a valid result says, but a result that is there and unreadable (Unreadable)
+// makes the run result_unreadable whatever the status.
 func PodOutcome(code *int, raw json.RawMessage) string {
+	if isUnreadable(raw) { // a result.json that is no result: the run's end is unknown whatever the status says
+		return "result_unreadable"
+	}
 	result := validResult(raw)
 	named := "setup_failed"
 	switch {
@@ -276,29 +285,33 @@ func ConfirmedOutcome(outcome string, raw json.RawMessage, problem string, say f
 // reporting is what only reports in a result, each part valid or its default.
 type reporting struct {
 	FlakyExpired json.RawMessage // a list of {test, expired}; [] by default
-	RerunS       *float64
-	Base         string
-	Pod          map[string]float64
+	RerunS       json.RawMessage // a number as the pod wrote it; nil when there is none
+	Base         string          // the base, when it is text: what the run's figures are measured from
+	Pod          json.RawMessage // the readings as an object of numbers as the pod wrote them, in the order the report shows them
 	Notes        []string
 }
 
+// podReadings are the readings a result's report keeps, in their order, and where each is in the result: a name of the
+// result, or a name inside its cpu object.
+var podReadings = []struct{ key, in, name string }{{"usable", "cpu", "usable"}, {"cpus", "cpu", "cpu_count"}, {"workers", "", "workers"},
+	{"load_start", "cpu", "load"}, {"load_end", "", "load_end"}}
+
 // reportingFields reads the reporting parts of a valid result: a malformed one is left out and said in a note.
 func reportingFields(r podResult) reporting {
-	out := reporting{FlakyExpired: json.RawMessage("[]"), Pod: map[string]float64{}}
+	out := reporting{FlakyExpired: json.RawMessage("[]")}
 	note := func(name string) {
 		out.Notes = append(out.Notes, fmt.Sprintf("The pod's result has a malformed %s; it is left out of the report.", name))
 	}
 	if raw, has := r["flaky_expired"]; has && !isNull(raw) {
-		var entries []expiredEntry
-		if json.Unmarshal(raw, &entries) == nil && !slices.ContainsFunc(entries, func(e expiredEntry) bool { return e.Test == nil || e.Expired == nil }) {
+		if _, ok := expiredEntries(raw); ok {
 			out.FlakyExpired = raw
 		} else {
 			note("flaky_expired")
 		}
 	}
 	if raw, has := r["rerun_s"]; has && !isNull(raw) {
-		if n, ok := jsonNumber(raw); ok {
-			out.RerunS = &n
+		if isNumber(raw) {
+			out.RerunS = raw
 		} else {
 			note("rerun_s")
 		}
@@ -309,17 +322,22 @@ func reportingFields(r podResult) reporting {
 		}
 	}
 	var cpu map[string]json.RawMessage
-	if raw := r["cpu"]; json.Unmarshal(raw, &cpu) != nil {
+	if json.Unmarshal(r["cpu"], &cpu) != nil {
 		cpu = nil
 	}
-	for name, raw := range map[string]json.RawMessage{"usable": cpu["usable"], "cpus": cpu["cpu_count"], "load_start": cpu["load"],
-		"workers": r["workers"], "load_end": r["load_end"]} {
-		if n, ok := jsonNumber(raw); ok {
-			out.Pod[name] = n
+	var pod []string
+	for _, reading := range podReadings {
+		raw := r[reading.name]
+		if reading.in != "" {
+			raw = cpu[reading.name]
+		}
+		if isNumber(raw) {
+			pod = append(pod, fmt.Sprintf("%q:%s", reading.key, raw))
 		}
 	}
+	out.Pod = json.RawMessage("{" + strings.Join(pod, ",") + "}")
 	for _, name := range []string{"cpu", "workers", "load_end"} {
-		if raw, has := r[name]; has && !isNull(raw) && len(out.Pod) == 0 {
+		if raw, has := r[name]; has && !isNull(raw) && len(pod) == 0 {
 			out.Notes = append(out.Notes, "The pod's result has a malformed CPU reading; it is left out of the report.")
 			break
 		}
@@ -327,14 +345,11 @@ func reportingFields(r podResult) reporting {
 	return out
 }
 
-// jsonNumber is a JSON number (never a bool or text).
-func jsonNumber(raw json.RawMessage) (float64, bool) {
+// isNumber is a JSON number (never a bool or text).
+func isNumber(raw json.RawMessage) bool {
 	raw = bytes.TrimSpace(raw)
-	if len(raw) == 0 || !(raw[0] == '-' || raw[0] >= '0' && raw[0] <= '9') {
-		return 0, false
-	}
 	var n float64
-	return n, json.Unmarshal(raw, &n) == nil
+	return len(raw) > 0 && (raw[0] == '-' || raw[0] >= '0' && raw[0] <= '9') && json.Unmarshal(raw, &n) == nil
 }
 
 // words are what a run says of how it ended, by outcome; {target} is the target branch.
@@ -366,19 +381,30 @@ func OutcomeWords(outcome, target string) string {
 
 // ExpiredWords is the line said for failures on known-flaky entries that ran out; "" for none.
 func ExpiredWords(raw json.RawMessage) string {
-	var entries []struct{ Test, Expired string }
-	if json.Unmarshal(raw, &entries) != nil || len(entries) == 0 {
+	entries, ok := expiredEntries(raw)
+	if !ok || len(entries) == 0 {
 		return ""
 	}
 	named := make([]string, len(entries))
 	for i, e := range entries {
-		named[i] = fmt.Sprintf("`%s` (last day %s)", e.Test, e.Expired)
+		named[i] = fmt.Sprintf("`%s` (last day %s)", e[0], e[1])
 	}
 	return "Known-flaky entries that expired and no longer excuse a failure: " + strings.Join(named, ", ")
 }
 
-// expiredEntry is one known-flaky entry that ran out: its test and its last day.
-type expiredEntry struct {
-	Test    *string `json:"test"`
-	Expired *string `json:"expired"`
+// expiredEntries are the (test, last day) of each known-flaky entry that ran out; ok is false unless every entry is an
+// object with both as text. Keys match exactly and the entry may have others.
+func expiredEntries(raw json.RawMessage) (entries [][2]string, ok bool) {
+	var items []map[string]json.RawMessage
+	if json.Unmarshal(raw, &items) != nil || items == nil {
+		return nil, false
+	}
+	for _, item := range items {
+		var test, expired string
+		if !isText(item["test"]) || !isText(item["expired"]) || json.Unmarshal(item["test"], &test) != nil || json.Unmarshal(item["expired"], &expired) != nil {
+			return nil, false
+		}
+		entries = append(entries, [2]string{test, expired})
+	}
+	return entries, true
 }

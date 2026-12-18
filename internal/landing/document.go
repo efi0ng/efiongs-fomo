@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 
 	"github.com/efi0ng/efiongs-fomo/internal/lease"
 )
@@ -54,27 +55,27 @@ type Document struct {
 	Scheduled   bool   `json:"scheduled"`
 	StartedUTC  string `json:"started_utc"`
 
-	RunID          *string            `json:"run_id"`
-	BranchHead     *string            `json:"branch_head"`
-	Commit         *string            `json:"commit"`
-	Tree           *string            `json:"tree"`
-	Base           *string            `json:"base"`
-	CostUSD        *float64           `json:"cost_usd"`
-	SlowTestsFiled *bool              `json:"slow_tests_filed"`
-	Measures       json.RawMessage    `json:"measures"`
-	Cause          json.RawMessage    `json:"cause"`
-	StaticFindings *string            `json:"static_findings"`
-	RerunRC        *int               `json:"rerun_rc"`
-	RerunS         *float64           `json:"rerun_s"`
-	Pod            map[string]float64 `json:"pod"`
-	ResultRead     *bool              `json:"result_read"`
-	Fitness        json.RawMessage    `json:"fitness"`
-	UnfitStop      *bool              `json:"unfit_stop"`
-	Scope          *string            `json:"scope"`
-	SelectedTests  []string           `json:"selected_tests"`
-	ScopeUncovered *string            `json:"scope_uncovered"`
-	ScopeNote      *string            `json:"scope_note"`
-	CILogs         *string            `json:"ci_logs"`
+	RunID          *string         `json:"run_id"`
+	BranchHead     *string         `json:"branch_head"`
+	Commit         *string         `json:"commit"`
+	Tree           json.RawMessage `json:"tree"` // as the pod wrote it: no check is made of its type here
+	Base           json.RawMessage `json:"base"`
+	CostUSD        *Dollars        `json:"cost_usd"`
+	SlowTestsFiled *bool           `json:"slow_tests_filed"`
+	Measures       json.RawMessage `json:"measures"`
+	Cause          json.RawMessage `json:"cause"`
+	StaticFindings *string         `json:"static_findings"`
+	RerunRC        *int            `json:"rerun_rc"`
+	RerunS         json.RawMessage `json:"rerun_s"`
+	Pod            json.RawMessage `json:"pod"`
+	ResultRead     *bool           `json:"result_read"`
+	Fitness        json.RawMessage `json:"fitness"`
+	UnfitStop      *bool           `json:"unfit_stop"`
+	Scope          *string         `json:"scope"`
+	SelectedTests  []string        `json:"selected_tests"`
+	ScopeUncovered *string         `json:"scope_uncovered"`
+	ScopeNote      *string         `json:"scope_note"`
+	CILogs         *string         `json:"ci_logs"`
 
 	FailedTests   []string            `json:"failed_tests"`
 	FlakyAccepted []string            `json:"flaky_accepted"`
@@ -100,6 +101,30 @@ func (d *Document) Finish(outcome, message string) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// text is a string as a JSON value.
+func text(s string) json.RawMessage {
+	b, _ := json.Marshal(s)
+	return b
+}
+
+// Dollars is an amount rounded to the cent's tenth as the Python job rounded it (the decimal text of the figure, half
+// to even) and written as a decimal always: 1.0, never 1.
+type Dollars float64
+
+// RoundDollars is the amount to 3 decimals.
+func RoundDollars(usd float64) Dollars {
+	n, _ := strconv.ParseFloat(strconv.FormatFloat(usd, 'f', 3, 64), 64)
+	return Dollars(n)
+}
+
+func (d Dollars) MarshalJSON() ([]byte, error) {
+	b := strconv.AppendFloat(nil, float64(d), 'f', -1, 64)
+	if !bytes.ContainsRune(b, '.') {
+		b = append(b, '.', '0')
+	}
+	return b, nil
+}
 
 // Line is the document as the last line of the job's output.
 func (d Document) Line() string {

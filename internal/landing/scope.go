@@ -93,21 +93,24 @@ func (e Env) RunScopeCode(ctx context.Context, tree, base, merge string) (Scope,
 	case done.Code != 0:
 		return Scope{}, scopeFailed(fmt.Sprintf("exit status %d: %s", done.Code, lastLine(done.Stderr)))
 	}
-	var out struct {
-		Key       *string   `json:"key"`
-		Tests     *[]string `json:"tests"`
-		Uncovered *string   `json:"uncovered"`
-		Static    *bool     `json:"static"`
-	}
-	if json.Unmarshal([]byte(done.Stdout), &out) != nil || out.Key == nil || out.Tests == nil || out.Uncovered == nil || out.Static == nil {
+	var out map[string]json.RawMessage // exact key names: a struct would take "KEY" for "key"
+	var s Scope
+	unreadable := json.Unmarshal([]byte(done.Stdout), &out) != nil || !isText(out["key"]) || !isText(out["uncovered"]) ||
+		(string(out["static"]) != "true" && string(out["static"]) != "false")
+	if unreadable || json.Unmarshal(out["key"], &s.Key) != nil || json.Unmarshal(out["uncovered"], &s.Uncovered) != nil {
 		return Scope{}, scopeFailed("its output could not be read")
 	}
-	for _, test := range *out.Tests {
+	s.Static = string(out["static"]) == "true"
+	tests, ok := stringList(out["tests"])
+	if !ok {
+		return Scope{}, scopeFailed("its output could not be read")
+	}
+	s.Tests = tests
+	for _, test := range s.Tests {
 		if test == "" || strings.IndexFunc(test, unicode.IsSpace) >= 0 { // the pod splits the list on whitespace
 			return Scope{}, scopeFailed("its output could not be read")
 		}
 	}
-	s := Scope{Key: *out.Key, Tests: *out.Tests, Uncovered: *out.Uncovered, Static: *out.Static}
 	if problem := contradiction(s); problem != "" {
 		return Scope{}, scopeFailed("its output contradicts itself: " + problem)
 	}

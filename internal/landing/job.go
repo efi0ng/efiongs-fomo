@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/efi0ng/efiongs-fomo/internal/linear"
 	"github.com/efi0ng/efiongs-fomo/internal/quality"
@@ -65,6 +66,13 @@ func (j Job) execute(ctx context.Context, d Document, p Prepared, prepErr error)
 	say := j.Env.Say
 	if prepErr != nil {
 		j.stop(&d, p, prepErr)
+		d.UnfitStop = ptr(false) // no pod was asked for, so none was unfit
+		scope := p.Scope
+		if scope.Key == "" { // none was worked out: the document says full, as the scope's default does
+			scope = Scope{Key: Full}
+		}
+		d.Scope, d.SelectedTests = ptr(scope.Key), nonNil(scope.Tests)
+		d.ScopeUncovered, d.ScopeNote = ptr(scope.Uncovered), ptr(scope.Note)
 		say("land: STOPPED: " + d.Message)
 		return d
 	}
@@ -79,7 +87,7 @@ func (j Job) execute(ctx context.Context, d Document, p Prepared, prepErr error)
 	}()
 
 	if p.Scope.Key == None {
-		d.Base = ptr(p.Base)
+		d.Base = text(p.Base)
 		d.Finish("tested", "This change needs no tests or static checks.")
 		d.ResultRead = ptr(true)
 		j.figures(&d, p, quality.LandingArgs{Root: p.Work, Base: p.Base, Head: p.Head, RunID: runID})
@@ -91,9 +99,10 @@ func (j Job) execute(ctx context.Context, d Document, p Prepared, prepErr error)
 	if leased.Close != nil {
 		defer leased.Close()
 	}
-	if leased.Report.End != "" || leased.Report.Pods != nil { // the lease ran: its cost is known, however it ended
-		d.CostUSD = ptr(math.Round(leased.Report.TotalUSD*1000) / 1000)
+	if (leased.Report.End != "" || leased.Report.Pods != nil) && (err == nil || leased.Report.TotalUSD != 0) { // the lease ran: its cost is known; a stop names a cost only when there is one
+		d.CostUSD = ptr(RoundDollars(leased.Report.TotalUSD))
 	}
+	d.UnfitStop = ptr(leased.UnfitStop())
 	if leased.Report.Pods != nil {
 		d.Pods = leased.Report.Pods
 	}
@@ -102,7 +111,6 @@ func (j Job) execute(ctx context.Context, d Document, p Prepared, prepErr error)
 	}
 	if err != nil {
 		j.stop(&d, p, err)
-		d.UnfitStop = ptr(leased.UnfitStop())
 		return d
 	}
 	j.judge(&d, p, leased)
@@ -129,7 +137,7 @@ func (j Job) stop(d *Document, p Prepared, err error) {
 	}
 	d.Finish(s.Outcome, plain(s.Reason))
 	if s.Outcome == "merge_conflict" {
-		d.BranchHead, d.Base = ptr(p.Head), ptr(p.Base)
+		d.BranchHead, d.Base = ptr(p.Head), text(p.Base)
 	}
 }
 
@@ -162,15 +170,10 @@ func (j Job) judge(d *Document, p Prepared, leased Leased) {
 		say(note)
 	}
 	d.ResultRead = ptr(problem == "")
-	if text := result.text("commit"); text != "" {
-		d.Commit = ptr(text)
+	if commit := result.text("commit"); commit != "" {
+		d.Commit = ptr(commit)
 	}
-	if text := result.text("tree"); text != "" {
-		d.Tree = ptr(text)
-	}
-	if rep.Base != "" {
-		d.Base = ptr(rep.Base)
-	}
+	d.Tree, d.Base = result["tree"], result["base"]
 	if n, ok := result.number("rerun_rc"); ok {
 		d.RerunRC = ptr(n)
 	}
@@ -186,7 +189,7 @@ func (j Job) judge(d *Document, p Prepared, leased Leased) {
 	d.Finish(outcome, OutcomeWords(outcome, d.Target))
 
 	args := quality.LandingArgs{Root: p.Work, Base: rep.Base, Head: p.Head, Outcome: outcome, RunID: *d.RunID, FlakyRef: orElseText(p.Merge, p.Head)}
-	if len(leased.Outcome.Result) > 0 && parsePodResult(raw) != nil {
+	if len(leased.Outcome.Result) > 0 && json.Valid(raw) {
 		args.ResultFile = filepath.Join(leased.Results, "result.json")
 		_ = os.WriteFile(args.ResultFile, raw, 0o644) // the figures read what the verdict judged
 	}
@@ -200,9 +203,8 @@ func (j Job) judge(d *Document, p Prepared, leased Leased) {
 		}
 		args.OutFile = filepath.Join(leased.Results, name)
 		if outcome == "static_red" {
-			if text, err := os.ReadFile(args.OutFile); err == nil {
-				d.StaticFindings = ptr(staticExcerpt(string(text)))
-			}
+			out, _ := os.ReadFile(args.OutFile) // none kept: the excerpt is empty
+			d.StaticFindings = ptr(staticExcerpt(string(out)))
 		}
 	}
 	j.figures(d, p, args)
@@ -225,18 +227,18 @@ func orElseText(a, b string) string {
 }
 
 // staticExcerpt is the head of the static checks' own output: the check lines come first, so what is cut is the tail
-// of the findings.
+// of the findings. It is counted in characters, line ends are \n and the whitespace trimmed is Python's.
 func staticExcerpt(text string) string {
-	text = strings.TrimSpace(text)
-	if len(text) <= staticExcerptChars {
+	text = strings.TrimFunc(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text), pySpace)
+	if utf8.RuneCountInString(text) <= staticExcerptChars {
 		return text
 	}
-	cut := text[:staticExcerptChars]
-	for len(cut) > 0 && cut[len(cut)-1]&0xC0 == 0x80 { // not in the middle of a character
-		cut = cut[:len(cut)-1]
-	}
-	return strings.TrimRight(cut, " \t\r\n") + "\n... (cut; the whole output is static.out on ci-logs)"
+	cut := []rune(text)[:staticExcerptChars]
+	return strings.TrimRightFunc(string(cut), pySpace) + "\n... (cut; the whole output is static.out on ci-logs)"
 }
+
+// pySpace is what Python's str.strip takes as white space: Unicode's, and the four information separators too.
+func pySpace(r rune) bool { return unicode.IsSpace(r) || r >= 0x1c && r <= 0x1f }
 
 // figures sets the document's measures and cause from the quality tool's own reading. The settings are the installed
 // release's; when they cannot be read the figures are null, said once.

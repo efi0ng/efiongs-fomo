@@ -163,7 +163,7 @@ func TestAResultCountsOnlyWithItsExitStatusItsPinsAndFittingFigures(t *testing.T
 			if got := string(keys["result_read"]); got != map[bool]string{true: "true", false: "false"}[c.read] {
 				t.Fatalf("result_read %s, want %v", got, c.read)
 			}
-			if doc.Outcome == "tested" && doc.Tree == nil {
+			if doc.Outcome == "tested" && len(doc.Tree) == 0 {
 				t.Fatal("a counted pass has no tree")
 			}
 		})
@@ -232,7 +232,7 @@ func TestAMalformedReportingFieldIsLeftOutSaidOnceAndChangesNoVerdict(t *testing
 			t.Fatalf("%s was said %d times: %q", name, notes, h.said)
 		}
 	}
-	if doc.Pod["workers"] != 4 || len(doc.Pod) != 1 {
+	if string(doc.Pod) != `{"workers":4}` {
 		t.Fatalf("the good part of the reading is lost: %v", doc.Pod)
 	}
 }
@@ -389,7 +389,7 @@ func TestAfterPassRunsOnlyAfterTestedAndItsFailureChangesNothing(t *testing.T) {
 		}
 		doc, keys := h.test()
 		if doc.Outcome != "tested" || doc.ExitStatus != 0 || len(h.ran) != 0 || string(keys["result_read"]) != "true" || string(keys["tree"]) != "null" ||
-			doc.Base == nil || *doc.Base != baseSHA || string(keys["scope"]) != `"none"` {
+			string(doc.Base) != `"`+baseSHA+`"` || string(keys["scope"]) != `"none"` {
 			t.Fatalf("%s %d ran %d %s", doc.Outcome, doc.ExitStatus, len(h.ran), doc.Line())
 		}
 	})

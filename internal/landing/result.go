@@ -58,8 +58,8 @@ func ResultProblem(text []byte) string {
 		if !has {
 			continue
 		}
-		var tests []string
-		if isNull(raw) || json.Unmarshal(raw, &tests) != nil {
+		tests, ok := stringList(raw)
+		if !ok {
 			return name + " is not a list of test ids"
 		}
 		lists[name] = map[string]bool{}
@@ -82,3 +82,22 @@ func ResultProblem(text []byte) string {
 }
 
 func isNull(raw json.RawMessage) bool { return string(raw) == "null" }
+
+// stringList is a JSON list of text; ok is false for anything else, a null element and a null list included (a Go
+// string would take null as "").
+func stringList(raw json.RawMessage) (list []string, ok bool) {
+	var items []json.RawMessage
+	if json.Unmarshal(raw, &items) != nil || items == nil {
+		return nil, false
+	}
+	list = make([]string, len(items))
+	for i, item := range items {
+		if !isText(item) || json.Unmarshal(item, &list[i]) != nil {
+			return nil, false
+		}
+	}
+	return list, true
+}
+
+// isText is a JSON string: not null, which a Go string would take as "".
+func isText(raw json.RawMessage) bool { return len(raw) > 0 && raw[0] == '"' }
