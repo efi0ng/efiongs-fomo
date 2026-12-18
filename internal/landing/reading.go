@@ -38,8 +38,9 @@ func (e Env) Reading() (string, error) {
 // is not sha256 is never kept or run. The reading loads at most workers CPUs; 0 leaves every usable CPU.
 func readingCommand(file, url, sha256 string, workers int) string {
 	part := file + ".part"
-	fetch := fmt.Sprintf("mkdir -p %s && curl -fsSL %s -o %s && echo %s | sha256sum -c --status && chmod +x %s && mv %s %s",
-		shQuote(path.Dir(file)), shQuote(url), shQuote(part), shQuote(sha256+"  "+part), shQuote(part), shQuote(part), shQuote(file))
+	// The sum is compared as sha256sum prints it: GNU's and the BSDs' share that output, not their check flags.
+	fetch := fmt.Sprintf(`mkdir -p %s && curl -fsSL %s -o %s && [ "$(sha256sum %s | cut -d ' ' -f 1)" = %s ] && chmod +x %s && mv %s %s`,
+		shQuote(path.Dir(file)), shQuote(url), shQuote(part), shQuote(part), shQuote(sha256), shQuote(part), shQuote(part), shQuote(file))
 	read := shQuote(file) + " reading"
 	if workers > 0 {
 		read += fmt.Sprintf(" --max-workers %d", workers)
