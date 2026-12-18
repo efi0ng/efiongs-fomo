@@ -60,16 +60,9 @@ func (c Cistore) call(ctx context.Context, limit time.Duration, args ...string) 
 		return done, fmt.Errorf("cistore %s: %w", args[0], done.Err)
 	}
 	if done.Code != 0 {
-		return done, fmt.Errorf("cistore %s failed (exit %d)%s", args[0], done.Code, lastWords(done.Stderr))
+		return done, fmt.Errorf("cistore %s failed (exit %d)", args[0], done.Code)
 	}
 	return done, nil
-}
-
-func lastWords(stderr string) string {
-	if line := strings.TrimSpace(stderr); line != "" {
-		return ": " + lastLine(line)
-	}
-	return ""
 }
 
 func (c Cistore) Token(ctx context.Context, kind, job, out string) error {
@@ -79,7 +72,7 @@ func (c Cistore) Token(ctx context.Context, kind, job, out string) error {
 	case done.Err != nil:
 		return fmt.Errorf("cistore token did not run (%v)", done.Err)
 	case done.Code != 0:
-		return fmt.Errorf("cistore token failed (exit %d)%s", done.Code, lastWords(done.Stderr))
+		return fmt.Errorf("cistore token failed (exit %d)", done.Code)
 	}
 	return nil
 }

@@ -107,23 +107,29 @@ func (e Env) PrepareSuite(ctx context.Context, target string) (Prepared, error) 
 
 // finish is the part both runs share when a pod will be asked for: the project's own look before it, then the cap.
 func (e Env) finish(ctx context.Context, p *Prepared, suite bool) error {
-	if p.Scope.Key != None {
-		if p.StartScript == "" {
-			return stopped("no start script could be read from %s", e.Settings.StartScript)
-		}
-		if reason := e.beforePod(ctx); reason != "" {
-			return &Stopped{Outcome: "stopped", Reason: reason}
-		}
-	}
-	if suite { // its own cap, which no setting changes
-		p.Cap = e.Settings.SuiteSpend
+	if p.Scope.Key == None { // nothing is rented, so there is nothing to cap
 		return nil
 	}
-	setting, ok := p.Once[e.Settings.SpendKey]
-	if !ok {
-		setting, _ = e.lookup(e.Settings.SpendKey)
+	if p.StartScript == "" {
+		return stopped("no start script could be read from %s", e.Settings.StartScript)
 	}
-	p.Cap = e.NewSpend(p.Request.Target).Take(ctx, setting)
+	spend := e.NewSpend(p.Request.Target)
+	var err error
+	if suite { // its own cap, which no setting changes
+		p.Cap, err = spend.Within(ctx, e.Settings.SuiteSpend)
+	} else {
+		setting, ok := p.Once[e.Settings.SpendKey]
+		if !ok {
+			setting, _ = e.lookup(e.Settings.SpendKey)
+		}
+		p.Cap, err = spend.Take(ctx, setting)
+	}
+	if err != nil {
+		return err
+	}
+	if reason := e.beforePod(ctx); reason != "" {
+		return &Stopped{Outcome: "stopped", Reason: reason}
+	}
 	return nil
 }
 

@@ -25,7 +25,11 @@ func TestTheSpendCeilingComesFromTheTagOrOriginsTargetNeverTheWorkingTree(t *tes
 			t.Fatal(err)
 		}
 		r.env.Settings = s
-		return r.env.NewSpend("main").Take(context.Background(), value)
+		got, err := r.env.NewSpend("main").Take(context.Background(), value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
 	}
 
 	os.WriteFile(factory, []byte(raised("99")), 0o600) // edited by hand in the working tree, committed nowhere
@@ -47,10 +51,11 @@ func TestTheSpendCeilingComesFromTheTagOrOriginsTargetNeverTheWorkingTree(t *tes
 		t.Errorf("past the tag the ceiling is origin's 2.0: 2.5 gave %v", got)
 	}
 
-	r.git("update-ref", "-d", "refs/remotes/origin/main") // the approved revision cannot be read: no raise, and it says so
-	r.said = nil
-	if got := take("1.5"); got != 0.67 || len(r.said) == 0 || !strings.HasPrefix(r.said[0], "No spend ceiling") {
-		t.Errorf("an unreadable approved revision gave %v, said %v", got, r.said)
+	r.git("update-ref", "-d", "refs/remotes/origin/main") // the approved revision cannot be read: no cap at all
+	for _, value := range []string{"1.5", ""} {
+		if got, err := r.env.NewSpend("main").Take(context.Background(), value); err == nil || !strings.HasPrefix(err.Error(), "No spend ceiling") {
+			t.Errorf("an unreadable approved revision gave %v, %v for %q", got, err, value)
+		}
 	}
 }
 

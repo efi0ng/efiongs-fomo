@@ -93,3 +93,45 @@ func TestThePodCheckRunsInTheInstalledRelease(t *testing.T) {
 		t.Fatalf("the check did not run there: %v", err)
 	}
 }
+
+// A run by hand cannot raise its own cap: with no approved revision to read it refuses, whatever its checkout's table
+// says, and a whole suite's cap is held to the approved ceiling too.
+func TestARunWithNoApprovedCeilingRefusesAndASuiteIsHeldToIt(t *testing.T) {
+	r := newRig(t, nil)
+	base := r.mainHead()
+	head := r.branch("feat", base, map[string]string{"app/x.txt": "c\n"})
+	r.env.Settings.SpendDefault, r.env.Settings.SpendCeiling, r.env.Settings.SuiteSpend = 50, 99, 50 // the checkout's own table, edited
+
+	p, err := r.env.PrepareSuite(context.Background(), "main")
+	if err != nil || p.Cap != 2.0 {
+		t.Errorf("a suite's cap of 50 under an approved ceiling of 2: %v, %v", p.Cap, err)
+	}
+
+	r.git("update-ref", "-d", "refs/remotes/origin/main")
+	p, err = r.env.Prepare(context.Background(), r.request("feat", head, base))
+	if s, ok := err.(*Stopped); !ok || s.Outcome != "stopped" || !strings.Contains(s.Reason, "No spend ceiling can be read from origin/main:factory.toml") {
+		t.Errorf("a pull request's run went on with a cap of %v: %v", p.Cap, err)
+	}
+	p, err = r.env.PrepareSuite(context.Background(), "main")
+	if s, ok := err.(*Stopped); !ok || s.Outcome != "stopped" || !strings.Contains(s.Reason, "No spend ceiling can be read") {
+		t.Errorf("a suite's run went on with a cap of %v: %v", p.Cap, err)
+	}
+}
+
+// What the store's program prints may name a key, and these errors reach the pull request's comment: they give the exit
+// status and never its words.
+func TestAStoreErrorNeverCarriesTheProgramsOwnWords(t *testing.T) {
+	c := Cistore{Program: "cistore", Run: func(context.Context, Command) Result {
+		return Result{Code: 3, Stderr: "refused: " + tokenSecret, Stdout: tokenSecret}
+	}}
+	ctx := context.Background()
+	_, written := c.Written(ctx, "k", 1)
+	_, listed := c.List(ctx, "runs")
+	_, _, got := c.Get(ctx, "k")
+	for name, err := range map[string]error{"token": c.Token(ctx, "runs", "r1", "out"), "wait": written, "list": listed, "get": got,
+		"fetch": c.Fetch(ctx, "k", "out", "sha"), "put-dir": c.PutDir(ctx, "runs/r1", "folder")} {
+		if err == nil || strings.Contains(err.Error(), tokenSecret) || !strings.Contains(err.Error(), "exit 3") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
