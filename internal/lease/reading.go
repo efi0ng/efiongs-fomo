@@ -11,11 +11,19 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 )
 
-// Reading is the part of `pod-check reading` the busy-host rule uses: the host's free CPUs, and how much slower CPU work
-// runs on every usable CPU at once than on one.
+// Reading is the part of `pod-check reading` the busy-host rule uses (the host's free CPUs, and how much slower CPU work
+// runs on the workers at once than on one) and reports: the host's CPUs, its load and the workers.
 type Reading struct {
+	HostCPUs int     `json:"host_cpus"`
+	Load     float64 `json:"load"`
 	Free     float64 `json:"free"`
+	Workers  int     `json:"workers"`
 	Slowdown float64 `json:"slowdown"`
+}
+
+// String is the whole reading, as a refusal reports it.
+func (rd Reading) String() string {
+	return fmt.Sprintf("%d host CPUs, load %.2f, %.1f free CPUs, %d workers, slowdown %.2f", rd.HostCPUs, rd.Load, rd.Free, rd.Workers, rd.Slowdown)
 }
 
 // Reader reads how busy a pod's host is. An error means the pod could not be read (yet), which is not a busy host.
@@ -42,13 +50,16 @@ func SSHReader(key []byte, command string, timeout time.Duration) (Reader, error
 	}, nil
 }
 
-// busy is why a reading shows a host too busy to land on, or "".
+// busy is why a reading shows a host too busy to land on, with the whole reading, or "".
 func busy(rd Reading, s Settings) string {
+	var why string
 	switch {
 	case rd.Free < s.MinFreeCPUs:
-		return fmt.Sprintf("the host has %.1f free CPUs, under %.1f", rd.Free, s.MinFreeCPUs)
+		why = fmt.Sprintf("the host has %.1f free CPUs, under %.1f", rd.Free, s.MinFreeCPUs)
 	case rd.Slowdown > s.MaxSlowdown:
-		return fmt.Sprintf("the host slows CPU work %.2f times, over %.2f", rd.Slowdown, s.MaxSlowdown)
+		why = fmt.Sprintf("the host slows CPU work %.2f times, over %.2f", rd.Slowdown, s.MaxSlowdown)
+	default:
+		return ""
 	}
-	return ""
+	return why + " (" + rd.String() + ")"
 }
