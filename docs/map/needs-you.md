@@ -29,6 +29,7 @@ The pool's broker and the `needsyou` bucket (logins from `pod-pool broker-config
 * `ExecRunner` removes `HC_TERMINAL_ID` from the environment of `hc`: left set, `hc send` wraps the answer as another agent's note and the session would not take it as the owner's.
 * Typing an answer into a session may wait up to a minute on the owner's unfinished draft (`watch` runs `sync` in the background so a draft holds up nothing else).
 * Only sessions `hc` lists are seen.
+* Claude Code names its session record by its own process id. On Windows a launcher (`fomo`, `fomo-agents run`) stays in the foreground above it, so `sync` looks through the processes below when the foreground one has no record; elsewhere the launcher replaces itself. PI and OpenCode are found by folder, so a launcher does not matter to them.
 * Exit codes: 0 done, 1 failed, 2 usage or config.
 
 ## Avoid

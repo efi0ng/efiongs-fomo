@@ -52,7 +52,7 @@ func (ExecRunner) Run(ctx context.Context, name string, args ...string) (Result,
 // Terminal is a live terminal of hc with what a session needs of it.
 type Terminal struct {
 	Address, Name, Agent, Cwd string
-	PID                       int // the program in the foreground: the harness
+	PID                       int // the program in the foreground: the harness, or on Windows the launcher above it
 	CreatedMS                 int64
 	Status                    string // idle, working, done, blocked, error, or "" for a program that reports none
 	StatusKind, StatusMsg     string // what a blocked terminal waits for

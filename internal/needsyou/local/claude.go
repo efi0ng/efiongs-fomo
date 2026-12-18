@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +14,7 @@ import (
 )
 
 // Claude reads Claude Code's records: <dir>/sessions/<pid>.json names the session of the program with that process
-// id, and the transcript is <dir>/projects/*/<session>.jsonl. Dir is ~/.claude, or CLAUDE_CONFIG_DIR.
+// id (the terminal's foreground process, or one below it when that is a launcher), and the transcript is <dir>/projects/*/<session>.jsonl. Dir is ~/.claude, or CLAUDE_CONFIG_DIR.
 type Claude struct{ Dir string }
 
 func (Claude) Agent() string { return "claude-code" }
@@ -48,7 +49,7 @@ func (c Claude) Read(_ context.Context, t Terminal, _ []Terminal) (Record, error
 	if t.PID == 0 {
 		return Record{}, errors.New("hc names no process for the terminal")
 	}
-	raw, err := os.ReadFile(filepath.Join(c.Dir, "sessions", fmt.Sprint(t.PID)+".json"))
+	pid, raw, err := c.sessionFile(t.PID)
 	if err != nil {
 		return Record{}, err
 	}
@@ -56,7 +57,7 @@ func (c Claude) Read(_ context.Context, t Terminal, _ []Terminal) (Record, error
 		SessionID string `json:"sessionId"`
 	}
 	if err := json.Unmarshal(raw, &s); err != nil || s.SessionID == "" {
-		return Record{}, fmt.Errorf("the session file of process %d names no session", t.PID)
+		return Record{}, fmt.Errorf("the session file of process %d names no session", pid)
 	}
 	paths, _ := filepath.Glob(filepath.Join(c.Dir, "projects", "*", s.SessionID+".jsonl"))
 	if len(paths) == 0 {
@@ -64,6 +65,24 @@ func (c Claude) Read(_ context.Context, t Terminal, _ []Terminal) (Record, error
 	}
 	events, err := readJSONL(paths[0], claudeEvents())
 	return Record{Session: s.SessionID, Events: events, Certain: true}, err
+}
+
+// sessionFile reads the session file of the foreground process or, when that is a launcher and has none, of the nearest
+// process below it that has one. With none at all the error is the foreground process's.
+func (c Claude) sessionFile(foreground int) (pid int, raw []byte, err error) {
+	read := func(pid int) ([]byte, error) {
+		return os.ReadFile(filepath.Join(c.Dir, "sessions", fmt.Sprint(pid)+".json"))
+	}
+	raw, err = read(foreground)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return foreground, raw, err
+	}
+	for _, p := range below(foreground) {
+		if raw, belowErr := read(p); !errors.Is(belowErr, fs.ErrNotExist) {
+			return p, raw, belowErr
+		}
+	}
+	return foreground, nil, err
 }
 
 // claudeInterrupted is the line Claude Code writes (rowSource "harness") when a question box is dismissed with Esc.
