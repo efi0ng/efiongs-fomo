@@ -52,9 +52,14 @@ func installIfMissing(withSSHD bool) string {
 	return "{ " + have + " || { apt-get update -qq && apt-get install -y -qq --no-install-recommends " + pkgs + "; }; }"
 }
 
+// stayUp ends the start script when it is the container's first process. Every orphan on the pod becomes its child, so it
+// must reap them: bash's wait reaps any child that ends while it waits, so an orphan is gone at once. exec sleep infinity
+// reaped none, and each one stayed in /proc as a zombie.
+const stayUp = `while :; do sleep 1 & wait $!; done`
+
 // Boot is the pod's start script. ownSSH is false for a provider that runs the SSH server and installs the keys itself.
-// It leaves curl in place for the watchdog, and when it runs the SSH server it stays up (the container's main process).
-// It installs only what the image lacks.
+// It leaves curl in place for the watchdog, and when it runs the SSH server it stays up (the container's main process)
+// and reaps the pod's dead processes. It installs only what the image lacks.
 func Boot(ownSSH bool) string {
 	if !ownSSH {
 		return "export DEBIAN_FRONTEND=noninteractive; " + installIfMissing(false)
@@ -64,7 +69,7 @@ func Boot(ownSSH bool) string {
   && mkdir -p /root/.ssh /run/sshd && echo "$` + KeysVariable + `" | base64 -d > /root/.ssh/authorized_keys \
   && chmod 600 /root/.ssh/authorized_keys && ssh-keygen -A \
   && /usr/sbin/sshd -o PasswordAuthentication=no -o PermitRootLogin=prohibit-password
-exec sleep infinity`
+` + stayUp
 }
 
 // EncodeKeys is the value of KeysVariable for these public keys.
