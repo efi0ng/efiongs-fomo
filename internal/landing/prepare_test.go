@@ -85,8 +85,11 @@ func TestAHeadForcePushedAwayAndAConflictingBranchStopWithTheirReasons(t *testin
 	r = newRig(t, nil)
 	left := r.onMain(map[string]string{"app/x.txt": "main side\n"})
 	head := r.branch("feat", r.git("rev-parse", "main~1"), map[string]string{"app/x.txt": "branch side\n"})
-	_, err = r.env.Prepare(context.Background(), r.request("feat", head, left))
+	p, err := r.env.Prepare(context.Background(), r.request("feat", head, left))
 	s := stoppedWith(t, err, "merge_conflict")
+	if want := FailedWords + ": " + head + " does not merge into " + left[:7]; p.Scope.Key != Full || !strings.HasPrefix(p.Scope.Uncovered, want) {
+		t.Fatalf("a conflict's scope is full and says why, for the document: %#v", p.Scope)
+	}
 	if len(s.Conflicts) != 1 || s.Conflicts[0] != "app/x.txt" || !strings.Contains(s.Reason, "Nothing was pushed, rented or run.") {
 		t.Fatalf("conflict stop: %#v", s)
 	}

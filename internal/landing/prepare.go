@@ -62,6 +62,7 @@ func (e Env) Prepare(ctx context.Context, req Request) (Prepared, error) {
 		return p, stopped("%v", err)
 	}
 	if len(conflicts) > 0 {
+		p.Scope = e.WorkOutScope(ctx, p.Work, req.Branch, req.Base, req.Head).Scope // full, with git's reason: the document says it
 		return p, &Stopped{Outcome: "merge_conflict", Conflicts: conflicts, Reason: conflictWords(conflicts, req.Base, req.Branch)}
 	}
 	m := e.WorkOutScope(ctx, p.Work, req.Branch, req.Base, req.Head)
