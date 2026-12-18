@@ -248,6 +248,32 @@ func TestAKeyedQuestionStaysAcrossPromptsAndMessagesUntilSettled(t *testing.T) {
 	}
 }
 
+// In each harness a message that goes on to a tool call settles the keys it names, and only those; what it asks before the
+// call is never a question, in the format or plain.
+func TestAMessageThatGoesOnToAToolCallSettlesButNeverAsks(t *testing.T) {
+	for i, name := range []string{"claude-code", "opencode", "opencode 2.x", "pi"} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			h := r.harnesses()[i]
+			if name != "claude-code" {
+				r.s.Readers = nil
+			}
+			h.rig(r, "t1")
+			h.say(format("Shall I?"))
+			h.say(format("Ship it"))
+			h.sayUse("**Settled:** " + slug("Shall I?") + "\n\nGoing on.")
+			if got := titlesOf(r.run()); got != "Ship it" {
+				t.Errorf("after Settled and a tool call: %q, want only the question not settled", got)
+			}
+			h.sayUse(format("Asked too early"))
+			h.sayUse("Is this one fine?")
+			if got := titlesOf(r.run()); got != "Ship it" {
+				t.Errorf("after questions before a tool call: %q, want them not listed", got)
+			}
+		})
+	}
+}
+
 // A question box, dismissed or answered, ends its own line and nothing else: a tool result is not the owner's prompt, so
 // the session's other questions stay.
 func TestAClosedQuestionBoxEndsItsLineOnly(t *testing.T) {

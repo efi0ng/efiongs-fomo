@@ -9,10 +9,11 @@ import (
 // Event is one thing a session's record says happened, in order: a message of the agent (Text is what it ends in, empty
 // when it ends in a tool call; Box when that call is a question box) or a prompt.
 type Event struct {
-	Prompt bool
-	At     time.Time
-	Text   string
-	Box    string // a question box the message ended in (a tool call that waits for the owner): its question
+	Prompt  bool
+	At      time.Time
+	Text    string
+	Settled []string // the keys a message of the agent settles in any of its text, also before a tool call
+	Box     string   // a question box the message ended in (a tool call that waits for the owner): its question
 }
 
 // Record is a session as its harness wrote it. Certain is false when more than one live terminal could own it.

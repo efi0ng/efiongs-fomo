@@ -32,7 +32,7 @@ func Open(t Terminal, rec Record, deliveries []Delivery, cleared []Clearing) []n
 			open = slices.DeleteFunc(open, func(q needsyou.Question) bool { return lasting[q.AgentKey] })
 			clear(lasting)
 			block, isBlock := ParseBlock(e.Text)
-			for _, key := range block.Settled {
+			for _, key := range slices.Concat(e.Settled, block.Settled) {
 				open = slices.DeleteFunc(open, func(q needsyou.Question) bool { return q.AgentKey == key })
 			}
 			var asked []needsyou.Question

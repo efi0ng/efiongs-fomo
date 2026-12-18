@@ -129,7 +129,7 @@ func (o *OpenCode) readDB(ctx context.Context, t Terminal, peers []Terminal) (Re
 		case e.Prompt && r.Type == "text":
 			e.Text += r.Text
 		case !e.Prompt && r.Type == "text":
-			e.Text, e.Box = r.Text, ""
+			e.Text, e.Box, e.Settled = r.Text, "", append(e.Settled, settledIn(r.Text)...)
 		case !e.Prompt && r.Type != "step-start" && r.Type != "step-finish" && r.Type != "reasoning" && r.Type != "":
 			e.Text, e.Box = "", "" // it ends in a tool call
 			if r.Tool == "question" && r.Status == "running" {

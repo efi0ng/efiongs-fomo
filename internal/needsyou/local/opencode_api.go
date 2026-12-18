@@ -106,7 +106,7 @@ func apiEvent(m apiMessage) (Event, bool) {
 		for _, b := range m.Content {
 			switch b.Type {
 			case "text":
-				e.Text, e.Box = b.Text, ""
+				e.Text, e.Box, e.Settled = b.Text, "", append(e.Settled, settledIn(b.Text)...)
 			case "reasoning", "":
 			default:
 				e.Text, e.Box = "", ""

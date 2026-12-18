@@ -208,6 +208,12 @@ func (c *claudeDir) say(id, text string) {
 		"content": []any{map[string]any{"type": "text", "text": text}}}})
 }
 
+// use is a tool call that goes on with the message of the last say, in a record of its own as Claude Code writes it.
+func (c *claudeDir) use(id string) {
+	c.line(id, map[string]any{"type": "assistant", "timestamp": c.next(id), "message": map[string]any{"id": fmt.Sprint("m", c.n), "role": "assistant",
+		"content": []any{map[string]any{"type": "tool_use", "id": "use", "name": "Bash", "input": map[string]any{}}}}})
+}
+
 // box is an assistant message that ends in an AskUserQuestion call.
 func (c *claudeDir) box(id, toolID, question string) {
 	c.n++
