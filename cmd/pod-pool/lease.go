@@ -12,7 +12,6 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/lease"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 	"github.com/efi0ng/efiongs-fomo/internal/pool/client"
-	"github.com/efi0ng/efiongs-fomo/internal/pool/rounds"
 )
 
 // exitError is a command that ended with a status of its own, which the report holds too.
@@ -36,22 +35,11 @@ const (
 var (
 	leaseContext = interrupt.Context
 	leasePool    = func(cfg pool.Config, credentials string) (lease.Pool, func(), error) {
-		nc, err := connect(cfg, credentials)
-		if err != nil {
-			return nil, nil, err
-		}
-		return client.NATS{Conn: nc}, nc.Close, nil
+		return client.LeasePool(cfg, credentials, "pod-pool")
 	}
 	leaseReader = lease.SSHReader
-	leaseClock  = realClock{}
+	leaseClock  = client.RealClock{}
 )
-
-type realClock struct{}
-
-func (realClock) Now() time.Time                         { return time.Now() }
-func (realClock) After(d time.Duration) <-chan time.Time { return time.After(d) }
-
-var _ rounds.Clock = realClock{}
 
 // leaseCommand holds a landing's pod while COMMAND runs: the pool's landing pod, checked, with COMMAND run as a child
 // that is given the pod's address, port, user and key path in its environment. See the usage text for the settings.

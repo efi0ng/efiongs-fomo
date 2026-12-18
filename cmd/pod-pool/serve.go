@@ -11,17 +11,8 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 	"github.com/efi0ng/efiongs-fomo/internal/pool/client"
-	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
-
-// connect reaches the broker with the login in the config, or the one --credentials names.
-func connect(cfg pool.Config, credentials string) (*nats.Conn, error) {
-	if credentials == "" {
-		credentials = cfg.Broker.CredentialsFile
-	}
-	return client.Connect(cfg.Broker.URL, credentials, "pod-pool")
-}
 
 // recordsEnv names the folder `serve` hands each gone pod's record to; without it no record is written.
 const recordsEnv = "POD_POOL_RECORDS"
@@ -43,7 +34,7 @@ func serve(args []string, _, errs io.Writer) error {
 	if err != nil {
 		return err
 	}
-	nc, err := connect(cfg, *credentials)
+	nc, err := client.ConnectConfig(cfg, *credentials, "pod-pool")
 	if err != nil {
 		return err
 	}

@@ -51,9 +51,10 @@ type Settings struct {
 	MinFreeCPUs      float64
 	MaxSlowdown      float64
 
-	KeyFile string   // the path COMMAND is given; the key itself is never read here
-	Check   []string // the project's own check of a pod, run before COMMAND; empty: none
-	Command []string
+	KeyFile  string   // the path COMMAND is given; the key itself is never read here
+	Check    []string // the project's own check of a pod, run before COMMAND; empty: none
+	CheckDir string   // the folder Check runs in; empty: this process's
+	Command  []string
 
 	Stdout, Stderr io.Writer
 }
@@ -254,7 +255,7 @@ func (r *run) fit(ctx context.Context, access pool.PodAccess, running time.Time,
 		return "", ""
 	}
 	cmd := exec.CommandContext(fctx, r.s.Check[0], r.s.Check[1:]...)
-	cmd.Env, cmd.Stdout, cmd.Stderr = env, r.s.Stdout, r.s.Stderr
+	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = r.s.CheckDir, env, r.s.Stdout, r.s.Stderr
 	err := cmd.Run()
 	switch {
 	case err == nil:

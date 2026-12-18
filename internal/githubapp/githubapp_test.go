@@ -421,3 +421,34 @@ func TestARefusedReviewRequestForAnOwnerAlreadyAskedIsNoFailure(t *testing.T) {
 		}
 	}
 }
+
+// A status read only reads: its token asks statuses read, every page is read, and each status keeps who posted it.
+func TestStatusesReadEveryPageWithTheirCreatorsAndAskOnlyReadPermission(t *testing.T) {
+	s := newStub(t)
+	full := make([]map[string]any, statusesPerPage)
+	for i := range full {
+		full[i] = map[string]any{"state": "error", "context": "x", "creator": map[string]any{"login": "someone"}}
+	}
+	reads := 0
+	s.route("GET /repos/o/r/commits/abc/statuses", func(w http.ResponseWriter, _ map[string]any) {
+		reads++
+		if reads == 1 {
+			json.NewEncoder(w).Encode(full)
+			return
+		}
+		json.NewEncoder(w).Encode([]map[string]any{{"state": "success", "context": "landing/tests", "description": "Tests passed on 1", "target_url": "u", "creator": map[string]any{"login": "the-app[bot]"}}})
+	})
+	got, err := s.client(t, StatusRead).Statuses(ctx, "abc")
+	want := Status{State: "success", Context: "landing/tests", Description: "Tests passed on 1", TargetURL: "u", Creator: "the-app[bot]"}
+	if err != nil || len(got) != statusesPerPage+1 || got[statusesPerPage] != want || got[0].Creator != "someone" {
+		t.Fatalf("got %d statuses, last %+v, %v", len(got), got[len(got)-1], err)
+	}
+	if grant := s.log[1].Body["permissions"]; !reflect.DeepEqual(grant, map[string]any{"statuses": "read", "metadata": "read"}) {
+		t.Errorf("the token asked %v", grant)
+	}
+	for _, r := range s.requests() {
+		if r.Method != "GET" {
+			t.Errorf("a status read sent %s %s", r.Method, r.Target)
+		}
+	}
+}

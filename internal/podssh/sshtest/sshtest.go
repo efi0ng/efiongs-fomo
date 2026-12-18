@@ -41,6 +41,7 @@ type Server struct {
 	// place of the answer 0 with no output (or Shell's); the command is recorded either way.
 	Reply func(command string) (out string, code uint32, handled bool)
 
+	ln       net.Listener
 	mu       sync.Mutex
 	commands []Command
 }
@@ -108,7 +109,7 @@ func start(t testing.TB, allowed string, ecdsaToo bool) *Server {
 	}
 	t.Cleanup(func() { ln.Close() })
 	addr := ln.Addr().(*net.TCPAddr)
-	s := &Server{Address: addr.IP.String(), Port: addr.Port,
+	s := &Server{ln: ln, Address: addr.IP.String(), Port: addr.Port,
 		HostKey: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(hostSigner.PublicKey())))}
 	go func() {
 		for {
@@ -121,6 +122,9 @@ func start(t testing.TB, allowed string, ecdsaToo bool) *Server {
 	}()
 	return s
 }
+
+// Close stops the server taking new connections, as a pod that went away does: every later command fails to connect.
+func (s *Server) Close() { s.ln.Close() }
 
 // Commands is what clients ran, in order.
 func (s *Server) Commands() []Command {

@@ -24,6 +24,7 @@ The Go tools. Each is one program in `cmd/<tool>/`, built for Windows, Linux and
 | --- | --- |
 | `map-check` | Checks a project's system map (`docs/map/`), and at submit that a change to a mapped file comes with its card. |
 | `pod-pool` | Leases rented pods, one holder at a time, over NATS. |
+| `landing` | Tests a pull request before it merges, or the whole suite of a branch, on a pod it leases, and reports a result document. |
 | `dev-pod` | Brings up, lists and drops a pod for one agent session. |
 | `review` | Runs a code review of a branch on a leased pod and keeps its record. |
 | `job-runner` | Runs a project's long jobs as child processes and keeps their state. |
