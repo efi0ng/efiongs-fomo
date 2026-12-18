@@ -59,6 +59,11 @@ type Settings struct {
 	ExcludeProviders []string          `toml:"exclude_providers"` // optional
 	PodEnv           map[string]string `toml:"pod_env"`           // optional
 
+	// ReadingCommand (optional) is what is run on a pod to read how busy its host is: it prints {"free", "slowdown"} as JSON
+	// on its last line. ReadyKey (optional) names the setting that may set the ready time, in seconds from 30 to 900.
+	ReadingCommand string `toml:"reading_command"` // optional
+	ReadyKey       string `toml:"ready_key"`       // optional
+
 	// Project commands (argument lists, run in the installed release, never in the pull request's tree); each optional.
 	// BeforePod exits 0 to go on, 1 to stop the run with its output as the reason; any other end is only said.
 	// PodCheck is the check of a pod, run by the lease. ProseOnly gets the changed paths on stdin, NUL-separated,
@@ -143,7 +148,7 @@ func missingKey(md toml.MetaData, path []string, typ reflect.Type) string {
 	return ""
 }
 
-var optional = map[string]bool{"card_except": true, "audit_branch_prefix": true, "exclude_providers": true, "pod_env": true,
+var optional = map[string]bool{"card_except": true, "audit_branch_prefix": true, "exclude_providers": true, "pod_env": true, "reading_command": true, "ready_key": true,
 	"before_pod": true, "pod_check": true, "prose_only": true, "after_pass": true}
 
 func (s Settings) validate() error {
@@ -186,4 +191,15 @@ func (s Settings) validate() error {
 		}
 	}
 	return nil
+}
+
+// DefaultReading is what a pod is asked for its host's reading when the table names no command.
+const DefaultReading = "pod-check reading"
+
+// Reading is the command run on a pod to read how busy its host is.
+func (s Settings) Reading() string {
+	if s.ReadingCommand == "" {
+		return DefaultReading
+	}
+	return s.ReadingCommand
 }
