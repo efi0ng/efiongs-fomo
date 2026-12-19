@@ -9,6 +9,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/release"
 	"github.com/efi0ng/efiongs-fomo/internal/planconf"
 )
 
@@ -30,6 +31,9 @@ type Daemon struct {
 	HeadResultMarker string `toml:"head_result_marker"`
 	// SessionBot is the login of the App a session works as: it may post a review run's cost marker.
 	SessionBot string `toml:"session_bot"`
+	// Release are the project's release lines (none is allowed): [[daemon.release]], each with name, prefix, changes,
+	// changelog, touched_by and when.
+	Release []release.Line `toml:"release"`
 }
 
 // LoadDaemon reads and checks the [daemon] table of folder's factory.toml; other tools' tables are ignored.
@@ -53,12 +57,18 @@ func LoadDaemon(folder string) (Daemon, error) {
 	typ, value := reflect.TypeOf(Daemon{}), reflect.ValueOf(*doc.Daemon)
 	for i := 0; i < typ.NumField(); i++ {
 		key, _, _ := strings.Cut(typ.Field(i).Tag.Get("toml"), ",")
+		if typ.Field(i).Type.Kind() != reflect.String {
+			continue // the release lines are optional
+		}
 		if !md.IsDefined("daemon", key) {
 			return Daemon{}, fmt.Errorf("%s: [daemon] %s is missing", file, key)
 		}
 		if strings.TrimSpace(value.Field(i).String()) == "" {
 			return Daemon{}, fmt.Errorf("%s: [daemon] %s is empty", file, key)
 		}
+	}
+	if err := release.ValidateLines(doc.Daemon.Release); err != nil {
+		return Daemon{}, fmt.Errorf("%s: %w", file, err)
 	}
 	return *doc.Daemon, nil
 }
@@ -72,6 +82,7 @@ type Facts struct {
 	Owner       string
 	AcceptLabel string
 	Markers     Markers
+	Releases    []release.Line
 }
 
 // LoadFacts reads the project's facts from the factory.toml of folder.
@@ -90,5 +101,5 @@ func LoadFacts(folder string) (Facts, error) {
 	}
 	return Facts{Target: plan.Base, DraftMarker: plan.PR.DraftMarker, Owner: daemon.Owner, AcceptLabel: daemon.AcceptLabel,
 		Markers: Markers{Result: daemon.ResultMarker, Soak: daemon.SoakMarker, Review: daemon.ReviewMarker, HeadResult: daemon.HeadResultMarker,
-			LandingBot: settings.BotLogin, SessionBot: daemon.SessionBot}}, nil
+			LandingBot: settings.BotLogin, SessionBot: daemon.SessionBot}, Releases: daemon.Release}, nil
 }

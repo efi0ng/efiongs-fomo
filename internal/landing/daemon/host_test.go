@@ -37,6 +37,8 @@ func TestADaemonFileWithAnUnknownMissingOrEmptyKeyIsRefusedByName(t *testing.T) 
 		"empty project key":   {goodJobs + strings.Replace(projectToml("acme/widgets", "w"), `key_file = "/etc/w.pem"`, `key_file = ""`, 1), "key_file is empty"},
 		"missing jobs key":    {strings.Replace(goodJobs, "config = \"/etc/jobs.toml\"\n", "", 1) + projectToml("acme/widgets", "w"), "[jobs] config is missing"},
 		"no project":          {goodJobs, "lists no [[project]]"},
+		"empty logstore":      {goodJobs + "[logstore]\nprogram = \"\"\nconfig = \"/c\"\n" + projectToml("acme/widgets", "w"), "[logstore] needs program and config"},
+		"unknown logstore":    {goodJobs + "[logstore]\nprogram = \"/p\"\nconfig = \"/c\"\nbucket = \"b\"\n" + projectToml("acme/widgets", "w"), "unknown key logstore.bucket"},
 	} {
 		path := filepath.Join(t.TempDir(), "d.toml")
 		write(t, path, "dir = \"/srv/d\"\n"+c.text)
@@ -46,8 +48,12 @@ func TestADaemonFileWithAnUnknownMissingOrEmptyKeyIsRefusedByName(t *testing.T) 
 	}
 	path := filepath.Join(t.TempDir(), "d.toml")
 	write(t, path, "dir = \"/srv/d\"\n"+goodJobs+projectToml("acme/widgets", "w"))
-	if f, err := LoadFile(path); err != nil || f.Name != "d" || len(f.Host.Projects) != 1 {
+	if f, err := LoadFile(path); err != nil || f.Name != "d" || len(f.Host.Projects) != 1 || f.Host.LogStore != nil {
 		t.Fatalf("a sound file: %+v, %v", f, err)
+	}
+	write(t, path, "dir = \"/srv/d\"\n"+goodJobs+"[logstore]\nprogram = \"/p\"\nconfig = \"/c\"\nsecrets = [\"/s\"]\n"+projectToml("acme/widgets", "w"))
+	if f, err := LoadFile(path); err != nil || f.Host.LogStore == nil || f.Host.LogStore.Secrets[0] != "/s" {
+		t.Fatalf("a file with a log store: %+v, %v", f, err)
 	}
 }
 

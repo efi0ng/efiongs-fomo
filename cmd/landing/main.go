@@ -45,6 +45,7 @@ const usage = `usage: landing test --dir DIR --target BRANCH [options]
        landing watch PR [--timeout MINUTES]
        landing daemon run --file FILE [--interval SECONDS] [--once]
        landing daemon check [--dir DIR]
+       landing request-release LINE [--repo DIR]
        landing --version
 
 test    the pull request in DIR/landing.json, pinned to its head and base; the result goes to DIR/<job id>.json
@@ -92,6 +93,8 @@ func run(args []string, out, errs io.Writer, getenv func(string) string) int {
 		return runWatch(args[1:], out, errs)
 	case "daemon":
 		return runDaemon(args[1:], out, errs, getenv)
+	case "request-release":
+		return runRequestRelease(args[1:], out, errs)
 	}
 	fmt.Fprintf(errs, "landing: unknown command %q\n%s\n", args[0], usage)
 	return landing.ExitUsage

@@ -3,6 +3,7 @@ package queue
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -81,7 +82,7 @@ func TestTheDaemonTableHoldsOnlyNewFactsAndTheRestComesFromThePlanAndLandingTabl
 	}
 	want := Facts{Target: "main", DraftMarker: "<!-- acme-submit: draft -->", Owner: "the-owner", AcceptLabel: "accept-flaky",
 		Markers: Markers{Result: "acme-landing", Soak: "acme-soak", Review: "acme-review", HeadResult: "acme-head-result", LandingBot: "acme-landing[bot]", SessionBot: "acme-dev[bot]"}}
-	if facts != want {
+	if !reflect.DeepEqual(facts, want) {
 		t.Fatalf("facts %+v, want %+v", facts, want)
 	}
 	// The other tools read the same file and ignore the table; a project without it loads for them as before.
@@ -111,5 +112,56 @@ func TestTheDaemonTableRefusesUnknownMissingAndEmptyKeysByName(t *testing.T) {
 		if _, err := LoadDaemon(project(t, tc.text)); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %v, want it to say %q", tc.name, err, tc.want)
 		}
+	}
+}
+
+const releaseTOML = `
+[[daemon.release]]
+name = "tools"
+prefix = "tools-v"
+changes = "tools/changes"
+changelog = "tools/CHANGELOG.md"
+touched_by = "tools/"
+when = "landing"
+
+[[daemon.release]]
+name = "shipped"
+prefix = "v"
+changes = "changes"
+changelog = "CHANGELOG.md"
+touched_by = "src/"
+when = "request"
+`
+
+func TestTheDaemonTableTakesReleaseLinesOrNone(t *testing.T) {
+	facts, err := LoadFacts(project(t, projectTOML+daemonTOML+releaseTOML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(facts.Releases) != 2 || facts.Releases[0].Name != "tools" || facts.Releases[1].When != "request" {
+		t.Fatalf("release lines %+v", facts.Releases)
+	}
+	if facts, err = LoadFacts(project(t, projectTOML+daemonTOML)); err != nil || len(facts.Releases) != 0 {
+		t.Fatalf("no lines: %+v, %v", facts.Releases, err)
+	}
+}
+
+func TestReleaseLinesRefuseWhatCannotWorkByName(t *testing.T) {
+	cases := map[string]struct{ from, to, want string }{
+		"an unknown key":  {`when = "landing"`, "when = \"landing\"\nbranch = \"x\"", "[daemon] has an unknown key daemon.release.branch"},
+		"a missing key":   {"changelog = \"tools/CHANGELOG.md\"\n", "", "tools: changelog is missing or empty"},
+		"a wrong when":    {`when = "landing"`, `when = "daily"`, "when must be"},
+		"a repeated name": {`name = "shipped"`, `name = "tools"`, "used by another line"},
+		"an outside path": {`changes = "tools/changes"`, `changes = "../changes"`, "clean path"},
+	}
+	for name, tc := range cases {
+		text := projectTOML + daemonTOML + strings.Replace(releaseTOML, tc.from, tc.to, 1)
+		if _, err := LoadDaemon(project(t, text)); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want it to say %q", name, err, tc.want)
+		}
+	}
+	twice := projectTOML + daemonTOML + strings.Replace(releaseTOML, `when = "landing"`, `when = "request"`, 1)
+	if _, err := LoadDaemon(project(t, twice)); err == nil || !strings.Contains(err.Error(), "at most one line") {
+		t.Errorf("two request lines: %v", err)
 	}
 }

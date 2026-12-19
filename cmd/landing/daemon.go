@@ -94,7 +94,7 @@ func jobService(s daemon.Service) daemon.JobService {
 // projectBuilder makes a project's loop from its entry and its own factory.toml. Nothing is created: the clone and
 // the folders are the host's.
 func projectBuilder(service daemon.JobService, every time.Duration) daemon.Builder {
-	return func(_ context.Context, _ daemon.Host, e daemon.Entry) (daemon.Wiring, error) {
+	return func(_ context.Context, host daemon.Host, e daemon.Entry) (daemon.Wiring, error) {
 		facts, err := queue.LoadFacts(e.Checkout)
 		if err != nil {
 			return daemon.Wiring{}, err
@@ -109,6 +109,9 @@ func projectBuilder(service daemon.JobService, every time.Duration) daemon.Build
 		gh, pusher := as(githubapp.StatusWrite), as(githubapp.ContentsWrite)
 		loop := daemon.New(daemon.Project{Repo: e.Repo, Dir: e.Dir, Kind: e.JobKind, Facts: facts, Settings: settings, Interval: every}, gh, pusher, service)
 		loop.Landed = daemon.LandedBranch{GitHub: gh, Pusher: pusher, Work: e.Work, Sleep: sleepCtx}.After
+		if len(facts.Releases) > 0 {
+			setReleaseHooks(loop, e, host, facts, settings, pusher)
+		}
 		verify := func(ctx context.Context) error {
 			bot, err := gh.BotLogin(ctx)
 			if err != nil {

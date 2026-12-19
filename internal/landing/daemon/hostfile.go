@@ -34,12 +34,21 @@ type Service struct {
 	Credentials string `toml:"credentials"`
 }
 
+// LogStore is the log store's program as the daemon runs it: where a release note is put. It is optional: without it a
+// release request is still served, and the note is said to be unwritten.
+type LogStore struct {
+	Program string   `toml:"program"`
+	Config  string   `toml:"config"`
+	Secrets []string `toml:"secrets"`
+}
+
 // Host is one daemon's file.
 type Host struct {
 	// Dir is the daemon's own folder: a `daemon.stop` in it stops every project.
-	Dir      string  `toml:"dir"`
-	Service  Service `toml:"jobs"`
-	Projects []Entry `toml:"project"`
+	Dir      string    `toml:"dir"`
+	Service  Service   `toml:"jobs"`
+	LogStore *LogStore `toml:"logstore"`
+	Projects []Entry   `toml:"project"`
 }
 
 // File is a daemon's file as read: its path, the daemon's name (the file's name without .toml) and its content.
@@ -82,6 +91,9 @@ func LoadFile(path string) (File, error) {
 				return File{}, fmt.Errorf("%s: [%s] %s is empty", path, k.table, key)
 			}
 		}
+	}
+	if s := host.LogStore; s != nil && (strings.TrimSpace(s.Program) == "" || strings.TrimSpace(s.Config) == "") {
+		return File{}, fmt.Errorf("%s: [logstore] needs program and config", path)
 	}
 	if strings.TrimSpace(host.Dir) == "" {
 		return File{}, fmt.Errorf("%s: dir is missing or empty", path)
