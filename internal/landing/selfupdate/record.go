@@ -163,6 +163,8 @@ func (u *Updater) dropFrom() { _ = os.Remove(filepath.Join(u.Dir, FromFile)) }
 // note dropped); when it is not, the note and the record's updating_to stay, so the next start tries again.
 func (u *Updater) undoMove(ctx context.Context, rec Record) bool {
 	repo, commit, noted := u.Projects[0].Repo, rec.Commit, false
+	// Nothing moved under this program is what a record with no note and a commit the copy lacks shows (a record the
+	// earlier daemon left, or a crash before the note): there is nothing to undo, and Begin refreshes the record.
 	if data, err := os.ReadFile(filepath.Join(u.Dir, FromFile)); err == nil {
 		if r, c, ok := strings.Cut(strings.TrimSpace(string(data)), " "); ok {
 			repo, commit, noted = r, c, true
@@ -177,8 +179,8 @@ func (u *Updater) undoMove(ctx context.Context, rec Record) bool {
 		}
 		if !noted {
 			if code, _ := u.git(ctx, p.Checkout, "cat-file", "-e", commit+"^{commit}"); code != 0 {
-				u.say("a move of %s was cut short and no note says where it was; the recorded commit is not in its copy, which is left as it is", repo)
-				return false
+				u.say("updating_to was set and no note says where %s was; the recorded commit is not in its copy, which is left as it is", repo)
+				return true
 			}
 		}
 		if code, text := u.git(ctx, p.Checkout, "checkout", "-q", "-f", "--detach", commit); code != 0 {
@@ -189,6 +191,7 @@ func (u *Updater) undoMove(ctx context.Context, rec Record) bool {
 		u.dropFrom()
 		return true
 	}
-	u.say("a move to %s was cut short and the daemon has no project %s to put back; the note is left as it is", str(rec.UpdatingTo), repo)
-	return false
+	u.say("a move to %s was cut short but the daemon has no project %s any more; it cannot be undone here and the note is dropped", str(rec.UpdatingTo), repo)
+	u.dropFrom()
+	return true
 }

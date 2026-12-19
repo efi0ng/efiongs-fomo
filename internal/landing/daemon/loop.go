@@ -312,6 +312,15 @@ func (l *Loop) chooseNext(ctx context.Context, prs []githubapp.Pull, candidates 
 	if choice.Candidate == nil || choice.Action == queue.ActionWait || l.Stopping() {
 		return nil
 	}
+	if choice.Action == queue.ActionUpdate { // starts no job: it asks only whether the projects are held, and keeps no lock through its calls
+		if l.holding() {
+			return nil
+		}
+		if busy, err := l.running(ctx); busy || err != nil {
+			return err
+		}
+		return l.update(ctx, *choice.Candidate)
+	}
 	release, holding := l.hold()
 	if holding {
 		return nil
@@ -320,14 +329,23 @@ func (l *Loop) chooseNext(ctx context.Context, prs []githubapp.Pull, candidates 
 	if busy, err := l.running(ctx); busy || err != nil {
 		return err
 	}
-	switch choice.Action {
-	case queue.ActionUpdate:
-		return l.update(ctx, *choice.Candidate)
-	case queue.ActionTest:
+	if choice.Action == queue.ActionTest {
 		_, err := l.start(ctx, *choice.Candidate, base)
 		return err
 	}
 	return nil
+}
+
+// holding says whether an update holds the projects, without keeping anything.
+func (l *Loop) holding() bool {
+	if l.Hooks.Holding != nil {
+		return l.Hooks.Holding()
+	}
+	release, holding := l.hold()
+	if !holding {
+		release()
+	}
+	return holding
 }
 
 // hold says whether an update holds the projects; when it does not, release must be called after the start.

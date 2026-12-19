@@ -28,6 +28,9 @@ func (u *Updater) Update(ctx context.Context, forced bool) (bool, error) {
 	if u.swapped.Load() {
 		return false, nil
 	}
+	if u.undoPending(ctx) { // a move cut short that could not be undone: tried again before anything is looked at
+		return false, nil
+	}
 	now := u.Now()
 	if !(forced || u.waiting || u.last.IsZero() || now.Sub(u.last) >= LookEvery) {
 		return false, nil
@@ -225,7 +228,7 @@ func (u *Updater) bring(ctx context.Context, rec Record, project bool) (outcome,
 	placed, differ := u.placed()
 	if differ != "" {
 		if project {
-			return refused, differ, placed
+			return refused, differ, "" // the projects' disagreement is the release's, not one package's fault
 		}
 		return transient, differ + "; the daemon keeps its release", placed
 	}

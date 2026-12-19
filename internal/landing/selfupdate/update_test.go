@@ -611,27 +611,56 @@ func TestAFailedUndoKeepsTheMoveForTheNextStart(t *testing.T) {
 	}
 }
 
-// A note naming a project the daemon has, and a record whose commit the copy lacks, are left alone.
-func TestAnUndoLeavesWhatItCannotMatchToAProjectCopy(t *testing.T) {
+// A move that cannot be undone here is let go: a note for a project the file no longer has is dropped with a message,
+// and a record with no note whose commit the copy lacks (nothing moved under this program) is refreshed from the copy.
+func TestAMoveThatCannotBeUndoneHereIsLetGo(t *testing.T) {
 	r, copy, _ := movedAndCut(t)
 	if err := os.WriteFile(filepath.Join(r.dir, FromFile), []byte("acme/other "+head(t, copy)+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	now := head(t, copy)
-	if err := r.up.Begin(context.Background()); err == nil || head(t, copy) != now {
-		t.Fatalf("a note for an unknown project: err %v, copy moved %v", err, head(t, copy) != now)
+	lines := r.said()
+	r.began()
+	if head(t, copy) != now || r.record()["updating_to"] != nil || !strings.Contains(strings.Join(*lines, "\n"), "no project acme/other") {
+		t.Fatalf("a note for an unknown project: record %v, said %v", r.record(), *lines)
 	}
-	if _, err := os.Stat(filepath.Join(r.dir, FromFile)); err != nil {
-		t.Fatal("the note was dropped")
-	}
-	if err := os.Remove(filepath.Join(r.dir, FromFile)); err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat(filepath.Join(r.dir, FromFile)); err == nil {
+		t.Fatal("the note was kept")
 	}
 	rec := r.up.readRecord()
-	rec.Commit = strings.Repeat("a", 40) // a commit the copy has never had
+	rec.UpdatingTo, rec.Commit = ptr("xyz-v1.1.0"), strings.Repeat("a", 40) // a record the earlier daemon left
 	r.up.save(rec)
-	if err := r.up.Begin(context.Background()); err == nil || head(t, copy) != now || r.record()["updating_to"] != "xyz-v1.1.0" {
-		t.Fatalf("a recorded commit the copy lacks: err %v, record %v", err, r.record())
+	r.began()
+	if head(t, copy) != now || r.record()["updating_to"] != nil || r.record()["commit"] != now || r.record()["tag"] != "xyz-v1.1.0" {
+		t.Fatalf("a recorded commit the copy lacks: record %v", r.record())
+	}
+}
+
+// A failed undo is tried again by the update while the daemon runs, before it looks at anything else.
+func TestAFailedUndoIsRetriedWhileTheDaemonRuns(t *testing.T) {
+	r, copy, was := movedAndCut(t)
+	lock := filepath.Join(copy, ".git", "index.lock")
+	if err := os.WriteFile(lock, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.up.Begin(context.Background()); err == nil {
+		t.Fatal("the undo did not fail")
+	}
+	r.later()
+	if r.update() || r.record()["updating_to"] != "xyz-v1.1.0" || len(r.calls) != 0 {
+		t.Fatalf("the update went on past a move it could not undo: record %v calls %v", r.record(), r.calls)
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	lines := r.said()
+	r.later()
+	swapped := r.update() // the undo is retried, then the same pass moves again
+	if !strings.Contains(strings.Join(*lines, "\n"), "back on "+was[:7]) || !swapped || r.record()["tag"] != "xyz-v1.1.0" || r.record()["updating_to"] != nil {
+		t.Fatalf("the undo was not retried: said %v, record %v", *lines, r.record())
+	}
+	if _, err := os.Stat(filepath.Join(r.dir, FromFile)); err == nil {
+		t.Fatal("the note was kept")
 	}
 }
 

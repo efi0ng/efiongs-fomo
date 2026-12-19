@@ -66,10 +66,9 @@ func startDaemon(path string, every time.Duration, once bool, out io.Writer) int
 		fmt.Fprintln(out, err)
 		return 1
 	}
-	siblings, err := daemon.SiblingsOf(file)
-	if err != nil {
-		fmt.Fprintln(out, err)
-		return 1
+	siblings, skipped := daemon.SiblingsOf(file)
+	for _, line := range skipped {
+		say(line)
 	}
 	if refused := daemon.RefusalsTouching(file, siblings); len(refused) > 0 { // two loops must never share a folder, job kind or place
 		for _, line := range refused {
@@ -113,7 +112,11 @@ func checkDaemons(dir, file, project string, out io.Writer) int {
 		one, err = daemon.LoadFile(file)
 		files = []daemon.File{one}
 		if err == nil && project != "" {
-			siblings, err = daemon.SiblingsOf(one)
+			var skipped []string
+			siblings, skipped = daemon.SiblingsOf(one)
+			for _, line := range skipped {
+				fmt.Fprintln(out, "note: "+line)
+			}
 		}
 	} else {
 		files, err = daemon.LoadFolder(dir)
@@ -150,7 +153,7 @@ func projectBuilder(service daemon.JobService, every time.Duration, up *selfupda
 		gh, pusher := as(githubapp.StatusWrite), as(githubapp.ContentsWrite)
 		loop := daemon.New(daemon.Project{Repo: e.Repo, Dir: e.Dir, Kind: e.JobKind, Facts: facts, Settings: settings, Interval: every}, gh, pusher, service)
 		if up != nil {
-			loop.Hooks.Update, loop.Hooks.Guard = up.Update, up.Guard
+			loop.Hooks.Update, loop.Hooks.Holding, loop.Hooks.Guard = up.Update, up.Holding, up.Guard
 		}
 		loop.Landed = daemon.LandedBranch{GitHub: gh, Pusher: pusher, Work: e.Work, Sleep: sleepCtx}.After
 		if len(facts.Releases) > 0 {

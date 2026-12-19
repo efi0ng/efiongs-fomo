@@ -63,6 +63,7 @@ type Updater struct {
 	hold, swapped atomic.Bool
 	last          time.Time
 	waiting, said bool
+	undoSaid      bool
 	lookedAt      time.Time // the last look at the project's release tags
 	found         *move     // the newer release of a project, when it found one
 	skipped       map[string]bool
@@ -116,6 +117,23 @@ func (u *Updater) Begin(ctx context.Context) error {
 		rec.Package = ptr(placedPackage(first.Checkout))
 	}
 	return u.writeRecord(rec)
+}
+
+// undoPending retries the undo of a move cut short while the record still says updating_to: it says whether it is
+// still pending (the record and the note stay), and then the update looks at nothing else.
+func (u *Updater) undoPending(ctx context.Context) bool {
+	if u.readRecord().UpdatingTo == nil {
+		return false
+	}
+	if err := u.Begin(ctx); err != nil {
+		if !u.undoSaid {
+			u.undoSaid = true
+			u.say("%v", err)
+		}
+		return true
+	}
+	u.undoSaid = false
+	return false
 }
 
 func (u *Updater) head(ctx context.Context, p Project) string {

@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/queue"
 )
@@ -96,9 +98,9 @@ func TestAFilesRefusalsTouchOnlyWhatItSharesWithAnotherFileOfTheFolder(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	siblings, err := SiblingsOf(a)
-	if err != nil || len(siblings) != 2 {
-		t.Fatalf("siblings %v, %v", siblings, err)
+	siblings, skipped := SiblingsOf(a)
+	if len(skipped) != 0 || len(siblings) != 2 {
+		t.Fatalf("siblings %v, skipped %v", siblings, skipped)
 	}
 	got := strings.Join(RefusalsTouching(a, siblings), "\n")
 	if !strings.Contains(got, "project acme/widgets is listed twice (in a and b)") || strings.Contains(got, filepath.Clean("/srv/c")) {
@@ -109,5 +111,43 @@ func TestAFilesRefusalsTouchOnlyWhatItSharesWithAnotherFileOfTheFolder(t *testin
 		Only: "acme/widgets", Siblings: siblings}.Check(context.Background(), []File{a})
 	if code != 1 || !strings.Contains(out.String(), "refused: project acme/widgets is listed twice (in a and b)") {
 		t.Fatalf("exit %d, output %q", code, out.String())
+	}
+}
+
+// A sibling file that does not load is named and left out: it stops neither the others nor this file's refusals.
+func TestABrokenSiblingFileIsSkippedAndNamed(t *testing.T) {
+	folder := t.TempDir()
+	write(t, filepath.Join(folder, "a.toml"), "dir = \"/srv/a\"\n"+goodJobs+projectToml("acme/widgets", "w"))
+	write(t, filepath.Join(folder, "b.toml"), "dir = \"/srv/b\"\n"+goodJobs+projectToml("acme/gadgets", "g"))
+	write(t, filepath.Join(folder, "c.toml"), "dir = \"/srv/c\"\n[[project]\nhalf edited")
+	a, err := LoadFile(filepath.Join(folder, "a.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	siblings, skipped := SiblingsOf(a)
+	if len(siblings) != 1 || siblings[0].Name != "b" || len(skipped) != 1 || !strings.Contains(skipped[0], "c.toml") {
+		t.Fatalf("siblings %v, skipped %v", siblings, skipped)
+	}
+}
+
+// A branch update starts no job, so it keeps no guard through its calls to GitHub.
+func TestABranchUpdateTakesNoGuardButATestDoes(t *testing.T) {
+	r := newRig(t)
+	pr := approved(7, head7)
+	r.gh.open = []githubapp.Pull{pr}
+	r.gh.behind = true
+	r.gh.statuses[head7] = []githubapp.Status{{ID: 3, State: "success", Context: landing.StatusContext, Description: landing.PassedText(sha('0')), CreatedAt: t0.Add(-time.Hour), Creator: bot}}
+	taken := 0
+	r.loop.Hooks.Guard = func() (func(), bool) { taken++; return func() {}, false }
+	r.loop.Hooks.Holding = func() bool { return false }
+	r.mustPass()
+	if len(r.gh.updates) != 1 || taken != 0 {
+		t.Fatalf("branch updates %v, guards taken %d", r.gh.updates, taken)
+	}
+	r.loop.Hooks.Holding = func() bool { return true }
+	r.gh.updates = nil
+	r.mustPass()
+	if len(r.gh.updates) != 0 {
+		t.Fatalf("a branch was updated under a hold: %v", r.gh.updates)
 	}
 }

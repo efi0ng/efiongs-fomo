@@ -58,21 +58,25 @@ func (t *tally) refusals() []string {
 	return out
 }
 
-// SiblingsOf are the other daemon files in the folder of own: what the host's refusals compare it with.
-func SiblingsOf(own File) ([]File, error) {
-	all, err := LoadFolder(filepath.Dir(own.Path))
-	if err != nil {
-		return nil, err
-	}
+// SiblingsOf are the other daemon files in the folder of own: what the host's refusals compare it with. A sibling that
+// does not load (broken or half edited) is left out and named, with its error, in skipped: it stops no other daemon.
+func SiblingsOf(own File) (others []File, skipped []string) {
+	names, _ := filepath.Glob(filepath.Join(filepath.Dir(own.Path), "*.toml")) // the pattern is fixed: no error
+	slices.Sort(names)
 	ownInfo, ownErr := os.Stat(own.Path)
-	var others []File
-	for _, f := range all {
-		if info, err := os.Stat(f.Path); ownErr == nil && err == nil && os.SameFile(ownInfo, info) {
+	for _, name := range names {
+		info, err := os.Stat(name)
+		if err != nil || !info.Mode().IsRegular() || (ownErr == nil && os.SameFile(ownInfo, info)) {
+			continue
+		}
+		f, err := LoadFile(name)
+		if err != nil {
+			skipped = append(skipped, fmt.Sprintf("daemon file %s is left out of the comparison: %v", name, err))
 			continue
 		}
 		others = append(others, f)
 	}
-	return others, nil
+	return others, skipped
 }
 
 // RefusalsTouching are the refusals of the files together that own is part of: a project, folder (a daemon's own
