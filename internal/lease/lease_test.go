@@ -222,12 +222,28 @@ func TestALeaseThatCannotBeRenewedStopsTheRun(t *testing.T) {
 func TestTheSSHReaderRunsTheReadingOnThePodAndRefusesAChangedHostKey(t *testing.T) {
 	reader, pod := sshReader(t, `{"host_cpus":16,"load":2,"free":14,"workers":16,"single_s":1,"parallel_s":1.2,"slowdown":1.2}`)
 	rd, err := reader(context.Background(), pod)
-	if err != nil || rd.Free != 14 || rd.Slowdown != 1.2 {
+	if want := (Reading{HostCPUs: 16, Load: 2, Free: 14, Workers: 16, Slowdown: 1.2}); err != nil || rd != want {
 		t.Fatalf("reading %+v, err %v", rd, err)
 	}
 	pod.HostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOtherKeyOtherKeyOtherKeyOtherKeyOtherKeyOtherK"
 	if _, err := reader(context.Background(), pod); err == nil {
 		t.Error("a pod showing another host key was read")
+	}
+}
+
+// Claim: a host refused as busy is reported with its whole reading: its CPUs, load, free CPUs, workers and slowdown.
+func TestABusyHostIsRefusedWithItsWholeReading(t *testing.T) {
+	s := Settings{MinFreeCPUs: 8, MaxSlowdown: 2}
+	slow := Reading{HostCPUs: 16, Load: 3.5, Free: 12.5, Workers: 16, Slowdown: 2.07}
+	if got, want := busy(slow, s), "the host slows CPU work 2.07 times, over 2.00 (16 host CPUs, load 3.50, 12.5 free CPUs, 16 workers, slowdown 2.07)"; got != want {
+		t.Errorf("slow host:\n got %s\nwant %s", got, want)
+	}
+	full := Reading{HostCPUs: 16, Load: 10, Free: 6, Workers: 12, Slowdown: 1.1}
+	if got, want := busy(full, s), "the host has 6.0 free CPUs, under 8.0 (16 host CPUs, load 10.00, 6.0 free CPUs, 12 workers, slowdown 1.10)"; got != want {
+		t.Errorf("full host:\n got %s\nwant %s", got, want)
+	}
+	if got := busy(Reading{HostCPUs: 16, Free: 16, Workers: 12, Slowdown: 1.5}, s); got != "" {
+		t.Errorf("a fit host was refused: %s", got)
 	}
 }
 

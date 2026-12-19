@@ -61,9 +61,11 @@ type Settings struct {
 
 	// ReadingCommand (optional) is what is run on a pod to read how busy its host is: it prints {"free", "slowdown"} as JSON
 	// on its last line; without it the release's pinned pod-check is put on the pod and read (reading.go). ReadyKey
-	// (optional) names the setting that may set the ready time, in seconds from 30 to 900.
+	// (optional) names the setting that may set the ready time, in seconds from 30 to 900. SuiteWorkers (optional) is the
+	// suite's worker count: the pinned pod-check loads at most that many CPUs when it reads a pod (0: every usable CPU).
 	ReadingCommand string `toml:"reading_command"` // optional
 	ReadyKey       string `toml:"ready_key"`       // optional
+	SuiteWorkers   int    `toml:"suite_workers"`   // optional
 
 	// Project commands (argument lists, run in the installed release, never in the pull request's tree); each optional.
 	// BeforePod exits 0 to go on, 1 to stop the run with its output as the reason; any other end is only said.
@@ -150,7 +152,7 @@ func missingKey(md toml.MetaData, path []string, typ reflect.Type) string {
 }
 
 var optional = map[string]bool{"card_except": true, "audit_branch_prefix": true, "exclude_providers": true, "pod_env": true, "reading_command": true, "ready_key": true,
-	"before_pod": true, "pod_check": true, "prose_only": true, "after_pass": true}
+	"suite_workers": true, "before_pod": true, "pod_check": true, "prose_only": true, "after_pass": true}
 
 func (s Settings) validate() error {
 	for _, field := range []struct{ key, value string }{{"start_script", s.StartScript}, {"scope_user", s.ScopeUser}, {"bot_login", s.BotLogin},
@@ -180,6 +182,9 @@ func (s Settings) validate() error {
 	}
 	if !(SpendFloor <= s.SpendDefault && s.SpendDefault <= s.SpendCeiling) || math.IsNaN(s.SpendCeiling) {
 		return fmt.Errorf("[landing] spend_default must be from %.2f up to spend_ceiling", SpendFloor)
+	}
+	if s.SuiteWorkers < 0 {
+		return fmt.Errorf("[landing] suite_workers must not be negative")
 	}
 	if s.SuiteSpend < SpendFloor {
 		return fmt.Errorf("[landing] suite_spend must be at least %.2f", SpendFloor)

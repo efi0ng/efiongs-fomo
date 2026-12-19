@@ -150,6 +150,7 @@ func TestLoadRefusesAnUnknownAndAMissingKeyByNameAndIgnoresOtherToolsTables(t *t
 		{"a missing key", strings.Replace(good, "start_script = \"ci/start.sh\"\n", "", 1), "start_script is missing"},
 		{"a missing limit", strings.Replace(good, "grace_seconds = 20\n", "", 1), "limits.grace_seconds is missing"},
 		{"a cap above its ceiling", strings.Replace(good, "spend_default = 0.67", "spend_default = 5", 1), "spend_default must be"},
+		{"negative suite workers", strings.Replace(good, "[landing.limits]", "suite_workers = -1\n\n[landing.limits]", 1), "suite_workers must not be negative"},
 		{"no table", "[other]\na = 1\n", "has no [landing] table"},
 	}
 	for _, c := range cases {
@@ -161,7 +162,11 @@ func TestLoadRefusesAnUnknownAndAMissingKeyByNameAndIgnoresOtherToolsTables(t *t
 	}
 	folder := t.TempDir()
 	os.WriteFile(filepath.Join(folder, "factory.toml"), []byte(good), 0o600)
-	if s, err := Load(folder); err != nil || s.StartScript != "ci/start.sh" || s.Limits.Scope != 20 {
+	if s, err := Load(folder); err != nil || s.StartScript != "ci/start.sh" || s.Limits.Scope != 20 || s.SuiteWorkers != 0 {
 		t.Errorf("a good table with another tool's: %v %#v", err, s)
+	}
+	os.WriteFile(filepath.Join(folder, "factory.toml"), []byte(strings.Replace(good, "[landing.limits]", "suite_workers = 12\n\n[landing.limits]", 1)), 0o600)
+	if s, err := Load(folder); err != nil || s.SuiteWorkers != 12 {
+		t.Errorf("suite_workers = 12: %v %d", err, s.SuiteWorkers)
 	}
 }
