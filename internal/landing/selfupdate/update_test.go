@@ -1,0 +1,448 @@
+package selfupdate
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
+)
+
+func (r *rig) failed() string {
+	data, _ := os.ReadFile(filepath.Join(r.dir, FailedFile))
+	return string(data)
+}
+
+// A newer release of the project goes through the whole order, in order, and ends with the new program in place.
+func TestProjectReleaseGoodUpdateOrderAndSwap(t *testing.T) {
+	o := newOrigin(t)
+	c := o.clone("xyz-v1.0.0")
+	r := newRig(t, c)
+	r.began()
+	want := o.release("xyz-v1.1.0")
+	r.placed[c] = "v2"
+	r.later()
+	if !r.update() {
+		t.Fatal("no swap")
+	}
+	if got := head(t, c); got != want {
+		t.Fatalf("checkout at %s, want the new release %s", got, want)
+	}
+	if got := strings.Join(r.calls, ","); got != "install,fill,check acme/p1,setup" {
+		t.Fatalf("order %s", got)
+	}
+	if r.programText() != "program v2" || !r.up.Swapped() || r.swaps != 1 || !r.up.Holding() {
+		t.Fatalf("program %q swapped %v swaps %d holding %v", r.programText(), r.up.Swapped(), r.swaps, r.up.Holding())
+	}
+	pins, _ := os.ReadFile(r.program + PinsSuffix)
+	if !strings.Contains(string(pins), "v2") {
+		t.Fatalf("the pins beside the program: %s", pins)
+	}
+	rec := r.record()
+	if rec["tag"] != "xyz-v1.1.0" || rec["commit"] != want || rec["package"] != "v2" || rec["updating_to"] != nil || rec["failure"] != nil || rec["updated_at"] == nil {
+		t.Fatalf("record %v", rec)
+	}
+}
+
+// Each way a project release can fail leaves the old program and the old release, records the failure, and runs the
+// set-up again so the box matches the old release.
+func TestProjectReleaseFailsAtEachStage(t *testing.T) {
+	for _, stage := range []string{"install", "check", "setup", "swap"} {
+		t.Run(stage, func(t *testing.T) {
+			o := newOrigin(t)
+			c := o.clone("xyz-v1.0.0")
+			r := newRig(t, c)
+			r.began()
+			before := head(t, c)
+			o.release("xyz-v1.1.0")
+			r.placed[c] = "v2"
+			if stage == "swap" {
+				r.up.Program = filepath.Join(r.dir, "no-such-folder", "landing")
+			} else {
+				r.fail[stage] = "it broke here"
+			}
+			r.later()
+			if r.update() {
+				t.Fatal("swapped")
+			}
+			if r.programText() != "old program" || head(t, c) != before || r.up.Swapped() || r.up.Holding() || r.swaps != 0 {
+				t.Fatalf("not the old daemon: %q at %s", r.programText(), head(t, c))
+			}
+			rec := r.record()
+			failure, _ := rec["failure"].(map[string]any)
+			if failure["tag"] != "xyz-v1.1.0" || failure["back_to"] != "xyz-v1.0.0" || failure["reason"] == "" || rec["tag"] != "xyz-v1.0.0" || rec["updating_to"] != nil {
+				t.Fatalf("record %v", rec)
+			}
+			if r.failed() != "xyz-v1.1.0\n" {
+				t.Fatalf("failed file %q", r.failed())
+			}
+			if stage != "install" && stage != "check" && r.calls[len(r.calls)-1] != "setup" {
+				t.Fatalf("set-up not run again on the old release: %v", r.calls)
+			}
+		})
+	}
+}
+
+// A refused check must leave the program alone: the new one is never put in place before it passed (no working daemon).
+func TestProgramIsNotReplacedBeforeItsCheckPassed(t *testing.T) {
+	o := newOrigin(t)
+	c := o.clone("xyz-v1.0.0")
+	r := newRig(t, c)
+	r.began()
+	o.release("xyz-v1.1.0")
+	r.placed[c] = "v2"
+	r.fail["check"] = "refused"
+	r.later()
+	r.update()
+	if r.programText() != "old program" {
+		t.Fatalf("program is %q", r.programText())
+	}
+	if _, err := os.Stat(r.program + PinsSuffix); err == nil {
+		t.Fatal("the pins were replaced before the check passed")
+	}
+}
+
+// A failed release is not tried again, also after a restart; a newer release is.
+func TestFailedReleaseIsNotTriedAgainButANewerIs(t *testing.T) {
+	o := newOrigin(t)
+	c := o.clone("xyz-v1.0.0")
+	r := newRig(t, c)
+	r.began()
+	o.release("xyz-v1.1.0")
+	r.placed[c] = "v2"
+	r.placed[c] = "v1"
+	r.fail["setup"] = "no"
+	r.later()
+	r.update()
+	r.calls = nil
+	for _, restarted := range []bool{false, true} {
+		if restarted {
+			r.up = &Updater{Dir: r.dir, Daemon: r.up.Daemon, Program: r.program, Setup: r.up.Setup, Jobs: r, Git: r.up.Git, Exec: r.exec, Fill: r.fill,
+				Now: r.up.Now, Limits: DefaultLimits, Say: func(string) {}, RunningNow: r.up.RunningNow, Projects: r.up.Projects, Kinds: r.up.Kinds}
+			r.began()
+		}
+		r.later()
+		if r.update() || r.called("fill") || r.called("setup") {
+			t.Fatalf("tried again (restarted %v): %v", restarted, r.calls)
+		}
+	}
+	delete(r.fail, "setup")
+	o.release("xyz-v1.2.0")
+	r.later()
+	if !r.update() || r.record()["tag"] != "xyz-v1.2.0" {
+		t.Fatalf("the newer release was not taken: %v", r.record())
+	}
+}
+
+// A cache that is not filled is tried again at the next look and is no failed release.
+func TestUnfilledCacheIsTriedAgainAndIsNoFailure(t *testing.T) {
+	o := newOrigin(t)
+	c := o.clone("xyz-v1.0.0")
+	r := newRig(t, c)
+	r.began()
+	before := head(t, c)
+	o.release("xyz-v1.1.0")
+	r.placed[c] = "v2"
+	r.fail["fill"] = "no network"
+	r.later()
+	if r.update() || r.failed() != "" || r.record()["failure"] != nil || head(t, c) != before {
+		t.Fatalf("recorded or moved: %q %v", r.failed(), r.record())
+	}
+	delete(r.fail, "fill")
+	r.later()
+	if !r.update() || r.programText() != "program v2" {
+		t.Fatal("not tried again")
+	}
+}
+
+// A tag counts only when it contains the running commit; the project's release goes before the package.
+func TestOnlyAReleaseContainingTheRunningCommitIsTaken(t *testing.T) {
+	o := newOrigin(t)
+	base := head(t, o.work)
+	o.release("xyz-v1.1.0")
+	o.sideTag("xyz-v9.0.0", base) // the newest by number, a different line of history
+	want := o.release("xyz-v1.2.0")
+	c := o.clone("xyz-v1.1.0")
+	r := newRig(t, c)
+	r.began()
+	r.later()
+	r.update()
+	if got := head(t, c); got != want || r.record()["tag"] != "xyz-v1.2.0" {
+		t.Fatalf("took %s (%v), want xyz-v1.2.0", got, r.record()["tag"])
+	}
+}
+
+func TestProjectReleaseGoesBeforeThePackage(t *testing.T) {
+	o := newOrigin(t)
+	c := o.clone("xyz-v1.0.0")
+	r := newRig(t, c)
+	r.began()
+	o.release("xyz-v1.1.0")
+	r.placed[c] = "v2" // the package moved too
+	r.later()
+	r.update()
+	if r.record()["tag"] != "xyz-v1.1.0" || r.record()["package"] != "v2" || len(r.calls) == 0 || r.calls[0] != "install" {
+		t.Fatalf("%v %v", r.record(), r.calls)
+	}
+	var installs int
+	for _, call := range r.calls {
+		if call == "install" {
+			installs++
+		}
+	}
+	if installs != 1 {
+		t.Fatalf("one update brings one install, got %d", installs)
+	}
+}
+
+// A newer package alone: no project release, the install runs, and the daemon swaps, `tag` unchanged.
+func TestPackageUpdate(t *testing.T) {
+	o := newOrigin(t)
+	c := o.clone("xyz-v1.0.0")
+	r := newRig(t, c)
+	r.began()
+	r.placed[c] = "v2"
+	r.later()
+	if !r.update() {
+		t.Fatal("no swap")
+	}
+	rec := r.record()
+	if rec["tag"] != "xyz-v1.0.0" || rec["package"] != "v2" || rec["package_failure"] != nil || r.programText() != "program v2" {
+		t.Fatalf("record %v", rec)
+	}
+}
+
+func TestSamePackageIsNotAnUpdate(t *testing.T) {
+	o := newOrigin(t)
+	c := o.clone("xyz-v1.0.0")
+	r := newRig(t, c)
+	r.began()
+	r.later()
+	if r.update() || r.called("fill") || r.called("setup") || r.programText() != "old program" {
+		t.Fatalf("an update with nothing new: %v", r.calls)
+	}
+}
+
+// A failed package release is recorded, not tried again (also after a restart), and a newer one is tried.
+func TestFailedPackageIsRememberedAndANewerIsTried(t *testing.T) {
+	o := newOrigin(t)
+	c := o.clone("xyz-v1.0.0")
+	r := newRig(t, c)
+	r.began()
+	r.placed[c] = "v2"
+	r.fail["setup"] = "the set-up broke"
+	r.later()
+	if r.update() || r.programText() != "old program" {
+		t.Fatal("swapped on a failed set-up")
+	}
+	pf, _ := r.record()["package_failure"].(map[string]any)
+	if pf["package"] != "v2" || pf["reason"] == "" || r.record()["package"] != "v1" || r.failed() != "" {
+		t.Fatalf("record %v", r.record())
+	}
+	r.calls = nil
+	r.later()
+	if r.update() || r.called("setup") {
+		t.Fatalf("tried the failed package again: %v", r.calls)
+	}
+	r.placed[c] = "v3"
+	delete(r.fail, "setup")
+	r.later()
+	if !r.update() || r.record()["package"] != "v3" || r.record()["package_failure"] != nil {
+		t.Fatalf("newer package: %v", r.record())
+	}
+}
+
+// Check runs for each project that runs now, and only those: a failing one that does not run cannot refuse the update.
+func TestCheckRunsForRunningProjectsOnly(t *testing.T) {
+	o := newOrigin(t)
+	a, b := o.clone("xyz-v1.0.0"), o.clone("xyz-v1.0.0")
+	r := newRig(t, a, b)
+	r.began()
+	r.running = []string{"acme/p1"}
+	r.fail["check acme/p2"] = "p2 would not run"
+	r.placed[a], r.placed[b] = "v2", "v2"
+	r.later()
+	if !r.update() || r.called("check acme/p2") || !r.called("check acme/p1") {
+		t.Fatalf("calls %v", r.calls)
+	}
+}
+
+func TestAProjectThatRunsNowAndFailsUnderTheNewProgramRefusesIt(t *testing.T) {
+	o := newOrigin(t)
+	a, b := o.clone("xyz-v1.0.0"), o.clone("xyz-v1.0.0")
+	r := newRig(t, a, b)
+	r.began()
+	r.fail["check acme/p2"] = "p2 would not run"
+	r.placed[a], r.placed[b] = "v2", "v2"
+	r.later()
+	if r.update() || r.programText() != "old program" {
+		t.Fatal("swapped")
+	}
+	if pf, _ := r.record()["package_failure"].(map[string]any); !strings.Contains(pf["reason"].(string), "acme/p2") {
+		t.Fatalf("record %v", r.record())
+	}
+}
+
+// Projects whose ranges pick different releases: the daemon keeps the one it runs, says so, and records no failure.
+func TestProjectsPickingDifferentPackagesKeepTheRunningRelease(t *testing.T) {
+	o := newOrigin(t)
+	a, b := o.clone("xyz-v1.0.0"), o.clone("xyz-v1.0.0")
+	r := newRig(t, a, b)
+	said := r.said()
+	r.began()
+	r.placed[a], r.placed[b] = "v2", "v3"
+	r.later()
+	if r.update() || r.called("fill") || r.programText() != "old program" || r.record()["package_failure"] != nil {
+		t.Fatalf("calls %v", r.calls)
+	}
+	if !slices.ContainsFunc(*said, func(s string) bool { return strings.Contains(s, "different Factory releases") }) {
+		t.Fatalf("said %v", *said)
+	}
+}
+
+func TestLookIsEveryTenMinutesUnlessForced(t *testing.T) {
+	o := newOrigin(t)
+	c := o.clone("xyz-v1.0.0")
+	r := newRig(t, c)
+	r.began()
+	r.update() // the first look, at the start: nothing newer
+	r.placed[c] = "v2"
+	if r.update() {
+		t.Fatal("looked again at once")
+	}
+	if ok, _ := r.up.Update(t.Context(), true); !ok {
+		t.Fatal("a forced look (after the daemon's own release) did not look")
+	}
+}
+
+// Only this daemon's own tests run: the projects start nothing new until they end, then the update happens.
+func TestOwnTestsHoldTheProjectsBackThenTheUpdateRuns(t *testing.T) {
+	o := newOrigin(t)
+	a, b := o.clone("xyz-v1.0.0"), o.clone("xyz-v1.0.0")
+	r := newRig(t, a, b)
+	r.began()
+	r.placed[a], r.placed[b] = "v2", "v2"
+	r.later()
+	r.jobs = []daemon.Job{{ID: "1", Kind: "p2-test", State: "running"}} // a stopped project's test still in its slot
+	if r.update() || !r.up.Holding() || len(r.calls) != 0 {
+		t.Fatalf("holding %v calls %v", r.up.Holding(), r.calls)
+	}
+	r.jobs = nil // the test ended; no new look is due, but the held one is looked at once
+	if !r.update() {
+		t.Fatalf("no update after the tests ended: %v", r.calls)
+	}
+}
+
+// Any other job runs: the update waits and landings go on.
+func TestAnotherJobMakesTheUpdateWaitWithoutHolding(t *testing.T) {
+	o := newOrigin(t)
+	c := o.clone("xyz-v1.0.0")
+	r := newRig(t, c)
+	r.began()
+	r.placed[c] = "v2"
+	r.later()
+	for _, jobs := range [][]daemon.Job{
+		{{Kind: "full-suite", State: "running"}},
+		{{Kind: "p1-test", State: "running"}, {Kind: "review", State: "running"}},
+	} {
+		r.jobs = jobs
+		if r.update() || r.up.Holding() || len(r.calls) != 0 {
+			t.Fatalf("jobs %v: holding %v calls %v", jobs, r.up.Holding(), r.calls)
+		}
+	}
+}
+
+// A job service that does not answer: the update waits and holds nothing back.
+func TestJobServiceThatDoesNotAnswerMakesTheUpdateWait(t *testing.T) {
+	o := newOrigin(t)
+	c := o.clone("xyz-v1.0.0")
+	r := newRig(t, c)
+	r.began()
+	r.placed[c] = "v2"
+	r.later()
+	r.jobsErr = daemon.NoAnswer{Reason: "no answer"}
+	if r.update() || r.up.Holding() || len(r.calls) != 0 {
+		t.Fatalf("holding %v calls %v", r.up.Holding(), r.calls)
+	}
+	r.jobsErr = nil
+	if !r.update() {
+		t.Fatal("did not update once the service answered")
+	}
+}
+
+// After a failure the projects go on: nothing stays held.
+func TestFailedUpdateReleasesTheHold(t *testing.T) {
+	o := newOrigin(t)
+	c := o.clone("xyz-v1.0.0")
+	r := newRig(t, c)
+	r.began()
+	r.placed[c] = "v2"
+	r.fail["check"] = "no"
+	r.later()
+	r.update()
+	if r.up.Holding() {
+		t.Fatal("still holding")
+	}
+}
+
+// tools.json keeps its old fields with their old meaning; the package fields are new.
+func TestToolsJSONKeepsItsFields(t *testing.T) {
+	o := newOrigin(t)
+	c := o.clone("xyz-v1.0.0")
+	r := newRig(t, c)
+	r.began()
+	rec := r.record()
+	for _, key := range []string{"tag", "commit", "updated_at", "updating_to", "failure", "package", "package_failure"} {
+		if _, ok := rec[key]; !ok {
+			t.Fatalf("key %s missing from %v", key, rec)
+		}
+	}
+	if rec["tag"] != "xyz-v1.0.0" || rec["commit"] != head(t, c) || rec["updated_at"] != nil || rec["package"] != "v1" || len(rec) != 7 {
+		t.Fatalf("record %v", rec)
+	}
+	r.up.Begin(t.Context()) // a restart of the same code keeps the failure and the time of the update
+	if r.record()["commit"] != head(t, c) {
+		t.Fatal("commit lost")
+	}
+}
+
+func TestBeginKeepsFailureAndUpdateTimeOfTheSameCode(t *testing.T) {
+	o := newOrigin(t)
+	c := o.clone("xyz-v1.0.0")
+	r := newRig(t, c)
+	old := `{"tag":"xyz-v1.0.0","commit":"` + head(t, c) + `","updated_at":"2026-12-18T10:00:00+00:00","updating_to":"xyz-v1.1.0","failure":{"tag":"xyz-v0.9.0","back_to":null,"at":"x","reason":"y"},"package":"v0","package_failure":null}`
+	if err := os.WriteFile(filepath.Join(r.dir, ToolsFile), []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.began()
+	rec := r.record()
+	if rec["updated_at"] != "2026-12-18T10:00:00+00:00" || rec["updating_to"] != nil || rec["failure"] == nil || rec["package"] != "v0" {
+		t.Fatalf("record %v", rec)
+	}
+}
+
+// The new pins are put beside the program with it, and the old ones come back when the program cannot be replaced.
+func TestReplaceKeepsOldPinsWhenTheProgramCannotBeReplaced(t *testing.T) {
+	o := newOrigin(t)
+	c := o.clone("xyz-v1.0.0")
+	r := newRig(t, c)
+	if err := os.WriteFile(r.program+PinsSuffix, []byte("old pins"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(r.program); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(r.program, 0o755); err != nil { // a folder is in the way of the rename
+		t.Fatal(err)
+	}
+	new := filepath.Join(t.TempDir(), "p")
+	os.WriteFile(new, []byte("new"), 0o755)
+	if err := r.up.replace(new, new); err == nil {
+		t.Fatal("replaced onto a folder")
+	}
+	if data, _ := os.ReadFile(r.program + PinsSuffix); string(data) != "old pins" {
+		t.Fatalf("pins %q", data)
+	}
+}

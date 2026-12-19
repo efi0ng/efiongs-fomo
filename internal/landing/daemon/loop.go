@@ -40,6 +40,8 @@ type Hooks struct {
 	ServeRequest func(ctx context.Context) (line string, released bool, err error)
 	// Update is the daemon's update of itself; forced when a release was just made.
 	Update func(ctx context.Context, forced bool) (bool, error)
+	// Holding says an update is due or running: the loop starts no new test or branch update, and ends the ones it has.
+	Holding func() bool
 }
 
 // Loop is one project's landing loop. Make it with New; set what a daemon or a test needs after.
@@ -292,7 +294,7 @@ func (l *Loop) chooseNext(ctx context.Context, prs []githubapp.Pull, candidates 
 	if err := l.sayWhyWaiting(ctx, waiting, prs); err != nil {
 		return err
 	}
-	if choice.Candidate == nil || choice.Action == queue.ActionWait || l.Stopping() {
+	if choice.Candidate == nil || choice.Action == queue.ActionWait || l.Stopping() || (l.Hooks.Holding != nil && l.Hooks.Holding()) {
 		return nil
 	}
 	if busy, err := l.running(ctx); busy || err != nil {

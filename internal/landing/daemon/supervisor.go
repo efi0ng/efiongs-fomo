@@ -28,6 +28,9 @@ type Supervisor struct {
 	Say   func(string)
 
 	stop atomic.Bool
+
+	mu      sync.Mutex
+	running map[string]bool
 }
 
 // Stop asks every loop to stop: each collects the test it has running first and starts nothing.
@@ -94,6 +97,8 @@ func (s *Supervisor) project(ctx context.Context, e Entry, once bool, started ch
 	loop.Say = func(text string) { say(e.Repo + ": " + text) }
 	loop.Stopping = s.stopping
 	report(true)
+	s.mark(e.Repo, true)
+	defer s.mark(e.Repo, false)
 	loop.Run(ctx, once)
 }
 
@@ -112,4 +117,26 @@ func (s *Supervisor) Idle(ctx context.Context) (bool, error) {
 		}
 	}
 	return true, nil
+}
+
+func (s *Supervisor) mark(repo string, on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.running == nil {
+		s.running = map[string]bool{}
+	}
+	s.running[repo] = on
+}
+
+// Running is the projects whose loop runs now, in the file's order: a stopped or failing one is not among them.
+func (s *Supervisor) Running() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for _, e := range s.Host.Projects {
+		if s.running[e.Repo] {
+			out = append(out, e.Repo)
+		}
+	}
+	return out
 }

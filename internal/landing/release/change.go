@@ -171,3 +171,6 @@ func (l Line) newer(a, b string) bool {
 	x, y := l.version(a), l.version(b)
 	return slices.Compare(x[:], y[:]) > 0
 }
+
+// Newer says tag a is a newer release of the line than b.
+func (l Line) Newer(a, b string) bool { return l.newer(a, b) }

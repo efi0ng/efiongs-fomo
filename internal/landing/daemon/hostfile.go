@@ -42,12 +42,20 @@ type LogStore struct {
 	Secrets []string `toml:"secrets"`
 }
 
+// Update is how the daemon updates itself; without the table it does not. Every key is required.
+type Update struct {
+	Program string   `toml:"program"` // the start path: the program the service manager starts, replaced by a copy the daemon's user can write
+	Setup   []string `toml:"setup"`   // the set-up command and its arguments, run as the daemon's user
+	Tools   []string `toml:"tools"`   // the tools besides landing whose pinned programs must be in the cache
+}
+
 // Host is one daemon's file.
 type Host struct {
 	// Dir is the daemon's own folder: a `daemon.stop` in it stops every project.
 	Dir      string    `toml:"dir"`
 	Service  Service   `toml:"jobs"`
 	LogStore *LogStore `toml:"logstore"`
+	Update   *Update   `toml:"update"`
 	Projects []Entry   `toml:"project"`
 }
 
@@ -94,6 +102,16 @@ func LoadFile(path string) (File, error) {
 	}
 	if s := host.LogStore; s != nil && (strings.TrimSpace(s.Program) == "" || strings.TrimSpace(s.Config) == "") {
 		return File{}, fmt.Errorf("%s: [logstore] needs program and config", path)
+	}
+	if u := host.Update; u != nil {
+		for _, k := range []string{"program", "setup", "tools"} {
+			if !md.IsDefined("update", k) {
+				return File{}, fmt.Errorf("%s: [update] %s is missing", path, k)
+			}
+		}
+		if strings.TrimSpace(u.Program) == "" || len(u.Setup) == 0 || strings.TrimSpace(u.Setup[0]) == "" {
+			return File{}, fmt.Errorf("%s: [update] program and setup must not be empty", path)
+		}
 	}
 	if strings.TrimSpace(host.Dir) == "" {
 		return File{}, fmt.Errorf("%s: dir is missing or empty", path)

@@ -15,12 +15,29 @@ type Checker struct {
 	// Notes are more lines for the end of the report, each a thing the owner should know before the daemons run, such
 	// as the project that needs a daemon of its own because its release range picks another Factory release. Nil says none.
 	Notes func(files []File) []string
+	// Only is one project (owner/name): the check is of it alone, with no refusals or notes; the daemon's update asks
+	// the new program this for each project that runs now.
+	Only string
 }
 
 // Check prints which daemon serves which project, each project's open pull requests and what would be done next. It
 // gives 0 when every file is sound and every project could run, else 1.
 func (c Checker) Check(ctx context.Context, files []File) int {
 	code := 0
+	if c.Only != "" {
+		for _, f := range files {
+			for _, e := range f.Host.Projects {
+				if e.Repo == c.Only {
+					if c.project(ctx, f, e) {
+						return 0
+					}
+					return 1
+				}
+			}
+		}
+		fmt.Fprintf(c.Out, "no project %s in the daemon files\n", c.Only)
+		return 1
+	}
 	for _, f := range files {
 		fmt.Fprintf(c.Out, "daemon %s (%s) serves %s\n", f.Name, f.Path, names(f.Host.Projects))
 	}
