@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,5 +40,50 @@ func TestCheckNamesTheProjectThatNeedsADaemonOfItsOwn(t *testing.T) {
 	})
 	if len(notes) != 1 || !strings.Contains(notes[0], "acme/p3 picks Factory release v2.2.0") || !strings.HasSuffix(notes[0], "acme/p3 needs its own daemon") {
 		t.Fatalf("notes %q", notes)
+	}
+}
+
+const twiceListed = "dir = \"/srv/d\"\n[jobs]\nrunner = \"/bin/job-runner\"\nconfig = \"/etc/jobs.toml\"\ncredentials = \"/etc/jobs.creds\"\n" +
+	"\n[[project]]\nrepo = \"acme/widgets\"\ncheckout = \"/srv/w/release\"\ndir = \"/srv/w\"\nwork = \"/srv/w/work\"\njob_kind = \"w-test\"\nlog_prefix = \"w\"\nclient_id = \"Iv1.fake\"\nkey_file = \"/etc/w.pem\"\n"
+
+// A daemon file with a mistake the check refuses is never run, and the update's check of one project refuses it too:
+// two loops must not share a folder, a job kind or a place in the log store.
+func TestDaemonRunAndTheUpdatesCheckRefuseWhatCheckRefuses(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "d.toml")
+	if err := os.WriteFile(path, []byte(twiceListed+twiceListed[strings.Index(twiceListed, "\n[[project]]"):]), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"run", "--file", path, "--once"}, {"check", "--file", path, "--project", "acme/widgets"}} {
+		var out, errs strings.Builder
+		if code := runDaemon(args, &out, &errs, func(string) string { return "" }); code != 1 || !strings.Contains(out.String(), "refused: project acme/widgets is listed twice") {
+			t.Errorf("%v: exit %d, output %q", args, code, out.String())
+		}
+	}
+}
+
+type fakeLines struct {
+	tag string
+	err error
+}
+
+func (f fakeLines) AfterLanding(context.Context, string) (string, error) { return f.tag, f.err }
+
+// A tag a landing hook made comes back with the error of a later line, so the landing is recorded as released.
+func TestTheLandingHookKeepsAMadeTagWithTheErrorOfALaterLine(t *testing.T) {
+	failed := errors.New("the second line was refused")
+	for name, c := range map[string]struct {
+		in      fakeLines
+		entry   string
+		wantErr error
+	}{
+		"made":                {fakeLines{tag: "v1.1.0"}, "v1.1.0", nil},
+		"made, then an error": {fakeLines{tag: "v1.1.0", err: failed}, "v1.1.0", failed},
+		"none, an error":      {fakeLines{err: failed}, "", failed},
+		"none due":            {fakeLines{}, "", nil},
+	} {
+		entry, err := landingHook(c.in)(context.Background(), "abc")
+		if err != c.wantErr || (entry == nil) != (c.entry == "") || (entry != nil && entry.Tag != c.entry) {
+			t.Errorf("%s: entry %+v, error %v", name, entry, err)
+		}
 	}
 }

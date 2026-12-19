@@ -59,7 +59,9 @@ func (l *Loop) releaseOnce(ctx context.Context, commit, receipt string) (*queue.
 		return nil, nil
 	}
 	entry, err := l.Hooks.Release(ctx, commit)
-	if err != nil {
+	if err != nil && entry != nil && entry.Tag != "" {
+		l.Say(fmt.Sprintf("release error after %s was made: %v", entry.Tag, err)) // the tag stands: it is on GitHub
+	} else if err != nil {
 		entry = &queue.ReleaseEntry{Error: err.Error()}
 	}
 	if entry != nil && entry.Error != "" {

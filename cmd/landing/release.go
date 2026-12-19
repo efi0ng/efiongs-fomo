@@ -43,18 +43,26 @@ func setReleaseHooks(loop *daemon.Loop, e daemon.Entry, host daemon.Host, facts 
 	}
 	for _, l := range facts.Releases {
 		if l.When == release.AtLanding {
-			loop.Hooks.Release = func(ctx context.Context, commit string) (*queue.ReleaseEntry, error) {
-				tag, err := rel.AfterLanding(ctx, commit)
-				if err != nil || tag == "" {
-					return nil, err
-				}
-				return &queue.ReleaseEntry{Tag: tag}, nil
-			}
+			loop.Hooks.Release = landingHook(rel)
 			break
 		}
 	}
 	if _, ok := release.RequestLine(facts.Releases); ok {
 		loop.Hooks.ServeRequest = rel.ServeRequest
+	}
+}
+
+// landingHook turns a release after a landing into the loop's hook. A tag that was made is given back with the error of
+// a later line, so the landing is recorded as released: the tag is on GitHub whatever came after.
+func landingHook(rel interface {
+	AfterLanding(ctx context.Context, commit string) (string, error)
+}) func(ctx context.Context, commit string) (*queue.ReleaseEntry, error) {
+	return func(ctx context.Context, commit string) (*queue.ReleaseEntry, error) {
+		tag, err := rel.AfterLanding(ctx, commit)
+		if tag == "" {
+			return nil, err
+		}
+		return &queue.ReleaseEntry{Tag: tag}, err
 	}
 }
 
