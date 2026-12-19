@@ -30,3 +30,21 @@ func TestAnswerNeedsADaemonFileWithAReviewsTable(t *testing.T) {
 		}
 	}
 }
+
+// review run starts in the review checkout, so the paths handed on must be absolute: a relative one would mean another place there.
+func TestAnswerHandsOnAbsolutePathsAndAlwaysTheSettingsCheckout(t *testing.T) {
+	from, err := absolute("", ".")
+	if err != nil || !filepath.IsAbs(from) {
+		t.Fatalf("the default settings checkout: %q, %v", from, err)
+	}
+	key, err := absolute(filepath.Join("keys", "deploy"), "")
+	if err != nil || !filepath.IsAbs(key) {
+		t.Fatalf("a relative deploy key file: %q, %v", key, err)
+	}
+	if got := passed(from, "", ""); len(got) != 2 || got[0] != "--settings-from" || got[1] != from {
+		t.Errorf("only the settings checkout: %v", got)
+	}
+	if got := passed(from, "pool", key); len(got) != 6 {
+		t.Errorf("all three: %v", got)
+	}
+}

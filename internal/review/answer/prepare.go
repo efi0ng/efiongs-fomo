@@ -140,14 +140,20 @@ var links = regexp.MustCompile(`https?://[^\s"')]+`)
 // check the head before it leases a pod. The pod clones from the config's own URL.
 func (j *Job) checkout(ctx context.Context, name, repoURL string) (string, error) {
 	folder := filepath.Join(j.folder(), "checkouts", strings.ReplaceAll(name, "/", "_"))
+	if repoURL == "" {
+		repoURL = "https://github.com/" + name + ".git"
+	}
 	if _, err := os.Stat(filepath.Join(folder, ".git")); err == nil {
-		return folder, nil
+		// a folder another repository (or an earlier URL of this one) made is not this repository's: made again
+		if code, out := j.Git(ctx, folder, "remote", "get-url", "origin"); code == 0 && strings.TrimSpace(out) == repoURL {
+			return folder, nil
+		}
+		if err := os.RemoveAll(folder); err != nil {
+			return "", err
+		}
 	}
 	if err := mkdir(folder); err != nil {
 		return "", err
-	}
-	if repoURL == "" {
-		repoURL = "https://github.com/" + name + ".git"
 	}
 	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", repoURL}} {
 		if code, out := j.Git(ctx, folder, args...); code != 0 {

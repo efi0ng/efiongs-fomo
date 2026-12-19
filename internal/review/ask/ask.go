@@ -66,11 +66,11 @@ func Run(ctx context.Context, d Deps, j Job) int {
 	if why := used(comments, j); why != "" {
 		return d.refused(why)
 	}
-	since, at, code := d.request(ctx, j, comments)
+	since, at, taken, code := d.request(ctx, j, comments)
 	if code >= 0 {
 		return code
 	}
-	return d.wait(ctx, j, since, at)
+	return d.wait(ctx, j, since, at, taken)
 }
 
 // used is why the head is not asked for again: its run or its start is on the PR.
@@ -87,24 +87,27 @@ func used(comments []githubapp.Comment, j Job) string {
 }
 
 // request takes up the request standing for the head (one this command posted before and nobody answered), else posts
-// one. since is where its answers start in the comments, at when its start window began; code is -1 to go on.
-func (d Deps) request(ctx context.Context, j Job, comments []githubapp.Comment) (since int, at time.Time, code int) {
+// one. since is where its answers start in the comments, at when its start window began, taken the comment id of the
+// request taken up (0 for one just posted: wait pins it once it shows); code is -1 to go on.
+func (d Deps) request(ctx context.Context, j Job, comments []githubapp.Comment) (since int, at time.Time, taken int64, code int) {
 	if i, ok := j.Marker.LastRequest(comments, j.Head); ok && !j.Marker.AnsweredRequest(comments[i+1:], j.Head, comments[i].ID).NotRun {
 		at = comments[i].CreatedAt
 		if at.IsZero() {
 			at = d.Clock.Now()
 		}
 		d.Say(fmt.Sprintf("review: waiting on the request already on PR #%d for %s", j.PR, j.Head[:7]))
-		return i + 1, at, -1
+		return i + 1, at, comments[i].ID, -1
 	}
 	if err := d.PR.PostComment(ctx, j.PR, j.Marker.RequestText(j.Plan, j.Head)); err != nil {
-		return 0, at, d.refused(fmt.Sprintf("the request could not be posted on PR #%d: %v", j.PR, err))
+		return 0, at, 0, d.refused(fmt.Sprintf("the request could not be posted on PR #%d: %v", j.PR, err))
 	}
 	d.Say(fmt.Sprintf("review: asked on PR #%d for %s; the answering service replies there; a Ctrl+C leaves the request standing", j.PR, j.Head[:7]))
-	return len(comments), d.Clock.Now(), -1
+	return len(comments), d.Clock.Now(), 0, -1
 }
 
-func (d Deps) wait(ctx context.Context, j Job, since int, at time.Time) int {
+// wait polls the comments after since for the answer to the request pinned: its own, whatever newer requests of the head
+// come, so another command's refusal is not taken for this one's. A request just posted is pinned when it first shows.
+func (d Deps) wait(ctx context.Context, j Job, since int, at time.Time, pinned int64) int {
 	var started bool
 	var startedAt time.Time
 	unreachable := false
@@ -118,7 +121,13 @@ func (d Deps) wait(ctx context.Context, j Job, since int, at time.Time) int {
 			unreachable = true
 		default:
 			unreachable = false
-			a := j.Marker.AnsweredRequest(comments[min(since, len(comments)):], j.Head, ownRequest(j, comments))
+			after := comments[min(since, len(comments)):]
+			if pinned == 0 {
+				if i, ok := j.Marker.FirstRequest(after, j.Head); ok {
+					pinned = after[i].ID
+				}
+			}
+			a := j.Marker.AnsweredRequest(after, j.Head, pinned)
 			if a.Started && !started {
 				started, startedAt = true, a.StartedAt
 				if startedAt.IsZero() {
@@ -184,13 +193,4 @@ func orNone(reason string) string {
 		return "the answering service gave no reason"
 	}
 	return reason
-}
-
-// ownRequest is the comment id of the request being waited on: the newest of the head, so a refusal that names an older
-// one is not its answer. 0 when the comments show none (then any note answers).
-func ownRequest(j Job, comments []githubapp.Comment) int64 {
-	if i, ok := j.Marker.LastRequest(comments, j.Head); ok {
-		return comments[i].ID
-	}
-	return 0
 }

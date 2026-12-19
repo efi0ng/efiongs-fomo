@@ -118,6 +118,16 @@ func (m Marker) LastRequest(comments []githubapp.Comment, head string) (int, boo
 	return 0, false
 }
 
+// FirstRequest is the index of the oldest request for head by one of m's logins; false when there is none.
+func (m Marker) FirstRequest(comments []githubapp.Comment, head string) (int, bool) {
+	for i, c := range comments {
+		if _, ok := m.forHead(c, "request", head); ok {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
 // forHead is the marker called name of c when it names head (which may be abbreviated).
 func (m Marker) forHead(c githubapp.Comment, name, head string) (json.RawMessage, bool) {
 	fields, ok := m.Fields(c, m.Name+"-"+name)

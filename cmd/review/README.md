@@ -260,7 +260,7 @@ endpoint_env = "STORE_ENDPOINT"
 bucket_env = "STORE_BUCKET"
 key_id_env = "STORE_READ_KEY_ID"
 secret_env = "STORE_READ_SECRET"
-prefix = "catching"
+prefix = "ci-logs/catching"   # where the answering service keeps records: `review answer` writes below ci-logs/, and `ask` reads this exact prefix
 ```
 
 ## answer

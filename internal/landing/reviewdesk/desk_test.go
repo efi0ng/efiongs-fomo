@@ -191,7 +191,7 @@ var fixed = func() []*regexp.Regexp {
 // Claim 7: whatever a refusal or the job service says, a public reason is one of the fixed list; the service's own text
 // (which may name a path of the box) goes to the log.
 func TestAPublicReasonIsOneOfTheFixedListAndTheServicesTextIsOnlyInTheLog(t *testing.T) {
-	path := "/srv/ci/secrets.env"
+	path := "/example/box/secrets.env"
 	cases := map[string]func(*world, *hub){
 		"refused": func(w *world, h *hub) { w.jobs.startErr = daemon.Refused{Reason: "cannot read " + path} },
 		"killed": func(w *world, h *hub) {

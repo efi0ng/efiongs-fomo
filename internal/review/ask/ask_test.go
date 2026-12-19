@@ -431,3 +431,21 @@ func TestANotRunThatNamesAnotherRequestIsNotTheAnswer(t *testing.T) {
 		t.Errorf("exit %d after %d polls: %v", code, r.gh.polls, r.lines)
 	}
 }
+
+// The request waited on is the one taken up, however many newer requests of the head come while it waits.
+func TestTheWaitStaysOnItsOwnRequestWhenAnotherIsPostedAfterIt(t *testing.T) {
+	r := newRig(t)
+	r.gh.say(session, marker.RequestText("demo-plan", head)) // comment 1: the standing request
+	r.gh.script = func(poll int, g *github) {
+		switch poll {
+		case 2:
+			g.say(session, marker.RequestText("demo-plan", head)) // comment 2: another command's request
+			g.say(service, marker.NotRunFor(head, "the newer one was refused", 2))
+		case 3:
+			g.say(service, marker.NotRunFor(head, "ours was refused", 1))
+		}
+	}
+	if code := r.run(); code != ask.ExitRefused || r.said("the newer one was refused") || !r.said("ours was refused") {
+		t.Errorf("exit %d after %d polls: %v", code, r.gh.polls, r.lines)
+	}
+}

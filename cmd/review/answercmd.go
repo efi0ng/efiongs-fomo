@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
@@ -41,9 +42,16 @@ func answerCommand(args []string, out, errs io.Writer) (int, error) {
 	if reviews == nil {
 		return 0, usageError(file + " has no [reviews] table")
 	}
-	from := settingsFrom
-	if from == "" {
-		from = "."
+	// review run starts in the review checkout: a path it is handed must mean what it means here
+	from, err := absolute(settingsFrom, ".")
+	if err != nil {
+		return 0, err
+	}
+	if poolLogin, err = absolute(poolLogin, ""); err != nil {
+		return 0, err
+	}
+	if deployKeyFile, err = absolute(deployKeyFile, ""); err != nil {
+		return 0, err
 	}
 	home, _ := os.UserHomeDir()
 	job := &answer.Job{
@@ -55,14 +63,33 @@ func answerCommand(args []string, out, errs io.Writer) (int, error) {
 	if s := loaded.Host.LogStore; s != nil {
 		job.Store = landing.Cistore{Program: s.Program, Config: s.Config, Secrets: s.Secrets, Run: landing.ExecRunner}
 	}
-	for name, value := range map[string]string{"--settings-from": settingsFrom, "--pool-login": poolLogin, "--deploy-key-file": deployKeyFile} {
-		if value != "" {
-			job.Pass = append(job.Pass, name, value)
-		}
-	}
+	job.Pass = passed(from, poolLogin, deployKeyFile)
 	ctx, stop := interrupt.Context()
 	defer stop()
 	return job.Do(ctx), nil
+}
+
+// absolute is path made absolute against the working folder, or def when it is empty ("" stays empty).
+func absolute(path, def string) (string, error) {
+	if path == "" {
+		path = def
+	}
+	if path == "" {
+		return "", nil
+	}
+	return filepath.Abs(path)
+}
+
+// passed are the flags handed on to review run: the settings checkout always, the others when given.
+func passed(from, poolLogin, deployKeyFile string) []string {
+	args := []string{"--settings-from", from}
+	if poolLogin != "" {
+		args = append(args, "--pool-login", poolLogin)
+	}
+	if deployKeyFile != "" {
+		args = append(args, "--deploy-key-file", deployKeyFile)
+	}
+	return args
 }
 
 // keysFrom reads the model key and the deploy key the way review run does (the environment, then the secrets files; the deploy

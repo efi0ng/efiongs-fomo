@@ -62,6 +62,7 @@ type world struct {
 	writes     func(w *world, args map[string]string) *result.Result // the result the review leaves (nil: none)
 	output     string                                                // what the review prints
 	onReview   func(args map[string]string)
+	afterRun   func(args map[string]string) // after the result is written
 	progress   landing.Result
 	progressOK bool
 	storeErr   error
@@ -137,6 +138,9 @@ func (w *world) reviewRun(_ context.Context, dir string, args []string, log io.W
 		}
 		data, _ := json.Marshal(res)
 		must(w.t, os.WriteFile(given["--result"], data, 0o644))
+		if w.afterRun != nil {
+			w.afterRun(given)
+		}
 	}
 	return w.code
 }

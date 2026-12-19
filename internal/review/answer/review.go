@@ -87,11 +87,19 @@ func (j *Job) finish(ctx context.Context, it item, p prepared, f files, code int
 		j.notRun(ctx, it, notRun{public: reasonNoResult})
 		return
 	}
-	_ = os.Remove(f.claim)                                           // a result is there: the head is answered below, or stays answered by it
 	if clean := secrets.clean(string(data)); clean != string(data) { // the result stays on the box: no key or link in it either
 		data = []byte(clean)
-		_ = os.WriteFile(f.result, data, 0o600)
+		if err := os.WriteFile(f.result, data, 0o600); err != nil { // an unscrubbed result must not stay: the claim does, so the head is not run again
+			if rmErr := os.Remove(f.result); rmErr != nil {
+				say(fmt.Sprintf("review answer: STOPPED: the result at %s could not be cleaned of secrets (%v) or removed (%v); remove it by hand", f.result, err, rmErr))
+			} else {
+				say(fmt.Sprintf("review answer: STOPPED: the result could not be cleaned of secrets (%v), so it was removed; the claim %s stays", err, f.claim))
+			}
+			j.notRun(ctx, it, notRun{public: reasonNoResult})
+			return
+		}
 	}
+	_ = os.Remove(f.claim) // a result is there: the head is answered below, or stays answered by it
 	var res result.Result
 	if err := json.Unmarshal(data, &res); err != nil {
 		say(fmt.Sprintf("review answer: STOPPED: the result at %s cannot be read (the tool exited %d); its output: %s", f.result, code, f.log))

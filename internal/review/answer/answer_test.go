@@ -405,3 +405,55 @@ func TestAPublicAnswerNeverHoldsWhatTheToolSaid(t *testing.T) {
 		t.Errorf("answers %q", got)
 	}
 }
+
+// A cached checkout is reused only for the repository it was made for: another origin makes it again.
+func TestACachedCheckoutOfAnotherOriginIsMadeAgain(t *testing.T) {
+	var calls []string
+	origin := "https://example.test/acme/widgets.git"
+	j := &Job{Dir: t.TempDir(), Git: func(_ context.Context, _ string, args ...string) (int, string) {
+		calls = append(calls, args[0])
+		return 0, origin + "\n"
+	}}
+	folder, err := j.checkout(t.Context(), "acme/widgets", origin)
+	if err != nil || len(calls) != 2 { // made: init, remote add
+		t.Fatalf("first: %q %v %v", folder, err, calls)
+	}
+	must(t, os.MkdirAll(filepath.Join(folder, ".git"), 0o755))
+	must(t, os.WriteFile(filepath.Join(folder, "stale"), nil, 0o644))
+	calls = nil
+	if _, err := j.checkout(t.Context(), "acme/widgets", origin); err != nil || len(calls) != 1 || calls[0] != "remote" {
+		t.Fatalf("the same origin is reused: %v %v", err, calls)
+	}
+	if _, err := os.Stat(filepath.Join(folder, "stale")); err != nil {
+		t.Errorf("the reused checkout was cleared: %v", err)
+	}
+	calls = nil
+	if _, err := j.checkout(t.Context(), "acme/widgets", "https://example.test/other/widgets.git"); err != nil || len(calls) != 3 || calls[1] != "init" {
+		t.Fatalf("another origin is made again: %v %v", err, calls)
+	}
+	if _, err := os.Stat(filepath.Join(folder, "stale")); err == nil {
+		t.Error("the other repository's checkout was kept")
+	}
+}
+
+// A result that holds a secret and cannot be cleaned is not left on the box: it is removed, the claim stays, and nothing is posted.
+func TestAResultThatCannotBeCleanedOfSecretsIsRemovedAndNotKept(t *testing.T) {
+	w := one(t)
+	w.writes = func(w *world, args map[string]string) *result.Result {
+		r := w.ranResult(args)
+		r.Model = "model-" + modelK
+		return r
+	}
+	w.afterRun = func(args map[string]string) { must(t, os.Chmod(args["--result"], 0o400)) } // the rewrite fails
+	w.do()
+	f := w.job.filesOf(head('a'))
+	if _, err := os.Stat(f.result); err == nil {
+		t.Error("the unscrubbed result is still on the box")
+	}
+	if _, err := os.Stat(f.claim); err != nil {
+		t.Errorf("the claim is gone, so the head could run again: %v", err)
+	}
+	if got := w.hub().answers(); len(got) != 1 || got[0] != reasonNoResult {
+		t.Errorf("answers %q: %v", got, w.said)
+	}
+}
