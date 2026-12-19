@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"path/filepath"
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
@@ -12,6 +13,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/queue"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/selfupdate"
 )
 
@@ -26,6 +28,9 @@ check   reads every daemon file in DIR (default $LANDING_DAEMONS, else ` + defau
         Exit 1 for a project listed twice, a shared folder, job kind or log store place, or a project that cannot run.
         With --file and --project: only that project of that file, nothing else (the daemon's update asks the new
         program this for each project that runs now before it replaces itself).
+
+A project's [[project.schedule]] tables (name, kind, days) start a job of the job service once in its period of days (0 is off;
+none means nothing runs) and need the file's [logstore]; the project's job commands must write the log store at its log_prefix.
 
 A daemon file with an [update] table follows its projects' release tags, then the Factory package, with
 these keys: program (the start path), setup (a command and its arguments) and tools (more tools for the cache). A swap ends
@@ -155,6 +160,14 @@ func projectBuilder(service daemon.JobService, every time.Duration, up *selfupda
 		if up != nil {
 			loop.Hooks.Update, loop.Hooks.Holding, loop.Hooks.Guard = up.Update, up.Holding, up.Guard
 		}
+		loop.Hooks.Prepare = (&daemon.CardReview{Commits: gh.CommitMessages}).Prepare
+		var schedules func(context.Context) []string
+		if len(e.Schedule) > 0 && host.LogStore != nil { // the daemon file's load refuses a schedule with no [logstore]
+			store := landing.Cistore{Program: host.LogStore.Program, Config: host.LogStore.Config, Secrets: host.LogStore.Secrets, Run: landing.ExecRunner}
+			sched := schedule.New(e.Schedule, e.LogPrefix, filepath.Join(e.Dir, "sweep-records"), store, service)
+			sched.Hold, sched.Now, sched.Say = loop.Hold, func() time.Time { return loop.Now() }, func(line string) { loop.Say(line) }
+			loop.Hooks.Sweeps, schedules = sched.Tick, sched.Status
+		}
 		loop.Landed = daemon.LandedBranch{GitHub: gh, Pusher: pusher, Work: e.Work, Sleep: sleepCtx}.After
 		if len(facts.Releases) > 0 {
 			setReleaseHooks(loop, e, host, facts, settings, pusher)
@@ -170,6 +183,6 @@ func projectBuilder(service daemon.JobService, every time.Duration, up *selfupda
 			_, err = gh.Token(ctx)
 			return err
 		}
-		return daemon.Wiring{Loop: loop, Verify: verify}, nil
+		return daemon.Wiring{Loop: loop, Verify: verify, Schedules: schedules}, nil
 	}
 }

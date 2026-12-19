@@ -9,7 +9,7 @@ import (
 )
 
 // Refusals are the mistakes across daemon files, one line each, in a stable order: a project listed twice (in one
-// file or two), and two places that share a folder, a test job kind or a place in the log store. A daemon's own
+// file or two), and two places that share a folder, a job kind (a test's or a schedule's) or a place in the log store. A daemon's own
 // folder counts as a folder. An empty answer means the files can run side by side.
 func Refusals(files []File) []string {
 	repos, folders, kinds, prefixes := newTally("project"), newTally("folder"), newTally("job kind"), newTally("log store place")
@@ -22,6 +22,9 @@ func Refusals(files []File) []string {
 				folders.add(filepath.Clean(dir), who)
 			}
 			kinds.add(p.JobKind, who)
+			for _, sc := range p.Schedule {
+				kinds.add(sc.Kind, who) // a scheduled job's id is its kind and the day: two projects with one kind would share a job
+			}
 			prefixes.add(p.LogPrefix, who)
 		}
 	}

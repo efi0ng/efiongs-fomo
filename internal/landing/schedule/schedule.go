@@ -1,0 +1,430 @@
+// Package schedule is one project's timed jobs: each schedule starts a job of the job service once in its period and
+// keeps what happened as records in the log store. The records are the only state: a restarted daemon reads them to
+// know what ran last and to take up a run that was going on. A job is always a job of the service, never the daemon's
+// own work, so a landing never waits for one.
+//
+// The rules, in the order a pass meets them:
+//
+//   - At most one attempt for a schedule and UTC day, whatever its period: the day is claimed in the log store
+//     (sweep-days/<name>/<day>.json, written only when absent) before anything starts, and when the claim cannot be
+//     written nothing runs.
+//   - The record (sweeps/<name>/<run id>.json) says running before the job service is asked to start, so no job runs
+//     without a record, and is rewritten when the run ends, whatever ends it.
+//   - A run found going on after a restart is taken up again. The service answering that it has no record of the job
+//     makes the run lost; an ask that fails or times out leaves it running and is made again on the next pass.
+//   - A lost or refused run leaves the period free. A reason for not starting is recorded once, judged from the newest
+//     record and not from memory.
+//   - One run at a time for the project, and one start a pass.
+//   - While an update holds the projects nothing is claimed; the update's guard is taken only around the start, and no
+//     call to the log store is made under it.
+package schedule
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
+)
+
+// Store is the log store as the schedule uses it: keys are below the project's place in it.
+type Store interface {
+	// Sync fills folder with the objects under prefix whose names match one of the comma-separated globs in only.
+	Sync(ctx context.Context, prefix, folder, only string) error
+	Put(ctx context.Context, key, text string) error
+	// PutIfAbsent writes only when the key holds nothing; made is false when it was there.
+	PutIfAbsent(ctx context.Context, key, text string) (made bool, err error)
+}
+
+// scan is how many of a schedule's newest records are looked at for the last run that used its period up.
+const scan = 30
+
+// Scheduler is one project's. Make it with New.
+type Scheduler struct {
+	Sweeps []daemon.Schedule
+	Prefix string // the project's place in the log store: "." is its root
+	Folder string // where the records are synced to
+	Store  Store
+	Jobs   daemon.JobService
+	// Hold says whether an update holds the projects; when it does not, release must be called once a start is made.
+	Hold func() (release func(), holding bool)
+	Now  func() time.Time
+	Say  func(string)
+
+	adopted bool
+	running map[string]Record // a schedule -> its running record
+	ended   map[string]string // a run that ended but whose record could not be rewritten yet: its result, not decided twice
+	endedAs map[string]Record
+	last    map[string]time.Time // a schedule's newest counted record's day, read once and kept up by this process's own writes
+	noLast  map[string]bool      // read, and none counts
+	tried   map[string]string    // a schedule -> the day it claimed
+	told    map[string]bool
+}
+
+// New is the scheduler of a project's schedules.
+func New(sweeps []daemon.Schedule, prefix, folder string, store Store, jobs daemon.JobService) *Scheduler {
+	return &Scheduler{Sweeps: sweeps, Prefix: prefix, Folder: folder, Store: store, Jobs: jobs,
+		Now: time.Now, Say: func(string) {}, running: map[string]Record{}, ended: map[string]string{}, endedAs: map[string]Record{},
+		last: map[string]time.Time{}, noLast: map[string]bool{}, tried: map[string]string{}, told: map[string]bool{}}
+}
+
+func within[T any](ctx context.Context, call func(context.Context) (T, error)) (T, error) {
+	ctx, cancel := context.WithTimeout(ctx, daemon.CallLimit)
+	defer cancel()
+	return call(ctx)
+}
+
+// Tick is one pass between landings, the loop's Sweeps hook: it takes up and settles the run going on, then starts the
+// first schedule that is due. A schedule that crashes or fails stops neither the next nor the landing.
+func (s *Scheduler) Tick(ctx context.Context) (string, error) {
+	now := s.Now().UTC()
+	var lines []string
+	add := func(line string) {
+		if line != "" {
+			lines = append(lines, line)
+		}
+	}
+	if !s.adopted {
+		s.adopt(ctx)
+	}
+	for _, sw := range s.Sweeps {
+		if _, going := s.running[sw.Name]; going {
+			add(s.guarded("sweep "+sw.Name+", reading its job", func() string { return s.settle(ctx, sw) }))
+		}
+	}
+	if !s.adopted || len(s.running) > 0 {
+		return strings.Join(lines, "; "), nil
+	}
+	for _, sw := range s.Sweeps {
+		begun := false
+		line := s.guarded("sweep "+sw.Name, func() string {
+			if !s.starts(ctx, sw, now) {
+				return ""
+			}
+			begun = true
+			return s.begin(ctx, sw, now)
+		})
+		if begun {
+			add(line)
+			break
+		}
+	}
+	return strings.Join(lines, "; "), nil
+}
+
+func (s *Scheduler) guarded(label string, step func() string) (line string) {
+	defer func() {
+		if crash := recover(); crash != nil {
+			s.Say(fmt.Sprintf("%s: crashed: %v", label, crash))
+			line = ""
+		}
+	}()
+	return step()
+}
+
+// read syncs a schedule's records into folder and gives its newest, newest first.
+func (s *Scheduler) read(ctx context.Context, folder, name string, limit int) ([]Record, error) {
+	_, err := within(ctx, func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, s.Store.Sync(ctx, path.Join(s.Prefix, recordsFolder, name), filepath.Join(folder, recordsFolder, name), "*.json")
+	})
+	if err != nil { // an old copy must not say a schedule has not run
+		return nil, fmt.Errorf("the records of %s could not be read: %w", name, err)
+	}
+	return readRecords(folder, name, limit), nil
+}
+
+// adopt reads the newest record of every schedule for a run that was going on when the daemon last stopped.
+func (s *Scheduler) adopt(ctx context.Context) {
+	found := map[string]Record{}
+	for _, sw := range s.Sweeps {
+		recs, err := s.read(ctx, s.Folder, sw.Name, 1)
+		if err != nil {
+			s.Say(fmt.Sprintf("the schedules' records could not be read, so none starts this pass: %v", err))
+			return
+		}
+		if len(recs) > 0 && recs[0].str("result") == resultRunning {
+			found[sw.Name] = recs[0]
+		}
+	}
+	for name, rec := range found {
+		s.running[name] = rec
+	}
+	s.adopted = true
+}
+
+func (s *Scheduler) holding() bool {
+	if s.Hold == nil {
+		return false
+	}
+	release, holding := s.Hold()
+	if !holding && release != nil {
+		release()
+	}
+	return holding
+}
+
+// lastDay is the UTC day of the newest record that used the period up; ok is false when none did.
+func (s *Scheduler) lastDay(ctx context.Context, name string) (day time.Time, ok bool, err error) {
+	if d, known := s.last[name]; known {
+		return d, true, nil
+	}
+	if s.noLast[name] {
+		return time.Time{}, false, nil
+	}
+	recs, err := s.read(ctx, s.Folder, name, scan)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	for _, r := range recs {
+		if counts(r) {
+			if d, has := startedDay(r); has {
+				s.last[name] = d
+				return d, true, nil
+			}
+		}
+	}
+	s.noLast[name] = true
+	return time.Time{}, false, nil
+}
+
+func (s *Scheduler) forgetLast(name string) {
+	delete(s.last, name)
+	delete(s.noLast, name)
+}
+
+// starts says whether the schedule runs now, its day claimed: the period has passed, nothing holds the projects and the
+// claim is ours.
+func (s *Scheduler) starts(ctx context.Context, sw daemon.Schedule, now time.Time) bool {
+	day := dayOf(now)
+	if sw.Days <= 0 || s.tried[sw.Name] == day {
+		return false
+	}
+	last, ok, err := s.lastDay(ctx, sw.Name)
+	if err != nil {
+		s.Say(err.Error())
+		return false
+	}
+	if ok && int(now.Truncate(24*time.Hour).Sub(last).Hours()/24) < sw.Days {
+		return false
+	}
+	if !s.ready(ctx, sw, now) || s.holding() {
+		return false
+	}
+	claim := Record{"sweep": sw.Name, "day": day, "at": stamp(now)}
+	made, err := within(ctx, func(ctx context.Context) (bool, error) {
+		return s.Store.PutIfAbsent(ctx, path.Join(s.Prefix, claimsFolder, sw.Name, day+".json"), claim.text())
+	})
+	if err != nil { // no claim, no run: a schedule that went on would rent a paid pod every pass
+		s.Say(fmt.Sprintf("%s: the day's claim could not be written, so there is no run this pass: %v", sw.Name, err))
+		return false
+	}
+	s.tried[sw.Name] = day // made, or already there (another host took the day)
+	return made
+}
+
+// ready is the last word before the day is claimed: false when the job service cannot be used from here. The reason is
+// recorded once, judged from the schedule's newest record, so a restart does not say it again.
+func (s *Scheduler) ready(ctx context.Context, sw daemon.Schedule, now time.Time) bool {
+	asked, ok := s.Jobs.(interface{ Unavailable() string })
+	if !ok {
+		return true
+	}
+	reason := asked.Unavailable()
+	if reason == "" {
+		return true
+	}
+	s.tried[sw.Name] = dayOf(now)
+	recs, err := s.read(ctx, s.Folder, sw.Name, 1)
+	if err != nil {
+		s.Say(fmt.Sprintf("%s: not started (%s), and %v", sw.Name, reason, err))
+		return false
+	}
+	if len(recs) == 0 || recs[0].str("result") != resultRefused || recs[0].str("reason") != reason {
+		s.write(ctx, sw, s.document(sw, now, &now, resultRefused, map[string]any{"reason": reason}))
+		s.Say(fmt.Sprintf("%s: not started: %s", sw.Name, reason))
+	}
+	return false
+}
+
+func (s *Scheduler) document(sw daemon.Schedule, started time.Time, ended *time.Time, result string, extra map[string]any) Record {
+	r := Record{"sweep": sw.Name, "run_id": runID(started), "started": stamp(started), "ended": nil, "result": result,
+		"cost_usd": nil, "link": nil, "ref": nil, "period_days": sw.Days}
+	if ended != nil {
+		r["ended"] = stamp(*ended)
+	}
+	for k, v := range extra {
+		r[k] = v
+	}
+	return r
+}
+
+// write puts the record in the log store; false (said) when it cannot be.
+func (s *Scheduler) write(ctx context.Context, sw daemon.Schedule, r Record) bool {
+	_, err := within(ctx, func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, s.Store.Put(ctx, recordKey(s.Prefix, sw.Name, r.str("run_id")), r.text())
+	})
+	if err != nil {
+		s.Say(fmt.Sprintf("%s: its record could not be written: %v", sw.Name, err))
+		return false
+	}
+	return true
+}
+
+// begin writes the running record, then starts the job: each only when the one before succeeded. The update's guard
+// is held only around the start itself.
+func (s *Scheduler) begin(ctx context.Context, sw daemon.Schedule, now time.Time) string {
+	id := sw.Kind + "-" + now.Format("20060102")
+	running := s.document(sw, now, nil, resultRunning, map[string]any{"job": id})
+	if !s.write(ctx, sw, running) {
+		return "" // nothing is started without its record; the day's claim stands
+	}
+	s.last[sw.Name] = now.Truncate(24 * time.Hour)
+	delete(s.noLast, sw.Name)
+	refuse := func(reason string) string {
+		s.forgetLast(sw.Name)
+		refused := Record{}
+		for k, v := range running {
+			refused[k] = v
+		}
+		refused["ended"], refused["result"], refused["reason"] = stamp(now), resultRefused, reason
+		s.write(ctx, sw, refused)
+		s.Say(fmt.Sprintf("%s: not started: %s", sw.Name, reason))
+		return ""
+	}
+	held, err := s.start(ctx, id, sw.Kind)
+	if held { // an update took the hold since the claim: this day's run is the cost
+		return refuse("an update holds the projects")
+	}
+	if refused, ok := err.(daemon.Refused); ok {
+		return refuse(refused.Reason)
+	}
+	if err != nil { // whether it started is not known: the next pass asks
+		s.Say(fmt.Sprintf("%s: the job service did not answer the start of %s: %v", sw.Name, id, err))
+	}
+	s.running[sw.Name] = running
+	return fmt.Sprintf("%s: started job %s", sw.Name, id)
+}
+
+// start asks the job service to start the job with the update's guard held, released on every way out: held is true when
+// an update holds the projects and nothing was asked.
+func (s *Scheduler) start(ctx context.Context, id, kind string) (held bool, err error) {
+	if s.Hold != nil {
+		release, holding := s.Hold()
+		if holding {
+			return true, nil
+		}
+		if release != nil {
+			defer release()
+		}
+	}
+	_, err = within(ctx, func(ctx context.Context) (daemon.Job, error) { return s.Jobs.Start(ctx, id, kind) })
+	return false, err
+}
+
+// settle reads the job of the run the schedule has going and, when it has ended, rewrites its record. A line, or "".
+func (s *Scheduler) settle(ctx context.Context, sw daemon.Schedule) string {
+	rec := s.running[sw.Name]
+	end, line, done := s.outcome(ctx, sw, rec)
+	if !done {
+		return ""
+	}
+	ended := s.Now().UTC()
+	out := Record{}
+	for k, v := range rec {
+		out[k] = v
+	}
+	out["ended"] = stamp(ended)
+	for k, v := range end {
+		out[k] = v
+	}
+	if !s.write(ctx, sw, out) {
+		s.endedAs[sw.Name], s.ended[sw.Name] = end, line // rewritten next pass, not the run finished again
+		return ""
+	}
+	delete(s.running, sw.Name)
+	delete(s.endedAs, sw.Name)
+	delete(s.ended, sw.Name)
+	s.forgetLast(sw.Name) // read again from the records: a lost run did not use the period up
+	return line
+}
+
+// outcome is what the run ended with, in the fields it changes; done is false while it runs or cannot be asked.
+func (s *Scheduler) outcome(ctx context.Context, sw daemon.Schedule, rec Record) (fields Record, line string, done bool) {
+	if end, ok := s.endedAs[sw.Name]; ok {
+		return end, s.ended[sw.Name], true
+	}
+	id := rec.str("job")
+	job, err := within(ctx, func(ctx context.Context) (daemon.Job, error) { return s.Jobs.Get(ctx, id) })
+	switch err.(type) {
+	case nil:
+	case daemon.Unknown:
+		return Record{"result": resultLost}, fmt.Sprintf("%s: the job service has no record of job %s: lost", sw.Name, id), true
+	default: // an ask that fails or times out is no answer: the run stays running
+		if key := sw.Name + " " + err.Error(); !s.told[key] {
+			s.told[key] = true
+			s.Say(fmt.Sprintf("%s: the job service did not answer, so %s stays running: %v", sw.Name, id, err))
+		}
+		return nil, "", false
+	}
+	switch {
+	case job.State == "running":
+		return nil, "", false
+	case job.State != "ended":
+		why := ""
+		if job.Error != "" {
+			why = " (" + job.Error + ")"
+		}
+		return Record{"result": resultFailed, "ref": job.ID, "job_state": job.State}, fmt.Sprintf("%s: job %s %s%s", sw.Name, job.ID, job.State, why), true
+	case job.ExitCode != nil && *job.ExitCode == 0:
+		return Record{"result": resultOK, "ref": job.ID}, fmt.Sprintf("%s: %s", sw.Name, resultOK), true
+	}
+	return Record{"result": resultFailed, "ref": job.ID}, fmt.Sprintf("%s: job %s ended with an error", sw.Name, job.ID), true
+}
+
+// Status is one line for each schedule, for `landing daemon check`: its last run and the day it is next due. It reads
+// the records into a folder of its own that it removes, and writes nothing to the log store.
+func (s *Scheduler) Status(ctx context.Context) []string {
+	folder, err := os.MkdirTemp("", "schedule-")
+	if err != nil {
+		return []string{"schedules: no folder to read the records into: " + err.Error()}
+	}
+	defer os.RemoveAll(folder)
+	today := s.Now().UTC().Truncate(24 * time.Hour)
+	var lines []string
+	for _, sw := range s.Sweeps {
+		head := fmt.Sprintf("schedule %s (job kind %s): ", sw.Name, sw.Kind)
+		recs, err := s.read(ctx, folder, sw.Name, scan)
+		if err != nil {
+			lines = append(lines, head+err.Error())
+			continue
+		}
+		var last Record
+		for _, r := range recs {
+			if counts(r) {
+				last = r
+				break
+			}
+		}
+		next := "off"
+		if sw.Days > 0 {
+			due := today
+			if day, ok := startedDay(last); last != nil && ok {
+				due = day.AddDate(0, 0, sw.Days)
+			}
+			if due.Before(today) {
+				due = today
+			}
+			next = fmt.Sprintf("every %d days, next due %s", sw.Days, due.Format("2006-01-02"))
+		}
+		running := ""
+		if len(recs) > 0 && recs[0].str("result") == resultRunning {
+			running = ", running now"
+		}
+		lines = append(lines, fmt.Sprintf("%slast %s%s; %s", head, describe(last), running, next))
+	}
+	return lines
+}

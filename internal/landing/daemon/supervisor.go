@@ -14,6 +14,8 @@ import (
 type Wiring struct {
 	Loop   *Loop
 	Verify func(ctx context.Context) error
+	// Schedules says each schedule with its last run and next due day, for `landing daemon check`; nil when there are none.
+	Schedules func(ctx context.Context) []string
 }
 
 // Builder makes one project's wiring from its entry in the daemon's file (host): its factory.toml, GitHub clients and folders.

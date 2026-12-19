@@ -1,0 +1,4 @@
+MINOR
+`landing daemon` can run a project's timed jobs: `[[project.schedule]]` tables (name, kind, days; 0 is off; none means nothing runs) in the daemon file start a job of the job service once in each period, keep their records in the log store (`sweeps/<name>/<run id>.json`, `sweep-days/<name>/<day>.json`) and take a run up again after a restart. A schedule needs the file's `[logstore]`. `landing daemon check` prints each schedule with its last run and next due day, and refuses a project whose job commands write the log store at another place than its `log_prefix`.
+The daemon turns a pull request back whose commits carry a `Card-reviewed:` line.
+`landing test` and `landing suite` take `--log-prefix` (default `.`, today's paths): the project's place in the log store, where `jobs/<run id>.json` and `scheduled/<run id>/job.json` are written.

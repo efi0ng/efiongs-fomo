@@ -119,3 +119,18 @@ func TestTheDaemonCommandRefusesAWrongCommandLineAndCheckOfAnEmptyFolderWritesNo
 		t.Fatalf("check wrote %v", entries)
 	}
 }
+
+func TestTestAndSuiteTakeTheLogPlaceAsAnOptionThatDefaultsToTheRootAndRunDoesNot(t *testing.T) {
+	for _, command := range []string{"test", "suite"} {
+		o, err := parse(command, []string{"--dir", "d", "--target", "main"}, &bytes.Buffer{}, noEnv)
+		if err != nil || o.logPrefix != "." {
+			t.Errorf("%s: %q %v", command, o.logPrefix, err)
+		}
+		if o, err = parse(command, []string{"--dir", "d", "--target", "main", "--log-prefix", "proj"}, &bytes.Buffer{}, noEnv); err != nil || o.logPrefix != "proj" {
+			t.Errorf("%s: %q %v", command, o.logPrefix, err)
+		}
+	}
+	if _, err := parse("run", []string{"--dir", "d", "--target", "main", "--log-prefix", "proj"}, &bytes.Buffer{}, noEnv); err == nil {
+		t.Errorf("run took --log-prefix")
+	}
+}

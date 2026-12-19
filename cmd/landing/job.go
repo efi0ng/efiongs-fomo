@@ -31,7 +31,7 @@ func (l *stringList) Set(v string) error { *l = append(*l, v); return nil }
 // options are what the three job commands are told; each infrastructure one may come from the environment, since the
 // job service starts a job with its own command line only.
 type options struct {
-	dir, target, release                 string
+	dir, target, release, logPrefix      string
 	poolConfig, credentials, podKey, by  string
 	cistore, cistoreConfig, podCistore   string
 	secrets                              stringList
@@ -55,6 +55,9 @@ func parse(command string, args []string, errs io.Writer, getenv func(string) st
 	f.StringVar(&o.podCistore, "pod-cistore", getenv("LANDING_POD_CISTORE"), "the log store's program as the pod runs it (default: --cistore)")
 	f.Var(&o.secrets, "cistore-secrets", "a file of the log store's secrets (repeat)")
 	f.StringVar(&o.by, "by", "", "who asks the pool: session, daemon or schedule")
+	if command != "run" {
+		f.StringVar(&o.logPrefix, "log-prefix", ".", "the project's place in the log store, where jobs/ and scheduled/ are written")
+	}
 	if command == "run" {
 		f.BoolVar(&o.suite, "suite", false, "the whole suite of --target, not a pull request")
 		f.StringVar(&o.plan, "plan", "", "the plan the pull request belongs to")
@@ -213,6 +216,7 @@ func newJob(o options, command string, say func(string)) (landing.Job, error) {
 	}
 	store := landing.Cistore{Program: o.cistore, Config: o.cistoreConfig, Secrets: o.secrets, Run: landing.ExecRunner}
 	j := landing.NewJob(env, rental, store)
+	j.LogPrefix = o.logPrefix
 	j.Rent = func(ctx context.Context, p landing.Prepared, r landing.Rental) (landing.Leased, error) {
 		deps, closePool, err := leaseDeps(o, env)
 		if err != nil {

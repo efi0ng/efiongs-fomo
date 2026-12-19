@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -25,6 +26,16 @@ type Entry struct {
 	LogPrefix string `toml:"log_prefix"` // its place in the log store
 	ClientID  string `toml:"client_id"`  // the App's client id
 	KeyFile   string `toml:"key_file"`   // the path of the App's private key
+	// Schedule is the project's timed jobs; none means nothing runs. A project with one needs the daemon's [logstore].
+	Schedule []Schedule `toml:"schedule"`
+}
+
+// Schedule is one timed job of a project: a record name, the job service's kind it starts and how often, in whole days
+// (0 is off). Every key is required. The job's id is the kind and the UTC day, so a kind belongs to one project.
+type Schedule struct {
+	Name string `toml:"name"` // the folder of its records below the project's place in the log store: lower-case letters, digits and -
+	Kind string `toml:"kind"` // the job service's kind of this run
+	Days int    `toml:"days"` // the period; 0 turns it off
 }
 
 // Service is where the daemon's job service client and its settings are.
@@ -122,6 +133,9 @@ func LoadFile(path string) (File, error) {
 	typ := reflect.TypeOf(Entry{})
 	for n, entry := range host.Projects {
 		for i := 0; i < typ.NumField(); i++ {
+			if typ.Field(i).Type.Kind() != reflect.String {
+				continue
+			}
 			key := tomlKey(typ.Field(i))
 			if _, ok := raw.Project[n][key]; !ok {
 				return File{}, fmt.Errorf("%s: [[project]] %d (%s): %s is missing", path, n+1, entry.Repo, key)
@@ -131,7 +145,51 @@ func LoadFile(path string) (File, error) {
 			}
 		}
 	}
+	for n, entry := range host.Projects {
+		if err := checkSchedules(entry, raw.Project[n]["schedule"], host.LogStore != nil); err != nil {
+			return File{}, fmt.Errorf("%s: [[project]] %d (%s): %w", path, n+1, entry.Repo, err)
+		}
+	}
 	return File{Path: path, Name: strings.TrimSuffix(filepath.Base(path), ".toml"), Host: host}, nil
+}
+
+var nameRe = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+
+// maxKind keeps kind + "-" + the day within the 64 characters a job id may have.
+const maxKind = 55
+
+// checkSchedules refuses a schedule with a key missing, a name or kind that cannot be used, or one used twice; raw is
+// the table as the file wrote it, so a days of 0 is told from a days left out.
+func checkSchedules(entry Entry, raw any, haveStore bool) error {
+	if len(entry.Schedule) == 0 {
+		return nil
+	}
+	if !haveStore {
+		return fmt.Errorf("[[project.schedule]] needs the daemon's [logstore]: the records are kept there")
+	}
+	tables, _ := raw.([]map[string]any)
+	names, kinds := map[string]bool{}, map[string]bool{}
+	for i, sc := range entry.Schedule {
+		for _, key := range []string{"name", "kind", "days"} {
+			if _, ok := tables[i][key]; !ok {
+				return fmt.Errorf("[[project.schedule]] %d: %s is missing", i+1, key)
+			}
+		}
+		switch {
+		case !nameRe.MatchString(sc.Name):
+			return fmt.Errorf("[[project.schedule]] %d: name %q is lower-case letters, digits and -, starting with a letter", i+1, sc.Name)
+		case !nameRe.MatchString(sc.Kind) || len(sc.Kind) > maxKind:
+			return fmt.Errorf("[[project.schedule]] %d: kind %q is lower-case letters, digits and - (at most %d), starting with a letter", i+1, sc.Kind, maxKind)
+		case sc.Days < 0:
+			return fmt.Errorf("[[project.schedule]] %d (%s): days is %d, a whole number of days from 0", i+1, sc.Name, sc.Days)
+		case names[sc.Name]:
+			return fmt.Errorf("schedule name %s is listed twice", sc.Name)
+		case kinds[sc.Kind]:
+			return fmt.Errorf("schedule job kind %s is listed twice", sc.Kind)
+		}
+		names[sc.Name], kinds[sc.Kind] = true, true
+	}
+	return nil
 }
 
 func tomlKey(f reflect.StructField) string {

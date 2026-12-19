@@ -72,3 +72,28 @@ func TestJobRunnerTellsRefusedUnknownAndNoAnswerApart(t *testing.T) {
 		t.Fatalf("start with no client: %v", err)
 	}
 }
+
+func TestAJobCarriesItsStartTimeAndLogAndTheRunnerSaysWhyItCannotBeAsked(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"config", "login", "job-runner"} {
+		write(t, filepath.Join(dir, name), "x")
+	}
+	reply := `{"ok":true,"job":{"id":"j1","kind":"k","state":"running","started":"2026-12-19T03:00:01Z","log":"/var/log/j1.log"}}`
+	runner := JobRunner{Binary: filepath.Join(dir, "job-runner"), Config: filepath.Join(dir, "config"), Credentials: filepath.Join(dir, "login"),
+		Exec: func(context.Context, string, ...string) (string, string, int, error) { return reply, "", 0, nil }}
+	job, err := runner.Get(context.Background(), "j1")
+	if err != nil || job.Log != "/var/log/j1.log" || job.Started.Format("2006-01-02T15:04:05Z") != "2026-12-19T03:00:01Z" {
+		t.Fatalf("job %+v err %v", job, err)
+	}
+	if why := runner.Unavailable(); why != "" {
+		t.Errorf("a box with the service: %q", why)
+	}
+	runner.Config = filepath.Join(dir, "none")
+	if runner.Unavailable() != noService {
+		t.Errorf("no config: %q", runner.Unavailable())
+	}
+	runner.Config, runner.Binary = filepath.Join(dir, "config"), filepath.Join(dir, "none")
+	if runner.Unavailable() != noClient {
+		t.Errorf("no client: %q", runner.Unavailable())
+	}
+}

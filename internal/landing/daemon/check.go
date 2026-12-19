@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/internal/jobs"
 )
 
 // Checker is `landing daemon check`: it reads, and writes nothing to GitHub, git, the job service or the disk (Build
@@ -83,6 +85,15 @@ func names(entries []Entry) string {
 
 func (c Checker) project(ctx context.Context, f File, e Entry) bool {
 	fmt.Fprintf(c.Out, "%s (daemon %s)\n", e.Repo, f.Name)
+	cfg, err := jobs.LoadConfig(f.Host.Service.Config)
+	if err != nil { // the job service's file may be on another box: the places are then not compared
+		fmt.Fprintf(c.Out, "  note: the job service's file cannot be read, so its commands' log-store places are not compared: %v\n", err)
+	} else if refused := PlaceRefusals(cfg, e); len(refused) > 0 {
+		for _, line := range refused {
+			fmt.Fprintf(c.Out, "  refused: %s\n", line)
+		}
+		return false
+	}
 	w, err := c.Build(ctx, f.Host, e)
 	if err == nil && w.Verify != nil {
 		err = w.Verify(ctx)
@@ -101,5 +112,10 @@ func (c Checker) project(ctx context.Context, f File, e Entry) bool {
 		fmt.Fprintf(c.Out, "    %s\n", line)
 	}
 	fmt.Fprintf(c.Out, "  next: %s\n", next)
+	if w.Schedules != nil {
+		for _, line := range w.Schedules(ctx) {
+			fmt.Fprintf(c.Out, "  %s\n", line)
+		}
+	}
 	return true
 }

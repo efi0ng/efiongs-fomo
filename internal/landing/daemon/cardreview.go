@@ -1,0 +1,50 @@
+package daemon
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+
+	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
+)
+
+// cardTrailer is a line `Card-reviewed: <one word>`: a line of prose that mentions the words is not one.
+var cardTrailer = regexp.MustCompile(`(?m)^Card-reviewed:[ \t]*\S+[ \t]*$`)
+
+// CardTurnedBack is what a pull request is told when it carries a card-review line.
+const CardTurnedBack = "only the map audit records a full review; remove the line"
+
+// CardReview is the loop's Prepare hook: a `Card-reviewed:` line says a card was reviewed in full against the code, and
+// only an audit may say that. Until the Factory has an audit of its own, every pull request whose commits carry one is
+// turned back and lands nothing until the line is gone.
+type CardReview struct {
+	// Commits are the full messages of a pull request's commits.
+	Commits func(ctx context.Context, number int) ([]string, error)
+
+	turnedBack map[string]bool // number and head: only after the commits were read; an error is never remembered
+}
+
+// Prepare turns a pull request back, defers it while its commits cannot be read, and gives nil when it carries no line.
+// An error would fail the whole pass, so a read that fails defers that one pull request.
+func (c *CardReview) Prepare(ctx context.Context, pr githubapp.Pull) (*Held, error) {
+	key := fmt.Sprintf("%d %s", pr.Number, pr.Head.SHA)
+	if c.turnedBack[key] {
+		return &Held{Status: "turned_back", Message: CardTurnedBack}, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, CallLimit)
+	defer cancel()
+	messages, err := c.Commits(ctx, pr.Number)
+	if err != nil {
+		return &Held{Status: "deferred", Message: fmt.Sprintf("whether PR %d carries a card review could not be read yet (%v)", pr.Number, err)}, nil
+	}
+	for _, m := range messages {
+		if cardTrailer.MatchString(m) {
+			if c.turnedBack == nil {
+				c.turnedBack = map[string]bool{}
+			}
+			c.turnedBack[key] = true
+			return &Held{Status: "turned_back", Message: CardTurnedBack}, nil
+		}
+	}
+	return nil, nil
+}

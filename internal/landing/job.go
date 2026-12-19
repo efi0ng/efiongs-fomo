@@ -31,7 +31,9 @@ type Job struct {
 	Env    Env
 	Rental Rental // By, Deps, KeyFile, Command, Cistore and StageFile; the run's id is set here
 	Store  Store  // ci-logs, for the job's record; nil: none is kept
-	Now    func() time.Time
+	// LogPrefix is the project's place in ci-logs for the job's record: "." or "" is its root.
+	LogPrefix string
+	Now       func() time.Time
 
 	Prepare      func(context.Context, Request) (Prepared, error)
 	PrepareSuite func(context.Context, string) (Prepared, error)
@@ -91,7 +93,7 @@ func (j Job) execute(ctx context.Context, d Document, p Prepared, prepErr error)
 			saving, done = context.WithTimeout(context.WithoutCancel(ctx), stoppedSaveLimit)
 			defer done()
 		}
-		d.Save(saving, j.Store, j.Env.Dir, say)
+		d.Save(saving, j.Store, j.LogPrefix, j.Env.Dir, say)
 		say("land: " + d.Message)
 	}()
 
