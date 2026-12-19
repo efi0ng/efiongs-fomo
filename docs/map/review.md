@@ -36,6 +36,7 @@ The pool's broker (requests, renews and releases a lease), the pod over SSH ([po
 * Exit codes of `run` and `session`: 0 it ran (findings and red tests included), 1 a pod was leased and it did not run, 2 usage, 3 refused.
 * The second pass must not edit: if the clone or the catching-test folders differ after it, its verdicts are dropped.
 * A record that cannot be scrubbed is not pushed; only its outcome is.
+* `answer`'s child `run` gets absolute paths only (its folder is the job's own checkout, reused only when its `origin` is the repository's URL). A result that cannot be scrubbed is removed and the head's claim file is kept, so the head is not run again. `ask` waits on the one request it pinned, not the latest.
 * The model's spend is read from `message_end` events of its JSON stream, and a model the harness gives no cost for is marked unpriced, so the spend cap cannot apply to it.
 * A stop (inactivity, pod cap, spend cap, refused renewal, interrupt, SIGTERM, SIGHUP) releases the lease within a minute whether or not the stuck command returns; SIGPIPE is ignored.
 * With `[[tests]]` an older `review` refuses the key as unknown, so a project moves its pin before adding it.
