@@ -15,8 +15,8 @@ type Checker struct {
 	// Notes are more lines for the end of the report, each a thing the owner should know before the daemons run, such
 	// as the project that needs a daemon of its own because its release range picks another Factory release. Nil says none.
 	Notes func(files []File) []string
-	// Only is one project (owner/name): the check is of it alone, with no refusals or notes; the daemon's update asks
-	// the new program this for each project that runs now.
+	// Only is one project (owner/name): the check is of it alone, with no notes; the daemon's update asks
+	// the new program this for each project that runs now. The refusals of the file still apply.
 	Only string
 }
 
@@ -25,6 +25,12 @@ type Checker struct {
 func (c Checker) Check(ctx context.Context, files []File) int {
 	code := 0
 	if c.Only != "" {
+		if refused := Refusals(files); len(refused) > 0 { // the file the daemon runs: a mistake in it stops the update too
+			for _, line := range refused {
+				fmt.Fprintf(c.Out, "refused: %s\n", line)
+			}
+			return 1
+		}
 		for _, f := range files {
 			for _, e := range f.Host.Projects {
 				if e.Repo == c.Only {

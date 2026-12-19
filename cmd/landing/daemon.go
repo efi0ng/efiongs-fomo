@@ -66,6 +66,12 @@ func startDaemon(path string, every time.Duration, once bool, out io.Writer) int
 		fmt.Fprintln(out, err)
 		return 1
 	}
+	if refused := daemon.Refusals([]daemon.File{file}); len(refused) > 0 { // two loops must never share a folder, job kind or place
+		for _, line := range refused {
+			fmt.Fprintf(out, "refused: %s\n", line)
+		}
+		return 1
+	}
 	service := jobService(file.Host.Service)
 	up := newUpdater(file, service, say)
 	sup := &daemon.Supervisor{Host: file.Host, Build: projectBuilder(service, every, up), Jobs: service, Say: say}
