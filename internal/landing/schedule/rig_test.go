@@ -230,4 +230,3 @@ var errNoStore = errors.New("the log store did not answer")
 func sw(name string, days int) daemon.Schedule {
 	return daemon.Schedule{Name: name, Kind: name + "-run", Days: days}
 }
-
