@@ -6,11 +6,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 )
+
+var folderPath = regexp.MustCompile(`/srv[\w/]*`)
 
 const goodJobs = "[jobs]\nrunner = \"/bin/job-runner\"\nconfig = \"/etc/jobs.toml\"\ncredentials = \"/etc/jobs.creds\"\n"
 
@@ -88,8 +91,9 @@ func TestTheRefusalsNameAProjectListedTwiceAndAnySharedFolderJobKindOrLogStorePl
 		"place in a file":    {map[string]string{"a": w + strings.Replace(g, "log_prefix = \"g\"", "log_prefix = \"w\"", 1)}, "log store place w is shared by a: acme/widgets and a: acme/gadgets"},
 		"place across":       {map[string]string{"a": w, "b": strings.Replace(g, "log_prefix = \"g\"", "log_prefix = \"w\"", 1)}, "log store place w is shared by a: acme/widgets and b: acme/gadgets"},
 	} {
-		if got := strings.Join(Refusals(files(t, c.daemons)), "\n"); !strings.Contains(got, c.want) {
-			t.Errorf("%s: refusals %q, want %q", name, got, c.want)
+		want := folderPath.ReplaceAllStringFunc(c.want, filepath.FromSlash) // the refusal names a folder as the system writes it
+		if got := strings.Join(Refusals(files(t, c.daemons)), "\n"); !strings.Contains(got, want) {
+			t.Errorf("%s: refusals %q, want %q", name, got, want)
 		}
 	}
 	if got := Refusals(files(t, map[string]string{"a": w, "b": g})); len(got) != 0 {

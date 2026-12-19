@@ -68,6 +68,8 @@ session_bot = "acme-dev[bot]"
 func project(t *testing.T, text string) string {
 	t.Helper()
 	folder := t.TempDir()
+	// A key path is absolute on every system: on Windows "/keys/x" has no drive, so it takes the temp folder's.
+	text = strings.ReplaceAll(text, `"/keys/`, `"`+filepath.ToSlash(filepath.VolumeName(folder))+`/keys/`)
 	if err := os.WriteFile(filepath.Join(folder, "factory.toml"), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}

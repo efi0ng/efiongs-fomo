@@ -103,7 +103,9 @@ type watchRig struct {
 }
 
 func newWatchRig(t *testing.T, f *fakeGitHub) *watchRig {
-	p := gitfixture.New(t, map[string]string{"factory.toml": landingTOML}, nil)
+	// A key path is absolute on every system: on Windows "/keys/x" has no drive, so it takes the temp folder's.
+	toml := strings.ReplaceAll(landingTOML, `"/keys/`, `"`+filepath.ToSlash(filepath.VolumeName(t.TempDir()))+`/keys/`)
+	p := gitfixture.New(t, map[string]string{"factory.toml": toml}, nil)
 	gitfixture.Git(t, p.Main, "remote", "set-url", "origin", "https://github.com/acme/widgets.git")
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
