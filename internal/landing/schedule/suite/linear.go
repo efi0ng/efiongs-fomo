@@ -11,8 +11,9 @@ import (
 // backlog is the status a red run's issue is filed in: Linear's own name for the state of an issue not yet planned.
 const backlog = "Backlog"
 
-// LinearTracker is Tracker over the Linear client. The client has no context of its own: a call that outlives the
-// context is let go (the client's own timeout ends it), so a slow Linear never holds a pass.
+// LinearTracker is Tracker over the Linear client. Each call runs on the client bound to its context: a call
+// that outlives the context is cancelled and sends nothing more, so a slow Linear never holds a pass and a create that
+// timed out cannot land later beside its retry.
 type LinearTracker struct {
 	Client   *linear.Client
 	Team     string
@@ -22,22 +23,6 @@ type LinearTracker struct {
 
 var _ Tracker = LinearTracker{}
 
-func within[T any](ctx context.Context, call func() (T, error)) (T, error) {
-	type answer struct {
-		v   T
-		err error
-	}
-	got := make(chan answer, 1)
-	go func() { v, err := call(); got <- answer{v, err} }()
-	select {
-	case a := <-got:
-		return a.v, a.err
-	case <-ctx.Done():
-		var zero T
-		return zero, ctx.Err()
-	}
-}
-
 func str(o *linear.Object, key string) string {
 	s, _ := o.Get(key).(string)
 	return s
@@ -46,9 +31,7 @@ func str(o *linear.Object, key string) string {
 func object(v any) *linear.Object { o, _ := v.(*linear.Object); return o }
 
 func (l LinearTracker) Open(ctx context.Context) ([]Issue, error) {
-	listed, err := within(ctx, func() ([]any, error) {
-		return l.Client.List(linear.ListOptions{Team: l.Team, OpenOnly: true, AllPages: true, Full: true}, nil)
-	})
+	listed, err := l.Client.WithContext(ctx).List(linear.ListOptions{Team: l.Team, OpenOnly: true, AllPages: true, Full: true}, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -73,9 +56,7 @@ func (l LinearTracker) Open(ctx context.Context) ([]Issue, error) {
 }
 
 func (l LinearTracker) Create(ctx context.Context, title, text string) (string, error) {
-	made, err := within(ctx, func() (*linear.Result, error) {
-		return l.Client.Create(linear.CreateOptions{Team: l.Team, Title: title, Description: &text, Labels: l.Labels, Status: backlog, Priority: l.Priority}, nil)
-	})
+	made, err := l.Client.WithContext(ctx).Create(linear.CreateOptions{Team: l.Team, Title: title, Description: &text, Labels: l.Labels, Status: backlog, Priority: l.Priority}, nil)
 	if err != nil {
 		return "", err
 	}
@@ -86,12 +67,12 @@ func (l LinearTracker) Create(ctx context.Context, title, text string) (string, 
 }
 
 func (l LinearTracker) Comment(ctx context.Context, identifier, text string) error {
-	_, err := within(ctx, func() (*linear.Result, error) { return l.Client.Comment(identifier, &text, nil) })
+	_, err := l.Client.WithContext(ctx).Comment(identifier, &text, nil)
 	return err
 }
 
 func (l LinearTracker) Relate(ctx context.Context, identifier, other string) error {
-	_, err := within(ctx, func() (*linear.Result, error) { return l.Client.Relate(identifier, other, "related") })
+	_, err := l.Client.WithContext(ctx).Relate(identifier, other, "related")
 	return err
 }
 

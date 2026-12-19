@@ -142,3 +142,57 @@ func TestTheGitSourceFetchesTheTargetsHeadAndNamesTheLandingsUnderTheLimit(t *te
 		t.Errorf("the source made a clone")
 	}
 }
+
+// A write that ran out of time sends nothing more: the request in flight is cancelled and none is made after, so a
+// create that timed out cannot land beside its retry.
+func TestALinearWriteThatRanOutOfTimeIsCancelledAndSendsNoRequest(t *testing.T) {
+	var mu sync.Mutex
+	var queries []string
+	inflight := make(chan struct{})
+	cancelled := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		queries = append(queries, string(body))
+		mu.Unlock()
+		if strings.Contains(string(body), "teams(") {
+			io.WriteString(w, `{"data":{"teams":{"nodes":[{"id":"t1","key":"ACME","name":"Acme","states":{"nodes":[{"id":"s1","name":"Backlog","type":"backlog"}]},"labels":{"nodes":[]}}]}}}`)
+			return
+		}
+		close(inflight)
+		select {
+		case <-r.Context().Done():
+			close(cancelled)
+		case <-time.After(5 * time.Second):
+			io.WriteString(w, `{"data":{"issueCreate":{"success":true,"issue":{"identifier":"ACME-9"}}}}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	tracker := LinearTracker{Client: linear.NewClient(srv.URL, linear.StandInLogin), Team: "ACME"}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { _, err := tracker.Create(ctx, "t", "x"); done <- err }()
+	<-inflight
+	cancel()
+	if err := <-done; err == nil {
+		t.Fatal("a create that ran out of time reported success")
+	}
+	select {
+	case <-cancelled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the request in flight was not cancelled")
+	}
+
+	mu.Lock()
+	before := len(queries)
+	mu.Unlock()
+	if _, err := tracker.Create(ctx, "t", "x"); err == nil {
+		t.Fatal("a create with a spent context reported success")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(queries) != before {
+		t.Errorf("a spent context sent %d more requests", len(queries)-before)
+	}
+}

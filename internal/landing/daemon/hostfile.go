@@ -173,6 +173,9 @@ func LoadFile(path string) (File, error) {
 	if err := checkReviews(host.Reviews); err != nil {
 		return File{}, fmt.Errorf("%s: %w", path, err)
 	}
+	if host.Reviews != nil && host.LogStore == nil {
+		return File{}, fmt.Errorf("%s: [reviews] needs the daemon's [logstore]: the review jobs' records are kept there", path)
+	}
 	for n, entry := range host.Projects {
 		if err := checkSchedules(entry, raw.Project[n]["schedule"], host.LogStore != nil); err != nil {
 			return File{}, fmt.Errorf("%s: [[project]] %d (%s): %w", path, n+1, entry.Repo, err)
