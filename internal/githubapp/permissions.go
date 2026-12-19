@@ -22,3 +22,10 @@ func ForSubmit(draft bool) Permissions {
 	}
 	return ContentsWrite
 }
+
+var (
+	// StatusWrite is the daemon's token: it comments on PRs, reads them and writes commit statuses.
+	StatusWrite = Permissions{"pull_requests": "write", "issues": "write", "contents": "read", "metadata": "read", "statuses": "write"}
+	// WatchRead is all a pull request watch needs: the pull request and the statuses of its head, read only.
+	WatchRead = Permissions{"pull_requests": "read", "statuses": "read", "metadata": "read"}
+)

@@ -366,7 +366,7 @@ func TestFailedBodyEditIsReportedAndStopsNothing(t *testing.T) {
 // Claim 2: listing a PR's comments reads every page; a comment is posted with the installation token.
 func TestListCommentsReadsEveryPageAndPostCommentPosts(t *testing.T) {
 	s := newStub(t)
-	full := make([]map[string]any, commentsPerPage)
+	full := make([]map[string]any, perPage)
 	for i := range full {
 		full[i] = map[string]any{"body": "filler", "user": map[string]any{"login": "someone"}}
 	}
@@ -382,7 +382,7 @@ func TestListCommentsReadsEveryPageAndPostCommentPosts(t *testing.T) {
 	s.json("POST /repos/o/r/issues/5/comments", 201, map[string]any{})
 	c := s.client(t, ReadWrite)
 	got, err := c.ListComments(context.Background(), 5)
-	if err != nil || len(got) != commentsPerPage+1 || got[commentsPerPage] != (Comment{Login: "the-app[bot]", Body: "last"}) {
+	if err != nil || len(got) != perPage+1 || got[perPage] != (Comment{Login: "the-app[bot]", Body: "last"}) {
 		t.Fatalf("got %d comments, %v", len(got), err)
 	}
 	if err := c.PostComment(context.Background(), 5, "hello"); err != nil {
@@ -425,7 +425,7 @@ func TestARefusedReviewRequestForAnOwnerAlreadyAskedIsNoFailure(t *testing.T) {
 // A status read only reads: its token asks statuses read, every page is read, and each status keeps who posted it.
 func TestStatusesReadEveryPageWithTheirCreatorsAndAskOnlyReadPermission(t *testing.T) {
 	s := newStub(t)
-	full := make([]map[string]any, statusesPerPage)
+	full := make([]map[string]any, perPage)
 	for i := range full {
 		full[i] = map[string]any{"state": "error", "context": "x", "creator": map[string]any{"login": "someone"}}
 	}
@@ -440,7 +440,7 @@ func TestStatusesReadEveryPageWithTheirCreatorsAndAskOnlyReadPermission(t *testi
 	})
 	got, err := s.client(t, StatusRead).Statuses(ctx, "abc")
 	want := Status{State: "success", Context: "landing/tests", Description: "Tests passed on 1", TargetURL: "u", Creator: "the-app[bot]"}
-	if err != nil || len(got) != statusesPerPage+1 || got[statusesPerPage] != want || got[0].Creator != "someone" {
+	if err != nil || len(got) != perPage+1 || got[perPage] != want || got[0].Creator != "someone" {
 		t.Fatalf("got %d statuses, last %+v, %v", len(got), got[len(got)-1], err)
 	}
 	if grant := s.log[1].Body["permissions"]; !reflect.DeepEqual(grant, map[string]any{"statuses": "read", "metadata": "read"}) {

@@ -20,8 +20,8 @@ const stubToken = "ghs_stubtoken0123456789"
 
 // seen is one request the stub received.
 type seen struct {
-	Method, Target, Auth string
-	Body                 map[string]any
+	Method, Target, Auth, IfNoneMatch string
+	Body                              map[string]any
 }
 
 // stub is a local GitHub: it records every request and answers the ones the tests route.
@@ -42,7 +42,7 @@ func newStub(t *testing.T) *stub {
 			json.Unmarshal(raw, &body)
 		}
 		s.mu.Lock()
-		s.log = append(s.log, seen{r.Method, r.URL.RequestURI(), r.Header.Get("Authorization"), body})
+		s.log = append(s.log, seen{r.Method, r.URL.RequestURI(), r.Header.Get("Authorization"), r.Header.Get("If-None-Match"), body})
 		route := s.routes[r.Method+" "+r.URL.Path]
 		s.mu.Unlock()
 		if route == nil {
