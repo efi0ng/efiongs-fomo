@@ -1,10 +1,10 @@
 package daemon
 
 import (
-	"fmt"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -417,8 +417,8 @@ func TestARefusedUpdateIsAStatusAndAComment(t *testing.T) {
 func TestTheRequestFilesTimeIsPythonsIsoformat(t *testing.T) {
 	for at, want := range map[time.Time]string{
 		t0:                                    "2026-12-19T10:00:00+00:00",
-		t0.Add(500 * time.Millisecond):         "2026-12-19T10:00:00.500000+00:00",
-		t0.Add(time.Microsecond):               "2026-12-19T10:00:00.000001+00:00",
+		t0.Add(500 * time.Millisecond):        "2026-12-19T10:00:00.500000+00:00",
+		t0.Add(time.Microsecond):              "2026-12-19T10:00:00.000001+00:00",
 		t0.Add(123456*time.Microsecond + 789): "2026-12-19T10:00:00.123456+00:00",
 	} {
 		r := newRig(t)
