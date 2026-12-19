@@ -3,7 +3,7 @@
 # file, an unreadable file fails, a missing secret is skipped unless --required.
 set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
-base=${TEMP:-${TMPDIR:-/tmp}}/opencode
+base=${TEMP:-${TMPDIR:-/tmp}}/efiongs-fomo
 mkdir -p "$base"
 work=$(mktemp -d "$base/aft-denylist-test.XXXXXX") || exit 1
 trap 'rm -rf "$work"' EXIT
