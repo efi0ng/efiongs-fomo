@@ -36,7 +36,7 @@ func setReleaseHooks(loop *daemon.Loop, e daemon.Entry, host daemon.Host, facts 
 			return landing.ExecGit(ctx, dir, args...)
 		},
 		Push: pusher, Work: e.Work, Target: facts.Target, Lines: facts.Releases, Now: time.Now, Ensure: env.EnsureClone,
-		Prefix: e.LogPrefix, Say: func(text string) { loop.Say(text) },
+		Prefix: e.LogPrefix, Say: func(text string) { loop.Say(text) }, Name: settings.BotName, Email: settings.BotEmail,
 	}
 	if s := host.LogStore; s != nil {
 		rel.Store = landing.Cistore{Program: s.Program, Config: s.Config, Secrets: s.Secrets, Run: landing.ExecRunner}

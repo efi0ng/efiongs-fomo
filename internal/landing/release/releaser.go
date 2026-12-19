@@ -40,6 +40,23 @@ type Releaser struct {
 	Store  Putter
 	Prefix string
 	Say    func(string)
+	// Name and Email are who the release commit, the tag and the merge are by: the landing bot's ([landing] bot_name and
+	// bot_email). They are given to every git call that makes an object, so a release never depends on the identity of
+	// the clone or of the machine; a Releaser without them makes no release.
+	Name, Email string
+}
+
+// maker is a git call that makes an object (a commit, an annotated tag, a merge): it carries the releaser's identity.
+func (r Releaser) maker(ctx context.Context, args ...string) (int, string) {
+	return r.Git(ctx, r.Work, append([]string{"-c", "user.name=" + r.Name, "-c", "user.email=" + r.Email}, args...)...)
+}
+
+func (r Releaser) make(ctx context.Context, args ...string) (string, error) {
+	code, text := r.maker(ctx, args...)
+	if code != 0 {
+		return "", fmt.Errorf("git %s failed: %s", strings.Join(args[:min(2, len(args))], " "), text)
+	}
+	return text, nil
 }
 
 func (r Releaser) run(ctx context.Context, args ...string) (string, error) {
@@ -113,6 +130,11 @@ func readText(data []byte) string {
 // release makes the release of the line's change files waiting in commit, as the line's next tag; nil when none wait.
 // The caller has fetched commit and GitHub's target.
 func (r Releaser) release(ctx context.Context, line Line, commit string) (made *Made, err error) {
+	for _, k := range []struct{ key, value string }{{"bot_name", r.Name}, {"bot_email", r.Email}} {
+		if strings.TrimSpace(k.value) == "" {
+			return nil, fmt.Errorf("no release can be made: [landing] %s is missing, and a release is by the landing bot", k.key)
+		}
+	}
 	tags, err := r.remoteTags(ctx)
 	if err != nil {
 		return nil, err
@@ -150,17 +172,17 @@ func (r Releaser) release(ctx context.Context, line Line, commit string) (made *
 	if _, err := r.run(ctx, "add", "-A", "--", line.Changelog, line.Changes); err != nil { // the changelog, and the deletions
 		return nil, err
 	}
-	if _, err := r.run(ctx, "commit", "-q", "-m", fmt.Sprintf("Release %s\n\nShips: %s.", made.Tag, strings.Join(made.Plans, ", "))); err != nil {
+	if _, err := r.make(ctx, "commit", "-q", "-m", fmt.Sprintf("Release %s\n\nShips: %s.", made.Tag, strings.Join(made.Plans, ", "))); err != nil {
 		return nil, err
 	}
-	if _, err := r.run(ctx, "tag", "-a", made.Tag, "-m", made.TagMessage); err != nil {
+	if _, err := r.make(ctx, "tag", "-a", made.Tag, "-m", made.TagMessage); err != nil {
 		return nil, err
 	}
 	tag = made.Tag
 	if _, err := r.run(ctx, "checkout", "-q", "-f", "--detach", "origin/"+r.Target); err != nil {
 		return nil, err
 	}
-	if code, text := r.Git(ctx, r.Work, "merge", "-q", "-m", "Merge "+tag, "refs/tags/"+tag+"^{commit}"); code != 0 {
+	if code, text := r.maker(ctx, "merge", "-q", "-m", "Merge "+tag, "refs/tags/"+tag+"^{commit}"); code != 0 {
 		r.Git(ctx, r.Work, "merge", "--abort")
 		return nil, fmt.Errorf("%s does not merge into %s: %s", tag, r.Target, text)
 	}

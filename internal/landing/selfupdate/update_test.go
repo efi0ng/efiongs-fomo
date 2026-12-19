@@ -679,13 +679,18 @@ func TestTheHoldIsSetOnlyBetweenTwoStartsOfALoop(t *testing.T) {
 		t.Fatal("held before any update")
 	}
 	asked := make(chan struct{}) // closed when the update's first question to the job service is made
+	r.mu.Lock()
 	r.onAsk = func(n int) {
 		if n == 1 {
 			close(asked)
 		}
 	}
+	r.mu.Unlock()
 	done := make(chan bool)
-	go func() { done <- r.update() }()
+	go func() {
+		swapped, _ := r.up.Update(context.Background(), false) // not r.update: a test's Fatal is for the test's own goroutine
+		done <- swapped
+	}()
 	<-asked
 	// The loop is between its guard and its start. The update is past its first question and must wait for the guard:
 	// were it to go on, it would be done within microseconds, so the bound is only how long a wrong run is waited for.
@@ -694,7 +699,7 @@ func TestTheHoldIsSetOnlyBetweenTwoStartsOfALoop(t *testing.T) {
 		t.Fatal("the update ran through while a loop was between its guard and its start")
 	case <-time.After(100 * time.Millisecond):
 	}
-	r.jobs = []daemon.Job{{ID: "9", Kind: "p1-test", State: "running"}}
+	r.setJobs([]daemon.Job{{ID: "9", Kind: "p1-test", State: "running"}})
 	release()
 	if <-done || len(r.calls) != 0 {
 		t.Fatalf("the update installed beside the started job: calls %v", r.calls)

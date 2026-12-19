@@ -108,15 +108,28 @@ func (r *rig) log(step string) {
 	r.calls = append(r.calls, step)
 }
 
+// Running is the fake job service. A test that changes what it answers while an update runs in another goroutine uses
+// setJobs; every field the update goroutine reads here is read under mu.
 func (r *rig) Running(context.Context) ([]daemon.Job, error) {
+	r.mu.Lock()
 	r.asked++
-	if r.onAsk != nil {
-		r.onAsk(r.asked)
+	n, onAsk := r.asked, r.onAsk
+	r.mu.Unlock()
+	if onAsk != nil {
+		onAsk(n)
 	}
-	if jobs, ok := r.started[r.asked]; ok {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if jobs, ok := r.started[n]; ok {
 		r.jobs = jobs
 	}
 	return r.jobs, r.jobsErr
+}
+
+func (r *rig) setJobs(jobs []daemon.Job) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.jobs = jobs
 }
 
 func (r *rig) exec(_ context.Context, dir string, argv ...string) (int, string) {
@@ -176,7 +189,7 @@ func newRig(t *testing.T, checkouts ...string) *rig {
 		t.Fatal(err)
 	}
 	up := &Updater{Dir: r.dir, Daemon: filepath.Join(r.dir, "d.toml"), Program: r.program, Setup: []string{"setup-box"}, Jobs: r,
-		Git: landing.ExecGit, Exec: r.exec, Fill: r.fill, Now: func() time.Time { return r.now }, Limits: DefaultLimits,
+		Git: landing.ExecGit, Exec: r.exec, Fill: r.fill, Now: func() time.Time { r.mu.Lock(); defer r.mu.Unlock(); return r.now }, Limits: DefaultLimits,
 		Say:        func(string) {},
 		RunningNow: func() []string { return r.running },
 		OnSwap:     func() { r.swaps++ }}
@@ -200,7 +213,11 @@ func (r *rig) said() *[]string {
 }
 
 // later moves the clock past the look interval.
-func (r *rig) later() { r.now = r.now.Add(LookEvery + time.Second) }
+func (r *rig) later() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.now = r.now.Add(LookEvery + time.Second)
+}
 
 func (r *rig) update() bool {
 	r.t.Helper()

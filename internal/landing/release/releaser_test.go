@@ -2,6 +2,7 @@ package release
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 )
@@ -176,5 +177,43 @@ func TestAChangelogOrChangeFileWithCRLFLineEndingsReleasesAsIfItHadLF(t *testing
 	}
 	if got := r.show("main", "CHANGES.md"); strings.Contains(got, "\r") {
 		t.Errorf("the changelog keeps a carriage return: %q", got)
+	}
+}
+
+// A release is by the identity the releaser is given, whatever the clone or the machine has: the commit, the tag and the
+// merge carry it, and a releaser without one makes no release.
+func TestAReleaseIsByTheIdentityItIsGivenNotTheCloneOrMachineOne(t *testing.T) {
+	for _, k := range []string{"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"} {
+		t.Setenv(k, "x") // restored when the test ends
+		os.Unsetenv(k)
+	}
+	r := newRig(t, toolsLine)
+	chosen := r.land(map[string]string{"src/b.txt": "b\n", "chg/plan-x.md": "MINOR\nAdded b.\n"})
+	r.land(map[string]string{"src/later.txt": "later\n"}) // the target moves on, so the release is a merge
+	r.rel.Name, r.rel.Email = "The Bot", "bot@example.invalid"
+	if _, err := r.rel.AfterLanding(context.Background(), chosen); err != nil {
+		t.Fatal(err)
+	}
+	want := "The Bot <bot@example.invalid>"
+	for what, got := range map[string]string{
+		"release commit": git(t, r.origin, "log", "-1", "--format=%an <%ae> / %cn <%ce>", "t-v1.0.0^{commit}"),
+		"tag":            git(t, r.origin, "tag", "-l", "--format=%(taggername) <%(taggeremail:trim)>", "t-v1.0.0"),
+		"merge":          git(t, r.origin, "log", "-1", "--format=%an <%ae> / %cn <%ce>", "main"),
+	} {
+		if !strings.Contains(got, want) || strings.Count(got, "The Bot") != strings.Count(got, "<") {
+			t.Errorf("%s: %q, want %q", what, got, want)
+		}
+	}
+
+	bare := newRig(t, toolsLine)
+	commit := bare.land(map[string]string{"src/b.txt": "b\n", "chg/plan-x.md": "MINOR\nAdded b.\n"})
+	for _, who := range []struct{ name, email, missing string }{{"", "bot@example.invalid", "bot_name"}, {"The Bot", " ", "bot_email"}} {
+		bare.rel.Name, bare.rel.Email = who.name, who.email
+		if tag, err := bare.rel.AfterLanding(context.Background(), commit); err == nil || tag != "" || !strings.Contains(err.Error(), who.missing) {
+			t.Errorf("without %s: tag %q, error %v", who.missing, tag, err)
+		}
+	}
+	if bare.tags() != "" {
+		t.Errorf("a release was made without an identity: %q", bare.tags())
 	}
 }

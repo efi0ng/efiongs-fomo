@@ -113,7 +113,8 @@ func newRig(t *testing.T, lines ...Line) *rig {
 	r.notes = &store{notes: map[string]string{}, origin: r.origin}
 	r.rel = &Releaser{Git: landing.ExecGit, Push: r.push, Work: work, Target: "main", Lines: lines,
 		Now: func() time.Time { return time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC) }, Store: r.notes, Prefix: "proj",
-		Ensure: func(context.Context, string) error { return nil }, Say: func(s string) { t.Log(s) }}
+		Ensure: func(context.Context, string) error { return nil }, Say: func(s string) { t.Log(s) },
+		Name: "The Bot", Email: "bot@example.invalid"}
 	return r
 }
 
