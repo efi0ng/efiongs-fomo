@@ -86,6 +86,9 @@ func quoted(s string) string {
 }
 
 // stamp is a time as the records say it: UTC, with a fraction only when there is one.
+// Stamp is a time as the records say it.
+func Stamp(t time.Time) string { return stamp(t) }
+
 func stamp(t time.Time) string {
 	t = t.UTC()
 	if t.Nanosecond()/1000 == 0 {

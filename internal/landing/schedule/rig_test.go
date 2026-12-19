@@ -68,6 +68,12 @@ func (m *memStore) Put(_ context.Context, key, text string) error {
 	return nil
 }
 
+func (m *memStore) Get(_ context.Context, key string) (string, bool, error) {
+	m.call()
+	text, ok := m.objects[key]
+	return text, ok, nil
+}
+
 func (m *memStore) PutIfAbsent(_ context.Context, key, text string) (bool, error) {
 	m.call()
 	if m.claimErr != nil {

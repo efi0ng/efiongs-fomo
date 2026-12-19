@@ -127,3 +127,23 @@ func TestCheckSaysEachScheduleAndRefusesAProjectWhosePlaceDiffers(t *testing.T) 
 		t.Errorf("exit %d:\n%s", code, out.String())
 	}
 }
+
+func TestAScheduleTaskIsOptionalAndOnlyTheSuiteTaskIsKnownOncePerProject(t *testing.T) {
+	project := projectToml("acme/widgets", "w")
+	for name, c := range map[string]struct{ text, want string }{
+		"unknown task": {scheduleToml("nightly", "w-nightly", "1") + "task = \"mystery\"\n", `task "mystery"`},
+		"suite twice":  {scheduleToml("a", "w-a", "1") + "task = \"suite\"\n" + scheduleToml("b", "w-b", "1") + "task = \"suite\"\n", "the suite task is used twice"},
+	} {
+		path := filepath.Join(t.TempDir(), "d.toml")
+		write(t, path, "dir = \"/srv/d\"\n"+goodJobs+logStore+project+c.text)
+		if _, err := LoadFile(path); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: error %v, want it to say %q", name, err, c.want)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "d.toml")
+	write(t, path, "dir = \"/srv/d\"\n"+goodJobs+logStore+project+scheduleToml("full", "w-full", "1")+"task = \"suite\"\n"+scheduleToml("plain", "w-plain", "1"))
+	f, err := LoadFile(path)
+	if err != nil || f.Host.Projects[0].Schedule[0].Task != TaskSuite || f.Host.Projects[0].Schedule[1].Task != "" {
+		t.Fatalf("a sound file: %+v, %v", f, err)
+	}
+}

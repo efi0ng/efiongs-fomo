@@ -167,3 +167,27 @@ func TestReleaseLinesRefuseWhatCannotWorkByName(t *testing.T) {
 		t.Errorf("two request lines: %v", err)
 	}
 }
+
+func TestTheSuiteTableIsOptionalTakesNoLabelAndIsRefusedByName(t *testing.T) {
+	facts, err := LoadFacts(project(t, projectTOML+daemonTOML+"\n[daemon.suite]\nhour = 3\nlabels = [\"Bug\", \"escaped\"]\npriority = \"urgent\"\n"))
+	if err != nil || facts.Suite == nil || !reflect.DeepEqual(*facts.Suite, Suite{Hour: 3, Labels: []string{"Bug", "escaped"}, Priority: "urgent"}) {
+		t.Fatalf("a suite table: %+v, %v", facts.Suite, err)
+	}
+	if facts, err = LoadFacts(project(t, projectTOML+daemonTOML+"\n[daemon.suite]\nhour = 0\npriority = \"None\"\n")); err != nil || facts.Suite == nil || len(facts.Suite.Labels) != 0 {
+		t.Fatalf("a project with no label: %+v, %v", facts.Suite, err)
+	}
+	if facts, err = LoadFacts(project(t, projectTOML+daemonTOML)); err != nil || facts.Suite != nil {
+		t.Fatalf("no table: %+v, %v", facts.Suite, err)
+	}
+	for name, c := range map[string]struct{ table, want string }{
+		"no hour":     {"priority = \"high\"\n", "[daemon.suite] hour is missing"},
+		"no priority": {"hour = 3\n", "[daemon.suite] priority is missing"},
+		"a late hour": {"hour = 24\npriority = \"high\"\n", "hour is 24"},
+		"a bad level": {"hour = 3\npriority = \"loud\"\n", `priority "loud"`},
+		"unknown key": {"hour = 3\npriority = \"high\"\nlabel = \"x\"\n", "unknown key daemon.suite.label"},
+	} {
+		if _, err := LoadDaemon(project(t, projectTOML+daemonTOML+"\n[daemon.suite]\n"+c.table)); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want it to say %q", name, err, c.want)
+		}
+	}
+}

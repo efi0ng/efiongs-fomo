@@ -38,6 +38,8 @@ type Store interface {
 	Put(ctx context.Context, key, text string) error
 	// PutIfAbsent writes only when the key holds nothing; made is false when it was there.
 	PutIfAbsent(ctx context.Context, key, text string) (made bool, err error)
+	// Get is the object's text; ok is false when there is none.
+	Get(ctx context.Context, key string) (text string, ok bool, err error)
 }
 
 // scan is how many of a schedule's newest records are looked at for the last run that used its period up.
@@ -46,6 +48,8 @@ const scan = 30
 // Scheduler is one project's. Make it with New.
 type Scheduler struct {
 	Sweeps []daemon.Schedule
+	// Tasks are the schedules' own rules, by schedule name; a schedule with none is the plain one.
+	Tasks  map[string]Task
 	Prefix string // the project's place in the log store: "." is its root
 	Folder string // where the records are synced to
 	Store  Store
@@ -72,7 +76,8 @@ func New(sweeps []daemon.Schedule, prefix, folder string, store Store, jobs daem
 		last: map[string]time.Time{}, noLast: map[string]bool{}, tried: map[string]string{}, told: map[string]bool{}}
 }
 
-func within[T any](ctx context.Context, call func(context.Context) (T, error)) (T, error) {
+// Within is a call under the daemon's 30-second limit: whatever it does, it is cancelled when the limit passes.
+func Within[T any](ctx context.Context, call func(context.Context) (T, error)) (T, error) {
 	ctx, cancel := context.WithTimeout(ctx, daemon.CallLimit)
 	defer cancel()
 	return call(ctx)
@@ -86,6 +91,11 @@ func (s *Scheduler) Tick(ctx context.Context) (string, error) {
 	add := func(line string) {
 		if line != "" {
 			lines = append(lines, line)
+		}
+	}
+	for _, sw := range s.Sweeps {
+		if t := s.Tasks[sw.Name]; t != nil {
+			add(s.guarded("sweep "+sw.Name+", looking", func() string { return t.Look(ctx, now) }))
 		}
 	}
 	if !s.adopted {
@@ -128,7 +138,7 @@ func (s *Scheduler) guarded(label string, step func() string) (line string) {
 
 // read syncs a schedule's records into folder and gives its newest, newest first.
 func (s *Scheduler) read(ctx context.Context, folder, name string, limit int) ([]Record, error) {
-	_, err := within(ctx, func(ctx context.Context) (struct{}, error) {
+	_, err := Within(ctx, func(ctx context.Context) (struct{}, error) {
 		return struct{}{}, s.Store.Sync(ctx, path.Join(s.Prefix, recordsFolder, name), filepath.Join(folder, recordsFolder, name), "*.json")
 	})
 	if err != nil { // an old copy must not say a schedule has not run
@@ -211,12 +221,19 @@ func (s *Scheduler) starts(ctx context.Context, sw daemon.Schedule, now time.Tim
 	if ok && int(now.Truncate(24*time.Hour).Sub(last).Hours()/24) < sw.Days {
 		return false
 	}
+	task := s.Tasks[sw.Name]
+	if task != nil && !task.Due(ctx, now) {
+		return false
+	}
 	if !s.ready(ctx, sw, now) || s.holding() {
 		return false
 	}
-	claim := Record{"sweep": sw.Name, "day": day, "at": stamp(now)}
-	made, err := within(ctx, func(ctx context.Context) (bool, error) {
-		return s.Store.PutIfAbsent(ctx, path.Join(s.Prefix, claimsFolder, sw.Name, day+".json"), claim.text())
+	key, text := path.Join(claimsFolder, sw.Name, day+".json"), Record{"sweep": sw.Name, "day": day, "at": stamp(now)}.text()
+	if task != nil {
+		key, text = task.Claim(now)
+	}
+	made, err := Within(ctx, func(ctx context.Context) (bool, error) {
+		return s.Store.PutIfAbsent(ctx, path.Join(s.Prefix, key), text)
 	})
 	if err != nil { // no claim, no run: a schedule that went on would rent a paid pod every pass
 		s.Say(fmt.Sprintf("%s: the day's claim could not be written, so there is no run this pass: %v", sw.Name, err))
@@ -264,7 +281,7 @@ func (s *Scheduler) document(sw daemon.Schedule, started time.Time, ended *time.
 
 // write puts the record in the log store; false (said) when it cannot be.
 func (s *Scheduler) write(ctx context.Context, sw daemon.Schedule, r Record) bool {
-	_, err := within(ctx, func(ctx context.Context) (struct{}, error) {
+	_, err := Within(ctx, func(ctx context.Context) (struct{}, error) {
 		return struct{}{}, s.Store.Put(ctx, recordKey(s.Prefix, sw.Name, r.str("run_id")), r.text())
 	})
 	if err != nil {
@@ -277,6 +294,9 @@ func (s *Scheduler) write(ctx context.Context, sw daemon.Schedule, r Record) boo
 // begin writes the running record, then starts the job: each only when the one before succeeded. The update's guard
 // is held only around the start itself.
 func (s *Scheduler) begin(ctx context.Context, sw daemon.Schedule, now time.Time) string {
+	if t := s.Tasks[sw.Name]; t != nil {
+		t.Begun(now)
+	}
 	id := sw.Kind + "-" + now.Format("20060102")
 	running := s.document(sw, now, nil, resultRunning, map[string]any{"job": id})
 	if !s.write(ctx, sw, running) {
@@ -321,7 +341,7 @@ func (s *Scheduler) start(ctx context.Context, id, kind string) (held bool, err 
 			defer release()
 		}
 	}
-	_, err = within(ctx, func(ctx context.Context) (daemon.Job, error) { return s.Jobs.Start(ctx, id, kind) })
+	_, err = Within(ctx, func(ctx context.Context) (daemon.Job, error) { return s.Jobs.Start(ctx, id, kind) })
 	return false, err
 }
 
@@ -358,7 +378,7 @@ func (s *Scheduler) outcome(ctx context.Context, sw daemon.Schedule, rec Record)
 		return end, s.ended[sw.Name], true
 	}
 	id := rec.str("job")
-	job, err := within(ctx, func(ctx context.Context) (daemon.Job, error) { return s.Jobs.Get(ctx, id) })
+	job, err := Within(ctx, func(ctx context.Context) (daemon.Job, error) { return s.Jobs.Get(ctx, id) })
 	switch err.(type) {
 	case nil:
 	case daemon.Unknown:
@@ -379,6 +399,9 @@ func (s *Scheduler) outcome(ctx context.Context, sw daemon.Schedule, rec Record)
 			why = " (" + job.Error + ")"
 		}
 		return Record{"result": resultFailed, "ref": job.ID, "job_state": job.State}, fmt.Sprintf("%s: job %s %s%s", sw.Name, job.ID, job.State, why), true
+	case s.Tasks[sw.Name] != nil: // the task reads what the job left, whatever its exit status
+		end, line := s.finish(ctx, s.Tasks[sw.Name], sw, job)
+		return end, line, true
 	case job.ExitCode != nil && *job.ExitCode == 0:
 		return Record{"result": resultOK, "ref": job.ID}, fmt.Sprintf("%s: %s", sw.Name, resultOK), true
 	}

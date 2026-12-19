@@ -21,7 +21,7 @@ import (
 )
 
 // suiteFolder is where a whole-suite job leaves its answer, in the daemon's folder.
-const suiteFolder = "full-suite"
+const suiteFolder = landing.SuiteFolder
 
 type stringList []string
 

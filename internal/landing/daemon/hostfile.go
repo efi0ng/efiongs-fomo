@@ -30,12 +30,18 @@ type Entry struct {
 	Schedule []Schedule `toml:"schedule"`
 }
 
+// TaskSuite is the task of the scheduled full suite.
+const TaskSuite = "suite"
+
 // Schedule is one timed job of a project: a record name, the job service's kind it starts and how often, in whole days
 // (0 is off). Every key is required. The job's id is the kind and the UTC day, so a kind belongs to one project.
 type Schedule struct {
 	Name string `toml:"name"` // the folder of its records below the project's place in the log store: lower-case letters, digits and -
 	Kind string `toml:"kind"` // the job service's kind of this run
 	Days int    `toml:"days"` // the period; 0 turns it off
+	// Task is optional: "suite" is the Factory's scheduled full suite on the project's target, whose red is filed as an issue
+	// (it needs [daemon.suite] in the project's factory.toml and the job kind running `landing suite`). Empty: the job is plain.
+	Task string `toml:"task"`
 }
 
 // Service is where the daemon's job service client and its settings are.
@@ -169,6 +175,7 @@ func checkSchedules(entry Entry, raw any, haveStore bool) error {
 	}
 	tables, _ := raw.([]map[string]any)
 	names, kinds := map[string]bool{}, map[string]bool{}
+	suites := false
 	for i, sc := range entry.Schedule {
 		for _, key := range []string{"name", "kind", "days"} {
 			if _, ok := tables[i][key]; !ok {
@@ -180,6 +187,10 @@ func checkSchedules(entry Entry, raw any, haveStore bool) error {
 			return fmt.Errorf("[[project.schedule]] %d: name %q is lower-case letters, digits and -, starting with a letter", i+1, sc.Name)
 		case !nameRe.MatchString(sc.Kind) || len(sc.Kind) > maxKind:
 			return fmt.Errorf("[[project.schedule]] %d: kind %q is lower-case letters, digits and - (at most %d), starting with a letter", i+1, sc.Kind, maxKind)
+		case sc.Task != "" && sc.Task != TaskSuite:
+			return fmt.Errorf("[[project.schedule]] %d (%s): task %q is not one the daemon has (%s)", i+1, sc.Name, sc.Task, TaskSuite)
+		case sc.Task == TaskSuite && suites:
+			return fmt.Errorf("[[project.schedule]] %d (%s): the suite task is used twice", i+1, sc.Name)
 		case sc.Days < 0:
 			return fmt.Errorf("[[project.schedule]] %d (%s): days is %d, a whole number of days from 0", i+1, sc.Name, sc.Days)
 		case names[sc.Name]:
@@ -188,6 +199,7 @@ func checkSchedules(entry Entry, raw any, haveStore bool) error {
 			return fmt.Errorf("schedule job kind %s is listed twice", sc.Kind)
 		}
 		names[sc.Name], kinds[sc.Kind] = true, true
+		suites = suites || sc.Task == TaskSuite
 	}
 	return nil
 }

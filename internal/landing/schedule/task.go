@@ -1,0 +1,58 @@
+package schedule
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
+)
+
+// Task is what a schedule does beyond starting a job once in its period: a rule for when it is due, its own claim, and
+// what its ended job made of the run. A schedule with no Task is due when its period has passed and its run is ok on
+// exit status 0. One Task serves one schedule, so it may keep what it read between passes.
+type Task interface {
+	// Look is called every pass, before anything else and whatever else is going on: it reads what it needs and
+	// retries what failed. A line, or "".
+	Look(ctx context.Context, now time.Time) string
+	// Due says whether the run starts now, beyond the period having passed. It is asked before the day is claimed.
+	Due(ctx context.Context, now time.Time) bool
+	// Claim is the day's claim: its key below the project's place in the log store, and its text. It is written only when absent.
+	Claim(now time.Time) (key, text string)
+	// Begun is called once the day's claim is ours, before the run's record is written: the day is used up.
+	Begun(now time.Time)
+	// Finish is what the ended job made of the run. It may fail: the record then says failed.
+	Finish(ctx context.Context, job daemon.Job, now time.Time) (Outcome, error)
+}
+
+// Outcome is how a run ended: the record's result word, the figures it keeps and the line the daemon says.
+type Outcome struct {
+	Result string
+	Cost   any    // a JSON value for cost_usd, or nil
+	Ref    string // the run's id in the project's own records
+	Line   string
+}
+
+// finish asks the task for the ended job's outcome; a crash is a failed run, not a daemon that asks again each pass.
+func (s *Scheduler) finish(ctx context.Context, t Task, sw daemon.Schedule, job daemon.Job) (end Record, line string) {
+	failed := func(why any) (Record, string) {
+		return Record{"result": resultFailed, "ref": job.ID}, fmt.Sprintf("%s: could not finish: %v", sw.Name, why)
+	}
+	defer func() {
+		if crash := recover(); crash != nil {
+			end, line = failed(crash)
+		}
+	}()
+	out, err := t.Finish(ctx, job, s.Now().UTC())
+	if err != nil {
+		return failed(err)
+	}
+	end = Record{"result": out.Result, "cost_usd": out.Cost, "ref": nil}
+	if out.Ref != "" {
+		end["ref"] = out.Ref
+	}
+	if out.Line == "" {
+		return end, fmt.Sprintf("%s: %s", sw.Name, out.Result)
+	}
+	return end, out.Line
+}

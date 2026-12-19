@@ -31,6 +31,8 @@ check   reads every daemon file in DIR (default $LANDING_DAEMONS, else ` + defau
 
 A project's [[project.schedule]] tables (name, kind, days) start a job of the job service once in its period of days (0 is off;
 none means nothing runs) and need the file's [logstore]; the project's job commands must write the log store at its log_prefix.
+A schedule with task = "suite" runs the project's scheduled full suite (the job kind runs landing suite) from the UTC hour of its
+factory.toml's [daemon.suite] table and files one issue when it is red.
 
 A daemon file with an [update] table follows its projects' release tags, then the Factory package, with
 these keys: program (the start path), setup (a command and its arguments) and tools (more tools for the cache). A swap ends
@@ -164,7 +166,13 @@ func projectBuilder(service daemon.JobService, every time.Duration, up *selfupda
 		var schedules func(context.Context) []string
 		if len(e.Schedule) > 0 && host.LogStore != nil { // the daemon file's load refuses a schedule with no [logstore]
 			store := landing.Cistore{Program: host.LogStore.Program, Config: host.LogStore.Config, Secrets: host.LogStore.Secrets, Run: landing.ExecRunner}
-			sched := schedule.New(e.Schedule, e.LogPrefix, filepath.Join(e.Dir, "sweep-records"), store, service)
+			records := filepath.Join(e.Dir, "sweep-records")
+			sched := schedule.New(e.Schedule, e.LogPrefix, records, store, service)
+			tasks, err := scheduleTasks(e, facts, store, records, func(line string) { loop.Say(line) })
+			if err != nil {
+				return daemon.Wiring{}, err
+			}
+			sched.Tasks = tasks
 			sched.Hold, sched.Now, sched.Say = loop.Hold, func() time.Time { return loop.Now() }, func(line string) { loop.Say(line) }
 			loop.Hooks.Sweeps, schedules = sched.Tick, sched.Status
 		}

@@ -2,6 +2,7 @@ package quality
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -35,14 +36,19 @@ func (f Flaky) LastDay() (string, error) {
 // commit's own list decides. A ref without the file has an empty list. An entry missing a field, or not signed
 // approved_by = "owner", is refused by name.
 func (s *Settings) KnownFlakyAt(root, ref string) ([]Flaky, error) {
-	listed, err := gitText(root, "ls-tree", "--name-only", ref, "--", s.KnownFlaky)
+	return s.KnownFlakyAtCtx(context.Background(), root, ref)
+}
+
+// KnownFlakyAtCtx is KnownFlakyAt with a limit: a git call that outlives ctx fails, and so does the read.
+func (s *Settings) KnownFlakyAtCtx(ctx context.Context, root, ref string) ([]Flaky, error) {
+	listed, err := gitText(ctx, root, "ls-tree", "--name-only", ref, "--", s.KnownFlaky)
 	if err != nil {
 		return nil, fmt.Errorf("could not read %s: %v", ref, err)
 	}
 	if strings.TrimSpace(listed) == "" {
 		return nil, nil
 	}
-	text, err := gitText(root, "show", ref+":"+s.KnownFlaky)
+	text, err := gitText(ctx, root, "show", ref+":"+s.KnownFlaky)
 	if err != nil {
 		return nil, fmt.Errorf("could not read %s at %s: %v", s.KnownFlaky, ref, err)
 	}
@@ -83,8 +89,8 @@ func LastDays(entries []Flaky) map[string]string {
 }
 
 // gitText is a git command's output, trimmed; on failure the error carries git's own message.
-func gitText(root string, args ...string) (string, error) {
-	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+func gitText(ctx context.Context, root string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
