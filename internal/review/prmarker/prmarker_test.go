@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/review/findings"
@@ -176,5 +178,65 @@ func TestTheMarkerOfASubscriptionRunCountsNoModelMoney(t *testing.T) {
 	}
 	if f := fields("paid"); f["route"] != "paid" || f["model_usd"] != 0.9 {
 		t.Errorf("a paid marker: %v", f)
+	}
+}
+
+var answering = prmarker.Answering{Name: "example-catching", Service: "answering-app[bot]", Sessions: []string{"session-app[bot]"}}
+
+func comment(id int64, login, body string) githubapp.Comment {
+	return githubapp.Comment{ID: id, Login: login, Body: body, CreatedAt: time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)}
+}
+
+// Claims 3, 8 and 9: a request counts only from a session's login, with its marker last and a full head; a note counts
+// only from the service; a later request for a head is its own; a "not run" note that names a request answers only that
+// one, and one that names none (an older note) answers every request of the head.
+func TestRequestsCountOnlyFromTheSessionsAndAreAnsweredOnlyByTheServicesNotes(t *testing.T) {
+	request := marker.RequestText("demo-plan", head)
+	comments := []githubapp.Comment{
+		comment(1, "person", request),
+		comment(2, "answering-app[bot]", request),
+		comment(3, "session-app[bot]", request+"\nmore"),
+		comment(4, "session-app[bot]", strings.Replace(request, head, head[:12], 1)),
+		comment(5, "session-app[bot]", request), // the first real request
+		comment(6, "session-app[bot]", marker.StartedText(head)),
+		comment(7, "person", marker.NotRunText(head, "x")),
+		comment(8, "session-app[bot]", request), // a second, after the started note of a session (not counted)
+		comment(9, "answering-app[bot]", marker.NotRunFor(head, "the second expired", 8)),
+		comment(10, "session-app[bot]", request),
+	}
+	var got []string
+	for _, r := range answering.Requests(comments) {
+		got = append(got, fmt.Sprintf("%d:%v/%v", r.ID, r.Started, r.Answered))
+	}
+	if want := "[5:false/false 8:false/true 10:false/false]"; fmt.Sprint(got) != want {
+		t.Errorf("requests %v, want %v", got, want)
+	}
+	older := append(comments, comment(11, "answering-app[bot]", marker.NotRunText(head, "an older note")))
+	if r := answering.Requests(older); !r[0].Answered || !r[1].Answered || !r[2].Answered {
+		t.Errorf("a note with no request left %v unanswered", r)
+	}
+	started := append(comments, comment(11, "answering-app[bot]", marker.StartedText(head)), comment(12, "answering-app[bot]", markerLine(head)))
+	if r := answering.Requests(started); !r[0].Started || !r[0].Answered || r[0].Plan != "demo-plan" || !answering.Started(started, head) || !answering.HasResult(started, head) {
+		t.Errorf("a started note and a result: %+v", r[0])
+	}
+}
+
+// The "not run" text is as it was for a note with no request, and gains the request's id otherwise; `review ask` reads both.
+func TestANotRunNoteNamesItsRequestAndAskReadsOldAndNew(t *testing.T) {
+	if got, want := marker.NotRunText(head, "not started within 30 minutes"), "**Review: not run: not started within 30 minutes**\n\n<!-- example-catching-notrun: {\"head\":\""+head+"\",\"reason\":\"not started within 30 minutes\"} -->"; got != want {
+		t.Errorf("the old text changed:\n%s", got)
+	}
+	named := marker.NotRunFor(head, "the branch has moved to abc1234", 42)
+	if !strings.HasSuffix(named, `{"head":"`+head+`","reason":"the branch has moved to abc1234","request":42} -->`) {
+		t.Errorf("the named text: %s", named)
+	}
+	comments := []githubapp.Comment{comment(1, "answering-app[bot]", named)}
+	for request, want := range map[int64]bool{0: true, 42: true, 41: false} {
+		if got := marker.AnsweredRequest(comments, head, request).NotRun; got != want {
+			t.Errorf("request %d: answered %v, want %v", request, got, want)
+		}
+	}
+	if a := marker.Answered([]githubapp.Comment{comment(1, "answering-app[bot]", marker.NotRunText(head, "old"))}, head); !a.NotRun || a.Reason != "old" {
+		t.Errorf("an old note: %+v", a)
 	}
 }

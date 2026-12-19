@@ -89,7 +89,7 @@ func used(comments []githubapp.Comment, j Job) string {
 // request takes up the request standing for the head (one this command posted before and nobody answered), else posts
 // one. since is where its answers start in the comments, at when its start window began; code is -1 to go on.
 func (d Deps) request(ctx context.Context, j Job, comments []githubapp.Comment) (since int, at time.Time, code int) {
-	if i, ok := j.Marker.LastRequest(comments, j.Head); ok && !j.Marker.Answered(comments[i+1:], j.Head).NotRun {
+	if i, ok := j.Marker.LastRequest(comments, j.Head); ok && !j.Marker.AnsweredRequest(comments[i+1:], j.Head, comments[i].ID).NotRun {
 		at = comments[i].CreatedAt
 		if at.IsZero() {
 			at = d.Clock.Now()
@@ -118,7 +118,7 @@ func (d Deps) wait(ctx context.Context, j Job, since int, at time.Time) int {
 			unreachable = true
 		default:
 			unreachable = false
-			a := j.Marker.Answered(comments[min(since, len(comments)):], j.Head)
+			a := j.Marker.AnsweredRequest(comments[min(since, len(comments)):], j.Head, ownRequest(j, comments))
 			if a.Started && !started {
 				started, startedAt = true, a.StartedAt
 				if startedAt.IsZero() {
@@ -184,4 +184,13 @@ func orNone(reason string) string {
 		return "the answering service gave no reason"
 	}
 	return reason
+}
+
+// ownRequest is the comment id of the request being waited on: the newest of the head, so a refusal that names an older
+// one is not its answer. 0 when the comments show none (then any note answers).
+func ownRequest(j Job, comments []githubapp.Comment) int64 {
+	if i, ok := j.Marker.LastRequest(comments, j.Head); ok {
+		return comments[i].ID
+	}
+	return 0
 }

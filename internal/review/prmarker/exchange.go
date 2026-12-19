@@ -41,8 +41,16 @@ func (m Marker) StartedText(head string) string {
 
 // NotRunText says the review did not run. reason is a fixed short phrase of the service's, never text of the run: the
 // comment is public.
-func (m Marker) NotRunText(head, reason string) string {
-	return m.text("**Review: not run: "+SafeReason(reason)+"**", "notrun", map[string]any{"head": head, "reason": SafeReason(reason)})
+func (m Marker) NotRunText(head, reason string) string { return m.NotRunFor(head, reason, 0) }
+
+// NotRunFor is NotRunText that settles only the request with this id (comment id): a later request for the same head is
+// its own. No id (0) answers every request of the head, as an older note does.
+func (m Marker) NotRunFor(head, reason string, request int64) string {
+	fields := map[string]any{"head": head, "reason": SafeReason(reason)}
+	if request != 0 {
+		fields["request"] = request
+	}
+	return m.text("**Review: not run: "+SafeReason(reason)+"**", "notrun", fields)
 }
 
 // SafeReason is a reason made fit to print: printable characters on one line, at most 120 of them. What a comment says
@@ -71,6 +79,12 @@ type Answer struct {
 
 // Answered reads the answers for head (a full commit id) in comments; the first of each kind counts.
 func (m Marker) Answered(comments []githubapp.Comment, head string) Answer {
+	return m.AnsweredRequest(comments, head, 0)
+}
+
+// AnsweredRequest is Answered for the request with this comment id (0: any): a "not run" note that names another request
+// of the head is not its answer. A note that names none (an older one) answers every request.
+func (m Marker) AnsweredRequest(comments []githubapp.Comment, head string, request int64) Answer {
 	var a Answer
 	for _, c := range comments {
 		if _, ok := m.forHead(c, "started", head); ok && !a.Started {
@@ -78,9 +92,13 @@ func (m Marker) Answered(comments []githubapp.Comment, head string) Answer {
 		}
 		if fields, ok := m.forHead(c, "notrun", head); ok && !a.NotRun {
 			var f struct {
-				Reason string `json:"reason"`
+				Reason  string `json:"reason"`
+				Request int64  `json:"request"`
 			}
 			_ = json.Unmarshal(fields, &f)
+			if request != 0 && f.Request != 0 && f.Request != request {
+				continue
+			}
 			a.NotRun, a.Reason = true, SafeReason(f.Reason)
 		}
 		if cost, ok := m.Cost(c, head); ok && a.Cost == nil {

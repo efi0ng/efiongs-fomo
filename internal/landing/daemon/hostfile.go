@@ -90,7 +90,9 @@ type Host struct {
 	Service  Service   `toml:"jobs"`
 	LogStore *LogStore `toml:"logstore"`
 	Update   *Update   `toml:"update"`
-	Projects []Entry   `toml:"project"`
+	// Reviews is the daemon's review desk; without the table it answers no review.
+	Reviews  *Reviews `toml:"reviews"`
+	Projects []Entry  `toml:"project"`
 }
 
 // File is a daemon's file as read: its path, the daemon's name (the file's name without .toml) and its content.
@@ -167,6 +169,9 @@ func LoadFile(path string) (File, error) {
 				return File{}, fmt.Errorf("%s: [[project]] %d (%s): %s is empty", path, n+1, entry.Repo, key)
 			}
 		}
+	}
+	if err := checkReviews(host.Reviews); err != nil {
+		return File{}, fmt.Errorf("%s: %w", path, err)
 	}
 	for n, entry := range host.Projects {
 		if err := checkSchedules(entry, raw.Project[n]["schedule"], host.LogStore != nil); err != nil {

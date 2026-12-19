@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
@@ -70,7 +71,12 @@ func (m Marker) Cost(c githubapp.Comment, head string) (Cost, bool) {
 // Fields is the JSON of the marker called name when c is by one of m's logins and the marker is its last line: a
 // comment by anyone else, or a marker quoted above other text, is not read.
 func (m Marker) Fields(c githubapp.Comment, name string) (json.RawMessage, bool) {
-	if !m.counts(c.Login) {
+	return fieldsBy(c, name, m.Logins)
+}
+
+// fieldsBy is Fields for the marker called name from one of logins only.
+func fieldsBy(c githubapp.Comment, name string, logins []string) (json.RawMessage, bool) {
+	if !slices.Contains(logins, c.Login) {
 		return nil, false
 	}
 	last := c.Body[strings.LastIndex(strings.TrimRight(c.Body, " \r\n"), "\n")+1:]
@@ -79,15 +85,6 @@ func (m Marker) Fields(c githubapp.Comment, name string) (json.RawMessage, bool)
 		return nil, false
 	}
 	return json.RawMessage(found[1]), true
-}
-
-func (m Marker) counts(login string) bool {
-	for _, l := range m.Logins {
-		if l == login {
-			return true
-		}
-	}
-	return false
 }
 
 // Refusal is why a head must not be run again on this PR: a marker or a started note of it is there, or the comments cannot be read (then

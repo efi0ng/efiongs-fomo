@@ -377,12 +377,12 @@ func TestListCommentsReadsEveryPageAndPostCommentPosts(t *testing.T) {
 			json.NewEncoder(w).Encode(full)
 			return
 		}
-		json.NewEncoder(w).Encode([]map[string]any{{"body": "last", "user": map[string]any{"login": "the-app[bot]"}}})
+		json.NewEncoder(w).Encode([]map[string]any{{"id": 4242, "body": "last", "user": map[string]any{"login": "the-app[bot]"}}})
 	})
 	s.json("POST /repos/o/r/issues/5/comments", 201, map[string]any{})
 	c := s.client(t, ReadWrite)
 	got, err := c.ListComments(context.Background(), 5)
-	if err != nil || len(got) != perPage+1 || got[perPage] != (Comment{Login: "the-app[bot]", Body: "last"}) {
+	if err != nil || len(got) != perPage+1 || got[perPage] != (Comment{ID: 4242, Login: "the-app[bot]", Body: "last"}) {
 		t.Fatalf("got %d comments, %v", len(got), err)
 	}
 	if err := c.PostComment(context.Background(), 5, "hello"); err != nil {

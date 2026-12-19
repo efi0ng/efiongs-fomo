@@ -23,6 +23,9 @@ type Checker struct {
 	// Siblings are the other daemon files of the folder the checked file is in: with Only, the file's refusals are those
 	// that touch it, among them.
 	Siblings []File
+	// Desk says a daemon file's review desk: one line for each repository it answers, and whether each can be answered.
+	// Nil, or a file with no [reviews], says nothing.
+	Desk func(ctx context.Context, f File) (lines []string, ok bool)
 }
 
 // Check prints which daemon serves which project, each project's open pull requests and what would be done next. It
@@ -63,6 +66,16 @@ func (c Checker) Check(ctx context.Context, files []File) int {
 	for _, f := range files {
 		for _, e := range f.Host.Projects {
 			if !c.project(ctx, f, e) {
+				code = 1
+			}
+		}
+		if c.Desk != nil && f.Host.Reviews != nil {
+			lines, ok := c.Desk(ctx, f)
+			fmt.Fprintf(c.Out, "review desk (daemon %s): job kind %s\n", f.Name, f.Host.Reviews.Kind)
+			for _, line := range lines {
+				fmt.Fprintf(c.Out, "  %s\n", line)
+			}
+			if !ok {
 				code = 1
 			}
 		}

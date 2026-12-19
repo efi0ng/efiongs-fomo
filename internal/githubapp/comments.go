@@ -6,9 +6,10 @@ import (
 	"time"
 )
 
-// Comment is one comment on a PR: who wrote it, what it says, when it was posted (zero when GitHub gave no time) and its
-// address.
+// Comment is one comment on a PR: its id, who wrote it, what it says, when it was posted (zero when GitHub gave no time) and
+// its address.
 type Comment struct {
+	ID        int64
 	Login     string
 	Body      string
 	CreatedAt time.Time
@@ -18,6 +19,7 @@ type Comment struct {
 // ListComments is every comment on the PR, oldest first: it reads page after page until one is not full.
 func (c *Client) ListComments(ctx context.Context, number int) ([]Comment, error) {
 	got, err := getAll[struct {
+		ID        int64     `json:"id"`
 		Body      string    `json:"body"`
 		CreatedAt time.Time `json:"created_at"`
 		HTMLURL   string    `json:"html_url"`
@@ -30,7 +32,7 @@ func (c *Client) ListComments(ctx context.Context, number int) ([]Comment, error
 	}
 	all := make([]Comment, len(got))
 	for i, g := range got {
-		all[i] = Comment{Login: g.User.Login, Body: g.Body, CreatedAt: g.CreatedAt, URL: g.HTMLURL}
+		all[i] = Comment{ID: g.ID, Login: g.User.Login, Body: g.Body, CreatedAt: g.CreatedAt, URL: g.HTMLURL}
 	}
 	return all, nil
 }

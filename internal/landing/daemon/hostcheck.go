@@ -13,8 +13,17 @@ import (
 // folder counts as a folder. An empty answer means the files can run side by side.
 func Refusals(files []File) []string {
 	repos, folders, kinds, prefixes := newTally("project"), newTally("folder"), newTally("job kind"), newTally("log store place")
+	desks := newTally("review repository")
 	for _, f := range files {
 		folders.add(filepath.Clean(f.Host.Dir), f.Name+" (its folder)")
+		if r := f.Host.Reviews; r != nil {
+			who := f.Name + ": reviews"
+			folders.add(filepath.Clean(r.Dir), who)
+			kinds.add(r.Kind, who)
+			for _, repo := range r.Repos {
+				desks.add(strings.ToLower(repo.Name), f.Name) // two desks would answer a request twice
+			}
+		}
 		for _, p := range f.Host.Projects {
 			who := f.Name + ": " + p.Repo
 			repos.add(strings.ToLower(p.Repo), f.Name)
@@ -29,7 +38,7 @@ func Refusals(files []File) []string {
 		}
 	}
 	var out []string
-	for _, t := range []*tally{repos, folders, kinds, prefixes} {
+	for _, t := range []*tally{repos, folders, kinds, prefixes, desks} {
 		out = append(out, t.refusals()...)
 	}
 	return out
