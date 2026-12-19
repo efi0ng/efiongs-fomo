@@ -686,10 +686,14 @@ func TestTheHoldIsSetOnlyBetweenTwoStartsOfALoop(t *testing.T) {
 		}
 	}
 	r.mu.Unlock()
-	done := make(chan bool)
+	type outcome struct {
+		swapped bool
+		err     error
+	}
+	done := make(chan outcome)
 	go func() {
-		swapped, _ := r.up.Update(context.Background(), false) // not r.update: a test's Fatal is for the test's own goroutine
-		done <- swapped
+		swapped, err := r.up.Update(context.Background(), false) // not r.update: a test's Fatal is for the test's own goroutine
+		done <- outcome{swapped, err}
 	}()
 	<-asked
 	// The loop is between its guard and its start. The update is past its first question and must wait for the guard:
@@ -701,7 +705,11 @@ func TestTheHoldIsSetOnlyBetweenTwoStartsOfALoop(t *testing.T) {
 	}
 	r.setJobs([]daemon.Job{{ID: "9", Kind: "p1-test", State: "running"}})
 	release()
-	if <-done || len(r.calls) != 0 {
+	out := <-done
+	if out.err != nil {
+		t.Fatalf("the update failed instead of waiting: %v", out.err)
+	}
+	if out.swapped || len(r.calls) != 0 {
 		t.Fatalf("the update installed beside the started job: calls %v", r.calls)
 	}
 	if _, holding := r.up.Guard(); !holding {
