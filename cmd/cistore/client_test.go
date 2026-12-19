@@ -30,7 +30,7 @@ func (plainNet) Close() error { return nil }
 // shortDir is a folder with a short path: a unix socket's path is limited to about 100 bytes.
 func shortDir(t *testing.T) string {
 	t.Helper()
-	root := filepath.Join(os.TempDir(), "opencode")
+	root := filepath.Join(os.TempDir(), "efiongs-fomo")
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		t.Fatal(err)
 	}

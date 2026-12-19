@@ -6,7 +6,7 @@
 set -u
 unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL AFT_DENYLIST
 root=$(cd "$(dirname "$0")/../.." && pwd)
-base=${TEMP:-${TMPDIR:-/tmp}}/opencode
+base=${TEMP:-${TMPDIR:-/tmp}}/efiongs-fomo
 mkdir -p "$base"
 work=$(mktemp -d "$base/aft-hooks-test.XXXXXX") || exit 1
 trap 'rm -rf "$work"' EXIT
