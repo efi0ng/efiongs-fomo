@@ -43,6 +43,8 @@ const usage = `usage: landing test --dir DIR --target BRANCH [options]
        landing run --dir DIR --target BRANCH (--suite | --plan P --branch B --head SHA --base SHA [--pr N] [--accept-flaky]) [--result-json F] [options]
        landing pod SPEC.json
        landing watch PR [--timeout MINUTES]
+       landing daemon run --file FILE [--interval SECONDS] [--once]
+       landing daemon check [--dir DIR]
        landing --version
 
 test    the pull request in DIR/landing.json, pinned to its head and base; the result goes to DIR/<job id>.json
@@ -50,6 +52,7 @@ suite   the whole suite of the head of BRANCH, in a clone of its own; the answer
 run     one of them by hand: the request on the command line, the result printed (and in --result-json)
 pod     the lease's command: it runs the pod's steps and is never typed
 watch   the test result of a pull request's head: one line, exit 0 landed, 1 closed or not landed, 2 still waiting, 3 stopped (landing watch --help)
+daemon  the landing loops of a daemon file (run), or what every daemon file on the host would do (check, writes nothing; landing daemon --help)
 
 options (each also from the environment variable named after it):
   --release DIR         the installed release, whose factory.toml holds [landing] (default: the current folder)
@@ -87,6 +90,8 @@ func run(args []string, out, errs io.Writer, getenv func(string) string) int {
 		return job(args[0], args[1:], out, errs, getenv)
 	case "watch":
 		return runWatch(args[1:], out, errs)
+	case "daemon":
+		return runDaemon(args[1:], out, errs, getenv)
 	}
 	fmt.Fprintf(errs, "landing: unknown command %q\n%s\n", args[0], usage)
 	return landing.ExitUsage

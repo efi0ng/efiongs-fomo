@@ -77,7 +77,7 @@ func sleep(ctx context.Context, d time.Duration) {
 func (l *Loop) Run(ctx context.Context, once bool) {
 	l.take(l.Hooks.StartUp, ctx)
 	for {
-		if err := l.Pass(ctx); err != nil {
+		if err := l.safePass(ctx); err != nil {
 			l.Say(fmt.Sprintf("iteration failed:\n%v", err))
 		}
 		if once || (l.Stopping() && !l.occupied()) || ctx.Err() != nil {
@@ -336,4 +336,14 @@ func (l *Loop) sayWhyWaiting(ctx context.Context, waiting map[int]string, prs []
 		}
 	}
 	return nil
+}
+
+// safePass is Pass where a crash is an error of that pass: it is said, and the loop goes on at its next pass.
+func (l *Loop) safePass(ctx context.Context) (err error) {
+	defer func() {
+		if crash := recover(); crash != nil {
+			err = fmt.Errorf("the pass crashed: %v", crash)
+		}
+	}()
+	return l.Pass(ctx)
 }

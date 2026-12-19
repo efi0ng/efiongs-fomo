@@ -1,0 +1,58 @@
+package daemon
+
+import (
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// Refusals are the mistakes across daemon files, one line each, in a stable order: a project listed twice (in one
+// file or two), and two places that share a folder, a test job kind or a place in the log store. A daemon's own
+// folder counts as a folder. An empty answer means the files can run side by side.
+func Refusals(files []File) []string {
+	repos, folders, kinds, prefixes := newTally("project"), newTally("folder"), newTally("job kind"), newTally("log store place")
+	for _, f := range files {
+		folders.add(filepath.Clean(f.Host.Dir), f.Name+" (its folder)")
+		for _, p := range f.Host.Projects {
+			who := f.Name + ": " + p.Repo
+			repos.add(strings.ToLower(p.Repo), f.Name)
+			for _, dir := range []string{p.Checkout, p.Dir, p.Work} {
+				folders.add(filepath.Clean(dir), who)
+			}
+			kinds.add(p.JobKind, who)
+			prefixes.add(p.LogPrefix, who)
+		}
+	}
+	var out []string
+	for _, t := range []*tally{repos, folders, kinds, prefixes} {
+		out = append(out, t.refusals()...)
+	}
+	return out
+}
+
+// tally groups who uses each value of one sort.
+type tally struct {
+	what string
+	uses map[string][]string
+}
+
+func newTally(what string) *tally { return &tally{what: what, uses: map[string][]string{}} }
+
+func (t *tally) add(value, who string) { t.uses[value] = append(t.uses[value], who) }
+
+func (t *tally) refusals() []string {
+	var out []string
+	for value, who := range t.uses {
+		if len(who) < 2 {
+			continue
+		}
+		if t.what == "project" {
+			out = append(out, fmt.Sprintf("project %s is listed twice (in %s)", value, strings.Join(who, " and ")))
+		} else {
+			out = append(out, fmt.Sprintf("%s %s is shared by %s", t.what, value, strings.Join(who, " and ")))
+		}
+	}
+	slices.Sort(out)
+	return out
+}

@@ -1,0 +1,134 @@
+package daemon
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/BurntSushi/toml"
+)
+
+// A daemon's file lists the projects the daemon serves and, for each, what the host decides: its folders, its GitHub
+// App (the client id and the path of the key file, never a key), its test job kind and its place in the log store.
+// What the project itself says (target, markers, owner, release lines) is in its own factory.toml.
+
+// Entry is one project of a daemon's file. Every key is required.
+type Entry struct {
+	Repo      string `toml:"repo"`       // owner/name
+	Checkout  string `toml:"checkout"`   // the installed release: its factory.toml holds the project's facts
+	Dir       string `toml:"dir"`        // the job's folder: landing.json, the results, the settling receipts
+	Work      string `toml:"work"`       // the daemon's clone, where it pushes from
+	JobKind   string `toml:"job_kind"`   // the job service's kind of this project's test
+	LogPrefix string `toml:"log_prefix"` // its place in the log store
+	ClientID  string `toml:"client_id"`  // the App's client id
+	KeyFile   string `toml:"key_file"`   // the path of the App's private key
+}
+
+// Service is where the daemon's job service client and its settings are.
+type Service struct {
+	Runner      string `toml:"runner"`
+	Config      string `toml:"config"`
+	Credentials string `toml:"credentials"`
+}
+
+// Host is one daemon's file.
+type Host struct {
+	// Dir is the daemon's own folder: a `daemon.stop` in it stops every project.
+	Dir      string  `toml:"dir"`
+	Service  Service `toml:"jobs"`
+	Projects []Entry `toml:"project"`
+}
+
+// File is a daemon's file as read: its path, the daemon's name (the file's name without .toml) and its content.
+type File struct {
+	Path string
+	Name string
+	Host Host
+}
+
+// StopName is the file in the daemon's folder that asks it to stop.
+const StopName = "daemon.stop"
+
+// LoadFile reads and checks a daemon's file: an unknown key and a missing or empty one are refused by name.
+func LoadFile(path string) (File, error) {
+	var host Host
+	md, err := toml.DecodeFile(path, &host)
+	if err != nil {
+		return File{}, fmt.Errorf("%s: %w", path, err)
+	}
+	var raw struct {
+		Project []map[string]any `toml:"project"`
+	}
+	if _, err := toml.DecodeFile(path, &raw); err != nil {
+		return File{}, fmt.Errorf("%s: %w", path, err)
+	}
+	if undecoded := md.Undecoded(); len(undecoded) > 0 {
+		return File{}, fmt.Errorf("%s has an unknown key %s", path, undecoded[0])
+	}
+	for _, k := range []struct {
+		table string
+		typ   reflect.Type
+		value reflect.Value
+	}{{"jobs", reflect.TypeOf(Service{}), reflect.ValueOf(host.Service)}} {
+		for i := 0; i < k.typ.NumField(); i++ {
+			key := tomlKey(k.typ.Field(i))
+			if !md.IsDefined(k.table, key) {
+				return File{}, fmt.Errorf("%s: [%s] %s is missing", path, k.table, key)
+			}
+			if strings.TrimSpace(k.value.Field(i).String()) == "" {
+				return File{}, fmt.Errorf("%s: [%s] %s is empty", path, k.table, key)
+			}
+		}
+	}
+	if strings.TrimSpace(host.Dir) == "" {
+		return File{}, fmt.Errorf("%s: dir is missing or empty", path)
+	}
+	if len(host.Projects) == 0 {
+		return File{}, fmt.Errorf("%s lists no [[project]]", path)
+	}
+	typ := reflect.TypeOf(Entry{})
+	for n, entry := range host.Projects {
+		for i := 0; i < typ.NumField(); i++ {
+			key := tomlKey(typ.Field(i))
+			if _, ok := raw.Project[n][key]; !ok {
+				return File{}, fmt.Errorf("%s: [[project]] %d (%s): %s is missing", path, n+1, entry.Repo, key)
+			}
+			if strings.TrimSpace(reflect.ValueOf(entry).Field(i).String()) == "" {
+				return File{}, fmt.Errorf("%s: [[project]] %d (%s): %s is empty", path, n+1, entry.Repo, key)
+			}
+		}
+	}
+	return File{Path: path, Name: strings.TrimSuffix(filepath.Base(path), ".toml"), Host: host}, nil
+}
+
+func tomlKey(f reflect.StructField) string {
+	key, _, _ := strings.Cut(f.Tag.Get("toml"), ",")
+	return key
+}
+
+// LoadFolder reads every daemon file (`*.toml`) in the host's folder of them, in name order.
+func LoadFolder(folder string) ([]File, error) {
+	names, err := filepath.Glob(filepath.Join(folder, "*.toml"))
+	if err != nil {
+		return nil, err
+	}
+	slices.Sort(names)
+	var files []File
+	for _, name := range names {
+		if info, err := os.Stat(name); err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		file, err := LoadFile(name)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, file)
+	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("%s holds no daemon file (*.toml)", folder)
+	}
+	return files, nil
+}
