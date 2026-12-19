@@ -1,5 +1,10 @@
 # landing changelog
 
+## 0.2.0
+
+* New optional `[landing]` key `suite_workers`: the suite's worker count. With it, the pinned `pod-check` reads a pod with `reading --max-workers <suite_workers>`, so a host is judged on the CPUs the suite loads; without it (or 0) the reading loads every usable CPU, as before. A negative value is refused.
+* A pod refused as busy is reported with its whole reading: host CPUs, load, free CPUs, workers and slowdown.
+
 ## 0.1.2
 
 * The pinned `pod-check` download is checked by comparing the sum `sha256sum` prints with the pinned one, so the reading command works with the GNU and the macOS `sha256sum` (macOS has no `--status`). A wrong sum is still never kept or run.

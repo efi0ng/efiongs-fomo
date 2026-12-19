@@ -1,5 +1,9 @@
 # needs-you changelog
 
+## 0.3.13
+
+* A leased pod refused as busy is reported with its whole reading: host CPUs, load, free CPUs, workers and slowdown.
+
 ## 0.3.12
 
 * A leased pod dropped at its ready limit is named with the last read that failed on its own, not with the read the limit cut off (`i/o timeout`).
