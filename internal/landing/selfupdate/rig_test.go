@@ -93,6 +93,8 @@ type rig struct {
 	placed  map[string]string // checkout to the package a fake install places there
 	running []string
 	jobs    []daemon.Job
+	started map[int][]daemon.Job // the job list from the n-th question to the job service on: a job that started meanwhile
+	asked   int
 	jobsErr error
 	swaps   int
 	now     time.Time
@@ -105,7 +107,13 @@ func (r *rig) log(step string) {
 	r.calls = append(r.calls, step)
 }
 
-func (r *rig) Running(context.Context) ([]daemon.Job, error) { return r.jobs, r.jobsErr }
+func (r *rig) Running(context.Context) ([]daemon.Job, error) {
+	r.asked++
+	if jobs, ok := r.started[r.asked]; ok {
+		r.jobs = jobs
+	}
+	return r.jobs, r.jobsErr
+}
 
 func (r *rig) exec(_ context.Context, dir string, argv ...string) (int, string) {
 	step := "setup"

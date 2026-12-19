@@ -36,10 +36,6 @@ func TestProjectReleaseGoodUpdateOrderAndSwap(t *testing.T) {
 	if r.programText() != "program v2" || !r.up.Swapped() || r.swaps != 1 || !r.up.Holding() {
 		t.Fatalf("program %q swapped %v swaps %d holding %v", r.programText(), r.up.Swapped(), r.swaps, r.up.Holding())
 	}
-	pins, _ := os.ReadFile(r.program + PinsSuffix)
-	if !strings.Contains(string(pins), "v2") {
-		t.Fatalf("the pins beside the program: %s", pins)
-	}
 	rec := r.record()
 	if rec["tag"] != "xyz-v1.1.0" || rec["commit"] != want || rec["package"] != "v2" || rec["updating_to"] != nil || rec["failure"] != nil || rec["updated_at"] == nil {
 		t.Fatalf("record %v", rec)
@@ -98,9 +94,6 @@ func TestProgramIsNotReplacedBeforeItsCheckPassed(t *testing.T) {
 	r.update()
 	if r.programText() != "old program" {
 		t.Fatalf("program is %q", r.programText())
-	}
-	if _, err := os.Stat(r.program + PinsSuffix); err == nil {
-		t.Fatal("the pins were replaced before the check passed")
 	}
 }
 
@@ -317,13 +310,14 @@ func TestLookIsEveryTenMinutesUnlessForced(t *testing.T) {
 	}
 }
 
-// Only this daemon's own tests run: the projects start nothing new until they end, then the update happens.
+// Only this daemon's own tests run and a newer release is known: the projects start nothing new until they end, then the update happens.
 func TestOwnTestsHoldTheProjectsBackThenTheUpdateRuns(t *testing.T) {
 	o := newOrigin(t)
 	a, b := o.clone("xyz-v1.0.0"), o.clone("xyz-v1.0.0")
 	r := newRig(t, a, b)
 	r.began()
 	r.placed[a], r.placed[b] = "v2", "v2"
+	o.release("xyz-v1.1.0") // a newer release is what holds the projects back
 	r.later()
 	r.jobs = []daemon.Job{{ID: "1", Kind: "p2-test", State: "running"}} // a stopped project's test still in its slot
 	if r.update() || !r.up.Holding() || len(r.calls) != 0 {
@@ -423,26 +417,95 @@ func TestBeginKeepsFailureAndUpdateTimeOfTheSameCode(t *testing.T) {
 	}
 }
 
-// The new pins are put beside the program with it, and the old ones come back when the program cannot be replaced.
-func TestReplaceKeepsOldPinsWhenTheProgramCannotBeReplaced(t *testing.T) {
+// A look that finds nothing newer never holds the projects back, however many of this daemon's tests run.
+func TestALookWithNothingNewerNeverHoldsTheProjects(t *testing.T) {
+	o := newOrigin(t)
+	a, b := o.clone("xyz-v1.0.0"), o.clone("xyz-v1.0.0")
+	r := newRig(t, a, b)
+	r.began()
+	r.update() // the look at the start
+	r.later()
+	r.calls = nil
+	r.jobs = []daemon.Job{{ID: "1", Kind: "p1-test", State: "running"}}
+	if r.update() || r.up.Holding() || len(r.calls) != 0 {
+		t.Fatalf("nothing newer exists, yet holding %v (calls %v)", r.up.Holding(), r.calls)
+	}
+	o.release("xyz-v1.1.0")
+	r.jobs = []daemon.Job{{ID: "1", Kind: "p1-test", State: "running"}}
+	r.later()
+	r.calls = nil
+	if r.update() || !r.up.Holding() {
+		t.Fatalf("a newer release is known and only own tests run: holding %v", r.up.Holding())
+	}
+}
+
+// A package refused earlier is no fault of a project release that is made later: the release is not recorded as failed.
+func TestARefusedPackageIsNotBlamedOnALaterProjectRelease(t *testing.T) {
 	o := newOrigin(t)
 	c := o.clone("xyz-v1.0.0")
 	r := newRig(t, c)
-	if err := os.WriteFile(r.program+PinsSuffix, []byte("old pins"), 0o644); err != nil {
-		t.Fatal(err)
+	r.began()
+	r.placed[c] = "v2"
+	r.fail["check"] = "v2 is broken"
+	r.later()
+	r.update() // the package is refused and recorded
+	before := head(t, c)
+	o.release("xyz-v1.1.0")
+	r.later()
+	if r.update() || r.failed() != "" || r.record()["failure"] != nil || head(t, c) != before {
+		t.Fatalf("failed file %q, record %v, checkout moved %v", r.failed(), r.record(), head(t, c) != before)
 	}
-	if err := os.Remove(r.program); err != nil {
-		t.Fatal(err)
+}
+
+// A daemon that ended after moving the release copy and before the swap puts the copy back and moves again.
+func TestAMoveCutShortIsUndoneAndTriedAgain(t *testing.T) {
+	o := newOrigin(t)
+	c := o.clone("xyz-v1.0.0")
+	r := newRig(t, c)
+	r.began()
+	was := head(t, c)
+	o.release("xyz-v1.1.0")
+	r.up.noteFrom(move{project: r.up.Projects[0], old: was})
+	rec := r.up.readRecord()
+	rec.UpdatingTo = ptr("xyz-v1.1.0")
+	r.up.save(rec)
+	git(t, c, "fetch", "-q", "--tags", "origin")
+	git(t, c, "checkout", "-q", "-f", "--detach", "xyz-v1.1.0") // the move's first stage, then the process ended
+	r.began()                                                   // the service manager starts the old program
+	if head(t, c) != was || r.record()["tag"] != "xyz-v1.0.0" || r.record()["updating_to"] != nil {
+		t.Fatalf("copy at %s (was %s), record %v", head(t, c), was, r.record())
 	}
-	if err := os.Mkdir(r.program, 0o755); err != nil { // a folder is in the way of the rename
-		t.Fatal(err)
+	r.later()
+	r.calls = nil
+	r.placed[c] = "v2"
+	if !r.update() || !r.called("setup") || r.record()["tag"] != "xyz-v1.1.0" {
+		t.Fatalf("the move was not finished: calls %v, record %v", r.calls, r.record())
 	}
-	new := filepath.Join(t.TempDir(), "p")
-	os.WriteFile(new, []byte("new"), 0o755)
-	if err := r.up.replace(new, new); err == nil {
-		t.Fatal("replaced onto a folder")
-	}
-	if data, _ := os.ReadFile(r.program + PinsSuffix); string(data) != "old pins" {
-		t.Fatalf("pins %q", data)
+}
+
+// A job that starts between the hold and the second look at the job service stops the update: nothing is installed beside it.
+func TestAJobThatStartedAfterTheHoldMakesTheUpdateWait(t *testing.T) {
+	for name, c := range map[string]struct {
+		job  daemon.Job
+		hold bool
+	}{
+		"another project's job": {daemon.Job{ID: "9", Kind: "full-suite", State: "running"}, false},
+		"one of its own tests":  {daemon.Job{ID: "9", Kind: "p1-test", State: "running"}, true},
+	} {
+		o := newOrigin(t)
+		cp := o.clone("xyz-v1.0.0")
+		r := newRig(t, cp)
+		r.began()
+		o.release("xyz-v1.1.0")
+		r.placed[cp] = "v2"
+		r.later()
+		r.started = map[int][]daemon.Job{2: {c.job}} // the first question finds none, the one after the hold finds a job
+		if r.update() || len(r.calls) != 0 || r.up.Holding() != c.hold || head(t, cp) == "" {
+			t.Fatalf("%s: calls %v holding %v", name, r.calls, r.up.Holding())
+		}
+		r.jobs = nil
+		if !r.update() {
+			t.Fatalf("%s: the update did not run once the job ended: %v", name, r.calls)
+		}
 	}
 }

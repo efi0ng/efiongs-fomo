@@ -63,6 +63,8 @@ type Updater struct {
 	hold, swapped atomic.Bool
 	last          time.Time
 	waiting, said bool
+	lookedAt      time.Time // the last look at the project's release tags
+	found         *move     // the newer release of a project, when it found one
 	skipped       map[string]bool
 }
 
@@ -87,6 +89,9 @@ func why(text string) string {
 func (u *Updater) Begin(ctx context.Context) error {
 	before := u.readRecord()
 	first := u.Projects[0]
+	if before.UpdatingTo != nil { // a move cut short: the release copy is put back and the move is tried again
+		u.undoMove(ctx, before)
+	}
 	commit := u.head(ctx, first)
 	rec := before
 	rec.Commit, rec.UpdatingTo = commit, nil

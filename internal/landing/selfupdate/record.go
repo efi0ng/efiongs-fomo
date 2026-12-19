@@ -1,6 +1,7 @@
 package selfupdate
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -140,4 +141,38 @@ func PlacedPackages(checkouts []string) []string {
 		out[i] = placedPackage(c)
 	}
 	return out
+}
+
+// FromFile names the note of where a project's release copy was before a move: "<repo> <commit>". It exists only
+// while a move is under way, so a daemon that ends in the middle of one can put the copy back.
+const FromFile = "updating-from.txt"
+
+func (u *Updater) noteFrom(mv move) {
+	if err := writeFile(filepath.Join(u.Dir, FromFile), []byte(mv.project.Repo+" "+mv.old+"\n"), 0o644); err != nil {
+		u.say("could not note where %s was: %v", mv.project.Repo, err)
+	}
+}
+
+func (u *Updater) dropFrom() { _ = os.Remove(filepath.Join(u.Dir, FromFile)) }
+
+// undoMove puts back the release copy of a move the daemon did not finish, from the note of the move or, for the first
+// project, from the commit the record holds: the new tag is never recorded as running, and the next look moves again.
+func (u *Updater) undoMove(ctx context.Context, rec Record) {
+	repo, commit := u.Projects[0].Repo, rec.Commit
+	if data, err := os.ReadFile(filepath.Join(u.Dir, FromFile)); err == nil {
+		if r, c, ok := strings.Cut(strings.TrimSpace(string(data)), " "); ok {
+			repo, commit = r, c
+		}
+	}
+	for _, p := range u.Projects {
+		if p.Repo != repo || commit == "" {
+			continue
+		}
+		if code, text := u.git(ctx, p.Checkout, "checkout", "-q", "-f", "--detach", commit); code != 0 {
+			u.say("could not put %s back after a move cut short: %s", repo, why(text))
+			return
+		}
+		u.say("a move of %s to %s was cut short; it is back on %s and tried again", repo, str(rec.UpdatingTo), commit[:min(7, len(commit))])
+	}
+	u.dropFrom()
 }

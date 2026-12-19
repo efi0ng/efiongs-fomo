@@ -7,15 +7,19 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 )
 
 // Update is the loop's hook. It looks when it is time (at the start, every LookEvery, and at once when forced or when a
-// look had to wait), and an update starts only while the job service runs no job. While only this daemon's own tests
-// run, the projects start nothing new, so they end; any other job makes it wait and landings go on. It says whether
-// the program was replaced. A failure of the update is recorded and said, never returned.
+// look had to wait), and an update starts only while the job service runs no job. The look at the project's release
+// tags is cheap and runs first: the projects start nothing new only once it has found a newer tag, and only while this
+// daemon's own tests are what runs, so they end; any other job makes it wait and landings go on. A newer Factory
+// package can be known only by installing it, so that look holds the projects just for the install, after the job
+// service has been seen to run nothing, never while it waits. It says whether the program was replaced. A failure of
+// the update is recorded and said, never returned.
 func (u *Updater) Update(ctx context.Context, forced bool) (bool, error) {
 	if !u.mu.TryLock() {
 		return false, nil // another loop is updating; Holding keeps the tests back
@@ -28,23 +32,39 @@ func (u *Updater) Update(ctx context.Context, forced bool) (bool, error) {
 	if !(forced || u.waiting || u.last.IsZero() || now.Sub(u.last) >= LookEvery) {
 		return false, nil
 	}
-	running, err := u.Jobs.Running(ctx)
-	if err != nil || len(running) > 0 {
-		u.waiting = true
-		u.hold.Store(err == nil && u.onlyOwn(running))
-		if !u.said {
-			u.said = true
-			u.say("a job runs, or the job service does not answer; the update waits and looks again on a later pass")
-		}
+	if forced || now.Sub(u.lookedAt) >= LookEvery { // while it waits, the look is made again every LookEvery
+		u.found, u.lookedAt = u.findMove(ctx), now
+	}
+	if u.busy(ctx) {
 		return false, nil
 	}
-	u.waiting, u.said, u.last = false, false, now
 	u.hold.Store(true)
-	swapped := u.update(ctx)
+	if u.busy(ctx) { // a loop that read Holding just before the hold may have started a test: install beside it never
+		return false, nil
+	}
+	u.waiting, u.said, u.lookedAt, u.last = false, false, time.Time{}, now
+	swapped := u.update(ctx, u.found)
+	u.found = nil
 	if !swapped {
 		u.hold.Store(false)
 	}
 	return swapped, nil
+}
+
+// busy says whether the job service runs a job or does not answer, and then sets the hold for the wait: held only
+// when a newer release is known and only this daemon's own tests run.
+func (u *Updater) busy(ctx context.Context) bool {
+	running, err := u.Jobs.Running(ctx)
+	if err == nil && len(running) == 0 {
+		return false
+	}
+	u.waiting = true
+	u.hold.Store(err == nil && u.found != nil && u.onlyOwn(running))
+	if !u.said {
+		u.said = true
+		u.say("a job runs, or the job service does not answer; the update waits and looks again on a later pass")
+	}
+	return true
 }
 
 func (u *Updater) onlyOwn(running []daemon.Job) bool {
@@ -72,9 +92,8 @@ type move struct {
 	oldTag  string
 }
 
-func (u *Updater) update(ctx context.Context) bool {
+func (u *Updater) update(ctx context.Context, mv *move) bool {
 	rec := u.readRecord()
-	mv := u.findMove(ctx)
 	if mv != nil {
 		return u.bringProject(ctx, rec, *mv)
 	}
@@ -104,6 +123,7 @@ func (u *Updater) bringProject(ctx context.Context, rec Record, mv move) bool {
 	moving := rec
 	moving.UpdatingTo = ptr(mv.tag)
 	u.save(moving)
+	u.noteFrom(mv)
 	u.say("moving %s from %s to %s", mv.project.Repo, orCommit(mv.oldTag, mv.old), mv.tag)
 	got, reason := done, ""
 	var placed string
@@ -118,12 +138,14 @@ func (u *Updater) bringProject(ctx context.Context, rec Record, mv move) bool {
 		return true
 	case transient:
 		u.rollback(ctx, mv, false)
+		u.dropFrom()
 		u.say("%s; %s stays on %s and is tried again at the next look", reason, mv.project.Repo, orCommit(mv.oldTag, mv.old))
 		rec.UpdatingTo = nil
 		u.save(rec)
 		return false
 	}
 	u.rollback(ctx, mv, true)
+	u.dropFrom()
 	if err := u.addFailed(mv.tag); err != nil {
 		u.say("could not record %s as failed: %v", mv.tag, err)
 	}
@@ -158,6 +180,7 @@ func (u *Updater) finish(ctx context.Context, rec Record, placed string) {
 	rec.Tag = ptr(u.currentTag(ctx, u.Projects[0]))
 	rec.Commit = u.head(ctx, u.Projects[0])
 	rec.UpdatedAt, rec.UpdatingTo, rec.Failure, rec.PackageFailure = ptr(timeText(u.Now())), nil, nil, nil
+	u.dropFrom()
 	if placed != "" {
 		rec.Package = ptr(placed)
 	}
@@ -189,6 +212,10 @@ func (u *Updater) bring(ctx context.Context, rec Record, project bool) (outcome,
 		}
 		return transient, differ + "; the daemon keeps its release", placed
 	}
+	if project && rec.PackageFailure != nil && rec.PackageFailure.Package == placed {
+		// The package was refused before: it is no fault of this release, which is tried again once a package is placed that works.
+		return transient, "the package " + placed + " was refused before", placed
+	}
 	if !project && (placed == "" || placed == str(rec.Package) || (rec.PackageFailure != nil && rec.PackageFailure.Package == placed)) {
 		return nothing, "", placed
 	}
@@ -212,7 +239,7 @@ func (u *Updater) bring(ctx context.Context, rec Record, project bool) (outcome,
 	if code, text := u.run(ctx, u.Limits.Setup, u.Dir, u.Setup...); code != 0 {
 		return refused, "set-up failed (" + strconv.Itoa(code) + "): " + why(text), placed
 	}
-	if err := u.replace(program, filepath.Join(first, filepath.FromSlash(launcher.PinFile))); err != nil {
+	if err := u.replace(program); err != nil {
 		return refused, "the program could not be replaced: " + err.Error(), placed
 	}
 	return done, "", placed
@@ -241,30 +268,11 @@ func (u *Updater) placed() (placed, differ string) {
 
 func (u *Updater) placedFirst() string { return placedPackage(u.Projects[0].Checkout) }
 
-// replace puts the new program at the start path with the pins it was released with beside it: each is written
-// whole and then renamed, and the old pins come back when the program cannot be replaced.
-func (u *Updater) replace(program, pin string) error {
+// replace puts the new program at the start path: written whole and then renamed, so a service manager never starts half.
+func (u *Updater) replace(program string) error {
 	exe, err := os.ReadFile(program)
 	if err != nil {
 		return err
 	}
-	pins, err := os.ReadFile(pin)
-	if err != nil {
-		return err
-	}
-	pinCopy := u.Program + PinsSuffix
-	oldPins, _ := os.ReadFile(pinCopy)
-	if err := writeFile(pinCopy, pins, 0o644); err != nil {
-		return err
-	}
-	if err := writeFile(u.Program, exe, 0o755); err != nil {
-		if oldPins != nil {
-			_ = writeFile(pinCopy, oldPins, 0o644)
-		}
-		return err
-	}
-	return nil
+	return writeFile(u.Program, exe, 0o755)
 }
-
-// PinsSuffix names the copy of the pins beside the start path: the tools the program was released with.
-const PinsSuffix = ".pins.json"
