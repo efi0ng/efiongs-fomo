@@ -85,13 +85,13 @@ func (t *Task) read(ctx context.Context, now time.Time) (found []*verdict, read 
 	}); err != nil {
 		return nil, false, err
 	}
-	found = t.copy().verdicts(t.Target)
+	found, older := t.copy().scanned(t.Target)
 	t.loaded = true
 	pending := map[string]*verdict{} // what is pending here is never dropped by a read: its record may not be on the log store yet
 	for _, v := range t.unfiled {
 		pending[v.runID] = v
 	}
-	for _, v := range found {
+	for _, v := range append(slices.Clone(found), older...) {
 		switch {
 		case v.red() && v.filed():
 			delete(pending, v.runID)

@@ -45,9 +45,9 @@ func CheckName(task string) (name string, ok bool) { return strings.CutPrefix(ta
 const SweepRecords = "sweep-records"
 
 // Reserved are the names the daemon's own job folder already uses (a check may not take one): the suite's answer, the
-// settling receipts, the synced records and the request's file. A check named x also keeps x-filed.json there.
+// job clones (a check's folder is cleared when it starts), the settling receipts, the synced records and the request's file. A check named x also keeps x-filed.json there.
 func Reserved() []string {
-	return []string{landing.SuiteFolder, SettlingName, SweepRecords, strings.TrimSuffix(landing.RequestName, ".json")}
+	return []string{landing.SuiteFolder, landing.SuiteCloneName, landing.CloneName, SettlingName, SweepRecords, strings.TrimSuffix(landing.RequestName, ".json")}
 }
 
 // Schedule is one timed job of a project: a record name, the job service's kind it starts and how often, in whole days

@@ -2,6 +2,7 @@ package suite
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -373,5 +374,21 @@ func TestARedWithAStoredReceiptIsNotFiledAgainWhenItsJobSettlesAfterARestart(t *
 	r.tick()
 	if len(r.tracker.created) != 0 {
 		t.Fatalf("filed %v despite the stored receipt", r.tracker.created)
+	}
+}
+
+// A red whose filing record says it was not filed is filed on a restart however many runs came after it.
+func TestAnOldRedWhoseFilingWaitsIsFiledAfterMoreRunsThanTheScanHolds(t *testing.T) {
+	r := newRig(t)
+	old := "20261101-030000-old"
+	r.record(doc(old, "suite_red"))
+	r.store.objects["scheduled/"+old+"/filing.json"] = `{"issue":null,"note":"not filed: Linear down"}`
+	for i := range scan {
+		r.record(doc(fmt.Sprintf("20261118-0300%02d-new", i), "verified"))
+	}
+	r.restart()
+	r.tick()
+	if len(r.tracker.created) != 1 || r.filingOf(old)["issue"] != "ACME-1" {
+		t.Errorf("issues %v, filing %v", r.tracker.created, r.filingOf(old))
 	}
 }

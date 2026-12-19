@@ -151,24 +151,34 @@ func (c copyOf) filingOf(runID string) *filing {
 	return &f
 }
 
-// verdicts are the scheduler's own runs that reached a verdict, newest first. Hand-run trials are left out before the
-// count, so they cannot push a scheduled run out of view.
+// verdicts are the scheduler's own runs that reached a verdict among the newest scan, newest first. Hand-run trials are
+// left out before the count, so they cannot push a scheduled run out of view.
 func (c copyOf) verdicts(target string) []*verdict {
-	var found []*verdict
+	found, _ := c.scanned(target)
+	return found
+}
+
+// scanned is the verdicts of the newest scan runs, and the reds further back whose filing record says no issue was made:
+// those still wait for a filing, however many runs came since.
+func (c copyOf) scanned(target string) (found, waiting []*verdict) {
 	seen := 0
 	for _, id := range c.runIDs() {
 		d := c.own(id)
 		if d == nil {
 			continue
 		}
-		if v := verdictOf(*d, c.filingOf(id), target); v != nil {
+		seen++
+		f := c.filingOf(id)
+		v := verdictOf(*d, f, target)
+		switch {
+		case v == nil:
+		case seen <= scan:
 			found = append(found, v)
-		}
-		if seen++; seen == scan {
-			break
+		case v.red() && f != nil && !v.filed():
+			waiting = append(waiting, v)
 		}
 	}
-	return found
+	return found, waiting
 }
 
 func (c copyOf) attempted(day string) bool {

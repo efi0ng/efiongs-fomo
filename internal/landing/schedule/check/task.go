@@ -28,7 +28,7 @@ type Task struct {
 	Tracker suite.Tracker // files into the project's team, labels and priority
 	Say     func(string)
 
-	kept *pending // a set whose filing failed and whose state could not be written: filed again from memory, not lost with the run
+	running bool // a run of this process has begun and its answer is not yet read: its answer is Finish's, not a set left over
 }
 
 var _ schedule.Task = (*Task)(nil)
@@ -54,15 +54,18 @@ type state struct {
 
 func (t *Task) statePath() string { return filepath.Join(t.Dir, t.Name+"-filed.json") }
 
-// load is the state; a file that is missing or cannot be read is an empty one.
+// load is the state; a file that is missing or cannot be read is an empty one. A finding in the job's answer that is not
+// the set filed last is a set still to file, whether or not the state says so: the answer outlives the process, so a
+// filing that failed when the state could not be written is not lost with a restart (an issue that did get made is
+// found again by its set line, not made twice).
 func (t *Task) load() state {
 	var s state
 	data, err := os.ReadFile(t.statePath())
 	if err != nil || json.Unmarshal(data, &s) != nil {
 		s = state{}
 	}
-	if s.Pending == nil && t.kept != nil {
-		s.Pending = t.kept
+	if a, ok := t.readAnswer(); ok && !t.running && s.Pending == nil && a.Failed == "" && a.Finding != nil && a.Finding.Key != s.Filed {
+		s.Pending = &pending{Finding: *a.Finding, Summary: a.Summary}
 	}
 	return s
 }
@@ -80,7 +83,6 @@ func (t *Task) save(s state) error {
 	if err := os.Rename(tmp, t.statePath()); err != nil {
 		return err
 	}
-	t.kept = nil
 	return nil
 }
 
@@ -96,6 +98,28 @@ func hasLine(text, line string) bool {
 	return false
 }
 
+// checkMarker is the line that names the check an issue was filed for, above the set's: two checks may find the same key.
+func (t *Task) checkMarker() string { return "Check: `" + t.Name + "`" }
+
+// names says whether an open issue is this check's for the set: its set line matches and its check line is this check's.
+// An issue with no check line at all was filed before the line existed, so its check is not known: it counts only when its
+// title is the set's.
+func (t *Task) names(issue suite.Issue, set, title string) bool {
+	text := issue.Text
+	if !hasLine(text, set) {
+		return false
+	}
+	if hasLine(text, t.checkMarker()) {
+		return true
+	}
+	for _, l := range strings.Split(text, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(l), "Check: `") {
+			return false // another check's
+		}
+	}
+	return issue.Title == title
+}
+
 // file is the identifier of the open issue that names the set, or of the one created; the text it is created with is
 // the set's own, ending with its marker.
 func (t *Task) file(ctx context.Context, p pending) (string, error) {
@@ -105,12 +129,12 @@ func (t *Task) file(ctx context.Context, p pending) (string, error) {
 	}
 	line := marker(p.Key)
 	for _, issue := range open {
-		if hasLine(issue.Text, line) {
+		if t.names(issue, line, p.Title) {
 			return issue.Identifier, nil
 		}
 	}
 	return schedule.Within(ctx, func(ctx context.Context) (string, error) {
-		return t.Tracker.Create(ctx, p.Title, p.Text+"\n\n"+line)
+		return t.Tracker.Create(ctx, p.Title, p.Text+"\n\n"+t.checkMarker()+"\n"+line)
 	})
 }
 
@@ -141,7 +165,7 @@ func (t *Task) Due(_ context.Context, now time.Time) bool {
 // Claim leaves the scheduler's plain day claim.
 func (t *Task) Claim(time.Time) (key, text string) { return "", "" }
 
-func (t *Task) Begun(time.Time) {}
+func (t *Task) Begun(time.Time) { t.running = true }
 
 func (t *Task) readAnswer() (Answer, bool) {
 	var a Answer
@@ -154,6 +178,7 @@ func (t *Task) Finish(ctx context.Context, job daemon.Job, _ time.Time) (schedul
 	failed := func(line string) (schedule.Outcome, error) {
 		return schedule.Outcome{Result: resultFailed, Line: fmt.Sprintf("%s: %s", t.Name, line)}, nil
 	}
+	defer func() { t.running = false }()
 	a, ok := t.readAnswer()
 	switch {
 	case !ok || !a.madeBy(job.Started):
@@ -186,7 +211,6 @@ func (t *Task) Finish(ctx context.Context, job daemon.Job, _ time.Time) (schedul
 	if err != nil { // the set waits for the next pass; the failure is the day's
 		s.Pending = &p
 		out.Result, out.Line = resultFailed, out.Line+fmt.Sprintf("; not filed: %v", err)
-		t.kept = &p
 		if err := t.save(s); err != nil {
 			out.Line += fmt.Sprintf("; the set could not be kept: %v", err)
 		}

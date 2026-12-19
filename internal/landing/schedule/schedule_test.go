@@ -209,10 +209,12 @@ func TestTheSameRefusalReasonIsRecordedOnceAlsoAfterARestart(t *testing.T) {
 	equal(t, "a new reason", r.store.results(".", "daily"), []string{"refused", "refused"})
 	r.jobs.unavailable = ""
 	r.tick()
-	equal(t, "available again", r.jobs.started, []string{}) // the day was said once: tried holds for it
+	equal(t, "available again", r.jobs.started, []string{"daily-run-20261219"}) // the refusal did not use the day up
+	r.jobs.end("daily-run-20261219", 0)
+	r.tick()
 	r.day(2)
 	r.tick()
-	equal(t, "next day", r.jobs.started, []string{"daily-run-20261220"})
+	equal(t, "next day", r.jobs.started, []string{"daily-run-20261219", "daily-run-20261220"})
 }
 
 func TestOneSchedulesCrashStopsNeitherTheNextNorThePass(t *testing.T) {

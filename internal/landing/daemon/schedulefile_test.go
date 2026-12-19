@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/efi0ng/efiongs-fomo/internal/jobs"
+	"github.com/efi0ng/efiongs-fomo/internal/landing"
 )
 
 const logStore = "[logstore]\nprogram = \"/p\"\nconfig = \"/c\"\n"
@@ -87,6 +89,9 @@ func TestAJobCommandThatWritesAnotherPlaceThanTheProjectsLogPrefixIsRefused(t *t
 		"a check naming another":   {map[string][]string{"w-check": {"/bin/check", "--log-prefix", "x"}}, 1},
 		"a kind the file lacks":    {map[string][]string{}, 0},
 		"the root is a clean path": {map[string][]string{"w-test": {"landing.exe", "test", "--log-prefix", "w/./"}}, 0},
+		"one dash with a value":    {map[string][]string{"w-test": {"/bin/landing", "test", "-log-prefix=w"}}, 0},
+		"one dash, next word":      {map[string][]string{"w-test": {"/bin/landing", "test", "-log-prefix", "w"}}, 0},
+		"a mixed last one wins":    {map[string][]string{"w-test": {"/bin/landing", "test", "-log-prefix", "other", "--log-prefix=w"}}, 0},
 		"the last flag decides":    {map[string][]string{"w-test": {"/bin/landing", "test", "--log-prefix", "w", "--log-prefix", "other"}}, 1},
 	} {
 		if got := PlaceRefusals(cfg(c.kinds), entry); len(got) != c.want {
@@ -148,5 +153,14 @@ func TestAScheduleTaskIsOptionalAndOnlyTheSuiteTaskIsKnownOncePerProject(t *test
 	f, err := LoadFile(path)
 	if err != nil || f.Host.Projects[0].Schedule[0].Task != TaskSuite || f.Host.Projects[0].Schedule[1].Task != "" || f.Host.Projects[0].Schedule[2].Task != "check:watch" {
 		t.Fatalf("a sound file: %+v, %v", f, err)
+	}
+}
+
+// A check named like a clone of the job folder would have that clone cleared when its folder is.
+func TestTheJobClonesAreReservedNamesForChecks(t *testing.T) {
+	for _, name := range []string{landing.SuiteCloneName, landing.CloneName} {
+		if !slices.Contains(Reserved(), name) {
+			t.Errorf("a check could be named %q", name)
+		}
 	}
 }

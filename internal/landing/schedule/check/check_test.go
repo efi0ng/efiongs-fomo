@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule/suite"
 )
 
@@ -25,7 +27,7 @@ func TestAFindingFilesOneIssueForEachNewSetAndNothingForTheSameSetAgain(t *testi
 	if r["result"] != "gone" || r["ref"] != "ACME-10" || len(w.tracker.created) != 1 || !strings.Contains(line, "watch: 1 gone; filed ACME-10") {
 		t.Fatalf("a set found: %v %q %v", r, line, w.tracker.created)
 	}
-	if issue := w.tracker.created[0]; issue.Title != "Gone: a" || !strings.HasSuffix(issue.Text, "Details of a\n\nSet: `a`") {
+	if issue := w.tracker.created[0]; issue.Title != "Gone: a" || !strings.HasSuffix(issue.Text, "Details of a\n\nCheck: `watch`\nSet: `a`") {
 		t.Errorf("the issue: %+v", issue)
 	}
 	w.day(3, setOut("1 gone", "a"), 0)
@@ -129,7 +131,7 @@ func TestNoCheckStartsWhileASetWaits(t *testing.T) {
 func TestAnAnswerAnEarlierRunLeftIsNotThisRuns(t *testing.T) {
 	w := newWorld(t)
 	w.day(1, setOut("1 gone", "a"), 0)
-	if err := os.WriteFile(filepath.Join(w.dir, checkName, AnswerName), []byte(`{"started":"2026-12-01T04:00:00.000000+00:00","summary":"old","finding":{"key":"z","title":"t","text":"x"}}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(w.dir, checkName, AnswerName), []byte(`{"started":"2026-12-01T04:00:00.000000+00:00","summary":"old","finding":{"key":"a","title":"t","text":"x"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	w.jobs.idle = true
@@ -225,5 +227,56 @@ func TestAFailedFilingIsKeptInMemoryWhenItsStateCannotBeWritten(t *testing.T) {
 	}
 	if again, _ := w.sched.Tick(t.Context()); !strings.Contains(again, "filed ACME-10") || len(w.tracker.created) != 1 || w.state().Filed != "a" {
 		t.Fatalf("the set was lost: %q %v %+v", again, w.tracker.created, w.state())
+	}
+}
+
+// An open issue another check filed for the same key is not this check's; one filed before the check line existed (no such
+// line) is, when its title is the set's.
+func TestAnIssueAnotherCheckFiledForTheSameKeyIsNotTaken(t *testing.T) {
+	w := newWorld(t)
+	w.tracker.open = []suite.Issue{{Identifier: "ACME-3", Title: "Gone: a", Text: "Details\n\nCheck: `other`\nSet: `a`"},
+		{Identifier: "ACME-4", Title: "Gone: c", Text: "Details\n\nSet: `c`"},
+		{Identifier: "ACME-5", Title: "A first check's", Text: "Details\n\nSet: `d`"}}
+	w.day(1, setOut("1 gone", "a"), 0)
+	if r := w.last(); r["ref"] != "ACME-10" || len(w.tracker.created) != 1 {
+		t.Fatalf("another check's issue was taken: %v, %v", r, w.tracker.created)
+	}
+	w.day(2, setOut("1 gone", "c"), 0)
+	if r := w.last(); r["ref"] != "ACME-4" || len(w.tracker.created) != 1 {
+		t.Errorf("an issue from before the check line was filed again: %v, %v", r, w.tracker.created)
+	}
+	w.day(3, setOut("1 gone", "d"), 0)
+	if r := w.last(); r["ref"] != "ACME-11" || len(w.tracker.created) != 2 {
+		t.Errorf("an older issue with another title was taken: %v, %v", r, w.tracker.created)
+	}
+}
+
+// A set whose filing failed and whose state could not be written is not lost with the process: the job's answer, which
+// outlives it, says what is still to file.
+func TestASetWhoseFilingAndStateWriteFailedIsFiledAfterARestart(t *testing.T) {
+	dir := t.TempDir()
+	answer := `{"started":"2026-12-19T03:00:01Z","summary":"one","finding":{"key":"k","title":"t","text":"x"}}`
+	if err := os.MkdirAll(filepath.Join(dir, "daily"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "daily", AnswerName), []byte(answer), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "daily-filed.json.tmp"), 0o755); err != nil { // the state cannot be written
+		t.Fatal(err)
+	}
+	down := &tracker{down: errors.New("Linear is down")}
+	first := New("daily", dir, down)
+	first.Begun(time.Date(2026, 12, 19, 3, 0, 0, 0, time.UTC))
+	if out, err := first.Finish(t.Context(), daemon.Job{Started: time.Date(2026, 12, 19, 3, 0, 0, 0, time.UTC)}, time.Now()); err != nil || out.Result != resultFailed {
+		t.Fatalf("setup: %+v, %v", out, err)
+	}
+	if err := os.Remove(filepath.Join(dir, "daily-filed.json.tmp")); err != nil {
+		t.Fatal(err)
+	}
+	up := &tracker{}
+	New("daily", dir, up).Look(t.Context(), time.Now())
+	if len(up.created) != 1 {
+		t.Fatalf("the waiting set was not filed after a restart: %d issues", len(up.created))
 	}
 }

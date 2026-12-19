@@ -9,7 +9,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/jobs"
 )
 
-const logPrefixFlag = "--log-prefix"
+const logPrefixName = "log-prefix"
 
 // PlaceRefusals are the job commands of a project that write the log store in another place than its log_prefix: a
 // project's jobs and its daemon must read and write one place. Its test kind and its schedules' kinds are looked at,
@@ -33,16 +33,27 @@ func PlaceRefusals(cfg jobs.Config, e Entry) []string {
 	return out
 }
 
-// jobPlace is the place a command names with --log-prefix, the last one when it names several (as the flag parser reads it); named is false for a command that says none and is not the
-// landing program's own test or suite (which then write at the root).
+// jobPlace is the place a command names with --log-prefix, the last one when it names several (as the flag parser reads
+// it: one or two dashes, "=value" or the next word, nothing after a bare "--"); named is false for a command that says
+// none and is not the landing program's own test or suite (which then write at the root).
 func jobPlace(command []string) (place string, named bool) {
-	for i, word := range command {
-		if word == logPrefixFlag && i+1 < len(command) {
-			place, named = command[i+1], true
+	for i := 0; i < len(command); i++ {
+		word := command[i]
+		if word == "--" {
+			break
 		}
-		if v, ok := strings.CutPrefix(word, logPrefixFlag+"="); ok {
-			place, named = v, true
+		name, value, hasValue := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(word, "-"), "-"), "=")
+		if !strings.HasPrefix(word, "-") || name != logPrefixName {
+			continue
 		}
+		if !hasValue {
+			if i+1 >= len(command) {
+				continue
+			}
+			i++
+			value = command[i]
+		}
+		place, named = value, true
 	}
 	if named {
 		return place, true

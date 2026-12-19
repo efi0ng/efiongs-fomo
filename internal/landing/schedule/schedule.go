@@ -59,7 +59,7 @@ type Scheduler struct {
 	Now  func() time.Time
 	Say  func(string)
 
-	adopted bool
+	adopted map[string]bool   // a schedule whose records were read for a run going on; one that could not be read starts nothing
 	running map[string]Record // a schedule -> its running record
 	ended   map[string]string // a run that ended but whose record could not be rewritten yet: its result, not decided twice
 	endedAs map[string]Record
@@ -67,13 +67,15 @@ type Scheduler struct {
 	noLast  map[string]bool      // read, and none counts
 	tried   map[string]string    // a schedule -> the day it claimed
 	told    map[string]bool
+	noted   map[string]string // a schedule -> the reason for not starting it that this process has judged
 }
 
 // New is the scheduler of a project's schedules.
 func New(sweeps []daemon.Schedule, prefix, folder string, store Store, jobs daemon.JobService) *Scheduler {
 	return &Scheduler{Sweeps: sweeps, Prefix: prefix, Folder: folder, Store: store, Jobs: jobs,
 		Now: time.Now, Say: func(string) {}, running: map[string]Record{}, ended: map[string]string{}, endedAs: map[string]Record{},
-		last: map[string]time.Time{}, noLast: map[string]bool{}, tried: map[string]string{}, told: map[string]bool{}}
+		last: map[string]time.Time{}, noLast: map[string]bool{}, tried: map[string]string{}, told: map[string]bool{},
+		adopted: map[string]bool{}, noted: map[string]string{}}
 }
 
 // Within is a call under the daemon's 30-second limit: whatever it does, it is cancelled when the limit passes.
@@ -98,18 +100,19 @@ func (s *Scheduler) Tick(ctx context.Context) (string, error) {
 			add(s.guarded("sweep "+sw.Name+", looking", func() string { return t.Look(ctx, now) }))
 		}
 	}
-	if !s.adopted {
-		s.adopt(ctx)
-	}
+	s.adopt(ctx)
 	for _, sw := range s.Sweeps {
 		if _, going := s.running[sw.Name]; going {
 			add(s.guarded("sweep "+sw.Name+", reading its job", func() string { return s.settle(ctx, sw) }))
 		}
 	}
-	if !s.adopted || len(s.running) > 0 {
+	if len(s.running) > 0 {
 		return strings.Join(lines, "; "), nil
 	}
 	for _, sw := range s.Sweeps {
+		if !s.adopted[sw.Name] {
+			continue
+		}
 		begun := false
 		line := s.guarded("sweep "+sw.Name, func() string {
 			if !s.starts(ctx, sw, now) {
@@ -147,27 +150,26 @@ func (s *Scheduler) read(ctx context.Context, folder, name string, limit int) ([
 	return readRecords(folder, name, limit), nil
 }
 
-// adopt reads the newest record of every schedule for a run that was going on when the daemon last stopped.
+// adopt reads, for each schedule not yet read, its newest record for a run that was going on when the daemon last
+// stopped. A schedule whose records cannot be read starts nothing and is read again next pass; the others go on.
 func (s *Scheduler) adopt(ctx context.Context) {
-	found := map[string]Record{}
 	for _, sw := range s.Sweeps {
+		if s.adopted[sw.Name] {
+			continue
+		}
 		recs, err := s.read(ctx, s.Folder, sw.Name, 1)
 		if err != nil {
-			if sw.Days <= 0 { // a schedule that is off starts nothing: its unreadable records do not keep a working one from starting
-				s.Say(fmt.Sprintf("the records of %s, which is off, could not be read: %v", sw.Name, err))
-				continue
+			if key := "adopt " + sw.Name + " " + err.Error(); !s.told[key] {
+				s.told[key] = true
+				s.Say(fmt.Sprintf("%s: not started until its records can be read: %v", sw.Name, err))
 			}
-			s.Say(fmt.Sprintf("the schedules' records could not be read, so none starts this pass: %v", err))
-			return
+			continue
 		}
 		if len(recs) > 0 && recs[0].str("result") == resultRunning {
-			found[sw.Name] = recs[0]
+			s.running[sw.Name] = recs[0]
 		}
+		s.adopted[sw.Name] = true
 	}
-	for name, rec := range found {
-		s.running[name] = rec
-	}
-	s.adopted = true
 }
 
 func (s *Scheduler) holding() bool {
@@ -249,8 +251,9 @@ func (s *Scheduler) starts(ctx context.Context, sw daemon.Schedule, now time.Tim
 	return made
 }
 
-// ready is the last word before the day is claimed: false when the job service cannot be used from here. The reason is
-// recorded once, judged from the schedule's newest record, so a restart does not say it again.
+// ready is the last word before the day is claimed: false when the job service cannot be used from here. The day is not
+// used up: the service may be back this same day. The reason is recorded once, judged from the schedule's newest
+// record, so a restart does not say it again.
 func (s *Scheduler) ready(ctx context.Context, sw daemon.Schedule, now time.Time) bool {
 	asked, ok := s.Jobs.(interface{ Unavailable() string })
 	if !ok {
@@ -258,14 +261,18 @@ func (s *Scheduler) ready(ctx context.Context, sw daemon.Schedule, now time.Time
 	}
 	reason := asked.Unavailable()
 	if reason == "" {
+		delete(s.noted, sw.Name)
 		return true
 	}
-	s.tried[sw.Name] = dayOf(now)
+	if s.noted[sw.Name] == reason {
+		return false
+	}
 	recs, err := s.read(ctx, s.Folder, sw.Name, 1)
 	if err != nil {
 		s.Say(fmt.Sprintf("%s: not started (%s), and %v", sw.Name, reason, err))
 		return false
 	}
+	s.noted[sw.Name] = reason
 	if len(recs) == 0 || recs[0].str("result") != resultRefused || recs[0].str("reason") != reason {
 		s.write(ctx, sw, s.document(sw, now, &now, resultRefused, map[string]any{"reason": reason}))
 		s.Say(fmt.Sprintf("%s: not started: %s", sw.Name, reason))

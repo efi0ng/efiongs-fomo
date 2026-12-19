@@ -7,8 +7,9 @@
 // failed check. The daemon's Task reads the answer once the job has ended:
 //
 //   - Nothing found: the record is ok, and the set filed last is forgotten.
-//   - A finding: the record is gone. A set not yet filed files one issue, its text ending with the line
-//     "Set: `<key>`", which finds it again; nothing is filed while the same set is open or was filed last.
+//   - A finding: the record is gone. A set not yet filed files one issue, its text ending with the lines
+//     "Check: `<name>`" and "Set: `<key>`", which find it again (an older issue with no check line counts when its title is the set's);
+//     nothing is filed while the same set is open or was filed last.
 //   - A failed check files nothing and changes nothing: the set filed last stays.
 //   - A filing that fails keeps the set it was given (key, title, text) and is tried again on every pass with that set,
 //     never by a new check. The record says failed. While a set waits, no new check starts.
