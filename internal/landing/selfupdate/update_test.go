@@ -1,11 +1,13 @@
 package selfupdate
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 )
@@ -507,5 +509,168 @@ func TestAJobThatStartedAfterTheHoldMakesTheUpdateWait(t *testing.T) {
 		if !r.update() {
 			t.Fatalf("%s: the update did not run once the job ended: %v", name, r.calls)
 		}
+	}
+}
+
+// A release that passes under a package refused for a passing reason is taken, and the refusal is cleared.
+func TestAReleaseThatPassesUnderARefusedPackageIsTakenAndClearsTheRefusal(t *testing.T) {
+	o := newOrigin(t)
+	c := o.clone("xyz-v1.0.0")
+	r := newRig(t, c)
+	r.began()
+	r.placed[c] = "v2"
+	r.fail["check"] = "a blip"
+	r.later()
+	r.update() // the package is refused
+	if r.record()["package_failure"] == nil {
+		t.Fatalf("package not refused: %v", r.record())
+	}
+	delete(r.fail, "check")
+	o.release("xyz-v1.1.0")
+	r.later()
+	if !r.update() || r.record()["tag"] != "xyz-v1.1.0" || r.record()["package"] != "v2" || r.record()["package_failure"] != nil {
+		t.Fatalf("the release was not taken: record %v, calls %v", r.record(), r.calls)
+	}
+}
+
+// A release that fails under a refused package is remembered as that pair: not held for, installed or recorded failed
+// again, while a newer release is tried.
+func TestAReleaseFailingUnderARefusedPackageIsNotTriedOrHeldForAgain(t *testing.T) {
+	o := newOrigin(t)
+	c := o.clone("xyz-v1.0.0")
+	r := newRig(t, c)
+	r.began()
+	r.placed[c] = "v2"
+	r.fail["check"] = "v2 is broken"
+	r.later()
+	r.update() // the package is refused
+	o.release("xyz-v1.1.0")
+	r.later()
+	r.update() // xyz-v1.1.0 fails under v2: remembered, not failed
+	if r.failed() != "" {
+		t.Fatalf("the release is recorded failed: %q", r.failed())
+	}
+	for i := 0; i < 2; i++ {
+		r.later()
+		r.jobs = []daemon.Job{{ID: "1", Kind: "p1-test", State: "running"}}
+		r.calls = nil
+		if r.update() || r.up.Holding() || r.called("check acme/p1") {
+			t.Fatalf("look %d: the pair was held for or tried again: holding %v calls %v", i, r.up.Holding(), r.calls)
+		}
+	}
+	o.release("xyz-v1.2.0")
+	delete(r.fail, "check")
+	r.jobs = nil
+	r.later()
+	if !r.update() || r.record()["tag"] != "xyz-v1.2.0" {
+		t.Fatalf("a newer release was not tried: record %v calls %v", r.record(), r.calls)
+	}
+}
+
+// movedAndCut makes a cut-short move of the first project: the copy is at the new tag, the record says updating_to and
+// the note says where it was.
+func movedAndCut(t *testing.T) (r *rig, copy, was string) {
+	t.Helper()
+	o := newOrigin(t)
+	copy = o.clone("xyz-v1.0.0")
+	r = newRig(t, copy)
+	r.began()
+	was = head(t, copy)
+	o.release("xyz-v1.1.0")
+	r.up.noteFrom(move{project: r.up.Projects[0], old: was})
+	rec := r.up.readRecord()
+	rec.UpdatingTo = ptr("xyz-v1.1.0")
+	r.up.save(rec)
+	git(t, copy, "fetch", "-q", "--tags", "origin")
+	git(t, copy, "checkout", "-q", "-f", "--detach", "xyz-v1.1.0")
+	return r, copy, was
+}
+
+// An undo that fails records nothing new as running and keeps the move for the next start.
+func TestAFailedUndoKeepsTheMoveForTheNextStart(t *testing.T) {
+	r, copy, was := movedAndCut(t)
+	lock := filepath.Join(copy, ".git", "index.lock") // left by the git a crash killed
+	if err := os.WriteFile(lock, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.up.Begin(context.Background()); err == nil {
+		t.Fatal("Begin did not say the undo failed")
+	}
+	if r.record()["updating_to"] != "xyz-v1.1.0" || r.record()["tag"] == "xyz-v1.1.0" {
+		t.Fatalf("record %v", r.record())
+	}
+	if _, err := os.Stat(filepath.Join(r.dir, FromFile)); err != nil {
+		t.Fatal("the note was dropped")
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	r.began() // the next start
+	if head(t, copy) != was || r.record()["updating_to"] != nil {
+		t.Fatalf("the undo was not tried again: copy at %s (was %s), record %v", head(t, copy), was, r.record())
+	}
+}
+
+// A note naming a project the daemon has, and a record whose commit the copy lacks, are left alone.
+func TestAnUndoLeavesWhatItCannotMatchToAProjectCopy(t *testing.T) {
+	r, copy, _ := movedAndCut(t)
+	if err := os.WriteFile(filepath.Join(r.dir, FromFile), []byte("acme/other "+head(t, copy)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	now := head(t, copy)
+	if err := r.up.Begin(context.Background()); err == nil || head(t, copy) != now {
+		t.Fatalf("a note for an unknown project: err %v, copy moved %v", err, head(t, copy) != now)
+	}
+	if _, err := os.Stat(filepath.Join(r.dir, FromFile)); err != nil {
+		t.Fatal("the note was dropped")
+	}
+	if err := os.Remove(filepath.Join(r.dir, FromFile)); err != nil {
+		t.Fatal(err)
+	}
+	rec := r.up.readRecord()
+	rec.Commit = strings.Repeat("a", 40) // a commit the copy has never had
+	r.up.save(rec)
+	if err := r.up.Begin(context.Background()); err == nil || head(t, copy) != now || r.record()["updating_to"] != "xyz-v1.1.0" {
+		t.Fatalf("a recorded commit the copy lacks: err %v, record %v", err, r.record())
+	}
+}
+
+// A loop that holds the guard is never overtaken by the hold: the update sets it only between two starts, and asks the
+// job service again after, so the job the loop started is seen and nothing is installed beside it.
+func TestTheHoldIsSetOnlyBetweenTwoStartsOfALoop(t *testing.T) {
+	o := newOrigin(t)
+	c := o.clone("xyz-v1.0.0")
+	r := newRig(t, c)
+	r.began()
+	o.release("xyz-v1.1.0")
+	r.placed[c] = "v2"
+	r.later()
+	release, holding := r.up.Guard()
+	if holding {
+		t.Fatal("held before any update")
+	}
+	asked := make(chan struct{}) // closed when the update's first question to the job service is made
+	r.onAsk = func(n int) {
+		if n == 1 {
+			close(asked)
+		}
+	}
+	done := make(chan bool)
+	go func() { done <- r.update() }()
+	<-asked
+	// The loop is between its guard and its start. The update is past its first question and must wait for the guard:
+	// were it to go on, it would be done within microseconds, so the bound is only how long a wrong run is waited for.
+	select {
+	case <-done:
+		t.Fatal("the update ran through while a loop was between its guard and its start")
+	case <-time.After(100 * time.Millisecond):
+	}
+	r.jobs = []daemon.Job{{ID: "9", Kind: "p1-test", State: "running"}}
+	release()
+	if <-done || len(r.calls) != 0 {
+		t.Fatalf("the update installed beside the started job: calls %v", r.calls)
+	}
+	if _, holding := r.up.Guard(); !holding {
+		t.Fatal("the hold of the daemon's own running test was not kept")
 	}
 }

@@ -105,3 +105,27 @@ func TestCheckOfOneProjectSaysOnlyThatProject(t *testing.T) {
 		}
 	}
 }
+
+// A loop takes its guard before it starts a test and gives it back after: the hold cannot be set between the two.
+func TestALoopHoldsItsGuardThroughTheStartOfATest(t *testing.T) {
+	r := newRig(t)
+	r.readyToTest()
+	held, taken, given := true, 0, 0
+	startedWhenGiven := -1
+	r.loop.Hooks.Guard = func() (func(), bool) {
+		if held {
+			return nil, true
+		}
+		taken++
+		return func() { given++; startedWhenGiven = len(r.jobs.started) }, false
+	}
+	r.mustPass()
+	if taken != 0 || len(r.jobs.started) != 0 {
+		t.Fatalf("started %v under a hold", r.jobs.started)
+	}
+	held = false
+	r.mustPass()
+	if taken != 1 || given != 1 || startedWhenGiven != 1 {
+		t.Fatalf("guard taken %d, given %d, jobs started when it was given %d", taken, given, startedWhenGiven)
+	}
+}

@@ -29,6 +29,9 @@ type PackageFailure struct {
 	Package string `json:"package"`
 	At      string `json:"at"`
 	Reason  string `json:"reason"`
+	// Tags are the project releases that failed under this package after it was refused: that pair is not tried or
+	// held for again, while a newer tag or another placed package is.
+	Tags []string `json:"tags,omitempty"`
 }
 
 // Record is tools.json: what the daemon runs, for the monitor and the box's status. Tag is the project's release, as
@@ -156,23 +159,36 @@ func (u *Updater) noteFrom(mv move) {
 func (u *Updater) dropFrom() { _ = os.Remove(filepath.Join(u.Dir, FromFile)) }
 
 // undoMove puts back the release copy of a move the daemon did not finish, from the note of the move or, for the first
-// project, from the commit the record holds: the new tag is never recorded as running, and the next look moves again.
-func (u *Updater) undoMove(ctx context.Context, rec Record) {
-	repo, commit := u.Projects[0].Repo, rec.Commit
+// project, from the commit the record holds when that copy has the commit. It says whether the copy is back (and the
+// note dropped); when it is not, the note and the record's updating_to stay, so the next start tries again.
+func (u *Updater) undoMove(ctx context.Context, rec Record) bool {
+	repo, commit, noted := u.Projects[0].Repo, rec.Commit, false
 	if data, err := os.ReadFile(filepath.Join(u.Dir, FromFile)); err == nil {
 		if r, c, ok := strings.Cut(strings.TrimSpace(string(data)), " "); ok {
-			repo, commit = r, c
+			repo, commit, noted = r, c, true
 		}
 	}
 	for _, p := range u.Projects {
-		if p.Repo != repo || commit == "" {
+		if p.Repo != repo {
 			continue
+		}
+		if commit == "" {
+			break
+		}
+		if !noted {
+			if code, _ := u.git(ctx, p.Checkout, "cat-file", "-e", commit+"^{commit}"); code != 0 {
+				u.say("a move of %s was cut short and no note says where it was; the recorded commit is not in its copy, which is left as it is", repo)
+				return false
+			}
 		}
 		if code, text := u.git(ctx, p.Checkout, "checkout", "-q", "-f", "--detach", commit); code != 0 {
 			u.say("could not put %s back after a move cut short: %s", repo, why(text))
-			return
+			return false
 		}
 		u.say("a move of %s to %s was cut short; it is back on %s and tried again", repo, str(rec.UpdatingTo), commit[:min(7, len(commit))])
+		u.dropFrom()
+		return true
 	}
-	u.dropFrom()
+	u.say("a move to %s was cut short and the daemon has no project %s to put back; the note is left as it is", str(rec.UpdatingTo), repo)
+	return false
 }

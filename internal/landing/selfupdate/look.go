@@ -29,6 +29,12 @@ func (u *Updater) look(ctx context.Context, p Project) *move {
 	}
 	current := u.currentTag(ctx, p)
 	failed := u.failedTags()
+	rec := u.readRecord()
+	if rec.PackageFailure != nil && rec.PackageFailure.Package == placedPackage(p.Checkout) {
+		for _, tag := range rec.PackageFailure.Tags {
+			failed[tag] = true // it failed under the package the copy holds: not tried until another package is placed
+		}
+	}
 	var candidates []string
 	for _, tag := range annotated(text) {
 		if p.Line.Pattern().MatchString(tag) && !failed[tag] && !u.skipped[p.Repo+" "+tag] && (current == "" || p.Line.Newer(tag, current)) {

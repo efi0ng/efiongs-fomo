@@ -95,6 +95,7 @@ type rig struct {
 	jobs    []daemon.Job
 	started map[int][]daemon.Job // the job list from the n-th question to the job service on: a job that started meanwhile
 	asked   int
+	onAsk   func(n int) // called with the number of the question as the job service is asked
 	jobsErr error
 	swaps   int
 	now     time.Time
@@ -109,6 +110,9 @@ func (r *rig) log(step string) {
 
 func (r *rig) Running(context.Context) ([]daemon.Job, error) {
 	r.asked++
+	if r.onAsk != nil {
+		r.onAsk(r.asked)
+	}
 	if jobs, ok := r.started[r.asked]; ok {
 		r.jobs = jobs
 	}

@@ -41,6 +41,9 @@ type Hooks struct {
 	Update func(ctx context.Context, forced bool) (bool, error)
 	// Holding says an update is due or running: the loop starts no new test or branch update, and ends the ones it has.
 	Holding func() bool
+	// Guard is Holding for a daemon that updates itself: it says the projects are held, or gives the release to call once
+	// the loop has started its test or branch update, so a hold is never set between the check and the start. It wins over Holding.
+	Guard func() (release func(), holding bool)
 }
 
 // Loop is one project's landing loop. Make it with New; set what a daemon or a test needs after.
@@ -306,9 +309,14 @@ func (l *Loop) chooseNext(ctx context.Context, prs []githubapp.Pull, candidates 
 	if err := l.sayWhyWaiting(ctx, waiting, prs); err != nil {
 		return err
 	}
-	if choice.Candidate == nil || choice.Action == queue.ActionWait || l.Stopping() || (l.Hooks.Holding != nil && l.Hooks.Holding()) {
+	if choice.Candidate == nil || choice.Action == queue.ActionWait || l.Stopping() {
 		return nil
 	}
+	release, holding := l.hold()
+	if holding {
+		return nil
+	}
+	defer release()
 	if busy, err := l.running(ctx); busy || err != nil {
 		return err
 	}
@@ -320,6 +328,18 @@ func (l *Loop) chooseNext(ctx context.Context, prs []githubapp.Pull, candidates 
 		return err
 	}
 	return nil
+}
+
+// hold says whether an update holds the projects; when it does not, release must be called after the start.
+func (l *Loop) hold() (release func(), holding bool) {
+	if l.Hooks.Guard != nil {
+		release, holding = l.Hooks.Guard()
+		return release, holding
+	}
+	if l.Hooks.Holding != nil && l.Hooks.Holding() {
+		return nil, true
+	}
+	return func() {}, false
 }
 
 // sayWhyWaiting posts the reason a pull request is held back once for each owner decision.

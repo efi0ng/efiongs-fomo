@@ -35,11 +35,14 @@ func (u *Updater) Update(ctx context.Context, forced bool) (bool, error) {
 	if forced || now.Sub(u.lookedAt) >= LookEvery { // while it waits, the look is made again every LookEvery
 		u.found, u.lookedAt = u.findMove(ctx), now
 	}
-	if u.busy(ctx) {
+	if u.busy(ctx) { // a start slipping in during this wait only lengthens it
 		return false, nil
 	}
+	u.gate.Lock()
 	u.hold.Store(true)
-	if u.busy(ctx) { // a loop that read Holding just before the hold may have started a test: install beside it never
+	busy := u.busy(ctx) // a loop that took its Guard just before the hold may have started a test: install beside it never
+	u.gate.Unlock()
+	if busy {
 		return false, nil
 	}
 	u.waiting, u.said, u.lookedAt, u.last = false, false, time.Time{}, now
@@ -127,10 +130,24 @@ func (u *Updater) bringProject(ctx context.Context, rec Record, mv move) bool {
 	u.say("moving %s from %s to %s", mv.project.Repo, orCommit(mv.oldTag, mv.old), mv.tag)
 	got, reason := done, ""
 	var placed string
+	underRefused := false
 	if code, text := u.git(ctx, mv.project.Checkout, "checkout", "-q", "-f", "--detach", mv.tag); code != 0 {
 		got, reason = refused, "checkout failed: "+why(text)
 	} else {
 		got, reason, placed = u.bring(ctx, rec, true)
+		underRefused = placed != "" && rec.PackageFailure != nil && rec.PackageFailure.Package == placed
+	}
+	if got == refused && underRefused {
+		// The package was refused before and this release fails under it: it may be the package's fault, so the release
+		// is not recorded as failed; the pair is remembered and neither held for nor installed again.
+		u.rollback(ctx, mv, true)
+		u.dropFrom()
+		failure := *rec.PackageFailure
+		failure.Tags = append(slices.Clone(failure.Tags), mv.tag)
+		rec.PackageFailure, rec.UpdatingTo = &failure, nil
+		u.save(rec)
+		u.say("%s failed (%s) under package %s, which was refused before; %s stays on %s and is not tried again with that package", mv.tag, reason, placed, mv.project.Repo, orCommit(mv.oldTag, mv.old))
+		return false
 	}
 	switch got {
 	case done:
@@ -211,10 +228,6 @@ func (u *Updater) bring(ctx context.Context, rec Record, project bool) (outcome,
 			return refused, differ, placed
 		}
 		return transient, differ + "; the daemon keeps its release", placed
-	}
-	if project && rec.PackageFailure != nil && rec.PackageFailure.Package == placed {
-		// The package was refused before: it is no fault of this release, which is tried again once a package is placed that works.
-		return transient, "the package " + placed + " was refused before", placed
 	}
 	if !project && (placed == "" || placed == str(rec.Package) || (rec.PackageFailure != nil && rec.PackageFailure.Package == placed)) {
 		return nothing, "", placed

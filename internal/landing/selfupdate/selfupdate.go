@@ -66,10 +66,23 @@ type Updater struct {
 	lookedAt      time.Time // the last look at the project's release tags
 	found         *move     // the newer release of a project, when it found one
 	skipped       map[string]bool
+	gate          sync.Mutex // a loop holds it from reading the hold through starting a job; the update, while it sets the hold and asks the job service again
 }
 
 // Holding says the projects start no new test: an update is due and only this daemon's tests run, or it runs.
 func (u *Updater) Holding() bool { return u.hold.Load() }
+
+// Guard is what a loop takes before it starts a test or updates a branch: it gives the release to call when it is done,
+// or holding true (and nothing to release) when the projects are held. The hold is set only between two such starts, and
+// the update asks the job service again after it, so a job a loop started is always seen.
+func (u *Updater) Guard() (release func(), holding bool) {
+	u.gate.Lock()
+	if u.hold.Load() {
+		u.gate.Unlock()
+		return nil, true
+	}
+	return u.gate.Unlock, false
+}
 
 // Swapped says the program was replaced and the daemon must exit with RestartExit.
 func (u *Updater) Swapped() bool { return u.swapped.Load() }
@@ -89,8 +102,8 @@ func why(text string) string {
 func (u *Updater) Begin(ctx context.Context) error {
 	before := u.readRecord()
 	first := u.Projects[0]
-	if before.UpdatingTo != nil { // a move cut short: the release copy is put back and the move is tried again
-		u.undoMove(ctx, before)
+	if before.UpdatingTo != nil && !u.undoMove(ctx, before) { // a move cut short: the copy is put back and the move is tried again
+		return fmt.Errorf("a move to %s was cut short and could not be undone; the record keeps updating_to and the next start tries again", str(before.UpdatingTo))
 	}
 	commit := u.head(ctx, first)
 	rec := before
