@@ -129,8 +129,25 @@ func TestACrashInAPassIsLoggedAndTheLoopGoesOn(t *testing.T) {
 	crashing.loop.gh = limited{panics, CallLimit}
 	log := &said{}
 	sup := daemonOf(t, log, map[string]func() (Wiring, error){repoA.Repo: ready(crashing), repoB.Repo: ready(steady)})
-	crashing.loop.Sleep = crashing.sleeper(sup, 2)
-	steady.loop.Sleep = steady.sleeper(sup, 1<<30)
+	// The stop comes from the crashing project's second pause, and only once the steady project has made its first pass:
+	// on a slow machine it would otherwise come before the steady project ever started.
+	steadyPassed := make(chan struct{})
+	var once sync.Once
+	steadySleep := steady.sleeper(sup, 1<<30)
+	steady.loop.Sleep = func(ctx context.Context, d time.Duration) {
+		steadySleep(ctx, d)
+		once.Do(func() { close(steadyPassed) })
+	}
+	crashingSleep, pauses := crashing.sleeper(sup, 2), 0
+	crashing.loop.Sleep = func(ctx context.Context, d time.Duration) {
+		if pauses++; pauses >= 2 {
+			select {
+			case <-steadyPassed:
+			case <-ctx.Done():
+			}
+		}
+		crashingSleep(ctx, d)
+	}
 	if code := sup.Run(context.Background(), false); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
