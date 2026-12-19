@@ -19,8 +19,8 @@ import (
 // The result marker is the landing's own; a review run's cost marker is posted by either bot, the soak's and the
 // result's by the landing's only.
 type Markers struct {
-	Result, Soak, Review   string
-	LandingBot, SessionBot string
+	Result, Soak, Review, HeadResult string
+	LandingBot, SessionBot           string
 }
 
 // Prior are the comments already on the pull request when a comment is written; Unread is true when they could not

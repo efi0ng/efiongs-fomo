@@ -60,6 +60,7 @@ accept_label = "accept-flaky"
 result_marker = "acme-landing"
 soak_marker = "acme-soak"
 review_marker = "acme-review"
+head_result_marker = "acme-head-result"
 session_bot = "acme-dev[bot]"
 `
 
@@ -79,7 +80,7 @@ func TestTheDaemonTableHoldsOnlyNewFactsAndTheRestComesFromThePlanAndLandingTabl
 		t.Fatal(err)
 	}
 	want := Facts{Target: "main", DraftMarker: "<!-- acme-submit: draft -->", Owner: "the-owner", AcceptLabel: "accept-flaky",
-		Markers: Markers{Result: "acme-landing", Soak: "acme-soak", Review: "acme-review", LandingBot: "acme-landing[bot]", SessionBot: "acme-dev[bot]"}}
+		Markers: Markers{Result: "acme-landing", Soak: "acme-soak", Review: "acme-review", HeadResult: "acme-head-result", LandingBot: "acme-landing[bot]", SessionBot: "acme-dev[bot]"}}
 	if facts != want {
 		t.Fatalf("facts %+v, want %+v", facts, want)
 	}

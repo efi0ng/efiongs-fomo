@@ -25,6 +25,9 @@ type Daemon struct {
 	ResultMarker string `toml:"result_marker"`
 	SoakMarker   string `toml:"soak_marker"`
 	ReviewMarker string `toml:"review_marker"`
+	// HeadResultMarker is the name of the hidden trailer (`<!-- name: JOB -->`) that ends a result comment and makes its post
+	// idempotent: a restart finds the comment already there.
+	HeadResultMarker string `toml:"head_result_marker"`
 	// SessionBot is the login of the App a session works as: it may post a review run's cost marker.
 	SessionBot string `toml:"session_bot"`
 }
@@ -86,6 +89,6 @@ func LoadFacts(folder string) (Facts, error) {
 		return Facts{}, err
 	}
 	return Facts{Target: plan.Base, DraftMarker: plan.PR.DraftMarker, Owner: daemon.Owner, AcceptLabel: daemon.AcceptLabel,
-		Markers: Markers{Result: daemon.ResultMarker, Soak: daemon.SoakMarker, Review: daemon.ReviewMarker,
+		Markers: Markers{Result: daemon.ResultMarker, Soak: daemon.SoakMarker, Review: daemon.ReviewMarker, HeadResult: daemon.HeadResultMarker,
 			LandingBot: settings.BotLogin, SessionBot: daemon.SessionBot}}, nil
 }

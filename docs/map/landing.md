@@ -23,7 +23,7 @@ The job that tests a pull request before it merges, or the whole suite of a bran
 The CI box (Linux, beside the broker and the pool login); `landing pod` runs there too, as the lease's child. Windows and macOS build and test it: the scope's sudo and user lookup are guarded by the host's own answers, and tests that need `sh` skip on Windows.
 
 ## Used by
-The project's daemon, which starts `test` and `suite` as job-service kinds with `--dir` and `--target` and reads the files above; the Python job it replaces still starts under the same command lines until the daemon is Go.
+The project's landing loop (`internal/landing/daemon`, one `Loop` for each project: its folder, GitHub client, settings and test job kind, no globals), which starts `test` through `job-runner` as a job-service kind with `--dir` and `--target`, and reads and clears the files above in the slot's order (request file, pending status, job; the result's comment, then its status, then its files go). The Python daemon in a project that still runs it starts the same command lines.
 
 ## Touches
 `internal/lease` and the pool's broker (`internal/pool/client`, see [pod-pool](pod-pool.md)); `internal/podssh` for the pod; `cistore` for the job's token, the logs and the record ([cistore](cistore.md)); `internal/quality` for Measures and Cause ([quality](quality.md)); `internal/githubapp` for a commit's statuses (read only, [plan](plan.md)); the release's `factory.toml`; git.
