@@ -74,6 +74,9 @@ type Desk struct {
 	Sleep    func(ctx context.Context, d time.Duration)
 	Interval time.Duration
 
+	// Marks fill the `@NAME@` marks of a repository's review settings (see prmarker.FillMarks).
+	Marks map[string]string
+
 	known map[string]cached // a repository's settings
 	told  map[string]string // what was last said of a repository or the job service, so a failing one is said once
 }
@@ -154,7 +157,7 @@ func (d *Desk) Describe(ctx context.Context) (lines []string, ok bool) {
 			lines, ok = append(lines, fmt.Sprintf("%s: not answered: %v", r.Name, err)), false
 			continue
 		}
-		lines = append(lines, fmt.Sprintf("%s: marker %s, answers as %s, requests from %s", r.Name, s.Marker, s.Service, strings.Join(s.Sessions, ", ")))
+		lines = append(lines, fmt.Sprintf("%s: marker %s, answers as %s, requests from %s", r.Name, s.Name, s.Service, strings.Join(s.Sessions, ", ")))
 	}
 	return lines, ok
 }
@@ -162,7 +165,7 @@ func (d *Desk) Describe(ctx context.Context) (lines []string, ok bool) {
 // item is a request with the pull request it is on.
 type item struct {
 	repo     *Repo
-	set      Settings
+	set      prmarker.Answering
 	pr       githubapp.Pull
 	comments []githubapp.Comment
 	req      prmarker.Request
@@ -177,7 +180,7 @@ func (d *Desk) Pass(ctx context.Context) string {
 	var ready, running []item
 	for i := range d.Repos {
 		for _, it := range d.pulls(ctx, &d.Repos[i]) {
-			for _, req := range it.set.answering().Requests(it.comments) {
+			for _, req := range it.set.Requests(it.comments) {
 				it.req = req
 				switch {
 				case req.Answered:
@@ -248,22 +251,36 @@ func (d *Desk) pulls(ctx context.Context, r *Repo) []item {
 	return found
 }
 
-// refusal is why an unstarted request is answered "not run" and not started.
-func (d *Desk) refusal(it item, now time.Time) (reason, bool) {
-	req, pr := it.req, it.pr
+// Problem is why a request cannot be run on the pull request, as the public words of a "not run" answer, or "": its plan must
+// be a plan slug and the pull request's branch, of the repository itself and never a fork's, and its head the branch's present
+// head. The desk checks it before a start and the review job again just before the run.
+func Problem(req prmarker.Request, pr githubapp.Pull, repo string) string {
+	return problem(req, pr, repo).public
+}
+
+func problem(req prmarker.Request, pr githubapp.Pull, repo string) reason {
 	if slug, ok := queue.PlanSlug("wip/" + req.Plan); !ok || slug != req.Plan {
-		return say(planNotSlug), true
+		return say(planNotSlug)
 	}
 	if slug, ok := queue.PlanSlug(pr.Head.Ref); !ok || slug != req.Plan {
-		return say(notBranch, req.Plan), true
+		return say(notBranch, req.Plan)
 	}
-	if !strings.EqualFold(pr.Head.Repo.FullName, it.repo.Name) { // a fork's branch, or one whose fork is gone
-		return say(notInRepo, it.repo.Name), true
+	if !strings.EqualFold(pr.Head.Repo.FullName, repo) { // a fork's branch, or one whose fork is gone
+		return say(notInRepo, repo)
 	}
 	if pr.Head.SHA != req.Head {
-		return say(moved, pr.Head.SHA[:min(7, len(pr.Head.SHA))]), true
+		return say(moved, pr.Head.SHA[:min(7, len(pr.Head.SHA))])
 	}
-	a := it.set.answering()
+	return reason{}
+}
+
+// refusal is why an unstarted request is answered "not run" and not started.
+func (d *Desk) refusal(it item, now time.Time) (reason, bool) {
+	req := it.req
+	if r := problem(req, it.pr, it.repo.Name); r.public != "" {
+		return r, true
+	}
+	a := it.set
 	switch {
 	case a.Started(it.comments, req.Head):
 		return say(alreadyStarted), true
@@ -275,33 +292,43 @@ func (d *Desk) refusal(it item, now time.Time) (reason, bool) {
 	return reason{}, false
 }
 
-// answer posts the "not run" answer to the request, unless the pull request already answers it (read fresh just before: a
-// result may have arrived since the pass began). settled is false when the answer could not be posted, so the request is
-// still unanswered; line says what was posted.
-func (d *Desk) answer(ctx context.Context, it item, r reason) (line string, settled bool) {
-	fresh, err := within(ctx, func(ctx context.Context) ([]githubapp.Comment, error) {
-		return it.repo.GitHub.ListComments(ctx, it.pr.Number)
-	})
+// Answer posts the "not run" answer to the request, unless the pull request already answers it (read fresh just before: a
+// result may have arrived since) or the request was deleted. posted says it was; an error says the answer could not be read
+// or posted, so the request is still unanswered. The review job answers through it too.
+func Answer(ctx context.Context, gh GitHub, a prmarker.Answering, number int, req prmarker.Request, public string) (posted bool, err error) {
+	fresh, err := within(ctx, func(ctx context.Context) ([]githubapp.Comment, error) { return gh.ListComments(ctx, number) })
 	if err != nil {
-		d.Say(fmt.Sprintf("%s: the answer to review request %d could not be posted: %v", it.where(), it.req.ID, err))
-		return "", false
+		return false, err
 	}
 	present := false
-	for _, q := range it.set.answering().Requests(fresh) {
-		if q.ID == it.req.ID {
+	for _, q := range a.Requests(fresh) {
+		if q.ID == req.ID {
 			if q.Answered {
-				return "", true
+				return false, nil
 			}
 			present = true
 		}
 	}
 	if !present { // the request was deleted: nothing is left to answer
-		return "", true
+		return false, nil
 	}
-	body := it.set.answering().Marker().NotRunFor(it.req.Head, r.public, it.req.ID)
-	if err := within1(ctx, func(ctx context.Context) error { return it.repo.GitHub.PostComment(ctx, it.pr.Number, body) }); err != nil {
+	body := a.Marker().NotRunFor(req.Head, public, req.ID)
+	if err := within1(ctx, func(ctx context.Context) error { return gh.PostComment(ctx, number, body) }); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// answer is Answer for a request of the desk: line says what was posted; settled is false when the answer could not be
+// posted, so the request is still unanswered.
+func (d *Desk) answer(ctx context.Context, it item, r reason) (line string, settled bool) {
+	posted, err := Answer(ctx, it.repo.GitHub, it.set, it.pr.Number, it.req, r.public)
+	if err != nil {
 		d.Say(fmt.Sprintf("%s: the answer to review request %d could not be posted: %v", it.where(), it.req.ID, err))
 		return "", false
+	}
+	if !posted {
+		return "", true
 	}
 	if r.log != "" {
 		d.Say(fmt.Sprintf("%s: review request %d: the job service said: %s", it.where(), it.req.ID, r.log))
@@ -365,7 +392,7 @@ func (d *Desk) start(ctx context.Context, it item) string {
 	if d.Stopping() || d.holding() {
 		return ""
 	}
-	req, a := it.req, it.set.answering()
+	req, a := it.req, it.set
 	note := a.Marker().StartedText(req.Head)
 	if err := within1(ctx, func(ctx context.Context) error { return it.repo.GitHub.PostComment(ctx, it.pr.Number, note) }); err != nil {
 		d.Say(fmt.Sprintf("%s: review request %d not started: the mark could not be posted (%v)", it.where(), req.ID, err))

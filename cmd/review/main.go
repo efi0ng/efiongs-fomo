@@ -4,6 +4,7 @@
 //	review run --config F --plan P --branch B --head SHA --prompt FILE --triage-prompt FILE --result FILE [--heartbeat FILE] [--trial] [--pr N]
 //	review ask --config F --pr N --plan P --head SHA --result FILE [--settings-from CHECKOUT]
 //	review ask --config F --fetch RUN_ID --result FILE [--settings-from CHECKOUT]
+//	review answer --daemon-file FILE [--settings-from CHECKOUT] [--pool-login DIR] [--deploy-key-file FILE]
 //	review session --config F --plan P --branch B --head SHA --prompt FILE --result FILE [--heartbeat FILE] [--trial] [--after-arg ARG]...
 //	review needed --base REF --exclude GLOBS --min-lines N [--count-deleted] [--repo DIR]
 //	review rate --records DIR
@@ -23,6 +24,7 @@ import (
 const usage = `usage: review run --config F --plan P --branch B --head SHA --prompt FILE --triage-prompt FILE --result FILE [--heartbeat FILE] [--trial] [--pr N]
        review ask --config F --pr N --plan P --head SHA --result FILE [--settings-from CHECKOUT]
        review ask --config F --fetch RUN_ID --result FILE [--settings-from CHECKOUT]
+       review answer --daemon-file FILE [--settings-from CHECKOUT] [--pool-login DIR] [--deploy-key-file FILE]
        review session --config F --plan P --branch B --head SHA --prompt FILE --result FILE [--heartbeat FILE] [--trial] [--after-arg ARG]...
        review needed --base REF --exclude GLOBS --min-lines N [--count-deleted] [--repo DIR]
        review rate --records DIR
@@ -39,7 +41,7 @@ func runMain(args []string, out, errs io.Writer) int {
 		fmt.Fprintln(out, versionLine())
 		return 0
 	}
-	commands := map[string]func([]string, io.Writer, io.Writer) (int, error){"run": runCommand, "ask": askCommand, "session": sessionCommand, "needed": neededCommand, "rate": rateCommand}
+	commands := map[string]func([]string, io.Writer, io.Writer) (int, error){"run": runCommand, "ask": askCommand, "answer": answerCommand, "session": sessionCommand, "needed": neededCommand, "rate": rateCommand}
 	command, ok := commands[args[0]]
 	if !ok {
 		fmt.Fprintf(errs, "review: unknown command %q\n%s\n", args[0], usage)

@@ -11,10 +11,13 @@ import (
 // repository's bots and marker are read from its own review settings on its default branch, so nothing is written twice.
 // Every key but template_from is required.
 type Reviews struct {
-	Kind     string       `toml:"kind"`     // the job service's kind of a review: it takes no argument and finds its request itself
-	Dir      string       `toml:"dir"`      // the review job's folder
-	Progress []string     `toml:"progress"` // the command that makes a plan's progress log link, as the review's prompt names it
-	Repos    []ReviewRepo `toml:"repo"`
+	Kind     string   `toml:"kind"`     // the job service's kind of a review: it takes no argument and finds its request itself
+	Dir      string   `toml:"dir"`      // the review job's folder
+	Progress []string `toml:"progress"` // the command that makes a plan's progress log link: the review job runs it with the plan's slug as its last argument and reads the link from its first output line (nothing: the plan has no entries)
+	// Marks are optional: a repository's review settings may name a bot as `@NAME@`, filled from here (NAME = "login") before
+	// the desk and the review job read them.
+	Marks map[string]string `toml:"marks"`
+	Repos []ReviewRepo      `toml:"repo"`
 }
 
 // ReviewRepo is one repository whose reviews the desk answers.
@@ -26,6 +29,8 @@ type ReviewRepo struct {
 	ClientID     string `toml:"client_id"`     // the App's client id
 	KeyFile      string `toml:"key_file"`      // the path of the App's private key
 }
+
+var markRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 
 var repoRe = regexp.MustCompile(`^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`)
 
@@ -44,6 +49,11 @@ func checkReviews(r *Reviews) error {
 		return fmt.Errorf("[reviews] progress is missing or empty")
 	case len(r.Repos) == 0:
 		return fmt.Errorf("[reviews] lists no [[reviews.repo]]")
+	}
+	for name := range r.Marks {
+		if !markRe.MatchString(name) {
+			return fmt.Errorf("[reviews.marks] %q is capital letters, digits and _, starting with a letter", name)
+		}
 	}
 	seen := map[string]bool{}
 	for i, repo := range r.Repos {

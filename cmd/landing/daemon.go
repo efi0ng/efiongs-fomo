@@ -38,7 +38,10 @@ factory.toml's [daemon.suite] table and files one issue when it is red.
 A [reviews] table (kind, dir, progress, and a [[reviews.repo]] for each repository: name, config, template, optionally
 template_from, client_id and key_file) makes the daemon answer the reviews sessions ask for on those repositories' pull
 requests, one at a time, as the job service's kind; the repository's own review settings on its default branch name the
-marker and the logins, and list the App's own login.
+marker and the logins, and list the App's own login. An optional [reviews.marks] table (NAME = "login") fills an @NAME@
+mark in those settings, for a bot the repository would rather not name in its file. The job of that kind runs
+"review answer --daemon-file FILE"; its progress command is run with the plan's slug as its last argument and prints the
+progress log's link on its first line (nothing: the plan has no entries).
 
 A daemon file with an [update] table follows its projects' release tags, then the Factory package, with
 these keys: program (the start path), setup (a command and its arguments) and tools (more tools for the cache). A swap ends

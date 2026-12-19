@@ -1,0 +1,161 @@
+package answer
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/BurntSushi/toml"
+
+	"github.com/efi0ng/efiongs-fomo/internal/landing"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/reviewdesk"
+	"github.com/efi0ng/efiongs-fomo/internal/review/prmarker"
+)
+
+// prepared is what the review needs, all of it in the job's own folder and none of it from the request or the branch.
+type prepared struct {
+	config, review, triage string // files
+	checkout               string // the folder `review run` runs in: its origin is the repository, for the head check
+	recordDir              string // the config's record_dir, as the config says it
+	recordPrefix           string // where the record goes in the log store: the config's [store] prefix, where `review ask --fetch` reads it
+}
+
+// progressLimit is the longest the project's progress command may take.
+const progressLimit = 2 * time.Minute
+
+// prepare is the config and the two prompts, from the repository's default branch, Linear and the progress log. The error is
+// a notRun: a reason fit for the pull request.
+func (j *Job) prepare(ctx context.Context, it item, secrets *secretSet, say func(string)) (prepared, error) {
+	repo := it.repo
+	raw, err := repo.GitHub.DefaultBranchFile(ctx, repo.Config)
+	if err != nil {
+		return prepared{}, notRun{public: reasonSettings, log: err.Error()}
+	}
+	config := prmarker.FillMarks(raw, j.Marks)
+	var settings struct {
+		ModelKeyEnv  string `toml:"model_key_env"`
+		DeployKeyEnv string `toml:"deploy_key_env"`
+		RecordDir    string `toml:"record_dir"`
+		Store        struct {
+			Prefix string `toml:"prefix"`
+		} `toml:"store"`
+		Git struct {
+			RepoURL string `toml:"repo_url"`
+		} `toml:"git"`
+	}
+	if _, err := toml.Decode(config, &settings); err != nil {
+		return prepared{}, notRun{public: reasonSettings, log: "the review settings are not TOML"}
+	}
+	if again, err := prmarker.ReadAnswering(config, nil, it.set.Service); err != nil || again.Name != it.set.Name {
+		return prepared{}, notRun{public: reasonSettings, log: "the review settings changed while the request waited"}
+	}
+	if j.Keys != nil {
+		secrets.add(j.Keys(settings.ModelKeyEnv, settings.DeployKeyEnv)...)
+	}
+	holder := j.holder(repo.TemplateFrom, repo.Name)
+	if holder == nil {
+		return prepared{}, notRun{public: reasonSettings, log: "the template's repository is not in the daemon's list"}
+	}
+	templates, err := holder.GitHub.DefaultBranchFile(ctx, repo.Template)
+	if err != nil {
+		return prepared{}, notRun{public: reasonSettings, log: err.Error()}
+	}
+	log := j.progressText(ctx, it.req.Plan, secrets, say)
+	plans, err := j.Plans()
+	if err != nil {
+		return prepared{}, notRun{public: reasonLinear, log: err.Error()}
+	}
+	review, triage, err := buildPrompts(plans, it.req.Plan, "wip/"+it.req.Plan, templates, log)
+	if err != nil {
+		return prepared{}, err
+	}
+	folder := filepath.Join(j.folder(), "prompts", it.req.Head[:7])
+	if err := mkdir(folder); err != nil {
+		return prepared{}, err
+	}
+	p := prepared{recordDir: settings.RecordDir, recordPrefix: recordPrefix(settings.Store.Prefix), config: filepath.Join(folder, "review.toml"), review: filepath.Join(folder, "review.md"), triage: filepath.Join(folder, "triage.md")}
+	for path, text := range map[string]string{p.config: config, p.review: review, p.triage: triage} {
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			return prepared{}, err
+		}
+	}
+	p.checkout, err = j.checkout(ctx, repo.Name, settings.Git.RepoURL)
+	return p, err
+}
+
+func (j *Job) holder(from, name string) *reviewdesk.Repo {
+	want := from
+	if want == "" {
+		want = name
+	}
+	i := slices.IndexFunc(j.Repos, func(r reviewdesk.Repo) bool { return strings.EqualFold(r.Name, want) })
+	if i < 0 {
+		return nil
+	}
+	return &j.Repos[i]
+}
+
+// progressText is what the review prompt says of the plan's private progress log: the link the project's command gave, which
+// goes only into the prompt file and is removed from everything else. A plan with no entries, or a log that cannot be read,
+// is one sentence instead, and the review still runs.
+func (j *Job) progressText(ctx context.Context, plan string, secrets *secretSet, say func(string)) string {
+	unreadable := "(the plan's progress log could not be read or written for this review: judge the branch without it)"
+	if len(j.Progress) == 0 {
+		return unreadable
+	}
+	done := j.Run(ctx, landing.Command{Argv: append(slices.Clone(j.Progress), plan), Env: os.Environ(), Timeout: progressLimit})
+	if done.Err != nil || done.Code != 0 {
+		say(fmt.Sprintf("the plan's progress log could not be read or written (exit %d: %v %s)", done.Code, done.Err, strings.TrimSpace(done.Stderr)))
+		return unreadable
+	}
+	link, _, _ := strings.Cut(strings.TrimSpace(done.Stdout), "\n")
+	link = strings.TrimSpace(link)
+	switch u, err := url.Parse(link); {
+	case link == "":
+		return "(the plan has no progress log entries)"
+	case err != nil || (u.Scheme != "https" && u.Scheme != "http") || strings.ContainsAny(link, " \t"):
+		secrets.add(link)
+		say("the plan's progress log gave no link")
+		return unreadable
+	}
+	secrets.add(link)
+	return link + " (the entries its sessions wrote, in time order; the link works 24 hours without a key)"
+}
+
+// checkout is the folder `review run` runs in: a git folder of the job's own whose origin is the repository, so the run can
+// check the head before it leases a pod. The pod clones from the config's own URL.
+func (j *Job) checkout(ctx context.Context, name, repoURL string) (string, error) {
+	folder := filepath.Join(j.folder(), "checkouts", strings.ReplaceAll(name, "/", "_"))
+	if _, err := os.Stat(filepath.Join(folder, ".git")); err == nil {
+		return folder, nil
+	}
+	if err := mkdir(folder); err != nil {
+		return "", err
+	}
+	if repoURL == "" {
+		repoURL = "https://github.com/" + name + ".git"
+	}
+	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", repoURL}} {
+		if code, out := j.Git(ctx, folder, args...); code != 0 {
+			return "", notRun{public: reasonCheckout, log: fmt.Sprintf("git %s failed: %s", args[0], out)}
+		}
+	}
+	return folder, nil
+}
+
+// bucketFolder is the folder of the bucket the log store keeps its objects in: a config's [store] prefix names it too.
+const bucketFolder = "ci-logs/"
+
+// recordPrefix is where a record goes in the log store: the repository's [store] prefix below the bucket's folder, which is
+// where `review ask --fetch` reads it; DefaultRecordPrefix when the config names none.
+func recordPrefix(configured string) string {
+	if prefix := strings.Trim(strings.TrimPrefix(configured, bucketFolder), "/"); strings.HasPrefix(configured, bucketFolder) && prefix != "" {
+		return prefix
+	}
+	return DefaultRecordPrefix
+}

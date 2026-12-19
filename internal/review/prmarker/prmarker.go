@@ -147,9 +147,21 @@ func (m Marker) Comment(r result.Result) string {
 	return strings.Join(lines, "\n") + "\n\n<!-- " + m.Name + ": " + string(marker) + " -->"
 }
 
+// publicNotRun is the opening of a not-run reason a comment may give: the tool's own fixed openings only, never the text after them (it can quote the harness's output, which can hold the plan).
+var publicNotRun = regexp.MustCompile(`^(?:the harness (?:failed|stopped) \(exit \d+\)|the (?:model|pod) spend cap \(\$\d+(?:\.\d+)?\))`)
+
+// notRunReason is what the headline of a run that did not run says: a fixed opening of the result's reason, else that the
+// reason is in the record.
+func notRunReason(r result.Result) string {
+	if found := publicNotRun.FindString(r.NotRun); found != "" {
+		return found
+	}
+	return "the reason is in the record"
+}
+
 func headline(r result.Result) string {
 	if !r.Ran {
-		return "Review: not run: " + "see the result file on the machine that ran it"
+		return "Review: not run: " + notRunReason(r)
 	}
 	// RecordNote is free text from the run (a publish error): the fixed words say it instead.
 	if note := r.FindingsNote; note != "" || r.RecordNote != "" {

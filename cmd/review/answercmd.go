@@ -1,0 +1,116 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
+	"github.com/efi0ng/efiongs-fomo/internal/landing"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/reviewdesk"
+	"github.com/efi0ng/efiongs-fomo/internal/linear"
+	"github.com/efi0ng/efiongs-fomo/internal/review/answer"
+	"github.com/efi0ng/efiongs-fomo/internal/review/run"
+	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
+)
+
+// answerCommand is the job the landing daemon's review desk starts: it takes no request, it finds the oldest started request
+// without an answer on the repositories of the daemon file's [reviews] table and answers it (see internal/review/answer).
+// Exit status: 0 a request was answered, 1 there was none, 2 usage.
+func answerCommand(args []string, out, errs io.Writer) (int, error) {
+	var file, settingsFrom, poolLogin, deployKeyFile string
+	if err := parse("answer", args, errs, func(f *flag.FlagSet) {
+		f.StringVar(&file, "daemon-file", "", "the daemon's file, whose [reviews] table lists the repositories")
+		f.StringVar(&settingsFrom, "settings-from", "", "the checkout whose .env names the secrets files and the Linear login; default the working folder")
+		f.StringVar(&poolLogin, "pool-login", "", "handed on to review run: the folder with this machine's pool login")
+		f.StringVar(&deployKeyFile, "deploy-key-file", "", "handed on to review run: a file holding the deploy key of an ssh repo_url")
+	}, "daemon-file"); err != nil {
+		return 0, err
+	}
+	loaded, err := daemon.LoadFile(file)
+	if err != nil {
+		return 0, usageError(err.Error())
+	}
+	reviews := loaded.Host.Reviews
+	if reviews == nil {
+		return 0, usageError(file + " has no [reviews] table")
+	}
+	from := settingsFrom
+	if from == "" {
+		from = "."
+	}
+	home, _ := os.UserHomeDir()
+	job := &answer.Job{
+		Repos: reviewdesk.Repos(reviews), Marks: reviews.Marks, Dir: reviews.Dir, Progress: reviews.Progress,
+		Plans: func() (answer.Plans, error) { return linear.ClientFromEnv(linear.NewEnv(os.Environ(), home, from)) },
+		Keys:  keysFrom(from, home, deployKeyFile), Review: reviewProcess, Run: landing.ExecRunner, Git: landing.ExecGit,
+		Say: func(line string) { fmt.Fprintln(out, line) },
+	}
+	if s := loaded.Host.LogStore; s != nil {
+		job.Store = landing.Cistore{Program: s.Program, Config: s.Config, Secrets: s.Secrets, Run: landing.ExecRunner}
+	}
+	for name, value := range map[string]string{"--settings-from": settingsFrom, "--pool-login": poolLogin, "--deploy-key-file": deployKeyFile} {
+		if value != "" {
+			job.Pass = append(job.Pass, name, value)
+		}
+	}
+	ctx, stop := interrupt.Context()
+	defer stop()
+	return job.Do(ctx), nil
+}
+
+// keysFrom reads the model key and the deploy key the way review run does (the environment, then the secrets files; the deploy
+// key then its file), only to remove them from what the job says, posts and keeps.
+func keysFrom(from, home, deployKeyFile string) func(modelEnv, deployEnv string) []string {
+	return func(modelEnv, deployEnv string) []string {
+		lookup, err := secretfile.Lookup(from, os.Environ(), home)
+		if err != nil {
+			return nil
+		}
+		var keys []string
+		if modelEnv != "" {
+			keys = append(keys, lookup(modelEnv))
+		}
+		if deployEnv != "" {
+			key := lookup(deployEnv)
+			if key == "" && deployKeyFile != "" {
+				if data, err := os.ReadFile(deployKeyFile); err == nil {
+					key = string(data)
+				}
+			}
+			keys = append(keys, key)
+		}
+		return keys
+	}
+}
+
+// reviewProcess is `review run` as this program's own child in dir (the checkout whose origin is the repository), its output to
+// log. An interrupt goes on to it, so it releases its lease; its exit status is the review's. A child that could not be started
+// leased nothing: status 2.
+func reviewProcess(ctx context.Context, dir string, args []string, log io.Writer) int {
+	self, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(log, "review: this program's own path cannot be found:", err)
+		return run.ExitUsage
+	}
+	cmd := exec.CommandContext(ctx, self, append([]string{"run"}, args...)...)
+	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, os.Environ(), log, log
+	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	cmd.WaitDelay = 3 * time.Minute
+	var exit *exec.ExitError
+	switch err := cmd.Run(); {
+	case err == nil:
+		return 0
+	case errors.As(err, &exit):
+		return exit.ExitCode()
+	default:
+		fmt.Fprintln(log, "review: could not be started:", err)
+		return run.ExitUsage
+	}
+}

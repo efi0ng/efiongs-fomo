@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/reviewdesk"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/selfupdate"
@@ -17,16 +16,12 @@ func newDesk(file daemon.File, service daemon.JobService, up *selfupdate.Updater
 	if r == nil {
 		return nil
 	}
-	var repos []reviewdesk.Repo
-	for _, each := range r.Repos {
-		client := &githubapp.Client{ClientID: each.ClientID, KeyFile: each.KeyFile, Repo: each.Name, Permissions: githubapp.ReadWrite, Limit: daemon.CallLimit}
-		repos = append(repos, reviewdesk.Repo{Name: each.Name, Config: each.Config, Template: each.Template, TemplateFrom: each.TemplateFrom, GitHub: client})
-	}
 	var tests []string
 	for _, e := range file.Host.Projects {
 		tests = append(tests, e.JobKind)
 	}
-	d := reviewdesk.New(repos, service, r.Kind, tests, every)
+	d := reviewdesk.New(reviewdesk.Repos(r), service, r.Kind, tests, every)
+	d.Marks = r.Marks
 	d.Say = func(line string) { say("review desk: " + line) }
 	if up != nil {
 		d.Hold = up.Guard

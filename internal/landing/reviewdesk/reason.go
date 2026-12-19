@@ -58,3 +58,9 @@ func ended(state, detail string) reason {
 	}
 	return say(jobEnded, state).because(detail)
 }
+
+// The public words of the two reasons the review job gives when a head's one run is already used.
+var (
+	ReasonStarted = texts[alreadyStarted]
+	ReasonResult  = texts[alreadyResult]
+)

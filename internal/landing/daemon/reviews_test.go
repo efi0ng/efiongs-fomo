@@ -29,6 +29,7 @@ func TestTheReviewsTableIsCheckedAndARepositoryOfTwoDaemonsIsRefused(t *testing.
 		"no key file":       {w + strings.Replace(sound, "key_file = \"/etc/app.pem\"\n", "", 1), "key_file is missing or empty"},
 		"bad name":          {w + reviewsToml("review", "/srv/rev", "docs"), "name is owner/name"},
 		"listed twice":      {w + reviewsToml("review", "/srv/rev", "acme/docs", "Acme/Docs"), "the repository is listed twice"},
+		"bad mark":          {w + sound + "\n[reviews.marks]\ndev-bot = \"x[bot]\"\n", `[reviews.marks] "dev-bot"`},
 		"unknown key":       {w + sound + "colour = \"red\"\n", "unknown key reviews.repo.colour"},
 		"bad template_from": {w + strings.Replace(sound, "template = \"docs/t.md\"\n", "template = \"docs/t.md\"\ntemplate_from = \"nowhere\"\n", 1), "template_from is owner/name"},
 	} {
@@ -38,8 +39,8 @@ func TestTheReviewsTableIsCheckedAndARepositoryOfTwoDaemonsIsRefused(t *testing.
 			t.Errorf("%s: error %v, want it to say %q", name, err, c.want)
 		}
 	}
-	loaded := files(t, map[string]string{"a": w + sound})
-	if r := loaded[0].Host.Reviews; r == nil || r.Kind != "review" || len(r.Repos) != 2 || r.Repos[1].TemplateFrom != "" || r.Progress[0] != "/bin/progress" {
+	loaded := files(t, map[string]string{"a": w + sound + "\n[reviews.marks]\nDEV_BOT = \"x[bot]\"\n"})
+	if r := loaded[0].Host.Reviews; r == nil || r.Marks["DEV_BOT"] != "x[bot]" || r.Kind != "review" || len(r.Repos) != 2 || r.Repos[1].TemplateFrom != "" || r.Progress[0] != "/bin/progress" {
 		t.Fatalf("a sound table: %+v", loaded[0].Host.Reviews)
 	}
 	g := projectToml("acme/gadgets", "g")

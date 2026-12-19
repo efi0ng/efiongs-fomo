@@ -448,3 +448,19 @@ func TestAStopLetsTheDeskFinishTheRequestItIsStarting(t *testing.T) {
 		t.Errorf("a request was started after the stop: %v", w2.startedJobs())
 	}
 }
+
+// A bot the settings name by a mark is read as the daemon's [reviews.marks] fill it: the desk and the review job read the
+// same settings.
+func TestASettingsMarkIsFilledFromTheDaemonsMarks(t *testing.T) {
+	w, h := one(t)
+	h.files["review.toml"] = fmt.Sprintf("[github]\nmarker = %q\nlogins = [\"@SESSION@\", %q]\n", marker, service)
+	if w.desk().Pass(context.Background()); len(w.startedJobs()) != 0 {
+		t.Fatal("started with an unfilled mark")
+	}
+	d := w.desk()
+	d.Marks = map[string]string{"SESSION": session}
+	d.Pass(context.Background())
+	if got := w.startedJobs(); len(got) != 1 {
+		t.Errorf("started %v with the mark filled", got)
+	}
+}
