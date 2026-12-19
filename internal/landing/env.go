@@ -17,6 +17,9 @@ const (
 	SuiteCloneName = "jobs-work"
 )
 
+// SuiteFolder is where a whole-suite job leaves its answer (job.json and result.json), in the job's folder.
+const SuiteFolder = "full-suite"
+
 // Host is what the host says about its users.
 type Host struct {
 	EUID   func() int                           // -1 where the system has none

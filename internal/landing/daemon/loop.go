@@ -336,6 +336,10 @@ func (l *Loop) chooseNext(ctx context.Context, prs []githubapp.Pull, candidates 
 	return nil
 }
 
+// Hold is hold for a hook that starts a job of its own: release must be called once the job is started, and no call to
+// anything slow is made before it.
+func (l *Loop) Hold() (release func(), holding bool) { return l.hold() }
+
 // holding says whether an update holds the projects, without keeping anything.
 func (l *Loop) holding() bool {
 	if l.Hooks.Holding != nil {

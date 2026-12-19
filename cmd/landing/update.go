@@ -42,6 +42,12 @@ func newUpdater(file daemon.File, service daemon.JobService, say func(string)) *
 		}
 		up.Projects = append(up.Projects, p)
 		up.Kinds = append(up.Kinds, e.JobKind)
+		for _, sc := range e.Schedule {
+			up.Kinds = append(up.Kinds, sc.Kind)
+		}
+	}
+	if r := file.Host.Reviews; r != nil {
+		up.Kinds = append(up.Kinds, r.Kind)
 	}
 	return up
 }

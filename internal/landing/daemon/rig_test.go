@@ -310,3 +310,12 @@ func (r *rig) result(job string, doc map[string]any) {
 	}
 	write(r.t, filepath.Join(r.dir, job+".json"), string(data))
 }
+
+func mustRead(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}

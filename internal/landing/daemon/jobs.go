@@ -37,6 +37,8 @@ type Job struct {
 	State    string // running, ended, killed, stopped or unknown
 	ExitCode *int   // only for ended; -1 when a signal ended it
 	Error    string // the reason for killed, stopped and unknown
+	Started  time.Time
+	Log      string // the file the job's output goes to, on the service's box
 }
 
 // JobService is the daemon's one seam to the job service: start, read and list jobs.
@@ -71,6 +73,18 @@ type JobRunner struct {
 }
 
 var _ JobService = JobRunner{}
+
+// Unavailable says why the service cannot be asked from this box (it has no config or login, or no client), "" when it can.
+// A caller that must not use up a day on a start that cannot be made asks this first.
+func (r JobRunner) Unavailable() string {
+	switch {
+	case !isFile(r.Config) || !isFile(r.Credentials):
+		return noService
+	case !isFile(r.Binary):
+		return noClient
+	}
+	return ""
+}
 
 func (r JobRunner) Start(ctx context.Context, id, kind string) (Job, error) {
 	return r.job(ctx, "start", id, kind)
@@ -110,7 +124,7 @@ func jobOf(j jobs.Job) (Job, error) {
 	if !jobStates[j.State] {
 		return Job{}, fmt.Errorf("job state %q is not one the service has", j.State)
 	}
-	return Job{ID: j.ID, Kind: j.Kind, State: j.State, ExitCode: j.ExitCode, Error: j.Error}, nil
+	return Job{ID: j.ID, Kind: j.Kind, State: j.State, ExitCode: j.ExitCode, Error: j.Error, Started: j.Started, Log: j.Log}, nil
 }
 
 func (r JobRunner) job(ctx context.Context, verb string, words ...string) (Job, error) {
@@ -143,11 +157,8 @@ func (r JobRunner) ask(ctx context.Context, verb string, words ...string) (jobs.
 		}
 		return jobs.Reply{}, NoAnswer{reason}
 	}
-	if !isFile(r.Config) || !isFile(r.Credentials) {
-		return refuse(noService)
-	}
-	if !isFile(r.Binary) {
-		return refuse(noClient)
+	if why := r.Unavailable(); why != "" {
+		return refuse(why)
 	}
 	ctx, cancel := context.WithTimeout(ctx, processTimeout)
 	defer cancel()

@@ -22,7 +22,7 @@ The one program that talks to a project's CI bucket (any S3-compatible service, 
 `serve` on the CI box; the bucket commands on any machine with the secrets files; client mode on a rented pod (the session's caller check is Linux's only).
 
 ## Used by
-Project jobs that store and fetch artifacts, whoever holds the driver login (`token`, `wait`), and [dev-pod](dev-pod.md) (`up` asks for a pod's token; the guard runs `report`, `progress` and `needs-you` on the pod). The monitor login reads the last reports with `cistore.reports`.
+The landing daemon's schedules (`internal/landing/store.go`: `sync --only` fills a records folder, `put --if-absent` claims a day) and project jobs that store and fetch artifacts, whoever holds the driver login (`token`, `wait`), and [dev-pod](dev-pod.md) (`up` asks for a pod's token; the guard runs `report`, `progress` and `needs-you` on the pod). The monitor login reads the last reports with `cistore.reports`.
 
 ## Touches
 The bucket (S3 API), the broker ([pod-pool](pod-pool.md) `broker-config` writes `serve`'s login, the driver login and the issuer seed), the Tailscale API (one key per job, for the pod tag only), and `POD_POOL_RECORDS` files.

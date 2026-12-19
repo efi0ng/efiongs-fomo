@@ -3,18 +3,28 @@ package daemon
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 )
 
 // Refusals are the mistakes across daemon files, one line each, in a stable order: a project listed twice (in one
-// file or two), and two places that share a folder, a test job kind or a place in the log store. A daemon's own
+// file or two), and two places that share a folder, a job kind (a test's or a schedule's) or a place in the log store. A daemon's own
 // folder counts as a folder. An empty answer means the files can run side by side.
 func Refusals(files []File) []string {
 	repos, folders, kinds, prefixes := newTally("project"), newTally("folder"), newTally("job kind"), newTally("log store place")
+	desks := newTally("review repository")
 	for _, f := range files {
 		folders.add(filepath.Clean(f.Host.Dir), f.Name+" (its folder)")
+		if r := f.Host.Reviews; r != nil {
+			who := f.Name + ": reviews"
+			folders.add(filepath.Clean(r.Dir), who)
+			kinds.add(r.Kind, who)
+			for _, repo := range r.Repos {
+				desks.add(strings.ToLower(repo.Name), f.Name) // two desks would answer a request twice
+			}
+		}
 		for _, p := range f.Host.Projects {
 			who := f.Name + ": " + p.Repo
 			repos.add(strings.ToLower(p.Repo), f.Name)
@@ -22,11 +32,14 @@ func Refusals(files []File) []string {
 				folders.add(filepath.Clean(dir), who)
 			}
 			kinds.add(p.JobKind, who)
-			prefixes.add(p.LogPrefix, who)
+			for _, sc := range p.Schedule {
+				kinds.add(sc.Kind, who) // a scheduled job's id is its kind and the day: two projects with one kind would share a job
+			}
+			prefixes.add(path.Clean(p.LogPrefix), who) // the keys it makes: "store/./one" and "store/one" are one place
 		}
 	}
 	var out []string
-	for _, t := range []*tally{repos, folders, kinds, prefixes} {
+	for _, t := range []*tally{repos, folders, kinds, prefixes, desks} {
 		out = append(out, t.refusals()...)
 	}
 	return out

@@ -22,6 +22,7 @@ read it as "nothing was paid".
 review run --config F --plan P --branch B --head SHA --prompt FILE --triage-prompt FILE --result FILE [--heartbeat FILE] [--trial] [--pr N] [--asked-by BY] [--asked-for WHAT] [--pool-login DIR] [--settings-from CHECKOUT] [--deploy-key-file FILE]
 review ask --config F --pr N --plan P --head SHA --result FILE [--settings-from CHECKOUT]
 review ask --config F --fetch RUN_ID --result FILE [--settings-from CHECKOUT]
+review answer --daemon-file FILE [--settings-from CHECKOUT] [--pool-login DIR] [--deploy-key-file FILE]
 review session --config F --plan P --branch B --head SHA --prompt FILE --result FILE [--heartbeat FILE] [--trial] [--asked-by BY] [--asked-for WHAT] [--pool-login DIR] [--settings-from CHECKOUT] [--deploy-key-file FILE] [--after-arg ARG]...
 review needed --base REF --exclude GLOBS --min-lines N [--count-deleted] [--repo DIR]
 review rate --records DIR
@@ -259,8 +260,16 @@ endpoint_env = "STORE_ENDPOINT"
 bucket_env = "STORE_BUCKET"
 key_id_env = "STORE_READ_KEY_ID"
 secret_env = "STORE_READ_SECRET"
-prefix = "catching"
+prefix = "ci-logs/catching"   # where the answering service keeps records: `review answer` writes below ci-logs/, and `ask` reads this exact prefix
 ```
+
+## answer
+
+`review answer --daemon-file FILE [--settings-from CHECKOUT] [--pool-login DIR] [--deploy-key-file FILE]` is the job the landing daemon's review desk starts for a request a session made (`ask`). It takes no request data: it finds, itself, the oldest request on the daemon file's `[reviews]` repositories that was started and has no answer, and checks it again just before the run (the request still unanswered, its plan the branch's `wip/<plan>`, its head the branch's present head, its own started note the only one, no result for the head). It reads, from each repository's default branch only (never from the request or the pull request's head, so neither can set a cap or a command), the review settings (`[reviews.repo] config`, with the daemon file's `[reviews.marks]` filled) and the two prompt templates (`template`, from `template_from` when set; the headings `## Review prompt template` and `## Triage prompt template`, each with one fenced block holding the blanks `<branch>`, `<the plan's description>`, `<each step's text and evidence plan>`, `<the progress log's path>`; a template that lacks one is not run). The plan and its steps (the sub-issues titled `Step N`) come from Linear (the login of `--settings-from`'s environment, as `linear` has it). The progress log's link comes from the `[reviews] progress` command, run with the plan's slug as its last argument: its first output line is the link, no output means the plan has no entries, and a failure or anything but a link is one sentence in the prompt (the review still runs).
+
+It then runs `review run` once for the head, as a child of this program in a git folder of its own (`<dir>/tmp/review/checkouts/<owner>_<name>`, `origin` the config's `repo_url`), with `--asked-by daemon`, and answers on the pull request with the run's cost comment, or `Review: not run: <reason>` (naming the request) when it did not run, with a reason from a fixed list; what a tool, GitHub or Linear said goes to the job's output only. A result file is used whatever the exit status. Without one, exit statuses 2 and 3 mean nothing was leased; any other leaves `<dir>/tmp/review/catching-<head>.running`, and the head is never run again until that file is deleted by hand. The record the run wrote goes to `catching/<run id>/` of the log store (the `ci-logs/` folder of `[store] prefix` of the repository's config; `catching` when it names none), without the tool's output, which is kept beside it. A comment that cannot be posted is kept in `<dir>/tmp/review/catching-<head>.comment.md`. The review's keys (the model key and the deploy key, read as `run` reads them) and the progress link are removed from everything said, posted and kept.
+
+Exit status: 0 a request was answered, 1 there was none, 2 usage.
 
 ## session
 

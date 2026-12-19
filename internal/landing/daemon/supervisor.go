@@ -14,6 +14,8 @@ import (
 type Wiring struct {
 	Loop   *Loop
 	Verify func(ctx context.Context) error
+	// Schedules says each schedule with its last run and next due day, for `landing daemon check`; nil when there are none.
+	Schedules func(ctx context.Context) []string
 }
 
 // Builder makes one project's wiring from its entry in the daemon's file (host): its factory.toml, GitHub clients and folders.
@@ -26,6 +28,10 @@ type Supervisor struct {
 	Build Builder
 	Jobs  JobService
 	Say   func(string)
+	// Desk is the review desk's own life, beside the projects' loops: it calls ready(true) once it is made ready, or
+	// ready(false) and returns when it cannot run, then passes until stopping says the daemon was asked to stop (it
+	// finishes the request it is starting first). Nil: no desk.
+	Desk func(ctx context.Context, once bool, stopping func() bool, ready func(ok bool))
 
 	stop atomic.Bool
 
@@ -44,11 +50,22 @@ func (s *Supervisor) stopping() bool {
 	return err == nil
 }
 
-// Run starts every project and runs its loop until stopped; once is for one pass of each. It gives 1 when no project
-// could run, else 0.
+// Run starts every project and the desk and runs their loops until stopped; once is for one pass of each. It gives 1 when
+// neither a project nor the desk could run, else 0.
 func (s *Supervisor) Run(ctx context.Context, once bool) int {
-	started := make(chan bool, len(s.Host.Projects))
+	lives := len(s.Host.Projects)
+	if s.Desk != nil {
+		lives++
+	}
+	started := make(chan bool, lives)
 	var wg sync.WaitGroup
+	if s.Desk != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s.desk(ctx, once, started)
+		}()
+	}
 	for _, e := range s.Host.Projects {
 		wg.Add(1)
 		go func() {
@@ -57,7 +74,7 @@ func (s *Supervisor) Run(ctx context.Context, once bool) int {
 		}()
 	}
 	running := 0
-	for range s.Host.Projects {
+	for range lives {
 		if <-started {
 			running++
 		}
@@ -67,6 +84,24 @@ func (s *Supervisor) Run(ctx context.Context, once bool) int {
 		return 1
 	}
 	return 0
+}
+
+// desk is the review desk's life: whatever goes wrong ends only the desk.
+func (s *Supervisor) desk(ctx context.Context, once bool, started chan<- bool) {
+	reported := false
+	report := func(ok bool) {
+		if !reported {
+			reported = true
+			started <- ok
+		}
+	}
+	defer func() {
+		if crash := recover(); crash != nil {
+			s.Say(fmt.Sprintf("review desk: stopped, it crashed: %v", crash))
+		}
+		report(false)
+	}()
+	s.Desk(ctx, once, s.stopping, report)
 }
 
 // project is one project's life: made ready, verified, then its loop. Whatever goes wrong ends only this project.

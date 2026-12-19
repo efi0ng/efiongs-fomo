@@ -430,3 +430,9 @@ func (c *Client) LabelCreate(teamKey, name, color string) (*Result, error) {
 	}
 	return &Result{label, fmt.Sprintf("Created label '%s' in team %s", text(label.Get("name")), teamKey)}, nil
 }
+
+// ValidPriority says whether level names one of Linear's priorities (none, urgent, high, medium, low), in any case.
+func ValidPriority(level string) bool {
+	_, err := priorityNumber(level)
+	return err == nil
+}

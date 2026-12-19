@@ -420,3 +420,22 @@ func TestExitStatusesAreTheOldJobs(t *testing.T) {
 		t.Fatal("the pod's tables moved")
 	}
 }
+
+// A project's whole-suite artifacts go under its place in the log store, as the job's own record does.
+func TestASuiteRunsPodArtifactsGoUnderTheProjectsLogPrefix(t *testing.T) {
+	j := NewJob(Env{Say: func(string) {}}, Rental{}, nil)
+	j.LogPrefix = "widgets"
+	j.Now = func() time.Time { return time.Date(2026, 12, 19, 3, 0, 0, 0, time.UTC) }
+	var recordPath string
+	j.PrepareSuite = func(context.Context, string) (Prepared, error) {
+		return Prepared{Head: headSHA, Scope: Scope{Key: Full}}, nil
+	}
+	j.Rent = func(_ context.Context, p Prepared, r Rental) (Leased, error) {
+		recordPath = j.Env.StartEnvironment(p, r, "")["RECORD_PATH"]
+		return Leased{}, errors.New("no pod in test")
+	}
+	j.Suite(context.Background(), "main", true)
+	if !strings.HasPrefix(recordPath, "widgets/scheduled/") {
+		t.Fatalf("suite artifacts go to %q", recordPath)
+	}
+}

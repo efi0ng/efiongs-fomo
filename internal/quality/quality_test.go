@@ -1,6 +1,7 @@
 package quality
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -228,6 +229,11 @@ func TestKnownFlakyListAtARef(t *testing.T) {
 	p := gitfixture.New(t, map[string]string{"a.txt": "1"}, nil)
 	if got, err := s.KnownFlakyAt(p.Main, "HEAD"); err != nil || len(got) != 0 {
 		t.Errorf("a ref without the file has an empty list: %v %v", got, err)
+	}
+	stopped, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := s.KnownFlakyAtCtx(stopped, p.Main, "HEAD"); err == nil {
+		t.Errorf("a read under a context that is done ran git")
 	}
 	if _, err := s.KnownFlakyAt(p.Main, "nope"); err == nil || !strings.Contains(err.Error(), "could not read nope") {
 		t.Errorf("an unknown ref: %v", err)

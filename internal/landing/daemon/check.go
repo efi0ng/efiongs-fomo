@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/internal/jobs"
 )
 
 // Checker is `landing daemon check`: it reads, and writes nothing to GitHub, git, the job service or the disk (Build
@@ -21,6 +23,9 @@ type Checker struct {
 	// Siblings are the other daemon files of the folder the checked file is in: with Only, the file's refusals are those
 	// that touch it, among them.
 	Siblings []File
+	// Desk says a daemon file's review desk: one line for each repository it answers, and whether each can be answered.
+	// Nil, or a file with no [reviews], says nothing.
+	Desk func(ctx context.Context, f File) (lines []string, ok bool)
 }
 
 // Check prints which daemon serves which project, each project's open pull requests and what would be done next. It
@@ -64,6 +69,16 @@ func (c Checker) Check(ctx context.Context, files []File) int {
 				code = 1
 			}
 		}
+		if c.Desk != nil && f.Host.Reviews != nil {
+			lines, ok := c.Desk(ctx, f)
+			fmt.Fprintf(c.Out, "review desk (daemon %s): job kind %s\n", f.Name, f.Host.Reviews.Kind)
+			for _, line := range lines {
+				fmt.Fprintf(c.Out, "  %s\n", line)
+			}
+			if !ok {
+				code = 1
+			}
+		}
 	}
 	if c.Notes != nil {
 		for _, line := range c.Notes(files) {
@@ -83,6 +98,15 @@ func names(entries []Entry) string {
 
 func (c Checker) project(ctx context.Context, f File, e Entry) bool {
 	fmt.Fprintf(c.Out, "%s (daemon %s)\n", e.Repo, f.Name)
+	cfg, err := jobs.LoadConfig(f.Host.Service.Config)
+	if err != nil { // the job service's file may be on another box: the places are then not compared
+		fmt.Fprintf(c.Out, "  note: the job service's file cannot be read, so its commands' log-store places are not compared: %v\n", err)
+	} else if refused := PlaceRefusals(cfg, e); len(refused) > 0 {
+		for _, line := range refused {
+			fmt.Fprintf(c.Out, "  refused: %s\n", line)
+		}
+		return false
+	}
 	w, err := c.Build(ctx, f.Host, e)
 	if err == nil && w.Verify != nil {
 		err = w.Verify(ctx)
@@ -101,5 +125,10 @@ func (c Checker) project(ctx context.Context, f File, e Entry) bool {
 		fmt.Fprintf(c.Out, "    %s\n", line)
 	}
 	fmt.Fprintf(c.Out, "  next: %s\n", next)
+	if w.Schedules != nil {
+		for _, line := range w.Schedules(ctx) {
+			fmt.Fprintf(c.Out, "  %s\n", line)
+		}
+	}
 	return true
 }

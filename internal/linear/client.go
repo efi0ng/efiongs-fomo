@@ -3,6 +3,7 @@ package linear
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -15,6 +16,7 @@ type Client struct {
 	endpoint string
 	login    Login
 	http     *http.Client
+	ctx      context.Context // nil: no deadline but the HTTP client's own
 }
 
 // NewClient sends to endpoint with login. Any address but Linear's gets the made-up stand-in login, so no real key
@@ -43,8 +45,20 @@ func ClientFromEnv(env *Env) (*Client, error) {
 	return NewClient(Endpoint, login), nil
 }
 
+// WithContext is the client whose requests end with ctx: a request not yet sent is never sent, one in flight is
+// cancelled. The receiver is unchanged.
+func (c *Client) WithContext(ctx context.Context) *Client {
+	copied := *c
+	copied.ctx = ctx
+	return &copied
+}
+
 func (c *Client) post(payload []byte, header string) (*http.Response, error) {
-	req, err := http.NewRequest(http.MethodPost, c.endpoint, bytes.NewReader(payload))
+	ctx := c.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return nil, err
 	}

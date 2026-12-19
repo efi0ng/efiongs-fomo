@@ -5,10 +5,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/efi0ng/efiongs-fomo/internal/landing"
 )
 
 // A daemon's file lists the projects the daemon serves and, for each, what the host decides: its folders, its GitHub
@@ -25,6 +28,37 @@ type Entry struct {
 	LogPrefix string `toml:"log_prefix"` // its place in the log store
 	ClientID  string `toml:"client_id"`  // the App's client id
 	KeyFile   string `toml:"key_file"`   // the path of the App's private key
+	// Schedule is the project's timed jobs; none means nothing runs. A project with one needs the daemon's [logstore].
+	Schedule []Schedule `toml:"schedule"`
+}
+
+// TaskSuite is the task of the scheduled full suite.
+const TaskSuite = "suite"
+
+// TaskCheck is the start of the task of a project's own scheduled check: "check:" and the name of its [[daemon.check]].
+const TaskCheck = "check:"
+
+// CheckName is the name of the check a task names, and whether it names one.
+func CheckName(task string) (name string, ok bool) { return strings.CutPrefix(task, TaskCheck) }
+
+// SweepRecords is the folder, below a project's job folder, where the schedules' records are synced to.
+const SweepRecords = "sweep-records"
+
+// Reserved are the names the daemon's own job folder already uses (a check may not take one): the suite's answer, the
+// job clones (a check's folder is cleared when it starts), the settling receipts, the synced records and the request's file. A check named x also keeps x-filed.json there.
+func Reserved() []string {
+	return []string{landing.SuiteFolder, landing.SuiteCloneName, landing.CloneName, SettlingName, SweepRecords, strings.TrimSuffix(landing.RequestName, ".json")}
+}
+
+// Schedule is one timed job of a project: a record name, the job service's kind it starts and how often, in whole days
+// (0 is off). Every key is required. The job's id is the kind and the UTC day, so a kind belongs to one project.
+type Schedule struct {
+	Name string `toml:"name"` // the folder of its records below the project's place in the log store: lower-case letters, digits and -
+	Kind string `toml:"kind"` // the job service's kind of this run
+	Days int    `toml:"days"` // the period; 0 turns it off
+	// Task is optional: "suite" is the Factory's scheduled full suite on the project's target, whose red is filed as an issue
+	// (it needs [daemon.suite] in the project's factory.toml and the job kind running `landing suite`). Empty: the job is plain.
+	Task string `toml:"task"`
 }
 
 // Service is where the daemon's job service client and its settings are.
@@ -56,7 +90,9 @@ type Host struct {
 	Service  Service   `toml:"jobs"`
 	LogStore *LogStore `toml:"logstore"`
 	Update   *Update   `toml:"update"`
-	Projects []Entry   `toml:"project"`
+	// Reviews is the daemon's review desk; without the table it answers no review.
+	Reviews  *Reviews `toml:"reviews"`
+	Projects []Entry  `toml:"project"`
 }
 
 // File is a daemon's file as read: its path, the daemon's name (the file's name without .toml) and its content.
@@ -122,6 +158,9 @@ func LoadFile(path string) (File, error) {
 	typ := reflect.TypeOf(Entry{})
 	for n, entry := range host.Projects {
 		for i := 0; i < typ.NumField(); i++ {
+			if typ.Field(i).Type.Kind() != reflect.String {
+				continue
+			}
 			key := tomlKey(typ.Field(i))
 			if _, ok := raw.Project[n][key]; !ok {
 				return File{}, fmt.Errorf("%s: [[project]] %d (%s): %s is missing", path, n+1, entry.Repo, key)
@@ -131,7 +170,73 @@ func LoadFile(path string) (File, error) {
 			}
 		}
 	}
+	if err := checkReviews(host.Reviews); err != nil {
+		return File{}, fmt.Errorf("%s: %w", path, err)
+	}
+	if host.Reviews != nil && host.LogStore == nil {
+		return File{}, fmt.Errorf("%s: [reviews] needs the daemon's [logstore]: the review jobs' records are kept there", path)
+	}
+	for n, entry := range host.Projects {
+		if err := checkSchedules(entry, raw.Project[n]["schedule"], host.LogStore != nil); err != nil {
+			return File{}, fmt.Errorf("%s: [[project]] %d (%s): %w", path, n+1, entry.Repo, err)
+		}
+	}
 	return File{Path: path, Name: strings.TrimSuffix(filepath.Base(path), ".toml"), Host: host}, nil
+}
+
+var nameRe = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+
+// maxKind keeps kind + "-" + the day within the 64 characters a job id may have.
+const maxKind = 55
+
+// checkSchedules refuses a schedule with a key missing, a name or kind that cannot be used, or one used twice; raw is
+// the table as the file wrote it, so a days of 0 is told from a days left out.
+func checkSchedules(entry Entry, raw any, haveStore bool) error {
+	if len(entry.Schedule) == 0 {
+		return nil
+	}
+	if !haveStore {
+		return fmt.Errorf("[[project.schedule]] needs the daemon's [logstore]: the records are kept there")
+	}
+	tables, _ := raw.([]map[string]any)
+	names, kinds := map[string]bool{}, map[string]bool{}
+	suites, checks := false, map[string]bool{}
+	for i, sc := range entry.Schedule {
+		for _, key := range []string{"name", "kind", "days"} {
+			if _, ok := tables[i][key]; !ok {
+				return fmt.Errorf("[[project.schedule]] %d: %s is missing", i+1, key)
+			}
+		}
+		switch {
+		case !nameRe.MatchString(sc.Name):
+			return fmt.Errorf("[[project.schedule]] %d: name %q is lower-case letters, digits and -, starting with a letter", i+1, sc.Name)
+		case !nameRe.MatchString(sc.Kind) || len(sc.Kind) > maxKind:
+			return fmt.Errorf("[[project.schedule]] %d: kind %q is lower-case letters, digits and - (at most %d), starting with a letter", i+1, sc.Kind, maxKind)
+		case sc.Task != "" && sc.Task != TaskSuite && !validCheckTask(sc.Task):
+			return fmt.Errorf("[[project.schedule]] %d (%s): task %q is not one the daemon has (%s, or %s<name of a [[daemon.check]]>)", i+1, sc.Name, sc.Task, TaskSuite, TaskCheck)
+		case checks[sc.Task]:
+			return fmt.Errorf("[[project.schedule]] %d (%s): the task %s is used twice", i+1, sc.Name, sc.Task)
+		case sc.Task == TaskSuite && suites:
+			return fmt.Errorf("[[project.schedule]] %d (%s): the suite task is used twice", i+1, sc.Name)
+		case sc.Days < 0:
+			return fmt.Errorf("[[project.schedule]] %d (%s): days is %d, a whole number of days from 0", i+1, sc.Name, sc.Days)
+		case names[sc.Name]:
+			return fmt.Errorf("schedule name %s is listed twice", sc.Name)
+		case kinds[sc.Kind]:
+			return fmt.Errorf("schedule job kind %s is listed twice", sc.Kind)
+		}
+		names[sc.Name], kinds[sc.Kind] = true, true
+		suites = suites || sc.Task == TaskSuite
+		if _, ok := CheckName(sc.Task); ok {
+			checks[sc.Task] = true
+		}
+	}
+	return nil
+}
+
+func validCheckTask(task string) bool {
+	name, ok := CheckName(task)
+	return ok && nameRe.MatchString(name)
 }
 
 func tomlKey(f reflect.StructField) string {

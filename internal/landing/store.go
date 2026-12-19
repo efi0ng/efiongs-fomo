@@ -131,15 +131,40 @@ func (c Cistore) PutDir(ctx context.Context, prefix, folder string) error {
 
 // Put stores text as key (a file for cistore to send, removed after).
 func (c Cistore) Put(ctx context.Context, key, text string) error {
+	_, err := c.put(ctx, key, text, false)
+	return err
+}
+
+// PutIfAbsent stores text as key only when the key holds nothing; made is false when it was there.
+func (c Cistore) PutIfAbsent(ctx context.Context, key, text string) (made bool, err error) {
+	return c.put(ctx, key, text, true)
+}
+
+func (c Cistore) put(ctx context.Context, key, text string, ifAbsent bool) (bool, error) {
 	dir, err := os.MkdirTemp("", "cistore-put-")
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer os.RemoveAll(dir)
 	file := filepath.Join(dir, "object")
 	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
-		return err
+		return false, err
 	}
-	_, err = c.call(ctx, callLimit, "put", bucketPrefix+"/"+key, file)
+	args := []string{"put", bucketPrefix + "/" + key, file}
+	if ifAbsent {
+		args = append(args, "--if-absent")
+	}
+	done, err := c.call(ctx, callLimit, args...)
+	return err == nil && !strings.HasPrefix(done.Stdout, "exists "), err
+}
+
+// Sync downloads what is missing or changed under prefix into folder, only the names (below prefix) that match one of
+// the comma-separated globs in only; "" takes them all.
+func (c Cistore) Sync(ctx context.Context, prefix, folder, only string) error {
+	args := []string{"sync", bucketPrefix + "/" + strings.Trim(prefix, "/"), folder}
+	if only != "" {
+		args = append(args, "--only", only)
+	}
+	_, err := c.call(ctx, syncLimit, args...)
 	return err
 }

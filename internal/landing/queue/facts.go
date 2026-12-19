@@ -10,6 +10,7 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/release"
+	"github.com/efi0ng/efiongs-fomo/internal/linear"
 	"github.com/efi0ng/efiongs-fomo/internal/planconf"
 )
 
@@ -34,6 +35,18 @@ type Daemon struct {
 	// Release are the project's release lines (none is allowed): [[daemon.release]], each with name, prefix, changes,
 	// changelog, touched_by and when.
 	Release []release.Line `toml:"release"`
+	// Suite is how the scheduled full suite is filed when it is red; absent for a project that schedules none.
+	Suite *Suite `toml:"suite"`
+	// Check are the project's own scheduled checks: [[daemon.check]], none is allowed.
+	Check []Check `toml:"check"`
+}
+
+// Suite is the [daemon.suite] table: the UTC hour from which the day's run may start, the labels and the priority of the
+// issue a red run files. Labels may be none: a project with no label files by its team alone.
+type Suite struct {
+	Hour     int      `toml:"hour"`
+	Labels   []string `toml:"labels"`
+	Priority string   `toml:"priority"`
 }
 
 // LoadDaemon reads and checks the [daemon] table of folder's factory.toml; other tools' tables are ignored.
@@ -70,6 +83,12 @@ func LoadDaemon(folder string) (Daemon, error) {
 	if err := release.ValidateLines(doc.Daemon.Release); err != nil {
 		return Daemon{}, fmt.Errorf("%s: %w", file, err)
 	}
+	if err := checkSuite(file, md, doc.Daemon.Suite); err != nil {
+		return Daemon{}, err
+	}
+	if err := checkChecks(file, doc.Daemon.Check); err != nil {
+		return Daemon{}, err
+	}
 	return *doc.Daemon, nil
 }
 
@@ -83,6 +102,8 @@ type Facts struct {
 	AcceptLabel string
 	Markers     Markers
 	Releases    []release.Line
+	Suite       *Suite
+	Checks      []Check
 }
 
 // LoadFacts reads the project's facts from the factory.toml of folder.
@@ -101,5 +122,25 @@ func LoadFacts(folder string) (Facts, error) {
 	}
 	return Facts{Target: plan.Base, DraftMarker: plan.PR.DraftMarker, Owner: daemon.Owner, AcceptLabel: daemon.AcceptLabel,
 		Markers: Markers{Result: daemon.ResultMarker, Soak: daemon.SoakMarker, Review: daemon.ReviewMarker, HeadResult: daemon.HeadResultMarker,
-			LandingBot: settings.BotLogin, SessionBot: daemon.SessionBot}, Releases: daemon.Release}, nil
+			LandingBot: settings.BotLogin, SessionBot: daemon.SessionBot}, Releases: daemon.Release, Suite: daemon.Suite, Checks: daemon.Check}, nil
+}
+
+// checkSuite refuses a [daemon.suite] table with its hour or priority left out or out of range: the daemon would
+// otherwise find out when a red run is filed.
+func checkSuite(file string, md toml.MetaData, s *Suite) error {
+	if s == nil {
+		return nil
+	}
+	for _, key := range []string{"hour", "priority"} {
+		if !md.IsDefined("daemon", "suite", key) {
+			return fmt.Errorf("%s: [daemon.suite] %s is missing", file, key)
+		}
+	}
+	if s.Hour < 0 || s.Hour > 23 {
+		return fmt.Errorf("%s: [daemon.suite] hour is %d, a UTC hour from 0 to 23", file, s.Hour)
+	}
+	if !linear.ValidPriority(s.Priority) {
+		return fmt.Errorf("%s: [daemon.suite] priority %q is not one of Linear's (none, urgent, high, medium, low)", file, s.Priority)
+	}
+	return nil
 }

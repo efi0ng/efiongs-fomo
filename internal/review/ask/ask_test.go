@@ -57,7 +57,7 @@ type github struct {
 }
 
 func (g *github) say(login, body string) {
-	g.comments = append(g.comments, githubapp.Comment{Login: login, Body: body, CreatedAt: g.clock.now})
+	g.comments = append(g.comments, githubapp.Comment{ID: int64(len(g.comments) + 1), Login: login, Body: body, CreatedAt: g.clock.now})
 }
 
 func (g *github) ListComments(context.Context, int) ([]githubapp.Comment, error) {
@@ -413,5 +413,39 @@ func TestAStandingRequestIsTakenUpAndFailuresBeforeItAreRefusals(t *testing.T) {
 	r.gh.postErr = errors.New("403")
 	if code := r.run(); code != ask.ExitRefused {
 		t.Errorf("a post that fails: exit %d", code)
+	}
+}
+
+// Claims 3 and 9: a "not run" note that names another request of the head is not the answer to the request being waited on;
+// one that names it, or an older one that names none, is.
+func TestANotRunThatNamesAnotherRequestIsNotTheAnswer(t *testing.T) {
+	r := newRig(t)
+	r.gh.say(session, marker.RequestText("demo-plan", head)) // comment 1: the standing request
+	r.gh.say(service, marker.NotRunFor(head, "an older request expired", 99))
+	r.gh.script = func(poll int, g *github) {
+		if poll == 3 {
+			g.say(service, marker.NotRunFor(head, "this one was refused", 1))
+		}
+	}
+	if code := r.run(); code != ask.ExitRefused || r.said("an older request expired") || !r.said("this one was refused") || r.gh.polls < 3 {
+		t.Errorf("exit %d after %d polls: %v", code, r.gh.polls, r.lines)
+	}
+}
+
+// The request waited on is the one taken up, however many newer requests of the head come while it waits.
+func TestTheWaitStaysOnItsOwnRequestWhenAnotherIsPostedAfterIt(t *testing.T) {
+	r := newRig(t)
+	r.gh.say(session, marker.RequestText("demo-plan", head)) // comment 1: the standing request
+	r.gh.script = func(poll int, g *github) {
+		switch poll {
+		case 2:
+			g.say(session, marker.RequestText("demo-plan", head)) // comment 2: another command's request
+			g.say(service, marker.NotRunFor(head, "the newer one was refused", 2))
+		case 3:
+			g.say(service, marker.NotRunFor(head, "ours was refused", 1))
+		}
+	}
+	if code := r.run(); code != ask.ExitRefused || r.said("the newer one was refused") || !r.said("ours was refused") {
+		t.Errorf("exit %d after %d polls: %v", code, r.gh.polls, r.lines)
 	}
 }

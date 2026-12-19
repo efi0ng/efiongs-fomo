@@ -145,22 +145,23 @@ func (d Document) Indented() []byte {
 	return b.Bytes()
 }
 
-// RecordKey is where the job's own record is on ci-logs: scheduled/<run id>/job.json for a whole-suite run, which the
-// time gate and the quality baseline must not count, else jobs/<run id>.json.
-func RecordKey(runID string, verifyOnly bool) string {
+// RecordKey is where the job's own record is on ci-logs, in the project's place there (logPrefix, "." or "" for the
+// root of the log store): scheduled/<run id>/job.json for a whole-suite run, which the time gate and the quality
+// baseline must not count, else jobs/<run id>.json.
+func RecordKey(logPrefix, runID string, verifyOnly bool) string {
 	if verifyOnly {
-		return scheduledRecordsPrefix + "/" + runID + "/job.json"
+		return path.Join(logPrefix, scheduledRecordsPrefix, runID, "job.json")
 	}
-	return jobRecordsPrefix + "/" + runID + ".json"
+	return path.Join(logPrefix, jobRecordsPrefix, runID+".json")
 }
 
 // Save puts the document in ci-logs when the run got a run id. A failed save is one line and nothing else: it never
 // changes the outcome or the exit status.
-func (d Document) Save(ctx context.Context, store Store, folder string, say func(string)) {
+func (d Document) Save(ctx context.Context, store Store, logPrefix, folder string, say func(string)) {
 	if d.RunID == nil || store == nil {
 		return
 	}
-	key := RecordKey(*d.RunID, d.VerifyOnly)
+	key := RecordKey(logPrefix, *d.RunID, d.VerifyOnly)
 	if err := d.put(ctx, store, folder, key); err != nil {
 		say(fmt.Sprintf("the job record could not be written to ci-logs: %v", err))
 	}

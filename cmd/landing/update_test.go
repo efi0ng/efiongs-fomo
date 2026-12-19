@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -102,5 +103,22 @@ func TestDaemonRunRefusesWhatItsFileSharesWithAnotherFileOfTheFolder(t *testing.
 	code := runDaemon([]string{"run", "--file", filepath.Join(folder, "one.toml"), "--once"}, &out, &errs, func(string) string { return "" })
 	if code != 1 || !strings.Contains(out.String(), "refused: folder") || !strings.Contains(out.String(), "is shared by one: acme/widgets and two: acme/gears") {
 		t.Fatalf("exit %d, output %q", code, out.String())
+	}
+}
+
+// Every job the daemon itself starts (a project's test, a schedule, the review desk) is its own: the update waits for
+// it with the projects held, never kept waiting by it.
+func TestTheUpdaterCountsTheScheduleAndReviewKindsAsTheDaemonsOwn(t *testing.T) {
+	file := daemonOf("a", placed(t, "v2.1.0"), placed(t, "v2.1.0"))
+	file.Host.Update = &daemon.Update{Program: "/bin/landing", Setup: []string{"setup"}}
+	file.Host.Projects[0].JobKind = "p1-test"
+	file.Host.Projects[0].Schedule = []daemon.Schedule{{Name: "nightly", Kind: "p1-nightly"}, {Name: "weekly", Kind: "p1-weekly"}}
+	file.Host.Projects[1].JobKind = "p2-test"
+	file.Host.Reviews = &daemon.Reviews{Kind: "review"}
+	up := newUpdater(file, nil, func(string) {})
+	for _, want := range []string{"p1-test", "p2-test", "p1-nightly", "p1-weekly", "review"} {
+		if !slices.Contains(up.Kinds, want) {
+			t.Errorf("kinds %v lack %q", up.Kinds, want)
+		}
 	}
 }
