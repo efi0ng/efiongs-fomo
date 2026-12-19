@@ -18,6 +18,9 @@ type Checker struct {
 	// Only is one project (owner/name): the check is of it alone, with no notes; the daemon's update asks
 	// the new program this for each project that runs now. The refusals of the file still apply.
 	Only string
+	// Siblings are the other daemon files of the folder the checked file is in: with Only, the file's refusals are those
+	// that touch it, among them.
+	Siblings []File
 }
 
 // Check prints which daemon serves which project, each project's open pull requests and what would be done next. It
@@ -25,7 +28,11 @@ type Checker struct {
 func (c Checker) Check(ctx context.Context, files []File) int {
 	code := 0
 	if c.Only != "" {
-		if refused := Refusals(files); len(refused) > 0 { // the file the daemon runs: a mistake in it stops the update too
+		var refused []string
+		for _, f := range files {
+			refused = append(refused, RefusalsTouching(f, c.Siblings)...) // the file the daemon runs: a mistake in it stops the update too
+		}
+		if len(refused) > 0 {
 			for _, line := range refused {
 				fmt.Fprintf(c.Out, "refused: %s\n", line)
 			}

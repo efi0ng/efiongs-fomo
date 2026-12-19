@@ -87,3 +87,20 @@ func TestTheLandingHookKeepsAMadeTagWithTheErrorOfALaterLine(t *testing.T) {
 		}
 	}
 }
+
+// `daemon run` reads the other daemon files of its file's folder and refuses what its file shares with one of them.
+func TestDaemonRunRefusesWhatItsFileSharesWithAnotherFileOfTheFolder(t *testing.T) {
+	folder := t.TempDir()
+	one := strings.Replace(twiceListed, "dir = \"/srv/d\"", "dir = \"/srv/d1\"", 1)
+	two := strings.Replace(strings.Replace(twiceListed, "dir = \"/srv/d\"", "dir = \"/srv/d2\"", 1), "acme/widgets", "acme/gears", 1)
+	for name, body := range map[string]string{"one.toml": one, "two.toml": two} {
+		if err := os.WriteFile(filepath.Join(folder, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out, errs strings.Builder
+	code := runDaemon([]string{"run", "--file", filepath.Join(folder, "one.toml"), "--once"}, &out, &errs, func(string) string { return "" })
+	if code != 1 || !strings.Contains(out.String(), "refused: folder") || !strings.Contains(out.String(), "is shared by one: acme/widgets and two: acme/gears") {
+		t.Fatalf("exit %d, output %q", code, out.String())
+	}
+}

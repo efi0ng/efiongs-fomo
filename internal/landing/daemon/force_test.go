@@ -80,3 +80,34 @@ func TestTheCheckOfOneProjectRefusesAFileThatListsAProjectTwice(t *testing.T) {
 		t.Fatalf("exit %d, built %v, output %q", code, built, out.String())
 	}
 }
+
+// A file's refusals reach across the daemon files of its folder: what it shares with another is refused, what two others
+// share between themselves is not its business.
+func TestAFilesRefusalsTouchOnlyWhatItSharesWithAnotherFileOfTheFolder(t *testing.T) {
+	folder := t.TempDir()
+	for name, body := range map[string]string{
+		"a": "dir = \"/srv/a\"\n" + goodJobs + projectToml("acme/widgets", "w"),
+		"b": "dir = \"/srv/b\"\n" + goodJobs + projectToml("acme/widgets", "w") + strings.Replace(projectToml("acme/gears", "x"), "/srv/x", "/srv/c", 4), // widgets twice, a folder shared with c
+		"c": "dir = \"/srv/c\"\n" + goodJobs + projectToml("acme/gadgets", "g"),
+	} {
+		write(t, filepath.Join(folder, name+".toml"), body)
+	}
+	a, err := LoadFile(filepath.Join(folder, "a.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	siblings, err := SiblingsOf(a)
+	if err != nil || len(siblings) != 2 {
+		t.Fatalf("siblings %v, %v", siblings, err)
+	}
+	got := strings.Join(RefusalsTouching(a, siblings), "\n")
+	if !strings.Contains(got, "project acme/widgets is listed twice (in a and b)") || strings.Contains(got, filepath.Clean("/srv/c")) {
+		t.Fatalf("refusals touching a: %q", got)
+	}
+	var out strings.Builder
+	code := Checker{Build: func(context.Context, Host, Entry) (Wiring, error) { return Wiring{}, errors.New("not reached") }, Out: &out,
+		Only: "acme/widgets", Siblings: siblings}.Check(context.Background(), []File{a})
+	if code != 1 || !strings.Contains(out.String(), "refused: project acme/widgets is listed twice (in a and b)") {
+		t.Fatalf("exit %d, output %q", code, out.String())
+	}
+}

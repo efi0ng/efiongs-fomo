@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -55,4 +56,39 @@ func (t *tally) refusals() []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// SiblingsOf are the other daemon files in the folder of own: what the host's refusals compare it with.
+func SiblingsOf(own File) ([]File, error) {
+	all, err := LoadFolder(filepath.Dir(own.Path))
+	if err != nil {
+		return nil, err
+	}
+	ownInfo, ownErr := os.Stat(own.Path)
+	var others []File
+	for _, f := range all {
+		if info, err := os.Stat(f.Path); ownErr == nil && err == nil && os.SameFile(ownInfo, info) {
+			continue
+		}
+		others = append(others, f)
+	}
+	return others, nil
+}
+
+// RefusalsTouching are the refusals of the files together that own is part of: a project, folder (a daemon's own
+// included), job kind or log-store place it shares with another file. What the others share between themselves is theirs.
+func RefusalsTouching(own File, others []File) []string {
+	theirs := map[string]bool{}
+	for _, line := range Refusals(others) {
+		theirs[line] = true
+	}
+	var mine []string
+	together := append(slices.Clone(others), own)
+	slices.SortStableFunc(together, func(a, b File) int { return strings.Compare(a.Name, b.Name) }) // the order `check` says them in
+	for _, line := range Refusals(together) {
+		if !theirs[line] {
+			mine = append(mine, line)
+		}
+	}
+	return mine
 }
