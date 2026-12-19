@@ -1,0 +1,2 @@
+PATCH
+`landing daemon run`: a project whose check at start fails (a GitHub call that fails) is tried again, after 30 seconds, then twice the last wait, up to 30 minutes, and each failure is said with its next wait. A wrong landing bot login, or a project that cannot be built from its settings, still ends that project at once. When no project and no review desk could start, the daemon still ends with 1 for the service manager.
