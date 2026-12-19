@@ -30,8 +30,9 @@ const (
 // Record is one attempt's document: the fields every attempt has, then the extras a run adds (job, reason, job_state).
 type Record map[string]any
 
-// firstKeys are written first, in the order the Python wrote them; the other keys follow in name order.
-var firstKeys = []string{"sweep", "run_id", "started", "ended", "result", "cost_usd", "link", "ref", "period_days"}
+// firstKeys are written first, in the order the Python wrote them (a record's, then a day's claim: sweep, day, at); the other
+// keys follow in name order.
+var firstKeys = []string{"sweep", "run_id", "started", "ended", "result", "cost_usd", "link", "ref", "period_days", "day", "at"}
 
 func (r Record) str(key string) string {
 	s, _ := r[key].(string)

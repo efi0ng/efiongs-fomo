@@ -46,6 +46,8 @@ type pending struct {
 type state struct {
 	Filed   string   `json:"filed"`
 	Pending *pending `json:"pending"`
+	// Day is the UTC day a waiting set was filed on: that retry is the day's check, so no new one starts the same day.
+	Day string `json:"day,omitempty"`
 }
 
 func (t *Task) statePath() string { return filepath.Join(t.Dir, t.Name+"-filed.json") }
@@ -104,7 +106,7 @@ func (t *Task) file(ctx context.Context, p pending) (string, error) {
 }
 
 // Look files the set a failed filing kept, the same one each pass: the check is not run again for it.
-func (t *Task) Look(ctx context.Context, _ time.Time) string {
+func (t *Task) Look(ctx context.Context, now time.Time) string {
 	s := t.load()
 	if s.Pending == nil {
 		return ""
@@ -114,15 +116,18 @@ func (t *Task) Look(ctx context.Context, _ time.Time) string {
 	if err != nil {
 		return fmt.Sprintf("%s; not filed: %v", head, err)
 	}
-	s.Filed, s.Pending = s.Pending.Key, nil
+	s.Filed, s.Pending, s.Day = s.Pending.Key, nil, now.UTC().Format(time.DateOnly)
 	if err := t.save(s); err != nil {
 		return fmt.Sprintf("%s; filed %s, but the state could not be written: %v", head, id, err)
 	}
 	return fmt.Sprintf("%s; filed %s", head, id)
 }
 
-// Due is true unless a filing waits: the scheduler's period and its day claim decide the rest.
-func (t *Task) Due(context.Context, time.Time) bool { return t.load().Pending == nil }
+// Due is true unless a filing waits or was retried today: the scheduler's period and its day claim decide the rest.
+func (t *Task) Due(_ context.Context, now time.Time) bool {
+	s := t.load()
+	return s.Pending == nil && s.Day != now.UTC().Format(time.DateOnly)
+}
 
 // Claim leaves the scheduler's plain day claim.
 func (t *Task) Claim(time.Time) (key, text string) { return "", "" }
@@ -138,7 +143,7 @@ func (t *Task) readAnswer() (Answer, bool) {
 // Finish reads the ended job's answer. An answer an earlier run left is no answer: the run failed.
 func (t *Task) Finish(ctx context.Context, job daemon.Job, _ time.Time) (schedule.Outcome, error) {
 	failed := func(line string) (schedule.Outcome, error) {
-		return schedule.Outcome{Result: resultFailed, Ref: job.ID, Line: fmt.Sprintf("%s: %s", t.Name, line)}, nil
+		return schedule.Outcome{Result: resultFailed, Line: fmt.Sprintf("%s: %s", t.Name, line)}, nil
 	}
 	a, ok := t.readAnswer()
 	switch {

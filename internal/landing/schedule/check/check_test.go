@@ -186,3 +186,26 @@ func TestOnlyOneJSONObjectWithTheRightKeysIsAnAnswer(t *testing.T) {
 		}
 	}
 }
+
+// A set that waited for its filing is filed by the retry of a later day, and that retry is the day's check: no new run
+// starts that day, and the next day's does.
+func TestTheRetryThatFilesAWaitingSetIsTheDaysCheck(t *testing.T) {
+	w := newWorld(t)
+	w.tracker.down = errors.New("Linear is down")
+	w.day(1, setOut("1 gone", "a"), 0)
+	if r := w.last(); r["result"] != "failed" || r["ref"] != nil {
+		t.Fatalf("the failed run: %v", r)
+	}
+	w.tracker.down = nil
+	w.day(2, setOut("2 gone", "b"), 0)
+	if len(w.tracker.created) != 1 || w.state().Filed != "a" || w.state().Pending != nil {
+		t.Fatalf("the retry: %v, %+v", w.tracker.created, w.state())
+	}
+	if _, claimed := w.store.objects["sweep-days/watch/2026-12-02.json"]; claimed || w.last()["result"] != "failed" {
+		t.Errorf("a check ran on the day of the retry: %v", w.last())
+	}
+	w.day(3, setOut("2 gone", "b"), 0)
+	if r := w.last(); r["result"] != "gone" || len(w.tracker.created) != 2 {
+		t.Errorf("the next day: %v, %d issues", r, len(w.tracker.created))
+	}
+}

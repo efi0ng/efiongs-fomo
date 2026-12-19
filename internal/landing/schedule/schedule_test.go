@@ -246,6 +246,10 @@ func TestRecordsAndClaimsKeepTheirPathsAndFieldsAtTheRootAndMoveWithAPlace(t *te
 			t.Errorf("%s is not written: %v", key, r.store.puts)
 		}
 	}
+	wantClaim := "{\n  \"sweep\": \"daily\",\n  \"day\": \"2026-12-19\",\n  \"at\": \"2026-12-19T03:00:00+00:00\"\n}\n"
+	if got := r.store.objects["sweep-days/daily/2026-12-19.json"]; got != wantClaim {
+		t.Errorf("the claim reads %q, want the Python's field order %q", got, wantClaim)
+	}
 	rec := r.store.records(".", "daily")[0]
 	want := map[string]any{"sweep": "daily", "run_id": "20261219-030000", "started": "2026-12-19T03:00:00+00:00", "result": "ok",
 		"ref": "daily-run-20261219", "job": "daily-run-20261219", "period_days": float64(1), "cost_usd": nil, "link": nil}

@@ -82,7 +82,7 @@ func verdictOf(d landing.Document, f *filing, target string) *verdict {
 		target = d.Target
 	}
 	v := &verdict{runID: *d.RunID, outcome: d.Outcome, tests: named, filing: f, target: target, recorded: true,
-		cause: strings.Join(nonEmpty(rawText(d.Cause), d.Message), "; ")}
+		cause: strings.Join(nonEmpty(causeText(d.Cause), d.Message), "; ")}
 	v.head = deref(d.BranchHead)
 	if v.commit = deref(d.Commit); v.commit == "" {
 		v.commit = v.head
@@ -108,18 +108,6 @@ func nonEmpty(parts ...string) []string {
 		}
 	}
 	return out
-}
-
-// rawText is a JSON value as text: a string as itself, null as nothing.
-func rawText(raw json.RawMessage) string {
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return s
-	}
-	if t := strings.TrimSpace(string(raw)); t != "null" {
-		return t
-	}
-	return ""
 }
 
 // copyOf reads the synced copy of scheduled/.
