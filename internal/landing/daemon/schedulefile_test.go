@@ -87,6 +87,7 @@ func TestAJobCommandThatWritesAnotherPlaceThanTheProjectsLogPrefixIsRefused(t *t
 		"a check naming another":   {map[string][]string{"w-check": {"/bin/check", "--log-prefix", "x"}}, 1},
 		"a kind the file lacks":    {map[string][]string{}, 0},
 		"the root is a clean path": {map[string][]string{"w-test": {"landing.exe", "test", "--log-prefix", "w/./"}}, 0},
+		"the last flag decides":    {map[string][]string{"w-test": {"/bin/landing", "test", "--log-prefix", "w", "--log-prefix", "other"}}, 1},
 	} {
 		if got := PlaceRefusals(cfg(c.kinds), entry); len(got) != c.want {
 			t.Errorf("%s: %v", name, got)

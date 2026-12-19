@@ -33,16 +33,19 @@ func PlaceRefusals(cfg jobs.Config, e Entry) []string {
 	return out
 }
 
-// jobPlace is the place a command names with --log-prefix; named is false for a command that says none and is not the
+// jobPlace is the place a command names with --log-prefix, the last one when it names several (as the flag parser reads it); named is false for a command that says none and is not the
 // landing program's own test or suite (which then write at the root).
 func jobPlace(command []string) (place string, named bool) {
 	for i, word := range command {
 		if word == logPrefixFlag && i+1 < len(command) {
-			return command[i+1], true
+			place, named = command[i+1], true
 		}
 		if v, ok := strings.CutPrefix(word, logPrefixFlag+"="); ok {
-			return v, true
+			place, named = v, true
 		}
+	}
+	if named {
+		return place, true
 	}
 	if strings.TrimSuffix(filepath.Base(command[0]), ".exe") == "landing" {
 		for _, word := range command[1:] {

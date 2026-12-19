@@ -90,6 +90,7 @@ func TestTheRefusalsNameAProjectListedTwiceAndAnySharedFolderJobKindOrLogStorePl
 		"kind across":        {map[string]string{"a": w, "b": strings.Replace(g, "g-test", "w-test", 1)}, "job kind w-test is shared by a: acme/widgets and b: acme/gadgets"},
 		"place in a file":    {map[string]string{"a": w + strings.Replace(g, "log_prefix = \"g\"", "log_prefix = \"w\"", 1)}, "log store place w is shared by a: acme/widgets and a: acme/gadgets"},
 		"place across":       {map[string]string{"a": w, "b": strings.Replace(g, "log_prefix = \"g\"", "log_prefix = \"w\"", 1)}, "log store place w is shared by a: acme/widgets and b: acme/gadgets"},
+		"place aliased":      {map[string]string{"a": w, "b": strings.Replace(g, "log_prefix = \"g\"", "log_prefix = \"./w/.\"", 1)}, "log store place w is shared by a: acme/widgets and b: acme/gadgets"},
 	} {
 		want := folderPath.ReplaceAllStringFunc(c.want, filepath.FromSlash) // the refusal names a folder as the system writes it
 		if got := strings.Join(Refusals(files(t, c.daemons)), "\n"); !strings.Contains(got, want) {

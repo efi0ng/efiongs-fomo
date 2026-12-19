@@ -106,6 +106,7 @@ func (j Job) execute(ctx context.Context, d Document, p Prepared, prepErr error)
 	}
 	rental := j.Rental
 	rental.RunID, rental.VerifyOnly, rental.Now = runID, d.VerifyOnly, j.Now
+	rental.LogPrefix = j.LogPrefix
 	leased, err := j.Rent(ctx, p, rental)
 	if leased.Close != nil {
 		defer leased.Close()

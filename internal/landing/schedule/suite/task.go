@@ -95,6 +95,7 @@ func (t *Task) read(ctx context.Context, now time.Time) (found []*verdict, read 
 		switch {
 		case v.red() && v.filed():
 			delete(pending, v.runID)
+			t.filed[v.runID] = true // its receipt is on the log store: a job of it settled after a restart is not filed again
 		case v.red() && !t.filed[v.runID]:
 			if _, has := pending[v.runID]; !has {
 				pending[v.runID] = v // filed again from the record, not run again

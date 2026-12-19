@@ -153,6 +153,10 @@ func (s *Scheduler) adopt(ctx context.Context) {
 	for _, sw := range s.Sweeps {
 		recs, err := s.read(ctx, s.Folder, sw.Name, 1)
 		if err != nil {
+			if sw.Days <= 0 { // a schedule that is off starts nothing: its unreadable records do not keep a working one from starting
+				s.Say(fmt.Sprintf("the records of %s, which is off, could not be read: %v", sw.Name, err))
+				continue
+			}
 			s.Say(fmt.Sprintf("the schedules' records could not be read, so none starts this pass: %v", err))
 			return
 		}
@@ -313,7 +317,9 @@ func (s *Scheduler) begin(ctx context.Context, sw daemon.Schedule, now time.Time
 			refused[k] = v
 		}
 		refused["ended"], refused["result"], refused["reason"] = stamp(now), resultRefused, reason
-		s.write(ctx, sw, refused)
+		if !s.write(ctx, sw, refused) { // the running record stands: settle writes the refusal again next pass
+			s.running[sw.Name], s.endedAs[sw.Name], s.ended[sw.Name] = running, Record{"ended": refused["ended"], "result": resultRefused, "reason": reason}, ""
+		}
 		s.Say(fmt.Sprintf("%s: not started: %s", sw.Name, reason))
 		return ""
 	}

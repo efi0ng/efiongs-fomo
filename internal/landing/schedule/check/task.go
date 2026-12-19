@@ -27,6 +27,8 @@ type Task struct {
 	Dir     string        // the project's job folder
 	Tracker suite.Tracker // files into the project's team, labels and priority
 	Say     func(string)
+
+	kept *pending // a set whose filing failed and whose state could not be written: filed again from memory, not lost with the run
 }
 
 var _ schedule.Task = (*Task)(nil)
@@ -57,7 +59,10 @@ func (t *Task) load() state {
 	var s state
 	data, err := os.ReadFile(t.statePath())
 	if err != nil || json.Unmarshal(data, &s) != nil {
-		return state{}
+		s = state{}
+	}
+	if s.Pending == nil && t.kept != nil {
+		s.Pending = t.kept
 	}
 	return s
 }
@@ -72,7 +77,11 @@ func (t *Task) save(s state) error {
 	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, t.statePath())
+	if err := os.Rename(tmp, t.statePath()); err != nil {
+		return err
+	}
+	t.kept = nil
+	return nil
 }
 
 // marker is the line that names a set in its issue: all of it must match, so the issue for {a, b} is not the one for {a}.
@@ -177,6 +186,7 @@ func (t *Task) Finish(ctx context.Context, job daemon.Job, _ time.Time) (schedul
 	if err != nil { // the set waits for the next pass; the failure is the day's
 		s.Pending = &p
 		out.Result, out.Line = resultFailed, out.Line+fmt.Sprintf("; not filed: %v", err)
+		t.kept = &p
 		if err := t.save(s); err != nil {
 			out.Line += fmt.Sprintf("; the set could not be kept: %v", err)
 		}

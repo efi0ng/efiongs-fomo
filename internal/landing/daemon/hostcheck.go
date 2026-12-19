@@ -3,6 +3,7 @@ package daemon
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -34,7 +35,7 @@ func Refusals(files []File) []string {
 			for _, sc := range p.Schedule {
 				kinds.add(sc.Kind, who) // a scheduled job's id is its kind and the day: two projects with one kind would share a job
 			}
-			prefixes.add(p.LogPrefix, who)
+			prefixes.add(path.Clean(p.LogPrefix), who) // the keys it makes: "store/./one" and "store/one" are one place
 		}
 	}
 	var out []string

@@ -23,6 +23,7 @@ type memStore struct {
 	claimErr   error    // PutIfAbsent fails
 	putErr     func(key string) error
 	syncErr    error
+	syncOnly   map[string]error // Sync fails for a prefix that ends with the key
 	busy       *bool
 	calls      int
 	claimsMade int
@@ -40,6 +41,11 @@ func (m *memStore) call() {
 
 func (m *memStore) Sync(_ context.Context, prefix, folder, _ string) error {
 	m.call()
+	for suffix, err := range m.syncOnly {
+		if strings.HasSuffix(prefix, suffix) {
+			return err
+		}
+	}
 	if m.syncErr != nil {
 		return m.syncErr
 	}

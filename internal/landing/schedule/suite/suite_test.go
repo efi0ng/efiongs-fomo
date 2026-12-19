@@ -360,3 +360,18 @@ func TestARedCommentsOnTheOpenIssueInsteadOfFilingAnother(t *testing.T) {
 		t.Errorf("the filing is %v", f)
 	}
 }
+
+// A red whose filing receipt is on the log store is filed, so a job of it settled after a restart files nothing again.
+func TestARedWithAStoredReceiptIsNotFiledAgainWhenItsJobSettlesAfterARestart(t *testing.T) {
+	r := newRig(t)
+	red := doc(run1, "suite_red")
+	r.tick() // the job starts
+	r.record(red)
+	r.store.objects["scheduled/"+run1+"/filing.json"] = `{"issue":"DEMO-1"}`
+	r.restart() // before the run is settled
+	r.leave(red)
+	r.tick()
+	if len(r.tracker.created) != 0 {
+		t.Fatalf("filed %v despite the stored receipt", r.tracker.created)
+	}
+}

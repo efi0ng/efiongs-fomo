@@ -209,3 +209,21 @@ func TestTheRetryThatFilesAWaitingSetIsTheDaysCheck(t *testing.T) {
 		t.Errorf("the next day: %v, %d issues", r, len(w.tracker.created))
 	}
 }
+
+// A set whose filing failed is not lost when the state that keeps it cannot be written either: it is filed from memory.
+func TestAFailedFilingIsKeptInMemoryWhenItsStateCannotBeWritten(t *testing.T) {
+	w := newWorld(t)
+	w.tracker.down = errors.New("Linear is down")
+	blocker := w.task.statePath() + ".tmp"
+	if err := os.Mkdir(blocker, 0o755); err != nil { // the state cannot be written while a folder sits where its temp file goes
+		t.Fatal(err)
+	}
+	w.day(1, found("1 gone", "a", "Gone: a", "the first text"), 0)
+	w.tracker.down = nil
+	if err := os.Remove(blocker); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := w.sched.Tick(t.Context()); !strings.Contains(again, "filed ACME-10") || len(w.tracker.created) != 1 || w.state().Filed != "a" {
+		t.Fatalf("the set was lost: %q %v %+v", again, w.tracker.created, w.state())
+	}
+}

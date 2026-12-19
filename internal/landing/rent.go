@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -22,6 +23,7 @@ type Rental struct {
 	Command    []string   // the pod command up to its spec file, as `landing pod`: the lease adds the spec's path
 	Cistore    CistoreSpec
 	RunID      string
+	LogPrefix  string // the project's place in ci-logs, which the pod's artifacts go under: "." or "" is its root
 	VerifyOnly bool   // a whole-suite run: its records go under scheduled/, and the pod ends "verified"
 	By         string // who asks the pool: session, daemon or schedule
 	StageFile  string // the daemon's landing.json; "": no stage is written
@@ -219,7 +221,7 @@ func (e Env) StartEnvironment(p Prepared, r Rental, originSSH string) map[string
 	}
 	for k, v := range map[string]string{"BRANCH": p.Request.Branch, "TARGET": p.Request.Target, "RUN_ID": r.RunID, "ORIGIN_SSH": originSSH,
 		"LANDING_BOT_NAME": e.Settings.BotName, "LANDING_BOT_EMAIL": e.Settings.BotEmail, "HEAD_SHA": p.Head, "TARGET_SHA": p.Base,
-		"RECORD_PATH": RecordPath(r.RunID, r.VerifyOnly)} {
+		"RECORD_PATH": RecordPath(r.LogPrefix, r.RunID, r.VerifyOnly)} {
 		if v != "" {
 			env[k] = v
 		}
@@ -236,12 +238,12 @@ func (e Env) StartEnvironment(p Prepared, r Rental, originSSH string) map[string
 }
 
 // RecordPath is where a run's record is on ci-logs: runs/<run id>, or scheduled/<run id> for a whole-suite run, which
-// neither the time gate nor the baseline may count.
-func RecordPath(runID string, verifyOnly bool) string {
+// neither the time gate nor the baseline may count, below the project's place (logPrefix) in the log store.
+func RecordPath(logPrefix, runID string, verifyOnly bool) string {
 	if verifyOnly {
-		return "scheduled/" + runID
+		return path.Join(logPrefix, "scheduled", runID)
 	}
-	return "runs/" + runID
+	return path.Join(logPrefix, "runs", runID)
 }
 
 // RunID names one run on the pod, in ci-logs and on the host: time first, so listings sort.
