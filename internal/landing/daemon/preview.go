@@ -26,7 +26,7 @@ func (l *Loop) Preview(ctx context.Context) (open []string, next string, err err
 	}
 	for _, pr := range prs {
 		line := fmt.Sprintf("#%d %s", pr.Number, pr.Head.Ref)
-		if reason, held := waiting[pr.Number]; held {
+		if reason, held := waiting.why[pr.Number]; held {
 			line += ": waiting, " + reason
 		}
 		open = append(open, line)

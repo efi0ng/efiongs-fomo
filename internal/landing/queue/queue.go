@@ -245,11 +245,12 @@ func Ordered(candidates []Candidate) []Candidate {
 }
 
 // Choice is what the queue does next: an action, the candidate it is for (nil for a wait with nothing chosen), and the
-// waiting reasons met on the way, by pull request number.
+// waiting reasons met on the way, by pull request number; Order is those numbers in the order the reasons were met.
 type Choice struct {
 	Action    string
 	Candidate *Candidate
 	Waiting   map[int]string
+	Order     []int
 }
 
 // Choose is the next action: the first candidate, in order, whose action is not a skip; a wait with no candidate when
@@ -260,6 +261,7 @@ func Choose(candidates []Candidate, now time.Time) Choice {
 		action, message := ActionFor(c, now)
 		if message != "" {
 			choice.Waiting[c.PR.Number] = message
+			choice.Order = append(choice.Order, c.PR.Number)
 		}
 		if action != ActionSkip && choice.Candidate == nil {
 			c := c

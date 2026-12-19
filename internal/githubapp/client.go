@@ -117,8 +117,8 @@ func (c *Client) exchange(ctx context.Context, method, path, bearer, ifNoneMatch
 // failure is the error of a reply that is neither a success nor a 304.
 func (c *Client) failure(method, path, bearer string, r reply) *APIError {
 	text := string(r.data)
-	if len(text) > 300 {
-		text = text[:300]
+	if runes := []rune(text); len(runes) > 300 {
+		text = string(runes[:300])
 	}
 	label := method + " " + strings.SplitN(path, "?", 2)[0]
 	return &APIError{Message: fmt.Sprintf("%s: %d %s", label, r.status, c.redact(bearer, text)), Status: r.status}

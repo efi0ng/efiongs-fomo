@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"fmt"
 	"context"
 	"encoding/json"
 	"errors"
@@ -382,6 +383,20 @@ func TestAHeldBackPullRequestIsToldItsReasonOnce(t *testing.T) {
 	}
 }
 
+func TestHeldBackReasonsAreSaidInTheOrderTheyWereMet(t *testing.T) {
+	r := newRig(t)
+	noAuto := approved(5, sha('5'))
+	noAuto.AutoMerge = nil
+	draft9, draft2 := approved(9, sha('9')), approved(2, sha('2'))
+	draft9.Draft, draft2.Draft = true, true
+	// The ones the queue refuses come first, in the order GitHub listed the pull requests; the ones it holds after.
+	r.gh.open = []githubapp.Pull{noAuto, draft9, draft2}
+	r.mustPass()
+	if got := fmt.Sprint(r.gh.posted); got != "[9 2 5]" {
+		t.Fatalf("said in the order %s, want [9 2 5]", got)
+	}
+}
+
 func TestARefusedUpdateIsAStatusAndAComment(t *testing.T) {
 	r := newRig(t)
 	pr := approved(7, head7)
@@ -395,5 +410,26 @@ func TestARefusedUpdateIsAStatusAndAComment(t *testing.T) {
 	if len(r.gh.updates) != 1 || r.gh.of(head7)[0] != "failure: Merge conflict" || r.gh.count(7, "Not landed (merge_conflict)") != 1 ||
 		r.gh.count(7, "<!-- "+headMark+": update-"+head7+"-3 -->") != 1 {
 		t.Fatalf("statuses %v comments %+v", r.gh.of(head7), r.gh.comments[7])
+	}
+}
+
+// The request file's time is written as Python's isoformat wrote it: six digits of fraction when there is one, none otherwise.
+func TestTheRequestFilesTimeIsPythonsIsoformat(t *testing.T) {
+	for at, want := range map[time.Time]string{
+		t0:                                    "2026-12-19T10:00:00+00:00",
+		t0.Add(500 * time.Millisecond):         "2026-12-19T10:00:00.500000+00:00",
+		t0.Add(time.Microsecond):               "2026-12-19T10:00:00.000001+00:00",
+		t0.Add(123456*time.Microsecond + 789): "2026-12-19T10:00:00.123456+00:00",
+	} {
+		r := newRig(t)
+		r.loop.Now = func() time.Time { return at }
+		r.gh.open = []githubapp.Pull{approved(7, head7)}
+		r.mustPass()
+		raw, _ := os.ReadFile(filepath.Join(r.dir, "landing.json"))
+		var fields map[string]any
+		_ = json.Unmarshal(raw, &fields)
+		if fields["started"] != want {
+			t.Errorf("started %v, want %s", fields["started"], want)
+		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
@@ -85,7 +86,7 @@ func (l *Loop) request(c queue.Candidate, base string, try int) (landing.Request
 
 // mark writes the request whole, by a rename of a file of its own: a reader sees the old file or the new, never half.
 func (l *Loop) mark(r landing.Request) error {
-	data, err := json.Marshal(requestFile{Request: r, Kind: poolKind, Started: l.Now().UTC().Format("2006-01-02T15:04:05.999999-07:00")})
+	data, err := json.Marshal(requestFile{Request: r, Kind: poolKind, Started: isoformat(l.Now())})
 	if err != nil {
 		return err
 	}
@@ -94,6 +95,16 @@ func (l *Loop) mark(r landing.Request) error {
 		return err
 	}
 	return os.Rename(temp, l.requestPath())
+}
+
+// isoformat is a time as Python's datetime.isoformat writes it for the monitor and the box: the fraction is six digits, and
+// there is none for a whole second.
+func isoformat(t time.Time) string {
+	t = t.UTC()
+	if t.Nanosecond()/1000 == 0 {
+		return t.Format("2006-01-02T15:04:05-07:00")
+	}
+	return t.Format("2006-01-02T15:04:05.000000-07:00")
 }
 
 func (l *Loop) resultPath(r landing.Request) string { return r.ResultPath(l.Dir) }

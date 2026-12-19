@@ -47,6 +47,7 @@ type fakeGitHub struct {
 	hang      bool
 	nextID    int64
 	updates   []int
+	posted    []int // the pull requests commented on, in the order
 	updateErr error
 	mergeable *bool
 }
@@ -106,6 +107,7 @@ func (g *fakeGitHub) PostCommentAt(ctx context.Context, n int, body string) (str
 		return "", err
 	}
 	url := fmt.Sprintf("https://github.test/%s/pull/%d#c%d", repo, n, len(g.comments[n])+1)
+	g.posted = append(g.posted, n)
 	g.comments[n] = append(g.comments[n], githubapp.Comment{Login: bot, Body: body, CreatedAt: t0, URL: url})
 	return url, nil
 }

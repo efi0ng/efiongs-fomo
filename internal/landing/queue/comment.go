@@ -1,7 +1,6 @@
 package queue
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -162,12 +161,11 @@ func ResultComment(r Result, prior Prior, m Markers, defaultTarget string) strin
 // resultMarker is `<!-- name: {"run_id": ..., "cost_usd": ..., "approved_head": ...[, "test_status": ...]} -->` in the
 // separators and number form Python's json.dumps wrote, which readers and old comments share.
 func resultMarker(r Result, name string) string {
-	field := func(v any) string {
-		var b bytes.Buffer
-		enc := json.NewEncoder(&b)
-		enc.SetEscapeHTML(false)
-		_ = enc.Encode(v)
-		return strings.TrimRight(b.String(), "\n")
+	field := func(v *string) string {
+		if v == nil {
+			return "null"
+		}
+		return pyString(*v)
 	}
 	cost := "null"
 	if r.CostUSD != nil {
@@ -175,9 +173,42 @@ func resultMarker(r Result, name string) string {
 	}
 	parts := []string{`"run_id": ` + field(r.RunID), `"cost_usd": ` + cost, `"approved_head": ` + field(r.ApprovedHead)}
 	if r.TestStatus != "" {
-		parts = append(parts, `"test_status": `+field(r.TestStatus))
+		parts = append(parts, `"test_status": `+pyString(r.TestStatus))
 	}
 	return "<!-- " + name + ": {" + strings.Join(parts, ", ") + "} -->"
+}
+
+// pyString is a string as Python's json.dumps writes it: every character outside printable ASCII is \uXXXX (a pair
+// beyond the first plane), so the readers of old comments, written for that, read the new ones.
+func pyString(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch {
+		case r == '"' || r == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\r':
+			b.WriteString(`\r`)
+		case r == '\t':
+			b.WriteString(`\t`)
+		case r == '\b':
+			b.WriteString(`\b`)
+		case r == '\f':
+			b.WriteString(`\f`)
+		case r >= ' ' && r <= '~':
+			b.WriteRune(r)
+		case r > 0xFFFF:
+			r -= 0x10000
+			fmt.Fprintf(&b, `\u%04x\u%04x`, 0xD800+(r>>10), 0xDC00+(r&0x3FF))
+		default:
+			fmt.Fprintf(&b, `\u%04x`, r)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
 }
 
 // pyFloat is a float as Python's repr writes it: 1.0, 0.5, 1e-05, 1e+16.

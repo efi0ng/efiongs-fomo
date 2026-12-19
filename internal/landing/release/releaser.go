@@ -98,9 +98,16 @@ func (r Releaser) waiting(ctx context.Context, line Line) (map[string]string, er
 		if err != nil {
 			return nil, err
 		}
-		texts[name] = string(data)
+		texts[name] = readText(data)
 	}
 	return texts, nil
+}
+
+// readText is a file read as Python's text mode read it: CRLF and CR end a line as LF does, so a checkout's line endings
+// never change a release.
+func readText(data []byte) string {
+	r := strings.NewReplacer("\r\n", "\n", "\r", "\n")
+	return r.Replace(string(data))
 }
 
 // release makes the release of the line's change files waiting in commit, as the line's next tag; nil when none wait.
@@ -128,7 +135,7 @@ func (r Releaser) release(ctx context.Context, line Line, commit string) (made *
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	made, err = line.Make(tags, texts, string(old), r.Now().Format("2006-01-02"))
+	made, err = line.Make(tags, texts, readText(old), r.Now().Format("2006-01-02"))
 	if err != nil || made == nil {
 		return nil, err
 	}

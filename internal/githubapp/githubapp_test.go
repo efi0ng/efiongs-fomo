@@ -452,3 +452,20 @@ func TestStatusesReadEveryPageWithTheirCreatorsAndAskOnlyReadPermission(t *testi
 		}
 	}
 }
+
+// The text of a refusal is cut at 300 characters, not 300 bytes: the update's comment quotes it, and a cut inside a
+// letter is a broken one.
+func TestARefusalsTextIsCutAtCharactersNotBytes(t *testing.T) {
+	keyFile, _ := writeKey(t, false)
+	s := newStub(t)
+	s.route("PUT /repos/o/r/pulls/5/update-branch", func(w http.ResponseWriter, _ map[string]any) {
+		w.WriteHeader(http.StatusConflict)
+		w.Write([]byte(strings.Repeat("é", 400)))
+	})
+	c := &Client{ClientID: "id", KeyFile: keyFile, Repo: "o/r", Permissions: ReadWrite, BaseURL: s.srv.URL}
+	err := c.UpdateBranch(ctx, 5, "h")
+	want := "PUT /repos/o/r/pulls/5/update-branch: 409 " + strings.Repeat("é", 300)
+	if err == nil || err.Error() != want {
+		t.Errorf("the refusal reads %q, want %q", err, want)
+	}
+}

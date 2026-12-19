@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
@@ -166,26 +165,39 @@ func (l *Loop) Pass(ctx context.Context) (err error) {
 	return l.chooseNext(ctx, prs, candidates, waiting, base)
 }
 
-func (l *Loop) candidates(ctx context.Context, prs []githubapp.Pull, base string) ([]queue.Candidate, map[int]string, error) {
+// held is why pull requests wait, kept in the order the reasons were met: the loop says them in that order.
+type held struct {
+	order []int
+	why   map[int]string
+}
+
+func (h *held) add(number int, reason string) {
+	if _, ok := h.why[number]; !ok {
+		h.order = append(h.order, number)
+	}
+	h.why[number] = reason
+}
+
+func (l *Loop) candidates(ctx context.Context, prs []githubapp.Pull, base string) ([]queue.Candidate, *held, error) {
 	var candidates []queue.Candidate
-	waiting := map[int]string{}
+	waiting := &held{why: map[int]string{}}
 	for _, pr := range prs {
 		eligible, reason := queue.Eligible(pr, l.Repo, l.Facts.Target, l.Facts.DraftMarker)
 		if eligible && l.Hooks.Prepare != nil {
-			held, err := l.Hooks.Prepare(ctx, pr)
+			back, err := l.Hooks.Prepare(ctx, pr)
 			if err != nil {
 				return nil, nil, err
 			}
-			if held != nil {
+			if back != nil {
 				eligible, reason = false, ""
-				if held.Status == "turned_back" {
-					reason = held.Message
+				if back.Status == "turned_back" {
+					reason = back.Message
 				}
 			}
 		}
 		if !eligible {
 			if reason != "" {
-				waiting[pr.Number] = reason
+				waiting.add(pr.Number, reason)
 			}
 			continue
 		}
@@ -281,15 +293,15 @@ func (l *Loop) commentsOf(ctx context.Context) func(int) ([]githubapp.Comment, e
 	}
 }
 
-func (l *Loop) chooseNext(ctx context.Context, prs []githubapp.Pull, candidates []queue.Candidate, waiting map[int]string, base string) error {
+func (l *Loop) chooseNext(ctx context.Context, prs []githubapp.Pull, candidates []queue.Candidate, waiting *held, base string) error {
 	for _, c := range candidates {
 		if len(c.Statuses) > 0 && c.Statuses[0].State == "pending" {
 			return l.recover(ctx, c)
 		}
 	}
 	choice := queue.Choose(candidates, l.Now())
-	for number, reason := range choice.Waiting {
-		waiting[number] = reason
+	for _, number := range choice.Order {
+		waiting.add(number, choice.Waiting[number])
 	}
 	if err := l.sayWhyWaiting(ctx, waiting, prs); err != nil {
 		return err
@@ -311,18 +323,13 @@ func (l *Loop) chooseNext(ctx context.Context, prs []githubapp.Pull, candidates 
 }
 
 // sayWhyWaiting posts the reason a pull request is held back once for each owner decision.
-func (l *Loop) sayWhyWaiting(ctx context.Context, waiting map[int]string, prs []githubapp.Pull) error {
+func (l *Loop) sayWhyWaiting(ctx context.Context, waiting *held, prs []githubapp.Pull) error {
 	byNumber := map[int]githubapp.Pull{}
 	for _, pr := range prs {
 		byNumber[pr.Number] = pr
 	}
-	numbers := make([]int, 0, len(waiting))
-	for number := range waiting {
-		numbers = append(numbers, number)
-	}
-	slices.Sort(numbers)
-	for _, number := range numbers {
-		reason := waiting[number]
+	for _, number := range waiting.order {
+		reason := waiting.why[number]
 		var since time.Time
 		if review := queue.LatestReview(byNumber[number], l.Facts.Owner); review != nil {
 			since = review.SubmittedAt

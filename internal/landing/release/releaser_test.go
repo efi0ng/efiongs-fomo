@@ -163,3 +163,18 @@ func TestAChangeFileThatCannotBeReadRefusesTheReleaseNamingIt(t *testing.T) {
 		t.Errorf("GitHub changed")
 	}
 }
+
+// Python read its files as text, so a checkout with CRLF line endings gave the same release as one with LF.
+func TestAChangelogOrChangeFileWithCRLFLineEndingsReleasesAsIfItHadLF(t *testing.T) {
+	r := newRig(t, toolsLine)
+	git(t, r.seed, "config", "core.autocrlf", "false")
+	git(t, r.rel.Work, "config", "core.autocrlf", "false")
+	r.land(map[string]string{"CHANGES.md": "# Log\r\n\r\n## t-v0.9.0 — 2026-12-01\r\n\r\nOld.\r\n"})
+	commit := r.land(map[string]string{"src/b.txt": "b\n", "chg/plan-x.md": "MINOR\r\nAdded b.\r\nAnd more.\r\n"})
+	if tag, err := r.rel.AfterLanding(context.Background(), commit); err != nil || tag != "t-v0.10.0" && tag != "t-v1.0.0" {
+		t.Fatalf("tag %q, %v", tag, err)
+	}
+	if got := r.show("main", "CHANGES.md"); strings.Contains(got, "\r") {
+		t.Errorf("the changelog keeps a carriage return: %q", got)
+	}
+}

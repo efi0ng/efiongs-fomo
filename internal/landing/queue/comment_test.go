@@ -148,3 +148,14 @@ func TestTheMarkerKeepsAWholeCostWholeAndIsValidJSON(t *testing.T) {
 		}
 	}
 }
+
+// Python's json.dumps escapes every character outside printable ASCII (a pair for one beyond the first plane), and the
+// readers of old comments were written for that.
+func TestTheMarkerEscapesWhatPythonEscaped(t *testing.T) {
+	r := parse(t, `{"run_id":"run-é-日本-🙂-\u007f-\"-\\-\n-<&>","cost_usd":0.5}`)
+	got := ResultComment(r, Prior{}, markers, "main")
+	want := `"run_id": "run-\u00e9-\u65e5\u672c-\ud83d\ude42-\u007f-\"-\\-\n-<&>"`
+	if !strings.Contains(got, want) {
+		t.Errorf("the marker is %q, want it to hold %s", got[strings.Index(got, "<!-- acme-landing"):], want)
+	}
+}
