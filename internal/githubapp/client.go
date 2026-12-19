@@ -27,16 +27,23 @@ type Client struct {
 	BaseURL     string       // API unless a test sets it
 	HTTP        *http.Client // a 60 s timeout unless set
 	Now         func() time.Time
+	// Limit is the most one call may take (the 60 s of HTTP stays the outer bound); 0 is no limit of its own.
+	Limit time.Duration
 
 	mu      sync.Mutex
 	token   string
 	expires time.Time
+
+	cacheMu sync.Mutex
+	cache   map[string]cachedReply // path -> the ETag and body of its last 200 reply
 }
 
-// APIError is a reply GitHub gave (or failed to give); Status is 0 when there was no reply.
+// APIError is a reply GitHub gave (or failed to give); Status is 0 when there was no reply. Malformed is a reply that
+// came but is not the JSON it should be: waiting does not change it.
 type APIError struct {
-	Message string
-	Status  int
+	Message   string
+	Status    int
+	Malformed bool
 }
 
 func (e *APIError) Error() string { return e.Message }
@@ -48,7 +55,16 @@ func (c *Client) now() time.Time {
 	return time.Now()
 }
 
-func (c *Client) send(ctx context.Context, method, path, bearer string, body, out any) error {
+// reply is one answer of GitHub: its status, its ETag header and the body.
+type reply struct {
+	status int
+	etag   string
+	data   []byte
+}
+
+// exchange makes one call and gives GitHub's answer whatever its status; only a call that got no usable answer is an error.
+// ifNoneMatch, when set, asks GitHub to answer 304 while the thing is unchanged.
+func (c *Client) exchange(ctx context.Context, method, path, bearer, ifNoneMatch string, body any) (reply, error) {
 	base := c.BaseURL
 	if base == "" {
 		base = API
@@ -57,17 +73,22 @@ func (c *Client) send(ctx context.Context, method, path, bearer string, body, ou
 	if httpc == nil {
 		httpc = &http.Client{Timeout: 60 * time.Second}
 	}
+	if c.Limit > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, c.Limit)
+		defer cancel()
+	}
 	var reader io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
 		if err != nil {
-			return err
+			return reply{}, err
 		}
 		reader = bytes.NewReader(data)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, base+path, reader)
 	if err != nil {
-		return err
+		return reply{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+bearer)
 	req.Header.Set("Accept", "application/vnd.github+json")
@@ -76,27 +97,44 @@ func (c *Client) send(ctx context.Context, method, path, bearer string, body, ou
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	if ifNoneMatch != "" {
+		req.Header.Set("If-None-Match", ifNoneMatch)
+	}
 	label := method + " " + strings.SplitN(path, "?", 2)[0]
 	resp, err := httpc.Do(req)
 	if err != nil {
 		// A transport error carries the url, never the headers; still drop the cause's text.
-		return &APIError{Message: label + ": no reply from GitHub"}
+		return reply{}, &APIError{Message: label + ": no reply from GitHub"}
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
-		return &APIError{Message: label + ": the reply could not be read"}
+		return reply{}, &APIError{Message: label + ": the reply could not be read"}
 	}
-	if resp.StatusCode >= 300 {
-		text := string(data)
-		if len(text) > 300 {
-			text = text[:300]
-		}
-		return &APIError{Message: fmt.Sprintf("%s: %d %s", label, resp.StatusCode, c.redact(bearer, text)), Status: resp.StatusCode}
+	return reply{status: resp.StatusCode, etag: resp.Header.Get("ETag"), data: data}, nil
+}
+
+// failure is the error of a reply that is neither a success nor a 304.
+func (c *Client) failure(method, path, bearer string, r reply) *APIError {
+	text := string(r.data)
+	if runes := []rune(text); len(runes) > 300 {
+		text = string(runes[:300])
 	}
-	if out != nil && len(data) > 0 {
-		if err := json.Unmarshal(data, out); err != nil {
-			return &APIError{Message: label + ": the reply is not JSON"}
+	label := method + " " + strings.SplitN(path, "?", 2)[0]
+	return &APIError{Message: fmt.Sprintf("%s: %d %s", label, r.status, c.redact(bearer, text)), Status: r.status}
+}
+
+func (c *Client) send(ctx context.Context, method, path, bearer string, body, out any) error {
+	r, err := c.exchange(ctx, method, path, bearer, "", body)
+	if err != nil {
+		return err
+	}
+	if r.status >= 300 {
+		return c.failure(method, path, bearer, r)
+	}
+	if out != nil && len(r.data) > 0 {
+		if err := json.Unmarshal(r.data, out); err != nil {
+			return &APIError{Message: method + " " + strings.SplitN(path, "?", 2)[0] + ": the reply is not JSON", Malformed: true}
 		}
 	}
 	return nil
@@ -153,11 +191,17 @@ func (c *Client) call(ctx context.Context, method, path string, body, out any) e
 
 // graphql runs a mutation on one node. GraphQL reports its errors in a 200 reply.
 func (c *Client) graphql(ctx context.Context, query, nodeID, failure string, extra map[string]any) error {
+	return c.graphqlData(ctx, query, nodeID, failure, extra, nil)
+}
+
+// graphqlData is graphql for a query: the reply's data is read into out when given.
+func (c *Client) graphqlData(ctx context.Context, query, nodeID, failure string, extra map[string]any, out any) error {
 	vars := map[string]any{"id": nodeID}
 	for k, v := range extra {
 		vars[k] = v
 	}
 	var reply struct {
+		Data   json.RawMessage `json:"data"`
 		Errors []struct {
 			Message string `json:"message"`
 		} `json:"errors"`
@@ -171,6 +215,9 @@ func (c *Client) graphql(ctx context.Context, query, nodeID, failure string, ext
 			msgs[i] = e.Message
 		}
 		return &APIError{Message: failure + ": " + strings.Join(msgs, "; ")}
+	}
+	if out != nil && json.Unmarshal(reply.Data, out) != nil {
+		return &APIError{Message: failure + ": the reply is not what was asked for"}
 	}
 	return nil
 }

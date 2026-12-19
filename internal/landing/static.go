@@ -2,14 +2,8 @@ package landing
 
 import (
 	"context"
-	"regexp"
 	"strings"
 )
-
-// StatusContext is the commit status the landing posts; only the landing bot's are trusted.
-const StatusContext = "landing/tests"
-
-var passed = regexp.MustCompile(`^(?:Tests passed|No checks needed) on ([0-9a-f]{40})$`)
 
 // IsStaticOnly says whether a pull request's head can reuse its first parent's tests and run only the static checks:
 // the head is a merge of exactly (parent, base); the parent has a trusted success whose base is older than this
@@ -32,8 +26,8 @@ func (e Env) IsStaticOnly(ctx context.Context, work, head, base string) bool {
 	for _, row := range rows { // newest first: only the landing bot's newest answer counts
 		if row.Context == StatusContext && row.Creator == e.Settings.BotLogin {
 			if row.State == "success" {
-				if m := passed.FindStringSubmatch(row.Description); m != nil {
-					prior = m[1]
+				if tested, ok := PassedBase(row.Description); ok {
+					prior = tested
 				}
 			}
 			break

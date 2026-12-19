@@ -3,6 +3,8 @@ package landing
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -124,5 +126,20 @@ func (c Cistore) Get(ctx context.Context, key string) (string, bool, error) {
 
 func (c Cistore) PutDir(ctx context.Context, prefix, folder string) error {
 	_, err := c.call(ctx, syncLimit, "put-dir", bucketPrefix+"/"+strings.Trim(prefix, "/")+"/", folder)
+	return err
+}
+
+// Put stores text as key (a file for cistore to send, removed after).
+func (c Cistore) Put(ctx context.Context, key, text string) error {
+	dir, err := os.MkdirTemp("", "cistore-put-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	file := filepath.Join(dir, "object")
+	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+		return err
+	}
+	_, err = c.call(ctx, callLimit, "put", bucketPrefix+"/"+key, file)
 	return err
 }

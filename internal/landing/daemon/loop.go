@@ -1,0 +1,396 @@
+package daemon
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
+	"github.com/efi0ng/efiongs-fomo/internal/landing"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/queue"
+)
+
+// Project is everything one loop knows of its project.
+type Project struct {
+	Repo     string           // owner/name
+	Dir      string           // the job's folder: landing.json, the results, the settling receipts
+	Kind     string           // the job kind of this project's test: a kind fixes its command and folder
+	Facts    queue.Facts      // the project's own facts, from its factory.toml
+	Settings landing.Settings // the installed release's [landing] table: the deploy key and its proof
+	Interval time.Duration    // between passes
+}
+
+// Held is a pull request a project holds back before its test. A "turned_back" one says why, once.
+type Held struct{ Status, Message string }
+
+// Hooks are the work a daemon plugs in; each does nothing when it is nil.
+type Hooks struct {
+	// StartUp runs once when the loop starts (the start-up sync).
+	StartUp func(ctx context.Context) (string, error)
+	// Sweeps is the scheduled jobs of a pass; Reviews its review desk. A line they return is said.
+	Sweeps  func(ctx context.Context) (string, error)
+	Reviews func(ctx context.Context, prs []githubapp.Pull, comments func(number int) ([]githubapp.Comment, error)) (string, error)
+	// Prepare holds a pull request back before its test.
+	Prepare func(ctx context.Context, pr githubapp.Pull) (*Held, error)
+	// Release makes the release a merge asks for (the commit it merged as), or gives the one already covering it.
+	Release func(ctx context.Context, commit string) (*queue.ReleaseEntry, error)
+	// ServeRequest answers a release the project asked for by hand: the line to say and whether a release was made.
+	ServeRequest func(ctx context.Context) (line string, released bool, err error)
+	// Update is the daemon's update of itself; forced when a release was just made.
+	Update func(ctx context.Context, forced bool) (bool, error)
+	// Holding says an update is due or running: the loop starts no new test or branch update, and ends the ones it has.
+	Holding func() bool
+	// Guard is Holding for a daemon that updates itself: it says the projects are held, or gives the release to call once
+	// the loop has started its test or branch update, so a hold is never set between the check and the start. It wins over Holding.
+	Guard func() (release func(), holding bool)
+}
+
+// Loop is one project's landing loop. Make it with New; set what a daemon or a test needs after.
+type Loop struct {
+	Project
+	Hooks    Hooks
+	Jobs     JobService
+	Landed   func(ctx context.Context, pr githubapp.Pull) string // after a merge settles: a landed branch's deletion
+	Now      func() time.Time
+	Sleep    func(ctx context.Context, d time.Duration)
+	Say      func(string)
+	Stopping func() bool // true once the daemon was asked to stop
+
+	gh          GitHub
+	updater     Updater
+	forceUpdate bool
+}
+
+// New is the loop of the project, every call of it to GitHub limited to CallLimit.
+func New(p Project, github GitHub, updater Updater, jobs JobService) *Loop {
+	return &Loop{Project: p, Jobs: jobs, gh: limited{github, CallLimit}, updater: limitedUpdater{updater, CallLimit},
+		Now: time.Now, Sleep: sleep, Say: func(string) {}, Stopping: func() bool { return false }}
+}
+
+func sleep(ctx context.Context, d time.Duration) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+	case <-t.C:
+	}
+}
+
+// Run passes until stopped. A stop collects the running test first and starts nothing new; once is for one pass.
+func (l *Loop) Run(ctx context.Context, once bool) {
+	l.take(l.Hooks.StartUp, ctx)
+	for {
+		if err := l.safePass(ctx); err != nil {
+			l.Say(fmt.Sprintf("iteration failed:\n%v", err))
+		}
+		if once || (l.Stopping() && !l.occupied()) || ctx.Err() != nil {
+			return
+		}
+		for i := 0; i < max(1, int(l.Interval.Seconds())); i++ {
+			if l.Stopping() && !l.occupied() {
+				return
+			}
+			l.Sleep(ctx, time.Second)
+		}
+	}
+}
+
+// take runs a hook that gives a line to say; its failure is said and goes no further.
+func (l *Loop) take(step func(context.Context) (string, error), ctx context.Context) {
+	if step == nil {
+		return
+	}
+	line, err := step(ctx)
+	if err != nil {
+		l.Say(err.Error())
+	} else if line != "" {
+		l.Say(line)
+	}
+}
+
+// selfUpdate asks the daemon's update hook; nothing is updated while stopping.
+func (l *Loop) selfUpdate(ctx context.Context, forced bool) bool {
+	if l.Stopping() || l.Hooks.Update == nil {
+		return false
+	}
+	updated, err := l.Hooks.Update(ctx, forced)
+	if err != nil {
+		l.Say(err.Error())
+		return false
+	}
+	return updated
+}
+
+// Pass is one pass: collect a finished test, settle merges, then update a branch or start one test.
+func (l *Loop) Pass(ctx context.Context) (err error) {
+	occupied := l.occupied()
+	if l.Stopping() {
+		if occupied {
+			_, err = l.collect(ctx)
+		}
+		return err
+	}
+	if !occupied {
+		forced := l.forceUpdate
+		l.forceUpdate = false
+		if l.selfUpdate(ctx, forced) {
+			return nil
+		}
+	}
+	defer func() {
+		if occupied {
+			_, collected := l.collect(ctx)
+			err = errors.Join(err, collected)
+		}
+	}()
+	prs, err := l.gh.OpenPRs(ctx)
+	if err != nil {
+		return err
+	}
+	base := ""
+	if len(prs) > 0 {
+		if base, err = l.gh.BranchSHA(ctx, l.Facts.Target); err != nil {
+			return err
+		}
+	}
+	candidates, waiting, err := l.candidates(ctx, prs, base)
+	if err != nil {
+		return err
+	}
+	released, err := l.settleAndSweep(ctx, prs, candidates)
+	if err != nil {
+		return err
+	}
+	if occupied || released || l.Stopping() {
+		return nil // a release means master moved: read it again before the next test
+	}
+	return l.chooseNext(ctx, prs, candidates, waiting, base)
+}
+
+// held is why pull requests wait, kept in the order the reasons were met: the loop says them in that order.
+type held struct {
+	order []int
+	why   map[int]string
+}
+
+func (h *held) add(number int, reason string) {
+	if _, ok := h.why[number]; !ok {
+		h.order = append(h.order, number)
+	}
+	h.why[number] = reason
+}
+
+func (l *Loop) candidates(ctx context.Context, prs []githubapp.Pull, base string) ([]queue.Candidate, *held, error) {
+	var candidates []queue.Candidate
+	waiting := &held{why: map[int]string{}}
+	for _, pr := range prs {
+		eligible, reason := queue.Eligible(pr, l.Repo, l.Facts.Target, l.Facts.DraftMarker)
+		if eligible && l.Hooks.Prepare != nil {
+			back, err := l.Hooks.Prepare(ctx, pr)
+			if err != nil {
+				return nil, nil, err
+			}
+			if back != nil {
+				eligible, reason = false, ""
+				if back.Status == "turned_back" {
+					reason = back.Message
+				}
+			}
+		}
+		if !eligible {
+			if reason != "" {
+				waiting.add(pr.Number, reason)
+			}
+			continue
+		}
+		history, err := l.statuses(ctx, pr.Head.SHA)
+		if err != nil {
+			return nil, nil, err
+		}
+		approval, err := queue.ApprovalAt(ctx, pr, l.Facts.Owner, l.gh.ApprovalPreserved)
+		if err != nil {
+			return nil, nil, err
+		}
+		behind := false
+		if !approval.IsZero() && pr.AutoMergeOn() {
+			if behind, err = l.gh.Behind(ctx, pr.Head.SHA, base); err != nil {
+				return nil, nil, err
+			}
+		}
+		candidates = append(candidates, queue.Candidate{PR: pr, Statuses: history, Approval: approval, Behind: behind,
+			LabelAt: queue.OwnerLabelTime(pr, l.Facts.AcceptLabel, l.Facts.Owner)})
+	}
+	return candidates, waiting, nil
+}
+
+// settleAndSweep settles merges (unless one is about to merge by itself), then runs the other desks. It says whether a
+// release was made, after which the loop starts no test this pass.
+func (l *Loop) settleAndSweep(ctx context.Context, prs []githubapp.Pull, candidates []queue.Candidate) (bool, error) {
+	released := false
+	if !l.awaitingMerge(candidates) {
+		merged, err := l.gh.RecentMerges(ctx, l.Facts.Target)
+		if err != nil {
+			return false, err
+		}
+		if released = l.settle(ctx, merged); released {
+			if l.occupied() {
+				l.forceUpdate = true
+			} else if l.selfUpdate(ctx, true) {
+				return true, nil
+			}
+		} else {
+			released = l.serveRequest(ctx)
+		}
+	}
+	l.take(l.Hooks.Sweeps, ctx)
+	if l.Hooks.Reviews != nil {
+		l.take(func(ctx context.Context) (string, error) { return l.Hooks.Reviews(ctx, prs, l.commentsOf(ctx)) }, ctx)
+	}
+	return released, nil
+}
+
+// awaitingMerge says an approved pull request has passed on the current target and GitHub is yet to merge it.
+func (l *Loop) awaitingMerge(candidates []queue.Candidate) bool {
+	for _, c := range candidates {
+		if c.Approval.IsZero() || c.Behind || len(c.Statuses) == 0 {
+			continue
+		}
+		if _, ok := queue.SuccessBase(c.Statuses[0]); !ok {
+			continue
+		}
+		if action, _ := queue.ActionFor(c, l.Now()); action == queue.ActionWait {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *Loop) serveRequest(ctx context.Context) bool {
+	if l.Hooks.ServeRequest == nil {
+		return false
+	}
+	line, released, err := l.Hooks.ServeRequest(ctx)
+	if err != nil {
+		l.Say(err.Error())
+		return false
+	}
+	if line != "" {
+		l.Say(line)
+	}
+	return released
+}
+
+// commentsOf reads a pull request's comments once for each number.
+func (l *Loop) commentsOf(ctx context.Context) func(int) ([]githubapp.Comment, error) {
+	cache := map[int][]githubapp.Comment{}
+	return func(number int) ([]githubapp.Comment, error) {
+		if c, ok := cache[number]; ok {
+			return c, nil
+		}
+		c, err := l.gh.ListComments(ctx, number)
+		if err == nil {
+			cache[number] = c
+		}
+		return c, err
+	}
+}
+
+func (l *Loop) chooseNext(ctx context.Context, prs []githubapp.Pull, candidates []queue.Candidate, waiting *held, base string) error {
+	for _, c := range candidates {
+		if len(c.Statuses) > 0 && c.Statuses[0].State == "pending" {
+			return l.recover(ctx, c)
+		}
+	}
+	choice := queue.Choose(candidates, l.Now())
+	for _, number := range choice.Order {
+		waiting.add(number, choice.Waiting[number])
+	}
+	if err := l.sayWhyWaiting(ctx, waiting, prs); err != nil {
+		return err
+	}
+	if choice.Candidate == nil || choice.Action == queue.ActionWait || l.Stopping() {
+		return nil
+	}
+	if choice.Action == queue.ActionUpdate { // starts no job: it asks only whether the projects are held, and keeps no lock through its calls
+		if l.holding() {
+			return nil
+		}
+		if busy, err := l.running(ctx); busy || err != nil {
+			return err
+		}
+		return l.update(ctx, *choice.Candidate)
+	}
+	release, holding := l.hold()
+	if holding {
+		return nil
+	}
+	defer release()
+	if busy, err := l.running(ctx); busy || err != nil {
+		return err
+	}
+	if choice.Action == queue.ActionTest {
+		_, err := l.start(ctx, *choice.Candidate, base)
+		return err
+	}
+	return nil
+}
+
+// holding says whether an update holds the projects, without keeping anything.
+func (l *Loop) holding() bool {
+	if l.Hooks.Holding != nil {
+		return l.Hooks.Holding()
+	}
+	release, holding := l.hold()
+	if !holding {
+		release()
+	}
+	return holding
+}
+
+// hold says whether an update holds the projects; when it does not, release must be called after the start.
+func (l *Loop) hold() (release func(), holding bool) {
+	if l.Hooks.Guard != nil {
+		release, holding = l.Hooks.Guard()
+		return release, holding
+	}
+	if l.Hooks.Holding != nil && l.Hooks.Holding() {
+		return nil, true
+	}
+	return func() {}, false
+}
+
+// sayWhyWaiting posts the reason a pull request is held back once for each owner decision.
+func (l *Loop) sayWhyWaiting(ctx context.Context, waiting *held, prs []githubapp.Pull) error {
+	byNumber := map[int]githubapp.Pull{}
+	for _, pr := range prs {
+		byNumber[pr.Number] = pr
+	}
+	for _, number := range waiting.order {
+		reason := waiting.why[number]
+		var since time.Time
+		if review := queue.LatestReview(byNumber[number], l.Facts.Owner); review != nil {
+			since = review.SubmittedAt
+		}
+		comments, err := l.gh.ListComments(ctx, number)
+		if err != nil {
+			return err
+		}
+		if !queue.AlreadySaid(reason, comments, l.Facts.Markers.LandingBot, since) {
+			if err := l.gh.PostComment(ctx, number, queue.WaitingComment(reason)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// safePass is Pass where a crash is an error of that pass: it is said, and the loop goes on at its next pass.
+func (l *Loop) safePass(ctx context.Context) (err error) {
+	defer func() {
+		if crash := recover(); crash != nil {
+			err = fmt.Errorf("the pass crashed: %v", crash)
+		}
+	}()
+	return l.Pass(ctx)
+}

@@ -1,0 +1,128 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"runtime"
+	"slices"
+	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/landing"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/queue"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/release"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/selfupdate"
+	"github.com/efi0ng/efiongs-fomo/internal/launcher"
+	"github.com/efi0ng/efiongs-fomo/internal/manifest"
+)
+
+// newUpdater is the daemon's self-update, one for the whole daemon: the update replaces the program every project
+// runs under, so it is not a project's. Nil when the daemon's file has no [update] table.
+func newUpdater(file daemon.File, service daemon.JobService, say func(string)) *selfupdate.Updater {
+	u := file.Host.Update
+	if u == nil {
+		return nil
+	}
+	up := &selfupdate.Updater{
+		Dir: file.Host.Dir, Daemon: file.Path, Program: u.Program, Setup: u.Setup, Jobs: service,
+		Git: landing.ExecGit, Exec: execIn, Fill: fillCache(u.Tools), Now: time.Now, Say: say, Limits: selfupdate.DefaultLimits,
+	}
+	for _, e := range file.Host.Projects {
+		p := selfupdate.Project{Repo: e.Repo, Checkout: e.Checkout}
+		if facts, err := queue.LoadFacts(e.Checkout); err == nil {
+			for _, l := range facts.Releases {
+				if l.When == release.AtLanding {
+					p.Line = &l
+					break
+				}
+			}
+		}
+		up.Projects = append(up.Projects, p)
+		up.Kinds = append(up.Kinds, e.JobKind)
+	}
+	return up
+}
+
+// execIn runs a command in dir: its exit code, and its output with the error stream.
+func execIn(ctx context.Context, dir string, argv ...string) (int, string) {
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Dir, cmd.WaitDelay = dir, time.Second
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := cmd.Run()
+	if err == nil {
+		return 0, out.String()
+	}
+	if exit, ok := err.(*exec.ExitError); ok {
+		return exit.ExitCode(), out.String()
+	}
+	return -1, err.Error()
+}
+
+// fillCache downloads the pinned programs of landing and the daemon's other tools into the user's cache, each checked
+// against the pin's sha256; it gives the landing program.
+func fillCache(tools []string) func(ctx context.Context, pin *manifest.Manifest) (string, error) {
+	return func(ctx context.Context, pin *manifest.Manifest) (string, error) {
+		cache, err := launcher.CacheRoot(os.Getenv, runtime.GOOS, os.UserHomeDir)
+		if err != nil {
+			return "", err
+		}
+		key, ok := launcher.PlatformKey(runtime.GOOS, runtime.GOARCH)
+		if !ok {
+			return "", fmt.Errorf("no pinned programs for %s/%s", runtime.GOOS, runtime.GOARCH)
+		}
+		program := ""
+		for _, tool := range slices.Compact(append([]string{"landing"}, tools...)) {
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
+			path, err := launcher.Default().Ensure(pin, tool, cache, key)
+			if err != nil {
+				return "", err
+			}
+			if tool == "landing" {
+				program = path
+			}
+		}
+		return program, nil
+	}
+}
+
+// releaseNotes says, for each daemon that serves several projects, which projects pick another Factory release than
+// the others: the daemon keeps the release it runs, so such a project needs a daemon of its own.
+func releaseNotes(files []daemon.File) []string {
+	var lines []string
+	for _, f := range files {
+		if len(f.Host.Projects) < 2 {
+			continue
+		}
+		checkouts := make([]string, len(f.Host.Projects))
+		for i, e := range f.Host.Projects {
+			checkouts[i] = e.Checkout
+		}
+		placed := selfupdate.PlacedPackages(checkouts)
+		count := map[string]int{}
+		for _, p := range placed {
+			count[p]++
+		}
+		if len(count) == 1 {
+			continue
+		}
+		common := placed[0]
+		for p, n := range count {
+			if n > count[common] || (n == count[common] && p < common) {
+				common = p
+			}
+		}
+		for i, e := range f.Host.Projects {
+			if placed[i] != common {
+				lines = append(lines, fmt.Sprintf("%s picks Factory release %s, others on daemon %s pick %s: %s needs its own daemon",
+					e.Repo, orElse(placed[i], "(none)"), f.Name, orElse(common, "(none)"), e.Repo))
+			}
+		}
+	}
+	return lines
+}

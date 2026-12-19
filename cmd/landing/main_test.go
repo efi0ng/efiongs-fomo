@@ -100,3 +100,22 @@ func TestAResultThatCannotBeWrittenIsNotAGreenEnd(t *testing.T) {
 		t.Fatalf("exit %d, out %q, errors %q", code, out.String(), errs.String())
 	}
 }
+
+// `landing daemon` with a wrong command line is a usage error; check of a folder with no daemon file says so, exits 1
+// and writes nothing.
+func TestTheDaemonCommandRefusesAWrongCommandLineAndCheckOfAnEmptyFolderWritesNothing(t *testing.T) {
+	for _, args := range [][]string{{"daemon"}, {"daemon", "start"}, {"daemon", "run"}, {"daemon", "run", "--file", "f", "--interval", "0"}, {"daemon", "check", "extra"}} {
+		var out, errs bytes.Buffer
+		if code := run(args, &out, &errs, noEnv); code != landing.ExitUsage || out.Len() != 0 {
+			t.Errorf("%v: exit %d, out %q", args, code, out.String())
+		}
+	}
+	dir := t.TempDir()
+	var out, errs bytes.Buffer
+	if code := run([]string{"daemon", "check", "--dir", dir}, &out, &errs, noEnv); code != 1 || !strings.Contains(out.String(), "holds no daemon file") {
+		t.Fatalf("exit %d, out %q", code, out.String())
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("check wrote %v", entries)
+	}
+}
