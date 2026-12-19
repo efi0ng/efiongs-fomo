@@ -1,5 +1,9 @@
 # quality changelog
 
+## 0.2.0
+
+Reading the known-flaky list at a commit can be given a limit (`KnownFlakyAtCtx`): a git call that outlives its context fails, and so does the read. `quality report` and the landing job read it as before, with no limit.
+
 ## 0.1.0
 
 New tool `quality`, the quality measures of a project's landings in Go.

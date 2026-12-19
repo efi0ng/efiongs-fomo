@@ -1,5 +1,11 @@
 # review changelog
 
+## 0.10.0
+
+`review answer --daemon-file FILE [--settings-from CHECKOUT] [--pool-login DIR] [--deploy-key-file FILE]` is the review job of the landing daemon's review desk: it finds the oldest request that was started and has no answer, checks it again, builds the review's prompts from the repository's default branch, the plan's Linear issue and the project's progress command, runs `review run` once for the head, posts the cost comment (or `Review: not run` with a reason from a fixed list), and uploads the record to the log store. It is described in the README ("answer"). It needs the daemon file's `[reviews]` table, which may name `@NAME@` marks to fill in a repository's review settings.
+`review run` says `Review: not run: ` and a fixed opening of the tool's reason (`the harness failed (exit N)`, `the model spend cap ($N)`) in its comment, else `the reason is in the record`, where it said `see the result file on the machine that ran it`.
+`review ask` reads a "not run" answer that names a request (a `request` field with the request comment's id) as the answer to that request only, and one that names none, as before, as the answer to every request of the head. The comments `ask` posts and the texts it reads are unchanged.
+
 ## 0.9.7
 
 The GitHub client's calls gained a per-call time limit, conditional reads and the daemon's pull request, status, comment and atomic-push calls; no change to what this tool does. Its pull request comment reads now send the kept ETag.

@@ -1,5 +1,9 @@
 # plan changelog
 
+## 0.1.8
+
+A comment read from GitHub carries its id, and a file can be read on a repository's default branch. Nothing a plan command does changes.
+
 ## 0.1.7
 
 The GitHub client's calls gained a per-call time limit, conditional reads and the daemon's pull request, status, comment and atomic-push calls; no change to what this tool does. Its pull request comment reads now send the kept ETag.
