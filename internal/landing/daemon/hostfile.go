@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/efi0ng/efiongs-fomo/internal/landing"
 )
 
 // A daemon's file lists the projects the daemon serves and, for each, what the host decides: its folders, its GitHub
@@ -32,6 +34,21 @@ type Entry struct {
 
 // TaskSuite is the task of the scheduled full suite.
 const TaskSuite = "suite"
+
+// TaskCheck is the start of the task of a project's own scheduled check: "check:" and the name of its [[daemon.check]].
+const TaskCheck = "check:"
+
+// CheckName is the name of the check a task names, and whether it names one.
+func CheckName(task string) (name string, ok bool) { return strings.CutPrefix(task, TaskCheck) }
+
+// SweepRecords is the folder, below a project's job folder, where the schedules' records are synced to.
+const SweepRecords = "sweep-records"
+
+// Reserved are the names the daemon's own job folder already uses (a check may not take one): the suite's answer, the
+// settling receipts, the synced records and the request's file. A check named x also keeps x-filed.json there.
+func Reserved() []string {
+	return []string{landing.SuiteFolder, SettlingName, SweepRecords, strings.TrimSuffix(landing.RequestName, ".json")}
+}
 
 // Schedule is one timed job of a project: a record name, the job service's kind it starts and how often, in whole days
 // (0 is off). Every key is required. The job's id is the kind and the UTC day, so a kind belongs to one project.
@@ -175,7 +192,7 @@ func checkSchedules(entry Entry, raw any, haveStore bool) error {
 	}
 	tables, _ := raw.([]map[string]any)
 	names, kinds := map[string]bool{}, map[string]bool{}
-	suites := false
+	suites, checks := false, map[string]bool{}
 	for i, sc := range entry.Schedule {
 		for _, key := range []string{"name", "kind", "days"} {
 			if _, ok := tables[i][key]; !ok {
@@ -187,8 +204,10 @@ func checkSchedules(entry Entry, raw any, haveStore bool) error {
 			return fmt.Errorf("[[project.schedule]] %d: name %q is lower-case letters, digits and -, starting with a letter", i+1, sc.Name)
 		case !nameRe.MatchString(sc.Kind) || len(sc.Kind) > maxKind:
 			return fmt.Errorf("[[project.schedule]] %d: kind %q is lower-case letters, digits and - (at most %d), starting with a letter", i+1, sc.Kind, maxKind)
-		case sc.Task != "" && sc.Task != TaskSuite:
-			return fmt.Errorf("[[project.schedule]] %d (%s): task %q is not one the daemon has (%s)", i+1, sc.Name, sc.Task, TaskSuite)
+		case sc.Task != "" && sc.Task != TaskSuite && !validCheckTask(sc.Task):
+			return fmt.Errorf("[[project.schedule]] %d (%s): task %q is not one the daemon has (%s, or %s<name of a [[daemon.check]]>)", i+1, sc.Name, sc.Task, TaskSuite, TaskCheck)
+		case checks[sc.Task]:
+			return fmt.Errorf("[[project.schedule]] %d (%s): the task %s is used twice", i+1, sc.Name, sc.Task)
 		case sc.Task == TaskSuite && suites:
 			return fmt.Errorf("[[project.schedule]] %d (%s): the suite task is used twice", i+1, sc.Name)
 		case sc.Days < 0:
@@ -200,8 +219,16 @@ func checkSchedules(entry Entry, raw any, haveStore bool) error {
 		}
 		names[sc.Name], kinds[sc.Kind] = true, true
 		suites = suites || sc.Task == TaskSuite
+		if _, ok := CheckName(sc.Task); ok {
+			checks[sc.Task] = true
+		}
 	}
 	return nil
+}
+
+func validCheckTask(task string) bool {
+	name, ok := CheckName(task)
+	return ok && nameRe.MatchString(name)
 }
 
 func tomlKey(f reflect.StructField) string {

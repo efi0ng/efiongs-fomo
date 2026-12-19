@@ -131,8 +131,10 @@ func TestCheckSaysEachScheduleAndRefusesAProjectWhosePlaceDiffers(t *testing.T) 
 func TestAScheduleTaskIsOptionalAndOnlyTheSuiteTaskIsKnownOncePerProject(t *testing.T) {
 	project := projectToml("acme/widgets", "w")
 	for name, c := range map[string]struct{ text, want string }{
-		"unknown task": {scheduleToml("nightly", "w-nightly", "1") + "task = \"mystery\"\n", `task "mystery"`},
-		"suite twice":  {scheduleToml("a", "w-a", "1") + "task = \"suite\"\n" + scheduleToml("b", "w-b", "1") + "task = \"suite\"\n", "the suite task is used twice"},
+		"unknown task":  {scheduleToml("nightly", "w-nightly", "1") + "task = \"mystery\"\n", `task "mystery"`},
+		"suite twice":   {scheduleToml("a", "w-a", "1") + "task = \"suite\"\n" + scheduleToml("b", "w-b", "1") + "task = \"suite\"\n", "the suite task is used twice"},
+		"check twice":   {scheduleToml("a", "w-a", "1") + "task = \"check:watch\"\n" + scheduleToml("b", "w-b", "1") + "task = \"check:watch\"\n", "the task check:watch is used twice"},
+		"check no name": {scheduleToml("a", "w-a", "1") + "task = \"check:Bad Name\"\n", `task "check:Bad Name"`},
 	} {
 		path := filepath.Join(t.TempDir(), "d.toml")
 		write(t, path, "dir = \"/srv/d\"\n"+goodJobs+logStore+project+c.text)
@@ -141,9 +143,9 @@ func TestAScheduleTaskIsOptionalAndOnlyTheSuiteTaskIsKnownOncePerProject(t *test
 		}
 	}
 	path := filepath.Join(t.TempDir(), "d.toml")
-	write(t, path, "dir = \"/srv/d\"\n"+goodJobs+logStore+project+scheduleToml("full", "w-full", "1")+"task = \"suite\"\n"+scheduleToml("plain", "w-plain", "1"))
+	write(t, path, "dir = \"/srv/d\"\n"+goodJobs+logStore+project+scheduleToml("full", "w-full", "1")+"task = \"suite\"\n"+scheduleToml("plain", "w-plain", "1")+scheduleToml("dl", "w-dl", "1")+"task = \"check:watch\"\n")
 	f, err := LoadFile(path)
-	if err != nil || f.Host.Projects[0].Schedule[0].Task != TaskSuite || f.Host.Projects[0].Schedule[1].Task != "" {
+	if err != nil || f.Host.Projects[0].Schedule[0].Task != TaskSuite || f.Host.Projects[0].Schedule[1].Task != "" || f.Host.Projects[0].Schedule[2].Task != "check:watch" {
 		t.Fatalf("a sound file: %+v, %v", f, err)
 	}
 }

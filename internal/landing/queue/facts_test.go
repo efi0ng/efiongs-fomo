@@ -191,3 +191,26 @@ func TestTheSuiteTableIsOptionalTakesNoLabelAndIsRefusedByName(t *testing.T) {
 		}
 	}
 }
+
+func TestTheChecksOfTheDaemonTableAreReadAndABadOneIsRefusedByName(t *testing.T) {
+	check := func(extra string) string {
+		return projectTOML + daemonTOML + "\n[[daemon.check]]\nname = \"watch\"\ncommand = [\"prog\", \"--json\"]\nlabels = [\"Bug\"]\npriority = \"high\"\n" + extra
+	}
+	facts, err := LoadFacts(project(t, check("")))
+	if err != nil || len(facts.Checks) != 1 || facts.Checks[0].Name != "watch" || !reflect.DeepEqual(facts.Checks[0].Command, []string{"prog", "--json"}) ||
+		!reflect.DeepEqual(facts.Checks[0].Labels, []string{"Bug"}) || facts.Checks[0].Priority != "high" {
+		t.Fatalf("a sound check: %+v %v", facts.Checks, err)
+	}
+	for name, c := range map[string]struct{ text, want string }{
+		"no command":     {strings.Replace(check(""), `command = ["prog", "--json"]`, "", 1), "command is missing"},
+		"no priority":    {strings.Replace(check(""), `priority = "high"`, "", 1), `priority ""`},
+		"bad priority":   {strings.Replace(check(""), `"high"`, `"soon"`, 1), `priority "soon"`},
+		"bad name":       {strings.Replace(check(""), `"watch"`, `"../x"`, 1), `name "../x"`},
+		"twice":          {check("[[daemon.check]]\nname = \"watch\"\ncommand = [\"p\"]\npriority = \"low\"\n"), "watch is listed twice"},
+		"an unknown key": {check("[[daemon.check]]\nname = \"b\"\ncommand = [\"p\"]\npriority = \"low\"\nhour = 3\n"), "unknown key daemon.check.hour"},
+	} {
+		if _, err := LoadFacts(project(t, c.text)); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: error %v, want it to say %q", name, err, c.want)
+		}
+	}
+}

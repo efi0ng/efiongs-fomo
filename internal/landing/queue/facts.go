@@ -37,6 +37,8 @@ type Daemon struct {
 	Release []release.Line `toml:"release"`
 	// Suite is how the scheduled full suite is filed when it is red; absent for a project that schedules none.
 	Suite *Suite `toml:"suite"`
+	// Check are the project's own scheduled checks: [[daemon.check]], none is allowed.
+	Check []Check `toml:"check"`
 }
 
 // Suite is the [daemon.suite] table: the UTC hour from which the day's run may start, the labels and the priority of the
@@ -84,6 +86,9 @@ func LoadDaemon(folder string) (Daemon, error) {
 	if err := checkSuite(file, md, doc.Daemon.Suite); err != nil {
 		return Daemon{}, err
 	}
+	if err := checkChecks(file, doc.Daemon.Check); err != nil {
+		return Daemon{}, err
+	}
 	return *doc.Daemon, nil
 }
 
@@ -98,6 +103,7 @@ type Facts struct {
 	Markers     Markers
 	Releases    []release.Line
 	Suite       *Suite
+	Checks      []Check
 }
 
 // LoadFacts reads the project's facts from the factory.toml of folder.
@@ -116,7 +122,7 @@ func LoadFacts(folder string) (Facts, error) {
 	}
 	return Facts{Target: plan.Base, DraftMarker: plan.PR.DraftMarker, Owner: daemon.Owner, AcceptLabel: daemon.AcceptLabel,
 		Markers: Markers{Result: daemon.ResultMarker, Soak: daemon.SoakMarker, Review: daemon.ReviewMarker, HeadResult: daemon.HeadResultMarker,
-			LandingBot: settings.BotLogin, SessionBot: daemon.SessionBot}, Releases: daemon.Release, Suite: daemon.Suite}, nil
+			LandingBot: settings.BotLogin, SessionBot: daemon.SessionBot}, Releases: daemon.Release, Suite: daemon.Suite, Checks: daemon.Check}, nil
 }
 
 // checkSuite refuses a [daemon.suite] table with its hour or priority left out or out of range: the daemon would

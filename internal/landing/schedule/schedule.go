@@ -230,7 +230,9 @@ func (s *Scheduler) starts(ctx context.Context, sw daemon.Schedule, now time.Tim
 	}
 	key, text := path.Join(claimsFolder, sw.Name, day+".json"), Record{"sweep": sw.Name, "day": day, "at": stamp(now)}.text()
 	if task != nil {
-		key, text = task.Claim(now)
+		if k, t := task.Claim(now); k != "" { // a task with no claim of its own leaves the plain one
+			key, text = k, t
+		}
 	}
 	made, err := Within(ctx, func(ctx context.Context) (bool, error) {
 		return s.Store.PutIfAbsent(ctx, path.Join(s.Prefix, key), text)

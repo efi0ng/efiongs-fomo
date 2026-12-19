@@ -17,7 +17,8 @@ type Task interface {
 	Look(ctx context.Context, now time.Time) string
 	// Due says whether the run starts now, beyond the period having passed. It is asked before the day is claimed.
 	Due(ctx context.Context, now time.Time) bool
-	// Claim is the day's claim: its key below the project's place in the log store, and its text. It is written only when absent.
+	// Claim is the day's claim: its key below the project's place in the log store, and its text. It is written only when
+	// absent. An empty key leaves the scheduler's plain claim (sweep-days/<name>/<day>.json).
 	Claim(now time.Time) (key, text string)
 	// Begun is called once the day's claim is ours, before the run's record is written: the day is used up.
 	Begun(now time.Time)

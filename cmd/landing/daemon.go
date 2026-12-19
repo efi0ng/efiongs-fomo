@@ -166,7 +166,7 @@ func projectBuilder(service daemon.JobService, every time.Duration, up *selfupda
 		var schedules func(context.Context) []string
 		if len(e.Schedule) > 0 && host.LogStore != nil { // the daemon file's load refuses a schedule with no [logstore]
 			store := landing.Cistore{Program: host.LogStore.Program, Config: host.LogStore.Config, Secrets: host.LogStore.Secrets, Run: landing.ExecRunner}
-			records := filepath.Join(e.Dir, "sweep-records")
+			records := filepath.Join(e.Dir, daemon.SweepRecords)
 			sched := schedule.New(e.Schedule, e.LogPrefix, records, store, service)
 			tasks, err := scheduleTasks(e, facts, store, records, func(line string) { loop.Say(line) })
 			if err != nil {
