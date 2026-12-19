@@ -464,3 +464,17 @@ func TestASettingsMarkIsFilledFromTheDaemonsMarks(t *testing.T) {
 		t.Errorf("started %v with the mark filled", got)
 	}
 }
+
+// An answer that comes in between the note and the read-back settles the request: no job is asked for.
+func TestARequestAnsweredDuringTheReadbackStartsNothing(t *testing.T) {
+	w, h := one(t)
+	h.onPost = func(body string) {
+		if body == marked().StartedText(head('a')) {
+			h.post(7, h.bot, marked().NotRunFor(head('a'), "already settled", 1001))
+		}
+	}
+	w.pass()
+	if got := w.startedJobs(); len(got) != 0 {
+		t.Fatalf("started %v", got)
+	}
+}

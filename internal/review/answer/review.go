@@ -19,7 +19,7 @@ import (
 type files struct{ result, log, heartbeat, claim, comment string }
 
 func (j *Job) filesOf(head string) files {
-	base := filepath.Join(j.folder(), "catching-"+head[:7])
+	base := filepath.Join(j.folder(), "catching-"+head) // the whole head: two heads with one short form are two runs
 	return files{result: base + ".json", log: base + ".log", heartbeat: base + ".heartbeat.json", claim: base + ".running", comment: base + ".comment.md"}
 }
 

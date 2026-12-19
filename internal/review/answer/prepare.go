@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -74,7 +75,7 @@ func (j *Job) prepare(ctx context.Context, it item, secrets *secretSet, say func
 	if err != nil {
 		return prepared{}, err
 	}
-	folder := filepath.Join(j.folder(), "prompts", it.req.Head[:7])
+	folder := j.promptFolder(it.req.Head)
 	if err := mkdir(folder); err != nil {
 		return prepared{}, err
 	}
@@ -87,6 +88,9 @@ func (j *Job) prepare(ctx context.Context, it item, secrets *secretSet, say func
 	p.checkout, err = j.checkout(ctx, repo.Name, settings.Git.RepoURL)
 	return p, err
 }
+
+// promptFolder is where a head's prompts are written: they hold the progress link, so the job removes the folder when it is done.
+func (j *Job) promptFolder(head string) string { return filepath.Join(j.folder(), "prompts", head) }
 
 func (j *Job) holder(from, name string) *reviewdesk.Repo {
 	want := from
@@ -110,6 +114,9 @@ func (j *Job) progressText(ctx context.Context, plan string, secrets *secretSet,
 	}
 	done := j.Run(ctx, landing.Command{Argv: append(slices.Clone(j.Progress), plan), Env: os.Environ(), Timeout: progressLimit})
 	if done.Err != nil || done.Code != 0 {
+		for _, u := range links.FindAllString(done.Stdout+" "+done.Stderr, -1) { // a failed command may print the link it made: it is not yet known as a secret
+			secrets.add(u)
+		}
 		say(fmt.Sprintf("the plan's progress log could not be read or written (exit %d: %v %s)", done.Code, done.Err, strings.TrimSpace(done.Stderr)))
 		return unreadable
 	}
@@ -126,6 +133,8 @@ func (j *Job) progressText(ctx context.Context, plan string, secrets *secretSet,
 	secrets.add(link)
 	return link + " (the entries its sessions wrote, in time order; the link works 24 hours without a key)"
 }
+
+var links = regexp.MustCompile(`https?://[^\s"')]+`)
 
 // checkout is the folder `review run` runs in: a git folder of the job's own whose origin is the repository, so the run can
 // check the head before it leases a pod. The pod clones from the config's own URL.

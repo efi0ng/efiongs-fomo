@@ -54,6 +54,7 @@ type world struct {
 	reviews  []call
 	uploads  []string
 	uploaded map[string]string // upload prefix -> the file names and texts at upload time
+	seen     map[string]string // the prompt and config files as the review found them: the job removes them when it is done
 	posted   []string          // the cost comments and answers, in the order posted
 
 	// what the fakes do
@@ -75,7 +76,7 @@ type call struct {
 }
 
 func newWorld(t *testing.T) *world {
-	w := &world{t: t, now: t0, uploaded: map[string]string{}, progressOK: true, progress: landing.Result{Stdout: link + "\n"}}
+	w := &world{t: t, now: t0, uploaded: map[string]string{}, seen: map[string]string{}, progressOK: true, progress: landing.Result{Stdout: link + "\n"}}
 	h := &hub{w: w, name: "acme/widgets", comments: map[int][]githubapp.Comment{},
 		files: map[string]string{"review.toml": settingsText("0.5"), "docs/review.md": templates}}
 	w.hubs = append(w.hubs, h)
@@ -118,6 +119,10 @@ func (w *world) reviewRun(_ context.Context, dir string, args []string, log io.W
 		given[args[i]] = args[i+1]
 	}
 	w.reviews = append(w.reviews, call{dir, given})
+	for _, name := range []string{"--prompt", "--triage-prompt", "--config"} {
+		data, _ := os.ReadFile(given[name])
+		w.seen[given[name]] = string(data)
+	}
 	if w.onReview != nil {
 		w.onReview(given)
 	}
@@ -198,6 +203,7 @@ type hub struct {
 	files    map[string]string
 	nextID   int64
 	failPost func(body string) error // an error for a comment, or nil
+	pullErr  error                   // OpenPulls fails
 }
 
 func (h *hub) open(number int, planKey, tip string) {
@@ -215,7 +221,7 @@ func (h *hub) post(number int, login, body string) githubapp.Comment {
 	return c
 }
 
-func (h *hub) OpenPulls(context.Context) ([]githubapp.Pull, error) { return h.pulls, nil }
+func (h *hub) OpenPulls(context.Context) ([]githubapp.Pull, error) { return h.pulls, h.pullErr }
 
 func (h *hub) ListComments(_ context.Context, n int) ([]githubapp.Comment, error) {
 	return h.comments[n], nil

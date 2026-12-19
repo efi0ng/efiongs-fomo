@@ -58,7 +58,7 @@ func TestARequestEndsInOneCostCommentAndAnUploadedRecord(t *testing.T) {
 		t.Error("the tool's output is not kept beside the record")
 	}
 	// the prompts are built from the repository's template, the plan and the steps
-	prompt := file(t, args["--prompt"])
+	prompt := w.seen[args["--prompt"]]
 	for _, want := range []string{"Review wip/" + plan + ".", "Plan: The plan text.", "ACME-10 Step 1: first\n\nDo the first.\n\n+++\n\nACME-12 Step 2: second\n\nDo the second.", "Log: " + link} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("the prompt lacks %q:\n%s", want, prompt)
@@ -67,7 +67,7 @@ func TestARequestEndsInOneCostCommentAndAnUploadedRecord(t *testing.T) {
 	if strings.Contains(prompt, "Not a step") {
 		t.Error("a sub-issue that is not a step is in the prompt")
 	}
-	if got := file(t, args["--triage-prompt"]); got != "Triage.\n" {
+	if got := w.seen[args["--triage-prompt"]]; got != "Triage.\n" {
 		t.Errorf("triage prompt %q", got)
 	}
 	if got := w.commands; len(got) != 1 || strings.Join(got[0], " ") != "/bin/progress link "+plan {
@@ -115,7 +115,7 @@ func TestTheConfigIsTheDefaultBranchsNotTheCheckoutsNorTheRequests(t *testing.T)
 		t.Errorf("the config is the checkout's: %s", path)
 	}
 	want := strings.Replace(settingsText("0.5"), "@DEV@", session, 1)
-	if got := file(t, path); got != want {
+	if got := w.seen[path]; got != want {
 		t.Errorf("the config given to review run:\n%s\nwant (the default branch's, bot filled):\n%s", got, want)
 	}
 }
@@ -308,7 +308,7 @@ func TestSecretsAndTheProgressLinkAreRemovedFromWhatIsSaidPostedAndKept(t *testi
 	if !strings.Contains(all, "[key removed]") {
 		t.Error("nothing was removed: the test saw no secret")
 	}
-	if prompt := file(t, w.reviews[0].args["--prompt"]); !strings.Contains(prompt, link) {
+	if prompt := w.seen[w.reviews[0].args["--prompt"]]; !strings.Contains(prompt, link) {
 		t.Error("the review's own prompt lacks the link it needs")
 	}
 }
@@ -316,7 +316,7 @@ func TestSecretsAndTheProgressLinkAreRemovedFromWhatIsSaidPostedAndKept(t *testi
 // Claim 9: a progress log that cannot be read becomes one sentence, and the review runs.
 func TestAProgressLogThatCannotBeReadIsOneSentenceAndTheReviewRuns(t *testing.T) {
 	for name, set := range map[string]func(*world){
-		"fails":     func(w *world) { w.progress.Code, w.progress.Stderr = 1, "boom" },
+		"fails":     func(w *world) { w.progress.Code, w.progress.Stderr = 1, "boom: "+link },
 		"not found": func(w *world) { w.progressOK = false },
 		"garbage":   func(w *world) { w.progress.Stdout = "not a link at all" },
 		"empty":     func(w *world) { w.progress.Stdout = "" },
@@ -328,7 +328,7 @@ func TestAProgressLogThatCannotBeReadIsOneSentenceAndTheReviewRuns(t *testing.T)
 			t.Errorf("%s: the review ran %d times (%v)", name, len(w.reviews), w.said)
 			continue
 		}
-		prompt := file(t, w.reviews[0].args["--prompt"])
+		prompt := w.seen[w.reviews[0].args["--prompt"]]
 		line := prompt[strings.Index(prompt, "Log: ")+5:]
 		line, _, _ = strings.Cut(line, "\n")
 		if !strings.HasPrefix(line, "(the plan") || strings.Contains(w.kept(), link) {

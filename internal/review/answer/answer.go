@@ -78,6 +78,9 @@ func (j *Job) Do(ctx context.Context) int {
 		return NoneLeft
 	}
 	secrets := new(secretSet)
+	said := j.Say
+	j.Say = func(text string) { said(secrets.clean(text)) } // every line the job says, errors of GitHub or the tool included, is cleaned
+	defer func() { j.Say = said }()
 	j.run(ctx, it, secrets)
 	return Answered
 }
@@ -142,6 +145,7 @@ func (j *Job) notRun(ctx context.Context, it item, why notRun) {
 // run is the request's whole answer: checks, prompts, the review, the comment.
 func (j *Job) run(ctx context.Context, it item, secrets *secretSet) {
 	say := func(text string) { j.Say(secrets.clean(text)) }
+	defer os.RemoveAll(j.promptFolder(it.req.Head)) // the prompts hold the progress link: not kept once the review is done or not run
 	if p := reviewdesk.Problem(it.req, it.pr, it.repo.Name); p != "" {
 		j.notRun(ctx, it, notRun{public: p})
 		return
@@ -186,15 +190,17 @@ func (j *Job) recheck(ctx context.Context, it item) *notRun {
 		j.Say(fmt.Sprintf("review answer: %s is no longer open; nothing is run", it.where()))
 		return &notRun{}
 	}
-	if p := reviewdesk.Problem(it.req, pulls[i], it.repo.Name); p != "" {
-		return &notRun{public: p}
-	}
 	requests := it.set.Requests(comments)
 	k := slices.IndexFunc(requests, func(q prmarker.Request) bool { return q.ID == it.req.ID })
 	switch {
 	case k < 0 || requests[k].Answered || !requests[k].Started:
 		j.Say(fmt.Sprintf("review answer: %s request %d is no longer waiting for a review; nothing is run", it.where(), it.req.ID))
 		return &notRun{}
+	case requests[k].Plan != it.req.Plan || requests[k].Head != it.req.Head: // the prompts were built from the request as it was
+		j.Say(fmt.Sprintf("review answer: %s request %d was edited since it was read; nothing is run, the next job reads it again", it.where(), it.req.ID))
+		return &notRun{}
+	case reviewdesk.Problem(requests[k], pulls[i], it.repo.Name) != "":
+		return &notRun{public: reviewdesk.Problem(requests[k], pulls[i], it.repo.Name)}
 	case it.set.StartedNotes(comments, it.req.Head) > 1: // the request's own note is the one it was started by
 		return &notRun{public: reviewdesk.ReasonStarted}
 	case it.set.HasResult(comments, it.req.Head):

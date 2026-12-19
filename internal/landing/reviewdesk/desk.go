@@ -407,7 +407,7 @@ func (d *Desk) start(ctx context.Context, it item) string {
 	}
 	marked := false
 	for _, q := range a.Requests(fresh) {
-		marked = marked || (q.ID == req.ID && q.Started)
+		marked = marked || (q.ID == req.ID && q.Started && !q.Answered) // an answer that came in meanwhile settles the request: nothing is run for it
 	}
 	if !marked {
 		d.Say(fmt.Sprintf("%s: review request %d not started: the mark is not on the PR", it.where(), req.ID))
