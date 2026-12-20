@@ -349,8 +349,8 @@ func TestATrialStartReachesNothingOfTheLiveBoxAndSendsNoLiveKey(t *testing.T) {
 	}
 }
 
-// A trial may be given its own set-up program, put on the box and run there instead of the project's script.
-func TestATrialMayRunItsOwnSetUpProgram(t *testing.T) {
+// A trial's own set-up program is only put on the box: the project's script (which runs it when it is there) is what every set-up runs.
+func TestATrialsProgramIsPutOnTheBoxNeverRunDirectly(t *testing.T) {
 	w := newWorld(t)
 	w.write(filepath.Join(w.home, "ci-box-linux"), "PROGRAM")
 	d, o := w.trial()
@@ -361,18 +361,19 @@ func TestATrialMayRunItsOwnSetUpProgram(t *testing.T) {
 	if got := string(w.boxFiles["/root/ci-box-trial"]); got != "PROGRAM" || w.boxModes["/root/ci-box-trial"] != "755" {
 		t.Errorf("the program is %q (mode %s)", got, w.boxModes["/root/ci-box-trial"])
 	}
+	script, service := 0, 0
 	for _, c := range w.commands {
-		if strings.Contains(c, "provision.sh") || strings.Contains(c, "systemctl start example-provision") {
-			t.Errorf("the project's script ran: %s", c)
+		if strings.Contains(c, "ci-box-trial set-up") {
+			t.Errorf("the program was run directly: %s", c)
+		}
+		if strings.Contains(c, "provision.sh --target master --trial") {
+			script++
+		}
+		if strings.Contains(c, "systemctl start example-provision") {
+			service++
 		}
 	}
-	ran := 0
-	for _, c := range w.commands {
-		if strings.Contains(c, "/root/ci-box-trial set-up --target master --trial") {
-			ran++
-		}
-	}
-	if ran != 2 {
-		t.Errorf("the program ran %d times, want twice (the set-up, then once more with the pool's files)", ran)
+	if script != 1 || service != 1 {
+		t.Errorf("the project's script ran %d times and its service %d times, want once each (the set-up, then the pool's files)", script, service)
 	}
 }

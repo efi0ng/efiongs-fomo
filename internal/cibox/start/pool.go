@@ -70,11 +70,7 @@ func (r *run) installPool(ctx context.Context, p plan) error {
 		return err
 	}
 	s := box.Services
-	start := restartProvision(box)
-	if r.trial && p.program != nil {
-		start = programSetUp(box, trialProgram, r.o.Target)
-	}
-	command := start + " && systemctl start " + s.Broker + " " + s.Pool + " " + s.Cistore + " " + s.Jobs + " " + s.NeedsYou
+	command := restartProvision(box) + " && systemctl start " + s.Broker + " " + s.Pool + " " + s.Cistore + " " + s.Jobs + " " + s.NeedsYou
 	if _, err := r.run(ctx, "start the pool's services", command, nil, provisionLimit); err != nil { // the files made as root become the daemon user's first
 		return err
 	}

@@ -20,7 +20,7 @@ const (
 	archiveLimit   = 5 * time.Minute
 	provisionLimit = 25 * time.Minute
 	putLimit       = 15 * time.Minute
-	// trialProgram is where a trial's own set-up program is put: root's.
+	// trialProgram is where a trial's own set-up program is put: root's. The project's script runs it when it is there.
 	trialProgram = "/root/ci-box-trial"
 	tailChars    = 800
 )
@@ -50,13 +50,9 @@ func (r *run) showTail(output string) {
 	}
 }
 
-// setUp runs the project's set-up from the clone and says what the box said when it fails. A trial given a program of its own runs that instead.
-func (r *run) setUp(ctx context.Context, trial bool, hasProgram bool) error {
-	command := setUpCommand(r.d.Box, r.o.Target, trial)
-	if hasProgram {
-		command = programSetUp(r.d.Box, trialProgram, r.o.Target)
-	}
-	res, err := r.run(ctx, "set-up", command, nil, provisionLimit)
+// setUp runs the project's own set-up script from the clone and says what the box said when it fails.
+func (r *run) setUp(ctx context.Context, trial bool) error {
+	res, err := r.run(ctx, "set-up", setUpCommand(r.d.Box, r.o.Target, trial), nil, provisionLimit)
 	if err != nil {
 		r.showTail(res.Output)
 	}
@@ -87,7 +83,7 @@ func (r *run) install(ctx context.Context, p plan) error {
 				return err
 			}
 		}
-		return r.setUp(ctx, true, p.program != nil)
+		return r.setUp(ctx, true)
 	}
 	if err := r.put(ctx, box.Landing.DeployKey, []byte(p.deployKey), 0o600); err != nil {
 		return err
@@ -115,7 +111,7 @@ func (r *run) install(ctx context.Context, p plan) error {
 	if err != nil {
 		return err
 	}
-	if err := r.setUp(ctx, false, false); err != nil {
+	if err := r.setUp(ctx, false); err != nil {
 		return err
 	}
 	sum := sha256.Sum256([]byte(p.deployKey))

@@ -155,11 +155,6 @@ func setUpCommand(box *cibox.Box, target string, trial bool) string {
 	return quoteAll(words)
 }
 
-// programSetUp is a trial's own set-up program run directly from the clone's folder, which `--program` puts on the box.
-func programSetUp(box *cibox.Box, program, target string) string {
-	return fmt.Sprintf("cd %s && HOME=/root %s", remote.Quote(box.Folders.App), quoteAll([]string{program, "set-up", "--target", target, "--trial"}))
-}
-
 func quoteAll(words []string) string {
 	q := make([]string, len(words))
 	for i, w := range words {
