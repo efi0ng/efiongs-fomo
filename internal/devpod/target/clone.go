@@ -169,6 +169,8 @@ func (q CloneRequest) git(ctx context.Context, dir string, args ...string) (stri
 	if q.Token != "" {
 		args = append([]string{"-c", "credential.helper=", "-c", "credential.helper=" + helper}, args...)
 		stdin = []byte(q.Token + "\n")
+	} else {
+		args = append([]string{"-c", "credential.helper="}, args...) // an anonymous clone never asks the machine's helper (Git Credential Manager fails in an ssh session)
 	}
 	out, err := q.Run.Run(ctx, gitScript(q.Windows, q.Token != "", args), stdin)
 	return strings.TrimSpace(out), err

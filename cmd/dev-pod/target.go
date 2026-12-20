@@ -8,6 +8,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/efi0ng/efiongs-fomo/internal/devpod"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/config"
@@ -171,7 +172,7 @@ func targetSetup(source *config.Source, name, podTools string, products repeated
 		Config: cfg, Remote: remote, Products: listed,
 		Install:       target.InstallRequest{Suite: suiteVersion(), ToolsDir: podTools},
 		CallerOrigin:  func(ctx context.Context, repo string) string { return target.OriginAddress(ctx, ".", repo) },
-		CloneToken:    cloneToken(),
+		CloneToken:    cloneToken(func(s string) { fmt.Fprintln(out, s) }),
 		Login:         loginFunc(cfg, t, remote, podTools),
 		ClaudeMissing: logins.ClaudeTokenNote(cfg),
 		Out:           out,
@@ -225,12 +226,21 @@ func targetSession(source *config.Source, name, harness, plan, quickFix, words, 
 		Cwd: cwd, ProgressToken: token, Local: session.System{}, CallerWindows: runtime.GOOS == "windows", Say: func(s string) { fmt.Fprintln(out, s) }})
 }
 
-// cloneToken makes a read-only token for one repository from the App's settings of this checkout; with none the clone is anonymous.
-func cloneToken() func(ctx context.Context, address string) (string, error) {
+// cloneToken makes a read-only token for one repository from the App's settings of this checkout; with none the clone is anonymous,
+// and say is told why, once, so a private repository's failed clone is not left with only git's message.
+func cloneToken(say func(string)) func(ctx context.Context, address string) (string, error) {
 	home, _ := os.UserHomeDir()
-	app, appErr := githubapp.LoadSettings(".", os.Environ(), home)
+	return cloneTokenFrom(".", os.Environ(), home, say)
+}
+
+func cloneTokenFrom(dir string, env []string, home string, say func(string)) func(ctx context.Context, address string) (string, error) {
+	app, appErr := githubapp.LoadSettings(dir, env, home)
+	var once sync.Once
 	return func(ctx context.Context, address string) (string, error) {
 		if appErr != nil {
+			once.Do(func() {
+				say(fmt.Sprintf("note: clones are anonymous: the App's settings were not found in %s (%v)", dir, appErr))
+			})
 			return "", nil
 		}
 		return target.MintCloneToken(ctx, &app, address, "")
@@ -241,7 +251,7 @@ func cloneToken() func(ctx context.Context, address string) (string, error) {
 func podSetup() *devpod.PodSetup {
 	return &devpod.PodSetup{
 		Origin: func(ctx context.Context, repo string) string { return target.OriginAddress(ctx, ".", repo) },
-		Token:  cloneToken(),
+		Token:  cloneToken(func(s string) { fmt.Fprintln(os.Stderr, s) }),
 		Clone: func(ctx context.Context, run devpod.Runner, address, dir, token string) (string, error) {
 			return target.Clone(ctx, target.CloneRequest{Run: run, Repo: address, Dir: dir, Token: token})
 		},
