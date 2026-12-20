@@ -445,12 +445,12 @@ func TestAFailedPoolKeysWriteOrRestartSaysThePoolRunsOnTheOldKeys(t *testing.T) 
 	}
 }
 
-// The pool's keys file holds only the keys the box's own list allows: a trial's list leaves out a provider key the live box alone has. A pool that is not
+// The pool's keys file holds every provider's key, for a trial as a start writes it (its pool does not start without each one), never another secret. A pool that is not
 // running is said so, not "restarted"; a missing keys file is made even when it holds nothing, so the service's EnvironmentFile is there; a read that fails
 // after the secrets were written does not say nothing was changed.
 func TestThePoolKeysFileIsMadeFromTheBoxsOwnKeysAndSaysWhatBecameOfThePool(t *testing.T) {
 	extra := poolTemplate + "\n[[rental.providers]]\nname = \"two\"\nkey_env = \"LOG_KEY\"\n"
-	for name, want := range map[string]string{live: "POOL_KEY=sentinel-pool\nLOG_KEY=sentinel-log\n", trial: "POOL_KEY=sentinel-pool\n"} {
+	for name, want := range map[string]string{live: "POOL_KEY=sentinel-pool\nLOG_KEY=sentinel-log\n", trial: "POOL_KEY=sentinel-pool\nLOG_KEY=sentinel-log\n"} {
 		r := pushRig(t)
 		if err := os.WriteFile(filepath.Join(r.cibox.Root, r.cibox.Pool.Template), []byte(extra), 0o644); err != nil {
 			t.Fatal(err)

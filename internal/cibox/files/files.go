@@ -449,10 +449,5 @@ func (r *run) pushTrial(ctx context.Context) error {
 		return err
 	}
 	r.said(pairs)
-	return r.keepPoolEnv(ctx, ip, func(name string) string { // only the trial's own keys, never one the live box alone has
-		if slices.Contains(box.Secrets.Trial, name) {
-			return get(name)
-		}
-		return ""
-	})
+	return r.keepPoolEnv(ctx, ip, get) // the pool's providers' keys, as the trial's start wrote them: its pool does not start without each one
 }
