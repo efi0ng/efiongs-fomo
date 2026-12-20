@@ -238,6 +238,12 @@ func (p *DevPod) validate() error {
 			return fmt.Errorf("%s %q must be a path inside the user's local folder", key, f)
 		}
 	}
+	if (p.AppKeyFrom == "") != (p.AppKeySetting == "") {
+		return errors.New("dev_pod.app_key_from and dev_pod.app_key_setting go together")
+	}
+	if _, ok := p.Files[p.AppKeyFrom]; p.AppKeyFrom != "" && !ok {
+		return fmt.Errorf("dev_pod.app_key_from %q is not a name in dev_pod.files", p.AppKeyFrom)
+	}
 	if (p.PaidKey == "") != (p.PaidKeyFile == "") {
 		return errors.New("dev_pod.paid_key and dev_pod.paid_key_file go together")
 	}
