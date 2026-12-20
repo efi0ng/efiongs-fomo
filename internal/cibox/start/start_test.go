@@ -25,7 +25,7 @@ func TestARefusedStartSaysTodaysWordsAndCreatesAndDeletesNothing(t *testing.T) {
 		"not a trial name":     {func(w *world, o *start.Options) { o.Name = "example-trial-UPPER" }, "'example-trial-UPPER' is not a trial name: use example-trial- and up to 12 letters or digits"},
 		"a name that is a box": {func(w *world, o *start.Options) { o.Name = "something" }, "'something' is not a trial name"},
 		"missing secret":       {func(w *world, o *start.Options) { delete(w.values, "POOL_KEY") }, "missing: POOL_KEY"},
-		"missing key file":     {func(w *world, o *start.Options) { os.Remove(filepath.Join(w.home, "deploy")) }, "missing: " + "%home%/deploy"},
+		"missing key file":     {func(w *world, o *start.Options) { os.Remove(filepath.Join(w.home, "deploy")) }, "missing: %deploy%"},
 		"another App":          {func(w *world, o *start.Options) { w.appLogin = "someone[bot]" }, "the GitHub App in .env signs in as someone[bot]; the box's daemon must be example-bot[bot]"},
 		"no release":           {func(w *world, o *start.Options) { w.newest = "" }, "could not find the newest tooling release on GitHub; pass --ref to name one"},
 		"another box's logins": {func(w *world, o *start.Options) {
@@ -47,7 +47,7 @@ func TestARefusedStartSaysTodaysWordsAndCreatesAndDeletesNothing(t *testing.T) {
 			if !errors.Is(err, start.ErrRefused) {
 				t.Fatalf("error %v, want a refusal", err)
 			}
-			want := strings.ReplaceAll(c.want, "%home%", w.home)
+			want := strings.ReplaceAll(c.want, "%deploy%", filepath.Join(w.home, "deploy"))
 			if !strings.Contains(w.said(), want) {
 				t.Errorf("said %q, want %q", w.said(), want)
 			}

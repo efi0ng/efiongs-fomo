@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 	"github.com/efi0ng/efiongs-fomo/internal/manifest"
@@ -96,12 +97,13 @@ func (p Pinned) Nats() ([]byte, error) { return p.Source.Fetch(p.NatsPin.URL) }
 func (p Pinned) Caddy() ([]byte, error) { return p.Source.Fetch(DefaultCaddy.URL) }
 
 // CacheRoot is the cache the set-up fills: the launcher's, with root's home when the environment has no HOME (a
-// service gives none).
+// service gives none). It is a path on the box, so it has forward slashes wherever it is worked out.
 func CacheRoot(getenv func(string) string) (string, error) {
-	return launcher.CacheRoot(getenv, "linux", func() (string, error) {
+	root, err := launcher.CacheRoot(getenv, "linux", func() (string, error) {
 		if h := getenv("HOME"); h != "" {
 			return h, nil
 		}
 		return "/root", nil
 	})
+	return filepath.ToSlash(root), err
 }

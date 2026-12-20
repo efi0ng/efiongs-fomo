@@ -298,7 +298,7 @@ func (p fakePool) Prefixes() (string, string, error) {
 }
 
 func (p fakePool) Sweep(context.Context) ([]string, error) {
-	p.w.event("sweep %s", strings.TrimPrefix(p.folder, p.w.home))
+	p.w.event("sweep %s", filepath.ToSlash(strings.TrimPrefix(p.folder, p.w.home))) // the folder below home, written with "/" on every system
 	return p.w.sweepRemoved, p.w.sweepErr
 }
 
