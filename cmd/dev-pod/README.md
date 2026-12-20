@@ -8,6 +8,7 @@ A dev pod idle for the project file's `idle_minutes` (for example 30) with every
 dev-pod up   [--config F] [--machine F] (--plan P | --quick-fix KEY --words W) --harness claude|pi|opencode [--no-session] [--idle-minutes N] [--gpu] [--latest] [--pod-tools DIR] [--asked-by BY] [--asked-for WHAT] [--json]
 dev-pod drop [--config F] [--machine F] NAME [--force] [--json]
 dev-pod list [--config F] [--machine F] [--json]
+dev-pod target new-account --user NAME --folder PATH [--exclude-defender] [--dry-run]
 dev-pod target login   [--config F] [--machine F] --target NAME --harness claude|pi|opencode [--pod-tools DIR]
 dev-pod target session [--config F] [--machine F] --target NAME --harness claude|pi|opencode (--plan P | --quick-fix KEY --words W) [--product repo[:root]]... [--cwd PATH] [--progress-token FILE]
 ```
@@ -325,3 +326,43 @@ The machine file needs `known_hosts_file` (the target's host key is pinned there
   * A clone is made from a read-only token for that one repository, made on the caller's side from the App's settings and sent as the command's input (without settings the clone is anonymous); it is in no command line, output or git configuration. An existing clone is moved forward only on its default branch with no local change; otherwise it is left as it is and one line says why.
   * The git sign-in is the account's global configuration: an empty `credential.https://github.com.helper` line (it replaces the machine's helper), then `plan credential` from the first product's clone that has `.fomo-bin/fomo`, and `credential.useHttpPath`; never a commit identity. It is written the same whichever products a run names. The helper answers once a product's hook has written the App's settings in that clone: a hook cannot use it before.
   * A Windows script too long for one `cmd.exe` command line (8,191 characters, encoding included) is sent to the target as a file first.
+
+## Making an account
+
+An account is made once, by its owner, and then `dev-pod target setup` sets it up from the caller's side. The Factory ships the one command that makes a Windows account; a Linux account is a few commands of the system's own.
+
+### A Windows account, from start to end
+
+1. On the Windows machine, as the person who will run the sessions' commands: PowerShell 7 (`pwsh`), git and the OpenSSH server (Settings > System > Optional features > OpenSSH Server) are installed. The account needs the first two; the script needs the third and says so by name when it is missing.
+2. Open an administrator prompt (Run as administrator) in PowerShell 7 and look first, which needs no administrator and changes nothing:
+
+   ```
+   dev-pod target new-account --user worker --folder C:\fomo --dry-run
+   ```
+
+   It names every part: the ssh server, the caller's key for the account, the standard user, its hiding from the sign-in screen, its profile, its `authorized_keys`, the work folder and its rights, the Defender exclusion, and the ssh login that ends the run. The same line without `--dry-run`, in the administrator prompt, makes what is missing. `--exclude-defender` also excludes the work folder from Defender's scans (recommended: builds and tests run much slower scanned).
+3. The command does, for each part, only what is missing, so a rerun is safe:
+   * the ssh server running and set to start with Windows (not installed: a line in the dry run, a stop in a real run);
+   * the caller's ed25519 key for the account, with no passphrase, in `%LOCALAPPDATA%\efiongs-fomo\accounts\<user>\`, readable by the caller alone;
+   * the account: a standard user (a member of Users, never of Administrators) with a long random password that is never shown or stored (sessions log in by key only), hidden from the sign-in screen, and its profile, made by one hidden sign-in;
+   * the key's public half in the account's `.ssh\authorized_keys`, with rights for the account, SYSTEM and Administrators only;
+   * the work folder `--folder`: full rights for the account, SYSTEM and Administrators, read for the caller, nothing inherited; a folder that already exists is left as it is;
+   * an ssh login as the account (`whoami`) as the last check.
+   It changes no rights on a folder or file it did not make, and removes nothing.
+4. It ends by printing the `[[targets]]` entry for the machine file: the machine's name, the ssh port, the key file, the ssh server's own host key (the public half of its ed25519 key, read on the machine itself: a target is never trusted at first sight) and the work folder, with no secret. Add it to the machine file (see "The machine file"; the file also needs `known_hosts_file`), add `products = { "repo" = '<folder>\repo' }` and, where the project is not the caller's own checkout, `clone_from`.
+5. From the caller's side: `dev-pod target setup --target worker`, then `dev-pod target login --target worker --harness claude`.
+
+To move an account whose tools and clones were put there another way to `target setup`: add its `[[targets]]` entry as in step 4 (its `products` folders are the clones it has), run `dev-pod target setup --target T`. A tool already at its pin and a clone already there are left as they are (a clone is moved forward only on its default branch with no local change), `fomo-agents settings` writes the harness settings, and each product's `setup` hook runs; a rerun that has nothing to do says `nothing changed`. Its old set-up scripts then have nothing left to do.
+
+To remove a Windows account, use Windows' own way, in an administrator prompt: `Remove-LocalUser -Name <user>` removes the account, `Remove-Item -Recurse <profile folder>` and `Remove-Item -Recurse <folder>` remove its profile and work folder, and the sign-in screen's hiding line is `Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList' -Name <user>`. `new-account` removes nothing.
+
+### A Linux account
+
+`target new-account` is for Windows; on another system it names this section and changes nothing. The steps, as an administrator of the machine (it must be x86_64: the pins hold no other build):
+
+1. Install git, `tar`, `gzip` and an ssh server (`openssh-server`), and make sure it runs.
+2. Make the user, a standard one with no sudo rights and no password: `sudo useradd --create-home --shell /bin/sh worker; sudo passwd --lock worker`.
+3. Make the work folder and give it to the user: `sudo install -d -o worker -g worker -m 700 /opt/fomo`.
+4. Put the caller's public key (the `ssh_key_file` of the machine file with `.pub`, made by `dev-pod` when missing) in the user's `~/.ssh/authorized_keys`: `sudo install -d -o worker -g worker -m 700 /home/worker/.ssh`, then write the line to `/home/worker/.ssh/authorized_keys` with owner `worker` and mode 600.
+5. Read the host key on the machine itself: `cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub` gives the `host_key` line.
+6. Add the entry to the machine file with `os = "linux"`, `user = "worker"`, `folder = "/opt/fomo"`, the address and port of the machine and that host key, then run `dev-pod target setup --target worker` as above.

@@ -3,6 +3,8 @@ package main
 import (
 	"flag"
 	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/internal/devpod/newaccount"
 )
 
 // subcommand is one line of the usage text with the flag set it describes, so a test can keep the two in step.
@@ -21,6 +23,8 @@ var subcommands = []subcommand{
 		func(f *flag.FlagSet) { (&listOptions{}).define(f) }},
 	{"target setup", "dev-pod target setup [--config F] [--machine F] --target NAME [--product repo[:root]]... [--pod-tools DIR]",
 		func(f *flag.FlagSet) { (&targetOptions{setup: true}).define(f) }},
+	{"target new-account", "dev-pod target new-account --user NAME --folder PATH [--exclude-defender] [--dry-run]",
+		func(f *flag.FlagSet) { defineNewAccount(f, &newaccount.Request{}) }},
 	{"target login", "dev-pod target login [--config F] [--machine F] --target NAME --harness claude|pi|opencode [--pod-tools DIR]",
 		func(f *flag.FlagSet) { (&targetOptions{}).define(f) }},
 	{"target session", "dev-pod target session [--config F] [--machine F] --target NAME --harness claude|pi|opencode (--plan P | --quick-fix KEY --words W) [--product repo[:root]]... [--cwd PATH] [--progress-token FILE]",

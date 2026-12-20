@@ -28,8 +28,11 @@ func (r *repeated) Set(v string) error { *r = append(*r, v); return nil }
 
 // targetCommand is `dev-pod target setup|login|session`: an ssh machine of the machine file that is no pool pod.
 func targetCommand(args []string, out io.Writer) error {
-	if len(args) == 0 || (args[0] != "login" && args[0] != "session" && args[0] != "setup") {
-		return usageError("target needs setup, login or session")
+	if len(args) == 0 || (args[0] != "login" && args[0] != "session" && args[0] != "setup" && args[0] != "new-account") {
+		return usageError("target needs setup, login, session or new-account")
+	}
+	if args[0] == "new-account" {
+		return newAccountCommand(args[1:], out)
 	}
 	isSession, isSetup := args[0] == "session", args[0] == "setup"
 	o := &targetOptions{session: isSession, setup: isSetup}

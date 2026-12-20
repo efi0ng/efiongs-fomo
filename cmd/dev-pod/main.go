@@ -5,6 +5,7 @@
 //	dev-pod drop [--config F] [--machine F] NAME [--force] [--json]
 //	dev-pod list [--config F] [--machine F] [--json]
 //	dev-pod target setup --target NAME [--product repo[:root]]... [--pod-tools DIR]
+//	dev-pod target new-account --user NAME --folder PATH [--exclude-defender] [--dry-run]
 //	dev-pod target login|session --target NAME --harness H [...]
 package main
 
