@@ -139,13 +139,25 @@ func (e *setupEnv) event(s string) {
 	e.events = append(e.events, s)
 }
 
-type eventWriter struct{ e *setupEnv }
+// eventWriter turns what the set-up streams into one event for each line: a long line (a Windows hook's, with its temp folder)
+// can arrive in more than one write, so the part of a line is kept until its end comes.
+type eventWriter struct {
+	e    *setupEnv
+	rest *bytes.Buffer
+}
 
 func (w eventWriter) Write(p []byte) (int, error) {
-	for _, line := range strings.Split(strings.ReplaceAll(strings.TrimSpace(string(p)), "\r", ""), "\n") {
-		w.e.event("out: " + line)
+	w.rest.Write(p)
+	for {
+		line, err := w.rest.ReadString('\n')
+		if err != nil {
+			w.rest.WriteString(line) // not a whole line yet
+			return len(p), nil
+		}
+		if line = strings.TrimSpace(strings.ReplaceAll(line, "\r", "")); line != "" {
+			w.e.event("out: " + line)
+		}
 	}
-	return len(p), nil
 }
 
 func (e *setupEnv) request(products ...string) target.SetupRequest {
@@ -164,7 +176,7 @@ func (e *setupEnv) request(products ...string) target.SetupRequest {
 			e.event("login " + harness)
 			return nil, e.loginIn[harness]
 		},
-		Out: eventWriter{e}, Say: e.event,
+		Out: eventWriter{e, &bytes.Buffer{}}, Say: e.event,
 	}
 }
 
@@ -434,7 +446,7 @@ func TestAnInstallDueWhileASessionRunsIsRefusedAndNothingDueIsNot(t *testing.T) 
 		}
 
 		// Another user's program is no session of this account.
-		name := "svchost" // run by the system, not by this user
+		name := "winlogon" // run by the system, not by this user (svchost has per-user services)
 		if runtime.GOOS != "windows" {
 			if name = foreignProgram(); name == "" {
 				return
