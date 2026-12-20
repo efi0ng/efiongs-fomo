@@ -51,7 +51,7 @@ func Parse(text, source string) ([]Pair, error) {
 	}
 	var pairs []Pair
 	seen := map[string]bool{}
-	for _, line := range strings.Split(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text), "\n") {
+	for _, line := range strings.Split(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(strings.TrimPrefix(text, "\ufeff")), "\n") {
 		if m := keyLine.FindStringSubmatch(line); m != nil && !strings.HasPrefix(strings.TrimSpace(line), "#") && !seen[m[1]] {
 			seen[m[1]] = true
 			pairs = append(pairs, Pair{m[1], values[m[1]]})

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -214,6 +215,13 @@ func TestASettingThatMayNotBeSetIsRefusedWithOneLineAndNothingIsWritten(t *testi
 			t.Errorf("%s: %v, said %q, writes %v", name, err, r.said(), r.box.writes)
 		}
 	}
+	for _, ceiling := range []float64{math.NaN(), math.Inf(1)} { // a ceiling that is no number bounds nothing
+		r := newRig(t)
+		r.cap = ceiling
+		if err := r.set("SPEND_CAP=999999", false, live); !errors.Is(err, files.ErrRefused) || len(r.box.writes) != 0 {
+			t.Errorf("ceiling %v: %v, writes %v", ceiling, err, r.box.writes)
+		}
+	}
 	r := newRig(t)
 	if err := r.set("SPEND_CAP=2.00", false, live); err != nil || len(r.box.writes) != 1 {
 		t.Errorf("a cap at its ceiling: %v, writes %v", err, r.box.writes)
@@ -284,7 +292,7 @@ func TestAPushIsRefusedBeforeAnythingIsSent(t *testing.T) {
 	}{
 		"another App":  {func(r *rig) { r.login = "session[bot]" }, "signs in as session[bot]; the box's daemon must be example-bot[bot]"},
 		"missing":      {func(r *rig) { delete(r.vals, "POOL_KEY") }, "not sent, missing here: POOL_KEY"},
-		"no key file":  {func(r *rig) { r.vals["APP_KEY_FILE"] = "/nowhere/app.pem" }, "not sent, missing here: /nowhere/app.pem"},
+		"no key file":  {func(r *rig) { r.vals["APP_KEY_FILE"] = "/nowhere/app.pem" }, "not sent, missing here: APP_KEY_FILE"},
 		"not the live": {func(r *rig) {}, "'other' is not a trial name"},
 	} {
 		r := pushRig(t)
@@ -293,7 +301,7 @@ func TestAPushIsRefusedBeforeAnythingIsSent(t *testing.T) {
 		if name == "not the live" {
 			name2 = "other"
 		}
-		if err := r.push(name2); !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), c.want) || len(r.box.writes) != 0 {
+		if err := r.push(name2); !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), c.want) || len(r.box.writes) != 0 || strings.Contains(r.said(), "/nowhere/") {
 			t.Errorf("%s: %v, said %q, writes %v", name, err, r.said(), r.box.writes)
 		}
 	}

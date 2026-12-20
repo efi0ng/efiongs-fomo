@@ -49,15 +49,21 @@ func hostPattern(name string) *regexp.Regexp {
 }
 
 // Find is the box in the status: an online peer named like the box that has an address. Another machine's name, and an
-// offline twin of the box, are never it. ok is false when there is none.
+// offline twin of the box, are never it. Two online matches are no one box (the exact name may be the stale twin of the
+// "-1" one): ok is false, and the caller names the peers with Named.
 func (s Status) Find(name string) (box Box, ok bool) {
 	host := hostPattern(name)
+	var found []Peer
 	for _, p := range s.Peer {
 		if host.MatchString(p.HostName) && p.Online && len(p.TailscaleIPs) > 0 {
-			return Box{Name: p.HostName, DNS: strings.TrimRight(p.DNSName, "."), IP: p.TailscaleIPs[0]}, true
+			found = append(found, p)
 		}
 	}
-	return Box{}, false
+	if len(found) != 1 {
+		return Box{}, false
+	}
+	p := found[0]
+	return Box{Name: p.HostName, DNS: strings.TrimRight(p.DNSName, "."), IP: p.TailscaleIPs[0]}, true
 }
 
 // Named are the host names of every peer named like the box, online or not: the proof that it is gone is that there are none.

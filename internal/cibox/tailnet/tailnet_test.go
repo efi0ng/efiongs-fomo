@@ -42,6 +42,14 @@ func TestTheDropletFoundOnTheTailnetIsTheOneNamed(t *testing.T) {
 	if _, ok := status(t, `{"Peer":null}`).Find("example-ci"); ok {
 		t.Error("a tailnet with no peers has a box")
 	}
+	both := status(t, `{"Peer":{"a":{"HostName":"example-ci","Online":true,"TailscaleIPs":["100.1.1.1"]},"b":{"HostName":"example-ci-1","Online":true,"TailscaleIPs":["100.1.1.2"]}}}`)
+	if box, ok := both.Find("example-ci"); ok {
+		t.Errorf("the exact name and its suffixed twin are both online, so no one box: %+v", box)
+	}
+	twins := status(t, `{"Peer":{"a":{"HostName":"example-ci-1","Online":true,"TailscaleIPs":["100.1.1.1"]},"b":{"HostName":"example-ci-2","Online":true,"TailscaleIPs":["100.1.1.2"]}}}`)
+	if box, ok := twins.Find("example-ci"); ok {
+		t.Errorf("two online twins are no one box: %+v", box)
+	}
 	offline := status(t, `{"Peer":{"b":{"HostName":"example-ci","Online":false,"TailscaleIPs":["100.1.1.1"]}}}`)
 	if _, ok := offline.Find("example-ci"); ok {
 		t.Error("an offline twin alone is found")

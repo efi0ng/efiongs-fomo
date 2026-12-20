@@ -12,6 +12,19 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/cloud"
 )
 
+// A create answer with no Droplet id is no usable Droplet: nothing could delete it, so the caller must treat it as a lost answer.
+func TestACreateAnswerWithNoDropletIDIsAnError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		io.WriteString(w, `{"droplet":{"status":"new"}}`)
+	}))
+	defer server.Close()
+	d := &cloud.DigitalOcean{Key: "k", Base: server.URL}
+	if got, err := d.CreateDroplet(t.Context(), map[string]string{}); err == nil {
+		t.Errorf("accepted a Droplet with id %d", got.ID)
+	}
+}
+
 // The calls ask for the right things with the key as a bearer, and a refusal names the operation and the status: neither
 // the key nor the reply's text is in an error.
 func TestTheDigitalOceanCallsAskForTheRightThingsAndNoErrorHoldsTheKeyOrTheReply(t *testing.T) {

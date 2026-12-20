@@ -70,7 +70,8 @@ func (r *run) say(format string, a ...any) { fmt.Fprintf(r.d.Out, format+"\n", a
 
 // created is what the start made that it must take back.
 type created struct {
-	droplet int64 // 0: none known
+	droplet  int64  // 0: none known
+	firewall string // "": none made by this start; another start of the same name may have made one of its own
 	// unsure is a create call whose answer was lost, so a Droplet may exist that this start does not know.
 	unsure bool
 }
@@ -193,9 +194,11 @@ func (r *run) bringUp(ctx context.Context, region, authKey string, made *created
 	if err := d.Cloud.EnsureTag(ctx, name); err != nil {
 		return zero, err
 	}
-	if _, err := d.Cloud.CreateFirewall(ctx, firewallRequest(name)); err != nil {
+	wall, err := d.Cloud.CreateFirewall(ctx, firewallRequest(name))
+	if err != nil {
 		return zero, err
 	}
+	made.firewall = wall.ID
 	droplet, err := d.Cloud.CreateDroplet(ctx, dropletRequest(name, region, r.o.Size, d.Box.Droplet.Image, userData(authKey, name)))
 	if err != nil {
 		made.unsure = mayExist(err)
@@ -303,11 +306,8 @@ func (r *run) cleanUp(ctx context.Context, peer *tailnet.Box, made created) {
 			return // another box of this name needs the firewall
 		}
 	}
-	firewalls, err := d.Cloud.Firewalls(ctx, name)
-	for _, f := range firewalls {
-		if err == nil {
-			err = d.Cloud.DeleteFirewall(ctx, f.ID)
-		}
+	if made.firewall != "" {
+		err = d.Cloud.DeleteFirewall(ctx, made.firewall)
 	}
 	if err != nil {
 		r.say("the firewall could not be deleted (%v)", err)

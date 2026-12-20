@@ -141,8 +141,12 @@ func AtomicWrite(path string, content []byte, owner, group string, mode os.FileM
 	stage := Quote(path+".new") + ".$$"
 	same := ""
 	if since != nil {
+		want := *since
+		if want == privatefile.Absent { // on the box a file that is not there counts as an empty one
+			want = sha256.Sum256(nil)
+		}
 		same = fmt.Sprintf(`{ [ "$(if [ -e %s ]; then cat %s; fi | sha256sum | cut -d' ' -f1)" = %s ] || { rm -f %s; exit %d; }; } && `,
-			target, target, hex.EncodeToString(since[:]), stage, ChangedExit)
+			target, target, hex.EncodeToString(want[:]), stage, ChangedExit)
 	}
 	return fmt.Sprintf("umask 077; { rm -f %[1]s && cat > %[1]s && printf '%%s  %%s\\n' %[2]s %[1]s | sha256sum -c --status && chown %[3]s:%[4]s %[1]s && chmod %[5]o %[1]s && %[6]smv -f %[1]s %[7]s; } || { rm -f %[1]s; exit 1; }",
 		stage, hex.EncodeToString(sum[:]), Quote(owner), Quote(group), mode.Perm(), same, target)

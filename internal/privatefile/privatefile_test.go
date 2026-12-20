@@ -46,6 +46,17 @@ func TestAFileChangedSinceItWasReadIsNotWrittenOver(t *testing.T) {
 	if err := privatefile.WriteUnchanged(path, []byte("A=1\n"), privatefile.Absent); err != nil {
 		t.Fatalf("a missing file is the empty one: %v", err)
 	}
+	empty := filepath.Join(t.TempDir(), "empty.env")
+	absent, err := privatefile.Take(empty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(empty, nil, 0o600); err != nil { // a file that appeared, even an empty one, is a change from absent
+		t.Fatal(err)
+	}
+	if err := privatefile.WriteUnchanged(empty, []byte("ours"), absent); !errors.Is(err, privatefile.ErrChanged) {
+		t.Fatalf("over an empty file that appeared: %v", err)
+	}
 	read, err := privatefile.Take(path)
 	if err != nil {
 		t.Fatal(err)

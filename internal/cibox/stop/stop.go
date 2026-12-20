@@ -76,6 +76,8 @@ type run struct {
 	d     Deps
 	o     Options
 	trial bool
+	// requested is whether this run made the daemon's stop request, so only it takes it back.
+	requested bool
 }
 
 func (r *run) say(format string, a ...any) { fmt.Fprintf(r.d.Out, format+"\n", a...) }

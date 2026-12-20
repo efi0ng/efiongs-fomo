@@ -80,15 +80,24 @@ func testsPullRequest(words []string) bool {
 	return true
 }
 
-// stopFile asks the box's daemon not to start another landing (it stops after the one it is in), or takes the request back.
+// stopFile asks the box's daemon not to start another landing (it stops after the one it is in), or takes back the request this run made: a
+// request that was already there is another stop's, and stays.
 func (r *run) stopFile(ctx context.Context, ip string, present bool) error {
 	file := remote.Quote(path.Join(r.d.Box.Folders.Daemon, "daemon.stop"))
 	command := "rm -f " + file
 	op := "take back the request to the daemon"
 	if present {
-		command, op = "touch "+file, "ask the daemon to start no landing"
+		command, op = fmt.Sprintf("if [ -e %[1]s ]; then :; else touch %[1]s && echo %[2]s; fi", file, requestMade), "ask the daemon to start no landing"
+	} else if !r.requested {
+		return nil
 	}
 	res, err := r.d.SSH.Run(ctx, ip, command, nil, sshLimit)
-	_, err = remote.Check(op, res, err)
+	res, err = remote.Check(op, res, err)
+	if present && err == nil {
+		r.requested = strings.TrimSpace(res.Output) == requestMade
+	}
 	return err
 }
+
+// requestMade is what the box says when this run made the stop request.
+const requestMade = "STOP-REQUEST-MADE"

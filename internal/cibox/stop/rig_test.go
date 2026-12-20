@@ -227,8 +227,9 @@ func (s *fakeSSH) Run(_ context.Context, ip, command string, _ []byte, _ time.Du
 			return remote.Result{Code: 255}, nil
 		}
 		return remote.Result{Code: 1}, nil
-	case strings.HasPrefix(command, "touch "):
+	case strings.Contains(command, "touch "):
 		w.event("stop-file")
+		return remote.Result{Output: "STOP-REQUEST-MADE\n"}, nil
 	case strings.HasPrefix(command, "rm -f "):
 		w.event("stop-file-removed")
 	case strings.Contains(command, "job-runner") && strings.Contains(command, " stop "):

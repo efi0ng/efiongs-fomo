@@ -503,3 +503,20 @@ func TestTheSetUpWritesOnlyFilesItKnows(t *testing.T) {
 		}
 	}
 }
+
+// A failed set-up puts back a service file it changed with the owner and mode it had, not with default rights.
+func TestAFailedSetUpRestoresAChangedServiceFileWithItsOwnerAndMode(t *testing.T) {
+	w := newWorld(t)
+	w.inUse()
+	unit := "/etc/systemd/system/example-provision.service"
+	w.host.Files[unit] = &settest.File{Data: []byte("old unit"), Owner: "ci", Group: "ci", Mode: 0o600}
+	w.host.Answer = func(argv []string) (int, string, bool) {
+		return 1, "injected enable failure", len(argv) > 1 && argv[0] == "systemctl" && argv[1] == "enable"
+	}
+	if err := w.run(master); err == nil || !strings.Contains(err.Error(), "injected enable failure") {
+		t.Fatalf("the set-up gave %v", err)
+	}
+	if got := w.host.Files[unit]; got == nil || string(got.Data) != "old unit" || got.Owner != "ci" || got.Group != "ci" || got.Mode != 0o600 {
+		t.Errorf("the unit is %+v, want its old bytes, owner and mode", got)
+	}
+}

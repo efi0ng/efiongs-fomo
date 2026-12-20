@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"regexp"
 	"slices"
@@ -213,7 +214,7 @@ func (r *run) refusal(ctx context.Context, key, value string) error {
 		return failf("%s is not a setting `ci-box settings set` takes; nothing was written", key)
 	case key == box.Landing.SpendKey:
 		ceiling, err := r.d.Ceiling(ctx)
-		if err != nil {
+		if err != nil || math.IsNaN(ceiling) || math.IsInf(ceiling, 0) {
 			return failf("%s has no approved ceiling to read, so no cap can be set; nothing was written", key)
 		}
 		amount, err := strconv.ParseFloat(value, 64)
@@ -287,7 +288,7 @@ func (r *run) push(ctx context.Context) error {
 	keyFile := get(box.Secrets.AppKeyFile)
 	appKey, err := os.ReadFile(keyFile)
 	if err != nil {
-		return failf("not sent, missing here: %s", keyFile)
+		return failf("not sent, missing here: %s", box.Secrets.AppKeyFile)
 	}
 	pairs := box.SecretPairs(get, box.Secrets.Box, true)
 	text, err := envfile.Dump(pairs)

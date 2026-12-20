@@ -136,6 +136,9 @@ func (d *DigitalOcean) CreateDroplet(ctx context.Context, body any) (Droplet, er
 		Droplet Droplet `json:"droplet"`
 	}
 	err := d.do(ctx, http.MethodPost, "/droplets", body, &out)
+	if err == nil && out.Droplet.ID == 0 { // a Droplet may exist that nothing can name: the caller treats it as a lost answer
+		err = errors.New("DigitalOcean's answer to the create call has no Droplet id")
+	}
 	return out.Droplet, err
 }
 

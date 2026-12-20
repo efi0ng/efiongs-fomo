@@ -50,17 +50,16 @@ func Run(box *cibox.Box, h Host, fetch Fetcher, nats NatsPin, opt Options) error
 		return err
 	}
 	units := r.l.units(opt.Target, opt.Trial, r.daemon != "")
-	before := make([][]byte, len(units))
-	found := make([]bool, len(units))
+	before := make([]*saved, len(units))
 	for i, u := range units {
 		var err error
-		if before[i], found[i], err = read(h, u.path); err != nil {
+		if before[i], err = save(h, fallback{u.path, "root", 0o644}); err != nil {
 			return err
 		}
 	}
 	changed := make([]bool, len(units))
 	if err := r.apply(units, changed); err != nil {
-		r.restoreUnits(units, before, found, changed)
+		r.restoreUnits(units, before, changed)
 		restore(h, files, was)
 		return err
 	}
@@ -251,18 +250,18 @@ func (r *run) restart(service string) error {
 	return nil
 }
 
-// restoreUnits puts back the service files this run wrote (their old bytes; one that did not exist is removed) and reloads systemd, so a failed run
+// restoreUnits puts back the service files this run wrote (their old bytes, owner and mode; one that did not exist is removed) and reloads systemd, so a failed run
 // leaves the box's services as they were. Best effort: the failure being reported is the run's, not this.
-func (r *run) restoreUnits(units []unitFile, before [][]byte, found, changed []bool) {
+func (r *run) restoreUnits(units []unitFile, before []*saved, changed []bool) {
 	wrote := false
 	for i, u := range units {
 		if !changed[i] {
 			continue
 		}
 		wrote = true
-		if !found[i] {
+		if before[i] == nil {
 			r.h.Run([]string{"rm", "-f", u.path})
-		} else if err := r.h.Write(u.path, before[i], Spec{Mode: 0o644}); err != nil {
+		} else if err := r.h.Write(u.path, before[i].data, Spec{Owner: before[i].owner, Group: before[i].group, Mode: before[i].mode}); err != nil {
 			r.h.Say(fmt.Sprintf("provision: could not restore %s: %v", u.path, err))
 		}
 	}

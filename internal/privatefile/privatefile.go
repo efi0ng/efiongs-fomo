@@ -17,11 +17,11 @@ import (
 // ErrChanged says a file is no longer what it was when it was read: nothing was written.
 var ErrChanged = errors.New("the file changed since it was read")
 
-// Snapshot is what a file held when it was read: a checksum of its content, where a missing file counts as an empty one.
+// Snapshot is what a file held when it was read: a checksum of its content, or Absent for a file that is not there.
 type Snapshot [sha256.Size]byte
 
-// Absent is the snapshot of a file that is not there.
-var Absent = Snapshot(sha256.Sum256(nil))
+// Absent is the snapshot of a file that is not there: no content has this checksum, so a file that appears, empty or not, is a change.
+var Absent Snapshot
 
 // Take reads path's snapshot.
 func Take(path string) (Snapshot, error) {

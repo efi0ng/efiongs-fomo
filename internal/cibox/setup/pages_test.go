@@ -143,3 +143,28 @@ func failing(word string) func(argv []string) (int, string, bool) {
 		return 1, "refused", contains(argv, word) || (len(argv) > 0 && argv[0] == word)
 	}
 }
+
+// A Caddy already in place is left only when it is the pinned program: it is run by `validate` and the service, so another program there is replaced
+// before anything runs it.
+func TestACaddyThatIsNotThePinnedProgramIsReplacedBeforeItRuns(t *testing.T) {
+	w := newWorld(t)
+	w.inUse()
+	w.withPages("reader@example.test")
+	path := "/usr/local/lib/example-tools/caddy/1.2.3/caddy"
+	w.host.Files[path] = &settest.File{Data: []byte("not the pinned caddy"), Mode: 0o755}
+	if err := w.run(master); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.host.Text(path); got != "caddy program" {
+		t.Errorf("the Caddy in place is %q", got)
+	}
+	for _, e := range w.host.Events {
+		if e.Kind == "write" && e.Path == path {
+			return
+		}
+		if e.Kind == "run" && len(e.Argv) > 0 && e.Argv[0] == path {
+			t.Fatal("the Caddy was run before it was replaced")
+		}
+	}
+	t.Error("the Caddy was never written")
+}

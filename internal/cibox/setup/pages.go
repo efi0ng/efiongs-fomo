@@ -162,10 +162,11 @@ func (r *run) reader() string {
 	return values[r.box.Pages.ReaderSetting]
 }
 
-// installCaddy puts the pinned Caddy in its versioned folder, checked against the release's SHA-512 before anything is written; one already there is left.
+// installCaddy puts the pinned Caddy in its versioned folder, checked against the release's SHA-512 before anything is written; one already there is
+// left only when it has the pinned program's digest, and is never run before: another program in its place is replaced.
 func (r *run) installCaddy(b budget) (string, error) {
 	caddy := r.l.caddyPath(r.opt.Caddy.Version)
-	if code, _, err := b.code("test", "-f", caddy); err != nil || code == 0 {
+	if old, found, err := read(r.h, caddy); err != nil || (found && sum(old) == r.opt.Caddy.ProgramSHA256) {
 		return caddy, err
 	}
 	archive, err := r.fetch.Caddy()

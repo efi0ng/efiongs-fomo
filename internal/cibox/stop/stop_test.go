@@ -67,8 +67,9 @@ func TestStopWithoutForceKeepsTheDropletWhenALandingRunsStartedLateOrCannotBeRea
 			if w.has("delete-droplet 4001") || len(w.droplets) != 1 {
 				t.Errorf("a refused stop destroyed the box: %q", w.events)
 			}
-			if c.name != "cannot be read" && !w.has("stop-file-removed") {
-				t.Errorf("the request to the daemon was not taken back: %q", w.events)
+			// Only a request this run made is taken back: the others were another stop's.
+			if made := w.has("stop-file"); made != w.has("stop-file-removed") {
+				t.Errorf("request made %v, taken back %v: %q", made, w.has("stop-file-removed"), w.events)
 			}
 		})
 	}
@@ -126,6 +127,7 @@ func TestTheSweepRefusesAnEmptyPrefixAndAnotherBoxsPrefixesAndLogins(t *testing.
 		{"a trial's logins in the live folder", false, login{host: liveIP, pod: "example-trialpods-t1-", landing: "example-trialci-t1-"}, "are not example-ci's"},
 		{"another box's address", false, login{host: "100.64.0.99", pod: "example-pool-", landing: "example-landing-"}, "are for the box at 100.64.0.99"},
 		{"the live logins in a trial's folder", true, login{host: trialIP, pod: "example-pool-", landing: "example-landing-"}, "are not example-trial-t1's"},
+		{"a trial's logins with no landing prefix", true, login{host: trialIP, pod: "example-trialpods-t1-", landing: ""}, "are not example-trial-t1's"},
 		{"another trial's prefix", true, login{host: trialIP, pod: "example-trialpods-t2-", landing: "example-trialci-t1-"}, "are not example-trial-t1's"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -42,6 +42,10 @@ func TestAFileIsReadInOrderAndAChangeKeepsTheOtherLines(t *testing.T) {
 	if err != nil || text != "B=3\nA=1\nC=9\n" {
 		t.Errorf("%q %v", text, err)
 	}
+	bom, err := Parse("\ufeffFIRST=kept\nSECOND=old\n", "settings.env")
+	if text, _ := Dump(With(bom, "SECOND", "new")); err != nil || text != "FIRST=kept\nSECOND=new\n" {
+		t.Errorf("a file that starts with a byte order mark keeps its first setting: %q %v", text, err)
+	}
 	if _, err := Parse("A=1\nsentinel line\n", "settings.env"); err == nil || !strings.Contains(err.Error(), "line 2") || strings.Contains(err.Error(), "sentinel") {
 		t.Errorf("%v", err)
 	}

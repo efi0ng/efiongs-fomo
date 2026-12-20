@@ -219,6 +219,34 @@ func TestAFailedStartDestroysOnlyItsOwnDroplet(t *testing.T) {
 	}
 }
 
+// A failed start deletes the firewall it made by its id: another start of the same name made one of its own, and it is not this start's to delete.
+func TestAFailedStartKeepsAnotherStartsFirewall(t *testing.T) {
+	w := newWorld(t)
+	w.failCommand["--target"] = remote.Result{Code: 1}
+	d := w.deps()
+	d.Cloud = &sameNameFirewalls{fakeCloud: (*fakeCloud)(w)}
+	if err := w.run(d, start.Options{}); err == nil {
+		t.Fatal("no error")
+	}
+	if got := w.callsOf("DeleteFirewall"); len(got) != 1 || got[0] != "fw-"+liveName {
+		t.Errorf("deleted firewalls %v, want only this start's", got)
+	}
+}
+
+// sameNameFirewalls lists a second firewall of the name from the clean-up on: the start's own look at the start finds none.
+type sameNameFirewalls struct {
+	*fakeCloud
+	listed int
+}
+
+func (s *sameNameFirewalls) Firewalls(ctx context.Context, name string) ([]cloud.Firewall, error) {
+	found, err := s.fakeCloud.Firewalls(ctx, name)
+	if s.listed++; s.listed > 1 {
+		found = append(found, cloud.Firewall{ID: "another-start", Name: name})
+	}
+	return found, err
+}
+
 type onlyFirstListEmpty struct {
 	*fakeCloud
 	listed *int

@@ -85,7 +85,8 @@ func caddyFor(t *testing.T) (setup.CaddyPin, []byte) {
 	tw.Close()
 	zw.Close()
 	sum := sha512.Sum512(archive.Bytes())
-	return setup.CaddyPin{Version: "1.2.3", SHA512: hex.EncodeToString(sum[:]), Member: "caddy"}, archive.Bytes()
+	program256 := sha256.Sum256(program)
+	return setup.CaddyPin{Version: "1.2.3", SHA512: hex.EncodeToString(sum[:]), Member: "caddy", ProgramSHA256: hex.EncodeToString(program256[:])}, archive.Bytes()
 }
 
 // world is a project's box, a fake host and the programs a release pins.
