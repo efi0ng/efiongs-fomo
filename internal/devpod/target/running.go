@@ -13,15 +13,18 @@ var sessionPrograms = []string{"claude", "opencode"}
 // 1234)"): an install under such a session would swap files it holds open. Another user's processes are not looked at.
 //
 // Linux reads /proc: a process of this user whose name, or first two words of its command line, is the program (an npm shim runs
-// as `node .../claude`). Windows asks tasklist for this user's processes by image name: Get-Process has no owner without
-// administrator rights, and WMI is refused to an ssh logon.
+// as `node .../claude`). Windows lists the processes with Get-Process and keeps those whose Path it can read: an ssh logon is a
+// standard user's, who may open only its own processes that far (tasklist and WMI are refused to it, and Get-Process has no owner
+// without administrator rights). An elevated logon reads every user's, and would also name another user's program, which only
+// refuses more. A listing that fails is an error, never "nothing running".
 func RunningSessions(ctx context.Context, r Remote) ([]string, error) {
 	return runningNamed(ctx, r, sessionPrograms)
 }
 
 func runningNamed(ctx context.Context, r Remote, names []string) ([]string, error) {
 	l := layout{r: r}
-	script := `me=$(id -u)
+	script := `[ -d /proc/self ] || { echo "/proc cannot be read"; exit 1; }
+me=$(id -u)
 for d in /proc/[0-9]*; do
   [ "$(stat -c %u "$d" 2>/dev/null)" = "$me" ] || continue
   { cat "$d/comm"; tr '\0' '\n' < "$d/cmdline" | head -n 2; } 2>/dev/null | while IFS= read -r w; do
@@ -30,12 +33,7 @@ for d in /proc/[0-9]*; do
 done
 true`
 	if l.win() {
-		script = `foreach ($n in ` + l.quoteAll(names) + `) {
-    tasklist /V /FO CSV /NH /FI "IMAGENAME eq $n.exe" /FI "USERNAME eq $env:USERDOMAIN\$env:USERNAME" | ForEach-Object {
-        if ($_ -match '^"([^"]+)","(\d+)"') { $name = $Matches[1] -replace '\.exe$', ''; "$name` + "`t" + `$($Matches[2])" }
-    }
-}
-exit 0`
+		script = windowsListing(l, names)
 	}
 	out, err := r.Run(ctx, script, nil)
 	if err != nil {
@@ -48,4 +46,16 @@ exit 0`
 		}
 	}
 	return found, nil
+}
+
+// windowsListing is the PowerShell that prints "name<TAB>id" for each own process of the named programs, and exits 1 saying why when
+// the processes cannot be listed.
+func windowsListing(l layout, names []string) string {
+	return `$ErrorActionPreference = 'Stop'
+try { $all = Get-Process } catch { Write-Output "the processes could not be listed: $($_.Exception.Message)"; exit 1 }
+$names = @(` + l.quoteAll(names) + `)
+foreach ($p in $all) {
+    if ($names -contains $p.Name -and $p.Path) { "$($p.Name)` + "`t" + `$($p.Id)" }
+}
+exit 0`
 }

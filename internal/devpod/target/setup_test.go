@@ -653,3 +653,19 @@ func TestARerunFetchesAnExistingCloneWithTheCallersToken(t *testing.T) {
 		}
 	})
 }
+
+// A listing of the account's programs that fails is a refusal, never "nothing running": Get-Process made to fail (an ssh logon of a
+// standard user once had tasklist refused and read as an empty listing, so a running session went unseen).
+func TestAWindowsListingThatFailsIsNotNothingRunning(t *testing.T) {
+	pwsh, err := exec.LookPath("pwsh")
+	if runtime.GOOS != "windows" || err != nil {
+		t.Skip("the Windows listing is PowerShell 7 on Windows")
+	}
+	r := target.Remote{Target: config.Target{OS: config.Windows}}
+	script := "function Get-Process { throw 'Access denied' }\n" + target.WindowsListing(r, []string{"claude"})
+	out, err := exec.Command(pwsh, "-NoProfile", "-NonInteractive", "-Command", script).CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(string(out), "could not be listed: Access denied") {
+		t.Fatalf("a failing Get-Process: %v %q", err, out)
+	}
+}
