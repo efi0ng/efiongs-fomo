@@ -1,0 +1,64 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/efi0ng/efiongs-fomo/internal/cibox"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/boxtest"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/setup"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/setup/settest"
+	"github.com/efi0ng/efiongs-fomo/internal/launcher"
+)
+
+func emptyEnv(string) string { return "" }
+
+// The set-up is root's: anyone else is refused before a file or a user is touched, and a failed set-up says so in its own line and the
+// exit status is 1 whatever the cause.
+func TestTheSetUpIsRootsAndSaysItsFailureInItsOwnLine(t *testing.T) {
+	t.Chdir(boxtest.Project(t))
+	host := settest.New()
+	deps := setUpDeps{Getenv: emptyEnv, Host: func(io.Writer) setup.Host { return host },
+		Fetcher: func(*cibox.Box, func(string) string) (setup.Fetcher, error) { return &settest.Fetch{}, nil }}
+
+	deps.Euid = 1000
+	if err := setUpCommand(nil, io.Discard, deps); err == nil || !strings.Contains(err.Error(), "root's one-shot") || len(host.Events) != 0 {
+		t.Errorf("a user's set-up gave %v after %d effects", err, len(host.Events))
+	}
+	deps.Euid = 0
+	var out bytes.Buffer
+	if err := setUpCommand([]string{"--trial"}, &out, deps); !errors.Is(err, errReported) || !strings.HasPrefix(out.String(), "provision failed: the pinned landing could not be installed") {
+		t.Errorf("a failed set-up gave %v and said %q", err, out.String())
+	}
+	if code := run([]string{"set-up", "--nonsense"}, io.Discard, io.Discard); code != exitUsage {
+		t.Errorf("a bad command line exits %d", code)
+	}
+}
+
+// The programs are fetched with no HOME in the environment, as a service gives it: the cache is root's own.
+func TestTheProgramsAreFetchedWithNoHome(t *testing.T) {
+	root := boxtest.Project(t)
+	pin := filepath.Join(root, filepath.FromSlash(launcher.PinFile))
+	if err := os.MkdirAll(filepath.Dir(pin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pin, []byte(`{"suite":"v1","tools":{}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	box, err := cibox.Load("", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fetch, err := pinnedFetcher(box, emptyEnv)
+	if err != nil {
+		t.Fatalf("with no HOME: %v", err)
+	}
+	if got := fetch.(setup.Pinned).Cache; got != "/root/.cache/efiongs-fomo" {
+		t.Errorf("the cache is %q", got)
+	}
+}

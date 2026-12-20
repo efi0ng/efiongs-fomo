@@ -23,6 +23,8 @@ type Settings struct {
 	Trial    Trial    `toml:"trial"`
 	// Sweeps are the daemon's schedules `status` reports, in the order it prints them.
 	Sweeps []Sweep `toml:"sweep"`
+	// Jobs are the kinds the job service starts, in the order its file lists them.
+	Jobs []Job `toml:"job"`
 	// Pages is the agents' pages server, an optional last part of the set-up: a project without it has none.
 	Pages *Pages `toml:"pages"`
 }
@@ -36,12 +38,20 @@ type Droplet struct {
 	SwapGB int `toml:"swap_gb"`
 	// Repo is where the box clones the project from (an ssh address).
 	Repo string `toml:"repo"`
+	// Label names the project in the units' descriptions and the sudo rule's comment.
+	Label string `toml:"label"`
+	// HostKey is the git host's published public key (one known_hosts line), trusted instead of the first sight of it.
+	HostKey string `toml:"host_key"`
 }
 
 // Users are the box's accounts: the daemon's own, and the broker's. The scope step's user is `[landing] scope_user`.
 type Users struct {
 	Daemon string `toml:"daemon"`
 	Broker string `toml:"broker"`
+	// BrokerHome and ScopeHome are the homes of the broker's user and of the scope step's user. Sudoers is the daemon user's drop-in.
+	BrokerHome string `toml:"broker_home"`
+	ScopeHome  string `toml:"scope_home"`
+	Sudoers    string `toml:"sudoers"`
 }
 
 // Folders are the box's folders.
@@ -67,6 +77,8 @@ type Services struct {
 	NeedsYou  string `toml:"needs_you"`
 	Memory    string `toml:"memory"`
 	Provision string `toml:"provision"`
+	// ProvisionScript is the project's own set-up script, a path in its release, which the provisioning service runs first.
+	ProvisionScript string `toml:"provision_script"`
 }
 
 // Programs says where the pinned programs are put on the box; their names are the Factory's.
@@ -148,4 +160,19 @@ type Pages struct {
 	PullService   string `toml:"pull_service"`
 	ReaderSetting string `toml:"reader_setting"`
 	KeyFileSecret string `toml:"key_file_secret"`
+}
+
+// Job kinds: what the job service runs for each, all the Factory's own commands.
+const (
+	JobTest      = "test"            // `landing test`
+	JobSuite     = "suite"           // `landing suite`
+	JobReview    = "review"          // `review answer`
+	JobDownloads = "downloads-check" // `landing scheduled-check downloads`
+)
+
+// Job is one kind the job service starts: its name, which Factory command it runs, and its time limit.
+type Job struct {
+	Name             string `toml:"name"`
+	Kind             string `toml:"kind"`
+	TimeLimitSeconds int    `toml:"time_limit_seconds"`
 }

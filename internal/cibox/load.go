@@ -83,7 +83,7 @@ func (s Settings) validate() error {
 	if !hostName.MatchString(s.Droplet.Name) {
 		return fmt.Errorf("droplet.name %q is not a host name (lower-case letters, digits and -)", s.Droplet.Name)
 	}
-	boxPaths := map[string]string{"programs.dir": s.Programs.Dir, "pool.dir": s.Pool.Dir}
+	boxPaths := map[string]string{"programs.dir": s.Programs.Dir, "pool.dir": s.Pool.Dir, "users.broker_home": s.Users.BrokerHome, "users.scope_home": s.Users.ScopeHome, "users.sudoers": s.Users.Sudoers}
 	for k, v := range pathFields("folders", reflect.ValueOf(s.Folders)) {
 		boxPaths[k] = v
 	}
@@ -97,13 +97,16 @@ func (s Settings) validate() error {
 			return fmt.Errorf("%s %q must be a clean absolute path on the box", key, p)
 		}
 	}
-	for key, p := range map[string]string{"pool.template": s.Pool.Template, "pc.cistore_config": s.PC.CistoreConfig, "pc.settings_file": s.PC.SettingsFile} {
+	for key, p := range map[string]string{"pool.template": s.Pool.Template, "services.provision_script": s.Services.ProvisionScript, "pc.cistore_config": s.PC.CistoreConfig, "pc.settings_file": s.PC.SettingsFile} {
 		if !filepath.IsLocal(filepath.FromSlash(p)) {
 			return fmt.Errorf("%s %q must be a path inside the project (pc.settings_file: inside the local folder)", key, p)
 		}
 	}
 	if s.Pool.BrokerPort < 1 || s.Pool.BrokerPort > 65535 {
 		return fmt.Errorf("pool.broker_port %d is not a port", s.Pool.BrokerPort)
+	}
+	if err := s.validateJobs(); err != nil {
+		return err
 	}
 	return s.Trial.validate(s.Droplet.Name)
 }
@@ -176,4 +179,20 @@ func pathFields(table string, v reflect.Value) map[string]string {
 // CistoreConfigPath is the project's file of the log store's key names, on this computer.
 func (b *Box) CistoreConfigPath() string {
 	return filepath.Join(b.Root, filepath.FromSlash(b.PC.CistoreConfig))
+}
+
+func (s Settings) validateJobs() error {
+	seen := map[string]bool{}
+	for _, j := range s.Jobs {
+		switch j.Kind {
+		case JobTest, JobSuite, JobReview, JobDownloads:
+		default:
+			return fmt.Errorf("job.kind %q of %q is not one of test, suite, review, downloads-check", j.Kind, j.Name)
+		}
+		if seen[j.Name] {
+			return fmt.Errorf("job.name %q is given twice", j.Name)
+		}
+		seen[j.Name] = true
+	}
+	return nil
 }

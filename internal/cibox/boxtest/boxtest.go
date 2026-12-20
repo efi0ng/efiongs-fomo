@@ -2,6 +2,8 @@
 package boxtest
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
@@ -14,10 +16,15 @@ size = "s-1vcpu-1gb"
 image = "ubuntu-24-04-x64"
 swap_gb = 2
 repo = "git@example.test:acme/project.git"
+label = "example"
+host_key = "git.example.test ssh-ed25519 AAAAexamplekey"
 
 [users]
 daemon = "ci"
 broker = "nats"
+broker_home = "/var/lib/nats"
+scope_home = "/var/lib/scope"
+sudoers = "/etc/sudoers.d/example-ci"
 
 [folders]
 home = "/srv/box"
@@ -39,6 +46,7 @@ jobs = "example-jobs"
 needs_you = "example-needs-you"
 memory = "example-memory"
 provision = "example-provision"
+provision_script = "tools/box/provision.sh"
 
 [programs]
 dir = "/usr/local/bin"
@@ -79,6 +87,26 @@ lease_minutes = 15
 idle_minutes = 2
 backstop_minutes = 3
 
+[[job]]
+name = "pr-test"
+kind = "test"
+time_limit_seconds = 3600
+
+[[job]]
+name = "full-suite"
+kind = "suite"
+time_limit_seconds = 7200
+
+[[job]]
+name = "review"
+kind = "review"
+time_limit_seconds = 3600
+
+[[job]]
+name = "downloads-check"
+kind = "downloads-check"
+time_limit_seconds = 600
+
 [[sweep]]
 name = "full-suite"
 setting = "SWEEP_SUITE_DAYS"
@@ -108,4 +136,57 @@ func Box(t *testing.T) *cibox.Box {
 		t.Fatal(err)
 	}
 	return &cibox.Box{Settings: s, Root: t.TempDir()}
+}
+
+// LandingTable is the [landing] table a project's factory.toml holds.
+const LandingTable = `
+[landing]
+start_script = "ci/start.sh"
+scope_command = ["/usr/bin/scope", "--json"]
+scope_user = "scope"
+floor_paths = ["ci/**"]
+floor_tests = ["t/test_scope.py"]
+card_paths = ["docs/map/?*.md"]
+deploy_key = "/srv/box/.ssh/deploy"
+deploy_key_proof = "/etc/box-deploy.sha256"
+bot_login = "example-bot[bot]"
+bot_name = "example-bot[bot]"
+bot_email = "1+example-bot[bot]@users.noreply.example.test"
+release_tags = "tools-v*"
+spend_key = "SPEND_CAP"
+spend_default = 0.67
+spend_ceiling = 2.00
+suite_spend = 0.67
+cards = ["Example Card"]
+
+[landing.limits]
+scope_seconds = 120
+git_seconds = 120
+clone_seconds = 600
+command_seconds = 300
+ready_seconds = 300
+renting_seconds = 900
+pod_cap_seconds = 1652
+renew_seconds = 300
+poll_seconds = 5
+grace_seconds = 20
+max_failed_starts = 5
+removed_before_use = 2
+min_free_cpus = 8
+max_slowdown = 2
+`
+
+// Project is a project folder: its factory.toml (with [ci_box] and [landing]) and the settings file it names.
+func Project(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "tools"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"tools/box.toml": Text, "factory.toml": "[ci_box]\nsettings = \"tools/box.toml\"\n" + LandingTable} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
 }

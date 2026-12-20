@@ -1,0 +1,333 @@
+package setup
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/internal/cibox"
+)
+
+// Options say which box this is: the branch the daemon lands on, and whether it is a trial.
+type Options struct {
+	Target string
+	Trial  bool
+}
+
+// run is one set-up.
+type run struct {
+	box   *cibox.Box
+	l     layout
+	h     Host
+	fetch Fetcher
+	nats  NatsPin
+	opt   Options
+}
+
+// Run brings the box to this release's state. It stops at the first step that cannot be done; from the first program
+// swapped on, a failure puts back the service files this run wrote and the files of the put-back list.
+func Run(box *cibox.Box, h Host, fetch Fetcher, nats NatsPin, opt Options) error {
+	r := &run{box: box, l: layout{box}, h: h, fetch: fetch, nats: nats, opt: opt}
+	if err := r.addUsers(); err != nil {
+		return err
+	}
+	// The files a failed set-up puts back, read before the programs are swapped: a failure from here on puts them back too.
+	files := r.putBack()
+	was := make([]*saved, len(files))
+	for i, f := range files {
+		var err error
+		if was[i], err = save(h, f); err != nil {
+			return err
+		}
+	}
+	units := r.l.units(opt.Target, opt.Trial)
+	before := make([][]byte, len(units))
+	found := make([]bool, len(units))
+	for i, u := range units {
+		var err error
+		if before[i], found[i], err = read(h, u.path); err != nil {
+			return err
+		}
+	}
+	changed := make([]bool, len(units))
+	if err := r.apply(units, changed); err != nil {
+		r.restoreUnits(units, before, found, changed)
+		restore(h, files, was)
+		return err
+	}
+	return nil
+}
+
+// putBack is the files a failed set-up puts back, with the owner and mode the box makes each with.
+func (r *run) putBack() []fallback {
+	ci := r.l.ci()
+	return []fallback{
+		{r.box.Users.Sudoers, "", 0o440}, {r.l.JobConfig(), ci, 0o600}, {r.box.DaemonFile(), "", 0o644},
+		{r.l.startPath(), ci, 0o755}, {r.box.Program(programLanding), "", 0o755}, {r.box.Program(programReview), "", 0o755},
+	}
+}
+
+// addUsers makes the broker's user, the daemon's and the scope step's, none of which can log in.
+func (r *run) addUsers() error {
+	for _, u := range [][2]string{{r.box.Users.Broker, r.box.Users.BrokerHome}, {r.l.ci(), r.box.Folders.Home}, {r.l.scope(), r.box.Users.ScopeHome}} {
+		if code, _ := r.h.Run([]string{"id", u[0]}); code != 0 {
+			if err := sh(r.h, "useradd", "--system", "--home-dir", u[1], "--shell", "/usr/sbin/nologin", u[0]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (r *run) apply(units []unitFile, changed []bool) error {
+	h, ci, broker := r.h, r.l.ci(), r.box.Users.Broker
+	landing, err := r.installRequired(programLanding) // before anything else changes: no box is left with a job file that names a program it does not have
+	if err != nil {
+		return err
+	}
+	if _, err := r.installRequired(programReview); err != nil {
+		return err
+	}
+	if err := sh(h, "install", "-d", "-o", ci, "-g", ci, "-m", "0755", r.box.Folders.Daemon, r.box.Folders.Review, r.box.Folders.Bin); err != nil {
+		return err
+	}
+	if err := r.putStartPath(landing); err != nil {
+		return err
+	}
+	if err := sh(h, "install", "-d", "-o", broker, "-g", broker, "-m", "0750", r.box.Users.BrokerHome); err != nil {
+		return err
+	}
+	if err := sh(h, "install", "-d", "-o", ci, "-g", broker, "-m", "0750", r.box.Pool.Dir); err != nil {
+		return err
+	}
+	r.ensureSwap()
+	natsNew, err := r.installNats()
+	if err != nil {
+		return err
+	}
+	poolSwapped, poolPinned, err := r.swapPool()
+	if err != nil {
+		return err
+	}
+	limits, err := r.updatePoolLimits(poolPinned)
+	if err != nil {
+		return err
+	}
+	cistore, err := r.swapOptional(programCistore, "serve")
+	if err != nil {
+		return err
+	}
+	jobs, err := r.swapOptional(programJobs, "the job service")
+	if err != nil {
+		return err
+	}
+	needsYou, err := r.swapOptional(programNeedsYou, "the needs-you service")
+	if err != nil {
+		return err
+	}
+	needsYouConfig, err := r.putNeedsYouConfig()
+	if err != nil {
+		return err
+	}
+	if err := r.installSudoers(); err != nil {
+		return err
+	}
+	if err := r.putGitFiles(); err != nil {
+		return err
+	}
+	store, err := r.takeStoreNames()
+	if err != nil {
+		return err
+	}
+	if err := r.ensureFiles(); err != nil {
+		return err
+	}
+	if err := r.own(); err != nil {
+		return err
+	}
+	jobsConfig, err := r.putJobConfig()
+	if err != nil {
+		return err
+	}
+	for i, u := range units {
+		if changed[i], err = writeIfChanged(h, u.path, u.text, 0o644); err != nil {
+			return err
+		}
+	}
+	if anyTrue(changed) {
+		if err := sh(h, "systemctl", "daemon-reload"); err != nil {
+			return err
+		}
+	}
+	if err := sh(h, append([]string{"systemctl", "enable"}, r.l.bootUnits(r.opt.Trial, false)...)...); err != nil {
+		return err
+	}
+	s := r.box.Services
+	restarts := []struct {
+		service string
+		force   bool
+	}{{s.Broker, natsNew}, {s.Pool, poolSwapped || limits}, {s.Cistore, cistore || store}, {s.Jobs, jobs}, {s.NeedsYou, needsYou || needsYouConfig}}
+	for _, x := range restarts {
+		if r.unitChanged(units, changed, x.service) || x.force {
+			if err := r.restart(x.service); err != nil {
+				return err
+			}
+		}
+	}
+	if _, out := h.Run([]string{"passwd", "-S", "root"}); !(len(strings.Fields(out)) > 1 && strings.Fields(out)[1] == "L") {
+		if err := sh(h, "passwd", "-l", "root"); err != nil {
+			return err
+		}
+	}
+	if jobsConfig { // a refusal fails the set-up: the old job process would run on under a config it was not given
+		return sh(h, "systemctl", "try-restart", "--no-block", s.Jobs)
+	}
+	return nil
+}
+
+func anyTrue(b []bool) bool {
+	for _, x := range b {
+		if x {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *run) unitChanged(units []unitFile, changed []bool, service string) bool {
+	for i, u := range units {
+		if u.path == r.l.unit(service) {
+			return changed[i]
+		}
+	}
+	return false
+}
+
+// restart takes effect what changed, without waiting. The broker's restart must work (the services are bound to it); another's that systemd rejects is said, not fatal: it runs as it was until restarted.
+func (r *run) restart(service string) error {
+	argv := []string{"systemctl", "try-restart", "--no-block", service}
+	if service == r.box.Services.Broker {
+		return sh(r.h, argv...)
+	}
+	if code, out := r.h.Run(argv); code != 0 {
+		r.h.Say(fmt.Sprintf("provision: systemctl try-restart %s failed (%d): %s; %s runs as it was until it is restarted", service, code, oneLine(out, 200), service))
+	}
+	return nil
+}
+
+// restoreUnits puts back the service files this run wrote (their old bytes; one that did not exist is removed) and reloads systemd, so a failed run
+// leaves the box's services as they were. Best effort: the failure being reported is the run's, not this.
+func (r *run) restoreUnits(units []unitFile, before [][]byte, found, changed []bool) {
+	wrote := false
+	for i, u := range units {
+		if !changed[i] {
+			continue
+		}
+		wrote = true
+		if !found[i] {
+			r.h.Run([]string{"rm", "-f", u.path})
+		} else if err := r.h.Write(u.path, before[i], Spec{Mode: 0o644}); err != nil {
+			r.h.Say(fmt.Sprintf("provision: could not restore %s: %v", u.path, err))
+		}
+	}
+	if wrote {
+		r.h.Run([]string{"systemctl", "daemon-reload"})
+	}
+}
+
+// installSudoers writes the drop-in under a name sudo ignores and checks it there: only a file `visudo` accepts takes its place.
+func (r *run) installSudoers() error {
+	wanted, place := r.l.sudoers(), r.box.Users.Sudoers
+	if old, found, err := read(r.h, place); err != nil || (found && string(old) == wanted) {
+		return err
+	}
+	staged := place + ".staged"
+	if err := r.h.Write(staged, []byte(wanted), Spec{Mode: 0o440}); err != nil {
+		return err
+	}
+	if err := sh(r.h, "visudo", "-c", "-f", staged); err != nil {
+		r.h.Run([]string{"rm", "-f", staged})
+		return err
+	}
+	return sh(r.h, "mv", "-f", staged, place)
+}
+
+// putGitFiles writes GitHub's published host key and the git settings of the daemon's user and the scope step's, where each of them reads them.
+func (r *run) putGitFiles() error {
+	for _, f := range []struct{ path, text string }{
+		{r.l.knownHosts(), r.box.Droplet.HostKey + "\n"}, {r.l.gitConfig(), r.l.gitConfigText()}, {r.l.scopeGitConfig(), scopeGitConfigText()},
+	} {
+		if _, err := writeIfChanged(r.h, f.path, f.text, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ensureFiles makes the box's secrets and settings files exist (empty when new), so `own` gives each its owner and mode; a file there is never touched.
+func (r *run) ensureFiles() error {
+	for _, path := range []string{r.box.SecretsFile(), r.box.SettingsFile(), r.l.onceFile()} {
+		if _, found, err := read(r.h, path); err != nil {
+			return err
+		} else if !found {
+			if err := r.h.Write(path, nil, Spec{Mode: 0o600}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// own hands every file and folder of the daemon's user and the scope step's over with its mode: the last thing a root process writes, so a file the
+// daemon opens is never one root made after.
+func (r *run) own() error {
+	h, ci := r.h, r.l.ci()
+	if err := sh(h, "chown", "-R", ci+":"+ci, r.box.Folders.Home, r.box.Pool.Dir); err != nil {
+		return err
+	}
+	scope := r.l.scope()
+	if err := sh(h, "install", "-d", "-o", scope, "-g", scope, "-m", "0700", r.box.Users.ScopeHome); err != nil {
+		return err
+	}
+	for _, o := range append(r.l.folders(), r.l.files()...) {
+		if code, _ := h.Run([]string{"test", "-e", o.path}); code != 0 {
+			continue
+		}
+		if err := sh(h, "chown", o.owner+":"+o.group, o.path); err != nil {
+			return err
+		}
+		if err := sh(h, "chmod", fmt.Sprintf("%04o", uint32(o.mode)), o.path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// putNeedsYouConfig writes the needs-you service's file at the broker's address from the pool's settings; true when it changed (the service restarts).
+// With no pool settings yet it waits for a start. It holds no login.
+func (r *run) putNeedsYouConfig() (bool, error) {
+	url, err := r.brokerURL()
+	if err != nil || url == "" {
+		return false, err
+	}
+	return writeIfChanged(r.h, r.l.needsYouConfig(), r.l.needsYouConfigText(url), 0o600)
+}
+
+// putJobConfig writes the job service's file (the kinds this release's daemon starts, at the broker's address); true when it changed (the service
+// restarts). With no pool settings yet it waits: a start makes them and sets up again. It holds no login. It is written after `own` and handed to the
+// daemon's user at once, and after the programs it names are in place.
+func (r *run) putJobConfig() (bool, error) {
+	url, err := r.brokerURL()
+	if err != nil || url == "" {
+		return false, err
+	}
+	changed, err := writeIfChanged(r.h, r.l.JobConfig(), r.l.jobConfigText(url, r.opt.Target), 0o600)
+	if err != nil || !changed {
+		return false, err
+	}
+	return true, sh(r.h, "chown", r.l.ci()+":"+r.l.ci(), r.l.JobConfig())
+}
+
+func (r *run) brokerURL() (string, error) {
+	text, _, err := read(r.h, r.l.poolConfig())
+	return brokerAddress(text), err
+}

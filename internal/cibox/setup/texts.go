@@ -1,0 +1,200 @@
+package setup
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"path"
+	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/internal/brokerconf"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
+)
+
+const (
+	systemctl = "/usr/bin/systemctl"
+	// unitTimeout is how long systemd lets the provisioning service run: it ends before the daemon's update gives up and rolls back.
+	unitTimeout = 1200
+	// The job service waits this long for a job to end before it kills it, and its stop waits a little longer.
+	jobGraceSeconds = 120
+	jobStopSeconds  = jobGraceSeconds + 30
+	// jobOOMScore makes a job the first thing killed when memory runs short, before the daemon, the broker and the pool.
+	jobOOMScore = 1000
+)
+
+// quoted is a word list as a POSIX shell reads it.
+func quoted(words ...string) string {
+	q := make([]string, len(words))
+	for i, w := range words {
+		q[i] = remote.Quote(w)
+	}
+	return strings.Join(q, " ")
+}
+
+// str is a TOML basic string.
+func str(s string) string {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(s)
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+func strs(list []string) string {
+	q := make([]string, len(list))
+	for i, s := range list {
+		q[i] = str(s)
+	}
+	return "[" + strings.Join(q, ", ") + "]"
+}
+
+// sudoers is the one drop-in: the daemon user starts the root provisioning service (that exact command) and runs the
+// scope command [landing] names as its scope user (the job appends the base and the merge commit, which the * takes).
+func (l layout) sudoers() string {
+	return fmt.Sprintf("# %s box: the two things %s may do with another user's rights, and nothing else.\n%s ALL=(root) NOPASSWD: %s\n%s ALL=(%s) NOPASSWD: %s *\n",
+		l.Droplet.Label, l.ci(), l.ci(), quoted(systemctl, "start", l.provisionUnitName()), l.ci(), l.scope(), quoted(l.Landing.ScopeCommand...))
+}
+
+// sshCommand is a clone's core.sshCommand: the deploy key and the pinned host key.
+func (l layout) sshCommand() string {
+	return fmt.Sprintf("ssh -i %s -o IdentitiesOnly=yes -o UserKnownHostsFile=%s", l.Landing.DeployKey, l.knownHosts())
+}
+
+// gitConfigText is the daemon user's global git identity and ssh command.
+func (l layout) gitConfigText() string {
+	return fmt.Sprintf("[user]\n\tname = %s\n\temail = %s\n[core]\n\tsshCommand = %s\n", l.Landing.BotName, l.Landing.BotEmail, l.sshCommand())
+}
+
+// scopeGitConfigText is the scope user's: it only reads trees the daemon user made, so any directory is safe for it, and it writes into none of them.
+func scopeGitConfigText() string { return "[safe]\n\tdirectory = *\n" }
+
+func (l layout) nameLine(what string) string {
+	return fmt.Sprintf("Description=%s %s\n", l.Droplet.Label, what)
+}
+
+// recordsLines are the unit lines of a box that records its pods: the shared folder (0750, the daemon user's) and the setting that points at it.
+func recordsLines(envName string, extra ...string) string {
+	lines := append([]string{"StateDirectory=" + recordsState, "StateDirectoryMode=0750", "Environment=" + envName + "=/var/lib/" + recordsState}, extra...)
+	return strings.Join(lines, "\n") + "\n"
+}
+
+func (l layout) conditions(paths ...string) string {
+	var b strings.Builder
+	for _, p := range paths {
+		b.WriteString("ConditionPathExists=" + p + "\n")
+	}
+	return b.String()
+}
+
+func (l layout) brokerUnit() string {
+	return "[Unit]\n" + l.nameLine("pod pool broker") + "After=network-online.target\nWants=network-online.target\n\n[Service]\nUser=" + l.Users.Broker +
+		"\nExecStart=" + l.Program("nats-server") + " -c " + l.pool(brokerconf.ConfigFile) + "\nRestart=on-failure\nRestartSec=5\n\n[Install]\nWantedBy=multi-user.target\n"
+}
+
+func (l layout) after() string {
+	return "After=" + l.Services.Broker + ".service\nRequires=" + l.Services.Broker + ".service\n"
+}
+
+// poolUnit: a trial box's pool records nothing (no folder, no setting).
+func (l layout) poolUnit(trial bool) string {
+	records := ""
+	if !trial {
+		records = recordsLines("POD_POOL_RECORDS")
+	}
+	return "[Unit]\n" + l.nameLine("pod pool") + l.after() + "\n[Service]\nUser=" + l.ci() + "\nGroup=" + l.ci() + "\nEnvironmentFile=" + l.pool(poolEnvName) + "\n" + records +
+		"ExecStart=" + l.Program(programPool) + " serve --config " + l.poolConfig() + "\nRestart=on-failure\nRestartSec=10\n\n[Install]\nWantedBy=multi-user.target\n"
+}
+
+// cistoreUnit: the conditions skip it, with no failure, until the program, the config, its login and the issuer seed are there (a start makes the last two).
+func (l layout) cistoreUnit(trial bool) string {
+	records := ""
+	if !trial {
+		records = recordsLines("CISTORE_POD_RECORDS", "Environment=CISTORE_POD_RECORDS_FOLDER="+recordsFolder)
+	}
+	return "[Unit]\n" + l.nameLine("cistore serve") + l.after() +
+		l.conditions(l.Program(programCistore), l.cistoreConfig(), l.pool(brokerconf.ServeCred), l.IssuerSeed()) +
+		"\n[Service]\nUser=" + l.ci() + "\nGroup=" + l.ci() + "\n" + records +
+		"ExecStart=" + l.Program(programCistore) + " serve --config " + l.cistoreConfig() + " --secrets-file " + l.SecretsFile() + "\nRestart=on-failure\nRestartSec=10\n\n[Install]\nWantedBy=multi-user.target\n"
+}
+
+// jobsUnit: stopping it interrupts every job and waits out the grace time first, so the stop timeout is longer.
+func (l layout) jobsUnit() string {
+	return "[Unit]\n" + l.nameLine("job service") + l.after() +
+		l.conditions(l.Program(programJobs), l.JobConfig(), l.pool(brokerconf.JobsCred)) +
+		"\n[Service]\nUser=" + l.ci() + "\nGroup=" + l.ci() + "\nWorkingDirectory=" + l.Folders.App + "\nEnvironmentFile=-" + l.SettingsFile() +
+		"\nExecStart=" + l.Program(programJobs) + " serve --config " + l.JobConfig() + fmt.Sprintf("\nOOMScoreAdjust=%d\nTimeoutStopSec=%d\n", jobOOMScore, jobStopSeconds) +
+		"Restart=on-failure\nRestartSec=10\n\n[Install]\nWantedBy=multi-user.target\n"
+}
+
+func (l layout) needsYouUnit() string {
+	return "[Unit]\n" + l.nameLine("needs-you service") + l.after() +
+		l.conditions(l.Program(programNeedsYou), l.needsYouConfig(), l.pool(brokerconf.NeedsYouCred)) +
+		"\n[Service]\nUser=" + l.ci() + "\nGroup=" + l.ci() + "\nExecStart=" + l.Program(programNeedsYou) + " serve --config " + l.needsYouConfig() +
+		"\nRestart=on-failure\nRestartSec=10\n\n[Install]\nWantedBy=multi-user.target\n"
+}
+
+// provisionUnit runs the project's set-up script as root; the daemon user's sudo starts it. It sets HOME itself: a
+// service gives none, and the Factory's launcher the script runs refuses to start without one.
+func (l layout) provisionUnit(target string, trial bool) string {
+	argv := []string{"bash", path.Join(l.Folders.App, l.Services.ProvisionScript), "--target", target}
+	if trial {
+		argv = append(argv, "--trial")
+	}
+	return "[Unit]\n" + l.nameLine("box provisioning") + fmt.Sprintf("\n[Service]\nType=oneshot\nTimeoutStartSec=%d\nWorkingDirectory=%s\nEnvironment=HOME=%s\nExecStart=%s\n",
+		unitTimeout, l.Folders.App, rootHome, quoted(argv...))
+}
+
+// rootHome is the HOME the provisioning service gives its launcher.
+const rootHome = "/root"
+
+// unitFile is one service file the set-up writes.
+type unitFile struct{ path, text string }
+
+// units are the files of every service the set-up writes, in the order it writes them.
+func (l layout) units(target string, trial bool) []unitFile {
+	s := l.Services
+	return []unitFile{
+		{l.unit(s.Broker), l.brokerUnit()}, {l.unit(s.Pool), l.poolUnit(trial)}, {l.unit(s.Cistore), l.cistoreUnit(trial)},
+		{l.unit(s.Jobs), l.jobsUnit()}, {l.unit(s.NeedsYou), l.needsYouUnit()}, {l.unit(s.Provision), l.provisionUnit(target, trial)},
+	}
+}
+
+// bootUnits are the services enabled at boot. A trial box never lands, so its daemon is never enabled; nor is the
+// daemon of a box that has no daemon unit yet.
+func (l layout) bootUnits(trial, daemonUnit bool) []string {
+	s := l.Services
+	boot := []string{s.Broker, s.Pool, s.Cistore, s.Jobs, s.NeedsYou}
+	if daemonUnit && !trial {
+		boot = append(boot, s.Daemon)
+	}
+	return boot
+}
+
+// needsYouConfigText holds limits, the broker's address and the login's path; no login's content.
+func (l layout) needsYouConfigText(url string) string {
+	return fmt.Sprintf("out_of_reach_seconds = 180\npod_list_hours = 12\nanswer_hours = 12\ncontext_max_chars = 1000\n\n[broker]\nurl = %s\ncredentials_file = %s\n",
+		str(url), str(l.pool(brokerconf.NeedsYouCred)))
+}
+
+// jobCommand is what the job service runs for a kind: the Factory's own commands, with paths and names only.
+func (l layout) jobCommand(kind, target string) []string {
+	switch kind {
+	case cibox.JobReview:
+		return []string{l.Program(programReview), "answer", "--daemon-file", l.DaemonFile(), "--settings-from", l.Folders.App, "--pool-login", l.CredsDir(), "--deploy-key-file", l.Landing.DeployKey}
+	case cibox.JobDownloads:
+		return []string{l.Program(programLanding), "scheduled-check", "downloads", "--dir", l.Folders.Home}
+	}
+	return []string{l.Program(programLanding), kind, "--dir", l.Folders.Home, "--target", target, "--pool-config", l.cred(cibox.PoolConfigName), "--pod-key", l.cred(agentKeyName),
+		"--cistore", l.Program(programCistore), "--cistore-config", l.cistoreConfig(), "--cistore-secrets", l.SecretsFile()}
+}
+
+// jobConfigText is the job service's file: one kind for each of the project's jobs, run in the release's tree.
+func (l layout) jobConfigText(url, target string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "grace_seconds = %d\nlog_dir = %s\n\n[broker]\nurl = %s\ncredentials_file = %s\n", jobGraceSeconds, str(l.Folders.JobLogs), str(url), str(l.pool(brokerconf.JobsCred)))
+	for _, j := range l.Jobs {
+		fmt.Fprintf(&b, "\n[kinds.%s]\ncommand = %s\ndir = %s\ntime_limit_seconds = %d\n", j.Name, strs(l.jobCommand(j.Kind, target)), str(l.Folders.App), j.TimeLimitSeconds)
+	}
+	return b.String()
+}

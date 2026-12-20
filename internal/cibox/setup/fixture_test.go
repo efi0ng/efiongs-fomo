@@ -1,0 +1,115 @@
+package setup_test
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"testing"
+
+	"github.com/efi0ng/efiongs-fomo/internal/cibox"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/boxtest"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/setup"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/setup/settest"
+)
+
+const (
+	releasePool = `prefix = "example-review-"
+max_pods = 9
+lease_minutes = 15
+idle_minutes = 5
+backstop_minutes = 15
+
+[broker]
+listen = "@TAILNET_IP@:4222"
+store_dir = "/var/lib/nats/js"
+url = "nats://@TAILNET_IP@:4222"
+credentials_file = "@CREDENTIALS_FILE@"
+
+[landing]
+reserve = 1
+name_prefix = "example-ci-"
+`
+	// The box's own file: its address filled in, its own comments, and limits a release has since changed.
+	boxPool = `# the box's own pool file
+prefix = "example-review-"  # kept
+max_pods = 6
+lease_minutes = 10
+idle_minutes = 5
+backstop_minutes = 15
+
+[broker]
+listen = "100.64.0.9:4222"
+store_dir = "/var/lib/nats/js"
+url = "nats://100.64.0.9:4222"
+credentials_file = "/etc/pod-pool/pool.json"
+
+[landing]
+reserve = 1  # kept
+name_prefix = "example-ci-"
+`
+	releaseKeys = "# key names\n[keys]\nbucket = \"BUCKET_NAME\"\nwrite = \"LOG_KEY\"\n"
+	boxStore    = "# the box's store\n[keys]\nbucket = \"OLD_BUCKET\"\n\n[broker]\nurl = \"nats://100.64.0.9:4222\"\ndriver_credentials = \"/etc/pod-pool/driver.json\"\n\n[serve]\nkinds = [\"runs\"]\n"
+)
+
+// pinFor is a nats-server pin built for the archive made here: the real one is checked against a download, which a test does not make.
+func pinFor(t *testing.T) (setup.NatsPin, []byte, []byte) {
+	t.Helper()
+	program := []byte("nats-server program")
+	var archive bytes.Buffer
+	zw := gzip.NewWriter(&archive)
+	tw := tar.NewWriter(zw)
+	if err := tw.WriteHeader(&tar.Header{Name: "nats/nats-server", Mode: 0o755, Size: int64(len(program)), Typeflag: tar.TypeReg}); err != nil {
+		t.Fatal(err)
+	}
+	tw.Write(program)
+	tw.Close()
+	zw.Close()
+	sum := func(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+	return setup.NatsPin{Version: "v0", SHA256: sum(archive.Bytes()), MemberPath: "nats/nats-server", MemberSHA256: sum(program)}, archive.Bytes(), program
+}
+
+// world is a project's box, a fake host and the programs a release pins.
+type world struct {
+	box   *cibox.Box
+	host  *settest.Host
+	fetch *settest.Fetch
+	nats  setup.NatsPin
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	box := boxtest.Box(t)
+	box.Landing.ScopeUser = "scope"
+	box.Landing.ScopeCommand = []string{"/usr/bin/scope", "--json"}
+	box.Landing.DeployKey = "/srv/box/.ssh/deploy"
+	box.Landing.BotName = "example-bot[bot]"
+	box.Landing.BotEmail = "1+example-bot[bot]@users.noreply.example.test"
+	pin, archive, _ := pinFor(t)
+	w := &world{box: box, host: settest.New(), nats: pin, fetch: &settest.Fetch{
+		Archive: archive, Fails: map[string]error{},
+		Programs: map[string][]byte{"pod-pool": []byte("pool v1"), "cistore": []byte("cistore v1"), "job-runner": []byte("jobs v1"), "needs-you": []byte("needs v1"), "landing": []byte("landing v1"), "review": []byte("review v1")},
+	}}
+	w.release(releasePool, releaseKeys)
+	return w
+}
+
+// release puts a release's own files in the folder it runs from.
+func (w *world) release(poolFile, keys string) {
+	w.host.Files["/srv/box/project/tools/box/pod-pool.toml"] = &settest.File{Data: []byte(poolFile)}
+	w.host.Files["/srv/box/project/tools/cistore.toml"] = &settest.File{Data: []byte(keys)}
+}
+
+// inUse is a box already running: its pool file, store file, and secrets file naming the keys.
+func (w *world) inUse() {
+	w.host.Files["/etc/pod-pool/pod-pool.toml"] = &settest.File{Data: []byte(boxPool), Owner: "ci", Group: "ci", Mode: 0o640}
+	w.host.Files["/etc/pod-pool/cistore.toml"] = &settest.File{Data: []byte(boxStore), Owner: "ci", Group: "ci", Mode: 0o644}
+	w.host.Files["/srv/box/secrets.env"] = &settest.File{Data: []byte("BUCKET_NAME=b\nLOG_KEY=k\n"), Owner: "ci", Group: "ci", Mode: 0o600}
+}
+
+func (w *world) run(opt setup.Options) error {
+	return setup.Run(w.box, w.host, w.fetch, w.nats, opt)
+}
+
+var master = setup.Options{Target: "master"}

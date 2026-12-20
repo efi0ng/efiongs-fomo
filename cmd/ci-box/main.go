@@ -26,6 +26,7 @@ import (
 )
 
 const usage = `usage: ci-box status [--name NAME] [--config FILE]
+       ci-box set-up [--target BRANCH] [--trial] [--config FILE]
        ci-box --version`
 
 const (
@@ -62,6 +63,8 @@ func run(args []string, out, errs io.Writer) int {
 		return 0
 	case "status":
 		err = statusCommand(args[1:], out)
+	case "set-up":
+		err = setUpCommand(args[1:], out, realSetUp())
 	default:
 		err = usageError(fmt.Sprintf("unknown command %q", args[0]))
 	}
@@ -69,6 +72,8 @@ func run(args []string, out, errs io.Writer) int {
 	switch {
 	case err == nil:
 		return 0
+	case errors.Is(err, errReported):
+		return exitFailed
 	case errors.As(err, &bad):
 		fmt.Fprintf(errs, "%s: %v\n%s\n", command, err, usage)
 		return exitUsage
