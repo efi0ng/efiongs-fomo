@@ -314,8 +314,6 @@ func (a *account) uploads() int {
 	return n
 }
 
-func names(items []string) string { return strings.Join(items, "\n") }
-
 // install runs the plan and the install the way Step 4's command does and returns what was said.
 func (a *account) install(tools []pins.Tool) (due target.Due, said []string, err error) {
 	q := a.request(tools)
