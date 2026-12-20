@@ -1,5 +1,9 @@
 # dev-pod changelog
 
+## 1.2.6
+
+No change in what it does: the caller's SSH key is now written by the shared private-file writer (`internal/privatefile`): staged with its final rights, then renamed, and never over a key that appeared since it was read.
+
 ## 1.2.5
 
 * A leased pod refused as busy is reported with its whole reading: host CPUs, load, free CPUs, workers and slowdown.
