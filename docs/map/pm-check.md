@@ -27,6 +27,10 @@ The PM skill of the workflow package, once it names the command.
 * The programs run without `HC_TERMINAL_ID` (the caller's terminal is read from the check's own environment) and with `GIT_TERMINAL_PROMPT=0`.
 * A pull request's tests are read from both kinds of entry GitHub gives: a check run (`name`, `status`, `conclusion`) and a commit status (`context`, `state`); of several runs of one check on the head the newest counts, and an entry with no start time is the newest.
 * `internal/needsyou` is not imported: a change there would need a change file for this tool too, so the few words read from its reply are copied (`needsyou.go`).
+* `needs-you list` gets 20 s, not 10 s: the needs-you command waits up to 15 s for its service before it falls back to its kept list, so a shorter limit would never show the kept list of an offline service.
+* A space is the text before the first `/` of a terminal's `where`, trimmed (`dev/home` and `dev / home` are both in `dev`). A caller's terminal that is not in `hc ls` is one `FAILED` line; the `pm=steer` sessions of other spaces (label read with `hc get`) and the machines still print.
+* Every printed line has its whitespace, newlines included, folded to single spaces where the parts are rendered (`oneLine`), since titles and reasons come from outside. Only a `[dev_pod]` table enables pods (`dev_pod = false` does not), `needs_you = ""` is refused, and a Needs you reply without `sources` is `FAILED`.
+* A commit status is its own entry beside a check run of the same name.
 * `git log` ends with `--` so an unknown branch is one error line, not git's usage hint.
 
 ## Avoid

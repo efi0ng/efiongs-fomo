@@ -19,7 +19,7 @@ const (
 	hcLimit         = 10 * time.Second
 	gitLimit        = 30 * time.Second
 	ghLimit         = 30 * time.Second
-	needsYouLimit   = 10 * time.Second
+	needsYouLimit   = 20 * time.Second
 	devPodLimit     = 180 * time.Second
 	linearLimit     = 60 * time.Second
 	killWaitDelay   = time.Second // a child that outlives its kill, or holds the output, must not hold the run

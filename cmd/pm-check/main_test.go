@@ -85,4 +85,29 @@ func TestOnlyThePartsReachTheOutput(t *testing.T) {
 	if code := run(context.Background(), []string{"--products", "x"}, &out, &errs, deps); code != 2 || out.Len() != 0 || errs.Len() == 0 {
 		t.Errorf("an option: exit %d, stdout %q, stderr %q", code, out.String(), errs.String())
 	}
+
+	// Claim 7 at the exit code: an unknown key and a missing needed key also exit 2 and print no part.
+	for name, toml := range map[string]string{
+		"unknown key": settings + "colour = \"red\"\n",
+		"missing key": "products = [\"" + filepath.ToSlash(dir) + "\"]\n",
+	} {
+		if err := os.WriteFile(filepath.Join(pm, "pm.toml"), []byte(toml), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out.Reset()
+		errs.Reset()
+		deps.Home = home
+		if code := run(context.Background(), nil, &out, &errs, deps); code != 2 || out.Len() != 0 || errs.Len() == 0 {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q", name, code, out.String(), errs.String())
+		}
+	}
+
+	// --help and --version stand alone: with anything after them it is a wrong command line.
+	for _, args := range [][]string{{"--help", "x"}, {"--version", "--help"}} {
+		out.Reset()
+		errs.Reset()
+		if code := run(context.Background(), args, &out, &errs, pmcheck.Deps{}); code != 2 || out.Len() != 0 || !strings.Contains(errs.String(), "usage:") {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, out.String(), errs.String())
+		}
+	}
 }

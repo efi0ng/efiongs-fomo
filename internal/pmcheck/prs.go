@@ -97,6 +97,18 @@ func (k check) name() string {
 	return k.Context
 }
 
+// isStatus is a commit status; a check run is the other kind.
+func (k check) isStatus() bool { return k.Typename == "StatusContext" || k.State != "" }
+
+// key tells entries apart: runs of one check run name are one check, and a commit status is its own entry even when a
+// check run has the same name.
+func (k check) key() string {
+	if k.isStatus() {
+		return "status:" + k.name()
+	}
+	return "run:" + k.name()
+}
+
 // when is the time the check began, which orders several runs of one check; the timestamps sort as text. A run that
 // has not started has no time (GitHub gives "" or the year 1) and is the newest there is.
 func (k check) when() string {
@@ -116,7 +128,7 @@ const (
 
 // outcome reads both kinds of entry GitHub gives: a check run (status, conclusion) and a commit status (state).
 func (k check) outcome() outcome {
-	if k.Typename == "StatusContext" || k.State != "" {
+	if k.isStatus() {
 		switch strings.ToUpper(k.State) {
 		case "SUCCESS":
 			return passed
@@ -141,21 +153,21 @@ func testsWord(checks []check) string {
 	newest := map[string]check{}
 	var order []string
 	for _, k := range checks {
-		name := k.name()
-		prev, ok := newest[name]
+		key := k.key()
+		prev, ok := newest[key]
 		if !ok {
-			order = append(order, name)
+			order = append(order, key)
 		}
 		if !ok || k.when() >= prev.when() {
-			newest[name] = k
+			newest[key] = k
 		}
 	}
 	var failedNames []string
 	anyRunning := false
-	for _, name := range order {
-		switch newest[name].outcome() {
+	for _, key := range order {
+		switch newest[key].outcome() {
 		case failedCheck:
-			failedNames = append(failedNames, name)
+			failedNames = append(failedNames, newest[key].name())
 		case running:
 			anyRunning = true
 		}

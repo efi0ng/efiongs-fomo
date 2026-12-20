@@ -48,7 +48,7 @@ func settingsDir(home string) string {
 type settingsFile struct {
 	Products  []string `toml:"products"`
 	LoginFrom string   `toml:"login_from"`
-	NeedsYou  string   `toml:"needs_you" optional:"true"`
+	NeedsYou  *string  `toml:"needs_you" optional:"true"`
 }
 
 // LoadSettings reads ~/.config/efiongs-fomo/pm/pm.toml. A missing file, an unknown or missing key and a path that is
@@ -84,8 +84,8 @@ func LoadSettings(home string) (Settings, error) {
 	if s.LoginFrom, err = absolute(raw.LoginFrom, home); err != nil {
 		return refuse("pm.toml: login_from: %v", err)
 	}
-	if raw.NeedsYou != "" {
-		if s.NeedsYou, err = absolute(raw.NeedsYou, home); err != nil {
+	if raw.NeedsYou != nil {
+		if s.NeedsYou, err = absolute(*raw.NeedsYou, home); err != nil {
 			return refuse("pm.toml: needs_you: %v", err)
 		}
 	}

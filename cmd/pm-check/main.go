@@ -31,6 +31,7 @@ const (
 	exitUsage = 2
 	help      = `usage: pm-check
        pm-check --version
+       pm-check --help
 
 Reads what the PM watches and prints the lines the PM acts on: its Herdr sessions, the Needs you list, the dev pods,
 each default branch, the open pull requests and the Linear lists. A part that cannot be read says FAILED and why.
@@ -43,17 +44,20 @@ exit: 0 the check ran, failed parts included (look for FAILED); 2 a wrong comman
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	home, err := os.UserHomeDir()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "pm-check: no home folder:", err)
-		os.Exit(exitUsage)
+	var deps pmcheck.Deps
+	if len(os.Args) == 1 { // --help and --version need no home folder
+		home, err := os.UserHomeDir()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "pm-check: no home folder:", err)
+			os.Exit(exitUsage)
+		}
+		deps = pmcheck.Deps{Run: pmcheck.ExecRunner{}, Env: os.Environ(), Home: home, Now: time.Now}
 	}
-	deps := pmcheck.Deps{Run: pmcheck.ExecRunner{}, Env: os.Environ(), Home: home, Now: time.Now}
 	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr, deps))
 }
 
 func run(ctx context.Context, args []string, out, errs io.Writer, deps pmcheck.Deps) int {
-	if len(args) > 0 {
+	if len(args) == 1 {
 		switch args[0] {
 		case "--version":
 			fmt.Fprintln(out, versionLine())
@@ -62,7 +66,9 @@ func run(ctx context.Context, args []string, out, errs io.Writer, deps pmcheck.D
 			fmt.Fprint(out, help)
 			return 0
 		}
-		fmt.Fprintf(errs, "pm-check: unknown argument %s (there are none but --help and --version)\n", args[0])
+	}
+	if len(args) > 0 {
+		fmt.Fprintf(errs, "pm-check: unexpected arguments %q\nusage: pm-check [--help | --version]\n", args)
 		return exitUsage
 	}
 	text, err := pmcheck.Check(ctx, deps)

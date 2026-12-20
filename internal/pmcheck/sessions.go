@@ -55,17 +55,15 @@ func (c *checker) envValue(name string) string {
 	return ""
 }
 
-// spaceOf is the text before the first / of a terminal's where, without the space before it.
-func spaceOf(where string) (string, bool) {
-	i := strings.Index(where, "/")
-	if i < 0 {
-		return "", false
-	}
-	return strings.TrimRight(where[:i], " "), true
+// spaceOf is the text before the first / of a terminal's where, trimmed, and the rest after it.
+func spaceOf(where string) (space, tab string, ok bool) {
+	space, tab, ok = strings.Cut(where, "/")
+	return strings.TrimSpace(space), strings.TrimSpace(tab), ok
 }
 
 // sessions is the terminals of the caller's own Herdr space, each with its label, the ones labelled pm=steer
-// elsewhere, and the machines Herdr cannot reach.
+// elsewhere, and the machines Herdr cannot reach. When the caller's own space cannot be found, that is said on its
+// own line and the rest still prints.
 func (c *checker) sessions(ctx context.Context) []Part {
 	const heading = "sessions"
 	self := c.envValue(terminalVar)
@@ -76,37 +74,64 @@ func (c *checker) sessions(ctx context.Context) []Part {
 	if why != "" {
 		return []Part{fail(heading, why)}
 	}
-	var mine *terminal
-	for i := range all.Terminals {
-		if all.Terminals[i].Address == self {
-			mine = &all.Terminals[i]
-		}
-	}
-	if mine == nil {
-		return []Part{fail(heading, "hc ls: "+terminalVar+" "+self+" is not in the list")}
-	}
-	space, ok := spaceOf(mine.Where)
-	if !ok {
-		return []Part{fail(heading, "hc ls: the where of "+self+" has no space")}
-	}
-	own := space + " / "
-	var ownTerminals []terminal
+	var out []string
+	var own []terminal
 	listed := map[string]bool{}
+	space, why := callerSpace(all, self)
+	if why != "" {
+		out = append(out, failed(why))
+	}
 	for _, t := range all.Terminals {
-		if strings.HasPrefix(t.Where, own) {
-			ownTerminals = append(ownTerminals, t)
+		if s, _, ok := spaceOf(t.Where); why == "" && ok && s == space {
+			own = append(own, t)
 			listed[t.Address] = true
 		}
 	}
-	lines := make([]string, len(ownTerminals))
+	out = append(out, c.labelled(ctx, own, func(t terminal) string { _, tab, _ := spaceOf(t.Where); return tab })...)
+	steered, why := c.herdrList(ctx, "--label", steerLabel)
+	if why != "" {
+		out = append(out, failed(why))
+	}
+	var others []terminal
+	for _, t := range steered.Terminals {
+		if !listed[t.Address] {
+			listed[t.Address] = true
+			others = append(others, t)
+		}
+	}
+	out = append(out, c.labelled(ctx, others, func(t terminal) string { return t.Where })...)
+	for _, m := range all.Machines {
+		if m.State != "connected" {
+			out = append(out, fmt.Sprintf("%s: %s", m.Name, m.State))
+		}
+	}
+	return []Part{{Heading: heading, Lines: out}}
+}
+
+// callerSpace is the space of the caller's own terminal, or why it cannot be told.
+func callerSpace(all terminalList, self string) (string, string) {
+	for _, t := range all.Terminals {
+		if t.Address == self {
+			space, _, ok := spaceOf(t.Where)
+			if !ok {
+				return "", "hc ls: the where of " + self + " has no space"
+			}
+			return space, ""
+		}
+	}
+	return "", "hc ls: " + terminalVar + " " + self + " is not in the list"
+}
+
+// labelled is a line for each terminal, its label read with `hc get`; one that closed since the list is left out.
+func (c *checker) labelled(ctx context.Context, terminals []terminal, tab func(terminal) string) []string {
+	lines := make([]string, len(terminals))
 	var wg sync.WaitGroup
-	for i, t := range ownTerminals {
+	for i, t := range terminals {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			label, gone := c.label(ctx, t.Address)
-			if !gone {
-				lines[i] = t.line(strings.TrimPrefix(t.Where, own), label)
+			if label, gone := c.label(ctx, t.Address); !gone {
+				lines[i] = t.line(tab(t), label)
 			}
 		}()
 	}
@@ -117,22 +142,7 @@ func (c *checker) sessions(ctx context.Context) []Part {
 			out = append(out, l)
 		}
 	}
-	steered, why := c.herdrList(ctx, "--label", steerLabel)
-	if why != "" {
-		out = append(out, failed(why))
-	}
-	for _, t := range steered.Terminals {
-		if !listed[t.Address] {
-			listed[t.Address] = true
-			out = append(out, t.line(t.Where, "steer"))
-		}
-	}
-	for _, m := range all.Machines {
-		if m.State != "connected" {
-			out = append(out, fmt.Sprintf("%s: %s", m.Name, m.State))
-		}
-	}
-	return []Part{{Heading: heading, Lines: out}}
+	return out
 }
 
 // line is `<address> <status> t<turn> <tab> pm=<label>`; what Herdr does not give is left out.
@@ -163,8 +173,14 @@ func (c *checker) label(ctx context.Context, address string) (label string, gone
 		} `json:"error"`
 	}
 	parsed := json.Unmarshal([]byte(r.Stdout), &reply) == nil
-	if r.Err == nil && r.Code != 0 && parsed && reply.Error.Kind == notFoundKind {
-		return "", true
+	if r.Err == nil && r.Code != 0 {
+		// hc writes its errors to stdout or to stderr
+		var e struct{ Error struct{ Kind string } }
+		for _, text := range []string{r.Stdout, r.Stderr} {
+			if json.Unmarshal([]byte(strings.TrimSpace(text)), &e) == nil && e.Error.Kind == notFoundKind {
+				return "", true
+			}
+		}
 	}
 	if why := hcReason(r, "hc get"); why != "" {
 		return failed(why), false

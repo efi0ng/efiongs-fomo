@@ -58,7 +58,7 @@ func readProduct(ctx context.Context, run Runner, dir string) Product {
 		return p
 	}
 	p.Team, p.Label, p.Base = f.LinearTeam, f.LinearLabel, f.Plan.Base
-	p.HasDevPod = md.IsDefined("dev_pod")
+	p.HasDevPod = md.Type("dev_pod") == "Hash"
 	r := run.Run(ctx, Call{Argv: []string{"git", "remote", "get-url", "origin"}, Dir: dir, Timeout: gitLimit})
 	if why := r.reason("git remote get-url"); why != "" {
 		p.RepoErr = why

@@ -21,12 +21,18 @@ func TestSessions(t *testing.T) {
 	  {"address":"t4","status":"idle","turn":0,"where":"ops / lead"},
 	  {"address":"t5","status":"idle","turn":1,"where":"devx / not mine"},
 	  {"address":"t6","status":"working","turn":1,"where":"dev / broken"},
-	  {"address":"t8","where":"dev / bare [x]*"}],
+	  {"address":"t8","where":"dev / bare [x]*"},
+	  {"address":"t10","status":"idle","turn":2,"where":"dev/home"},
+	  {"address":"t11","status":"idle","turn":2,"where":"dev / shut"}],
 	 "machines":[{"name":"pod1","state":"connected"},{"name":"pod2","state":"unreachable"}]}`)
 	a["hc get t1 --json"] = out(`{"labels":{"pm":"pm"}}`)
 	a["hc get t2 --json"] = out(`{"labels":{}}`)
 	a["hc get t3 --json"] = Result{Code: 3, Stdout: `{"error":{"kind":"not_found","message":"no terminal \"t3\""}}`}
 	a["hc get t6 --json"] = Result{Code: 1, Stderr: "boom\n"}
+	a["hc get t10 --json"] = out(`{"labels":{"pm":"lead"}}`)
+	a["hc get t11 --json"] = Result{Code: 3, Stderr: `{"error":{"kind":"not_found","message":"no terminal"}}`}
+	a["hc get t4 --json"] = out(`{"labels":{"pm":"steer"}}`)
+	a["hc get t9 --json"] = Result{Code: 3, Stderr: `{"error":{"kind":"not_found","message":"no terminal"}}`}
 	a["hc get t8 --json"] = out(`{"labels":{"pm":"steer"}}`)
 	a["hc ls --json --label pm=steer"] = out(`{"terminals":[{"address":"t2","status":"working","turn":7,"where":"dev / plan-x"},
 	  {"address":"t4","status":"idle","turn":0,"where":"ops / lead"},{"address":"t9","where":"pods / z"}]}`)
@@ -35,8 +41,17 @@ func TestSessions(t *testing.T) {
 		"t2 working t7 plan-x",
 		"t6 working t1 broken pm=FAILED: hc get: boom",
 		"t8 bare [x]* pm=steer",
+		"t10 idle t2 home pm=lead",
 		"t4 idle t0 ops / lead pm=steer",
-		"t9 pods / z pm=steer",
+		"pod2: unreachable")
+
+	// The caller's own terminal is not in the list: that is said on its own line, and the steer sessions and the
+	// machines still print.
+	r.deps.Env = []string{"HC_TERMINAL_ID=t99"}
+	equal(t, "caller missing", section(r.check(t), "sessions"),
+		"FAILED: hc ls: HC_TERMINAL_ID t99 is not in the list",
+		"t2 working t7 dev / plan-x",
+		"t4 idle t0 ops / lead pm=steer",
 		"pod2: unreachable")
 
 	r, _ = workingRig(t)
@@ -166,6 +181,14 @@ func TestDevPodsOnlyForProductsWithTheTable(t *testing.T) {
 	if section(got, "pods acme/plain") != nil || strings.Count(strings.Join(r.sh.calls, "\n"), "dev-pod") != 1 {
 		t.Errorf("a product without the table ran dev-pod: %v", r.sh.calls)
 	}
+	off := product(t, "off", "dev_pod = false\n"+plainFactory)
+	r.remote(off, "acme/off")
+	if err := os.WriteFile(filepath.Join(settingsDir(r.home), "pm.toml"), []byte(settingsToml(dir, dir, plain, off)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if section(r.check(t), "pods acme/off") != nil || strings.Count(strings.Join(r.sh.calls, "\n"), "dev-pod") != 2 {
+		t.Errorf("dev_pod = false ran dev-pod: %v", r.sh.calls)
+	}
 	r.sh.answers["fomo dev-pod list --json"] = Result{Code: 3, Stderr: "dev-pod: the pool gave no answer\n"}
 	equal(t, "failed", section(r.check(t), "pods acme/widgets"), "FAILED: dev-pod list: dev-pod: the pool gave no answer")
 }
@@ -196,6 +219,7 @@ func TestPullRequestTests(t *testing.T) {
 		{"passed then rerun and queued", []check{run("a", "COMPLETED", "SUCCESS", t1), run("a", "QUEUED", "", "0001-01-01T00:00:00Z")}, "tests running"},
 		{"passed then failed", []check{run("a", "COMPLETED", "SUCCESS", t1), run("a", "COMPLETED", "FAILURE", t2)}, "tests failed: a"},
 		{"cancelled is not passed", []check{run("a", "COMPLETED", "CANCELLED", t1)}, "tests failed: a"},
+		{"a failed status beside a passed run of one name", []check{status("x", "FAILURE"), run("x", "COMPLETED", "SUCCESS", t2)}, "tests failed: x"},
 		{"skipped is not a failure", []check{run("a", "COMPLETED", "SKIPPED", t1)}, "tests passed"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -255,7 +279,7 @@ func TestNeedsYou(t *testing.T) {
 	 {"source":"pc.laptop","last_seen":%q,"out_of_reach":true,"questions":[]},
 	 {"source":"pod.quiet","last_seen":%q,"out_of_reach":true,"questions":[]},
 	 {"source":"pod.asks","last_seen":%q,"out_of_reach":true,"questions":[
-	    {"agent_key":"K1","title":"Which way?","kind":"question","why":"long","where":"t4"},
+	    {"agent_key":"K1","title":"Which\n\n== way?","kind":"question","why":"long","where":"t4"},
 	    {"agent_key":"K2","title":"Done already","kind":"question","answer":{"state":"pending"}},
 	    {"agent_key":"K3","title":"Lost one","kind":"question","answer":{"state":"failed","reason":"tab closed"}},
 	    {"agent_key":"K4","title":"Ship x","kind":"pr","where":"https://example.test/acme/widgets/pull/4"},
@@ -265,8 +289,14 @@ func TestNeedsYou(t *testing.T) {
 	equal(t, "needs you", section(r.check(t), "needs you"),
 		"FAILED: broker unreachable",
 		"pc.laptop last seen 90 min ago",
-		"K1 Which way?", "K2 Done already answered", "K3 Lost one answer failed: tab closed",
+		"K1 Which == way?", "K2 Done already answered", "K3 Lost one answer failed: tab closed",
 		"K5 Ship z https://example.test/other/repo/pull/9",
 		"K6 answer lost: question gone",
 		"pod.asks last seen 90 min ago")
+
+	// A reply that is null, or has no sources, is not an empty list.
+	for _, reply := range []string{"null", `{"offline":false}`, `{"sources":null}`} {
+		r.sh.answers["fomo needs-you list --config "+file] = out(reply)
+		equal(t, "reply "+reply, section(r.check(t), "needs you"), "FAILED: needs-you list: the reply has no sources")
+	}
 }

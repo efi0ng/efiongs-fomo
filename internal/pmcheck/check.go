@@ -81,15 +81,21 @@ func render(parts []Part) string {
 			continue
 		}
 		if p.Heading != "" {
-			lines = append(lines, "== "+p.Heading)
+			lines = append(lines, "== "+oneLine(p.Heading))
 		}
-		lines = append(lines, p.Lines...)
+		for _, l := range p.Lines {
+			lines = append(lines, oneLine(l))
+		}
 	}
 	if len(lines) == 0 {
 		return "nothing to report\n"
 	}
 	return strings.Join(lines, "\n") + "\n"
 }
+
+// oneLine folds every run of whitespace, newlines included, into one space: text from outside (a title, a reason)
+// must not break the one-line-per-fact output.
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // fail is a part that could not be read.
 func fail(heading, reason string) Part {

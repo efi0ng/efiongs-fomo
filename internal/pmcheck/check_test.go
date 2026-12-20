@@ -50,13 +50,21 @@ func workingRig(t *testing.T) (*rig, string) {
 // Claims 4 and 14: the parts print in their order whichever is read first; an empty part leaves no heading, and a
 // check with nothing in it says so.
 func TestPartsPrintInOrderAndEmptyOnesNotAtAll(t *testing.T) {
-	r, _ := workingRig(t)
+	r, dir := workingRig(t)
+	file := filepath.Join(dir, "ny.toml")
+	if err := os.WriteFile(filepath.Join(settingsDir(r.home), "pm.toml"), []byte(settingsToml(dir, dir)+"needs_you = \""+filepath.ToSlash(file)+"\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(settingsDir(r.home), "page.md"), []byte(strings.Repeat("x", 3001)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.sh.answers["fomo needs-you list --config "+file] = out(`{"sources":[{"source":"pc.here","questions":[{"agent_key":"K1","title":"Which way?","kind":"question"}]}]}`)
 	r.deps.Run = slowHC{r.sh}
 	got := r.check(t)
-	order := []string{"== sessions", "== pods acme/widgets", "== acme/widgets main", "== PRs acme/widgets", "== ABC In Progress"}
+	order := []string{"== sessions", "== needs you", "== pods acme/widgets", "== acme/widgets main", "== PRs acme/widgets", "== ABC In Progress", "page.md is 3001 bytes"}
 	last := -1
 	for _, h := range order {
-		i := strings.Index(got, h+"\n")
+		i := strings.Index(got, h)
 		if i <= last {
 			t.Fatalf("%q out of order in:\n%s", h, got)
 		}

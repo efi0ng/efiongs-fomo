@@ -64,6 +64,9 @@ func (c *checker) needsYou(ctx context.Context) []Part {
 	if err := json.Unmarshal([]byte(r.Stdout), &list); err != nil {
 		return []Part{fail(heading, "needs-you list: the list is not JSON")}
 	}
+	if list.Sources == nil { // the list always has sources, an empty one included; null or none is not its reply
+		return []Part{fail(heading, "needs-you list: the reply has no sources")}
+	}
 	var lines []string
 	if list.Offline {
 		reason := list.Error

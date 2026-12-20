@@ -21,6 +21,7 @@ func TestSettingsAreRefusedByName(t *testing.T) {
 		{"login_from missing", "products = [" + `"` + filepath.ToSlash(good) + `"` + "]\n", "login_from is missing"},
 		{"relative path", settingsToml("widgets", good), "login_from"},
 		{"no product", "login_from = \"" + filepath.ToSlash(good) + "\"\nproducts = []\n", "products is empty"},
+		{"empty needs_you", settingsToml(good, good) + "needs_you = \"\"\n", "needs_you"},
 		{"not TOML", "products = [", "pm.toml"},
 	}
 	for _, c := range cases {
