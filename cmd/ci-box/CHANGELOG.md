@@ -1,5 +1,9 @@
 # ci-box changelog
 
+## 0.3.0
+
+The settings file's `[daemon] dev_bot` and `dev_email` are optional: left out, `ci-box` takes the login from the project's factory.toml (`dev_bot`) and builds the email as `<dev_bot_id>+<dev_bot>@users.noreply.github.com`. A value in the settings file still wins; a settings file that names its own `dev_bot` must name its `dev_email` too, and a blank value, or one that neither file gives, is refused by name as before.
+
 ## 0.2.0
 
 `secrets push` (live box and trial) now also makes the pool's keys file what a start writes, from the pool settings' `key_env` names, and restarts the pool (`systemctl try-restart`, 120 s) only when the file differs or is missing and the pool is running (a stopped pool is said and takes the keys when it starts); a trial's file holds only its own keys. Its lines name keys, never values; a failed write or restart exits 1 and says the pool still runs on the old keys (a failed restart also gives the restart command).
