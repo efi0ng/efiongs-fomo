@@ -36,6 +36,7 @@ The [landing daemon](landing-daemon.md): one loop for each project starts `test`
 * The by-hand mode that merged and pushed the target is not here: outcome `landed` and exit status 30 stay in the tables for readers of old records and are never produced; a pod that says it landed in a pull request test is `result_unreadable`.
 * The caller's outcome overrides the result file's when `internal/quality` reads a landing ([quality](quality.md)).
 * A stop interrupts the job's process tree, then kills it after `grace_seconds` ([job-runner](job-runner.md)); the lease releases its pod on the interrupt.
+* `deploy_key` and `deploy_key_proof` are paths on the host that lands: `Load` takes one absolute there (`/`-rooted) or on the reading machine, so a watch on Windows reads a Linux project's settings; a relative one is refused everywhere (FOMO-217).
 
 ## Avoid
 None known.
