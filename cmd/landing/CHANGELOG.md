@@ -1,5 +1,9 @@
 # landing changelog
 
+## 0.4.1
+
+`landing daemon run`: a project whose check at start fails (a GitHub call that fails) is tried again, after 30 seconds, then twice the last wait, up to 30 minutes, and each failure is said with its next wait. A wrong landing bot login, or a project that cannot be built from its settings, still ends that project at once. When no project and no review desk could start, the daemon still ends with 1 for the service manager.
+
 ## 0.4.0
 
 `landing daemon` can run a project's timed jobs: `[[project.schedule]]` tables (name, kind, days; 0 is off; none means nothing runs) in the daemon file start a job of the job service once in each period, keep their records in the log store (`sweeps/<name>/<run id>.json`, `sweep-days/<name>/<day>.json`) and take a run up again after a restart. A schedule needs the file's `[logstore]`. `landing daemon check` prints each schedule with its last run and next due day, and refuses a project whose job commands write the log store at another place than its `log_prefix`.

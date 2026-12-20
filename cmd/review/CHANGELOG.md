@@ -1,5 +1,9 @@
 # review changelog
 
+## 0.10.1
+
+Built with the landing daemon's new start: no change to what `review` does.
+
 ## 0.10.0
 
 `review answer --daemon-file FILE [--settings-from CHECKOUT] [--pool-login DIR] [--deploy-key-file FILE]` is the review job of the landing daemon's review desk: it finds the oldest request that was started and has no answer, checks it again, builds the review's prompts from the repository's default branch, the plan's Linear issue and the project's progress command, runs `review run` once for the head, posts the cost comment (or `Review: not run` with a reason from a fixed list), and uploads the record to the log store. It is described in the README ("answer"). It needs the daemon file's `[reviews]` table, which may name `@NAME@` marks to fill in a repository's review settings.
