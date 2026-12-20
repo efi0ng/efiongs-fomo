@@ -2,12 +2,29 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"time"
 )
+
+// A project whose check at start fails is tried again: the first wait is FirstRetry, each next one twice the last, up to
+// LastRetry.
+const (
+	FirstRetry = 30 * time.Second
+	LastRetry  = 30 * time.Minute
+)
+
+// lasting is a check failure that waiting does not cure: it ends the project.
+type lasting struct{ error }
+
+func (l lasting) Unwrap() error { return l.error }
+
+// Lasting marks a check failure that trying again cannot cure (a wrong bot login): the project ends at once.
+func Lasting(err error) error { return lasting{err} }
 
 // Wiring is a project made ready: its loop, and Verify, the proof that its credentials work (the landing bot is the one
 // that writes `landing/tests`).
@@ -32,6 +49,8 @@ type Supervisor struct {
 	// ready(false) and returns when it cannot run, then passes until stopping says the daemon was asked to stop (it
 	// finishes the request it is starting first). Nil: no desk.
 	Desk func(ctx context.Context, once bool, stopping func() bool, ready func(ok bool))
+	// Sleep is the pause between a project's checks at start; nil is a real pause.
+	Sleep func(ctx context.Context, d time.Duration)
 
 	stop atomic.Bool
 
@@ -79,6 +98,9 @@ func (s *Supervisor) Run(ctx context.Context, once bool) int {
 			running++
 		}
 	}
+	if running == 0 { // nothing runs: the projects still trying stop, and the service manager restarts the daemon
+		s.Stop()
+	}
 	wg.Wait()
 	if running == 0 {
 		return 1
@@ -120,12 +142,12 @@ func (s *Supervisor) project(ctx context.Context, e Entry, once bool, started ch
 		report(false)
 	}()
 	w, err := s.Build(ctx, s.Host, e)
-	if err == nil && w.Verify != nil {
-		err = w.Verify(ctx)
-	}
 	if err != nil {
 		s.Say(fmt.Sprintf("%s: not running: %v", e.Repo, err))
 		report(false)
+		return
+	}
+	if !s.verified(ctx, e, w, once, report) {
 		return
 	}
 	say, loop := s.Say, w.Loop
@@ -135,6 +157,47 @@ func (s *Supervisor) project(ctx context.Context, e Entry, once bool, started ch
 	s.mark(e.Repo, true)
 	defer s.mark(e.Repo, false)
 	loop.Run(ctx, once)
+}
+
+// verified checks the project's credentials until they pass: a failure is said and tried again after a growing wait,
+// unless it is lasting, the pass is once, or the daemon stops. The first failure reports the project as not started.
+func (s *Supervisor) verified(ctx context.Context, e Entry, w Wiring, once bool, report func(bool)) bool {
+	if w.Verify == nil {
+		return true
+	}
+	wait := FirstRetry
+	for {
+		err := w.Verify(ctx)
+		if err == nil {
+			return true
+		}
+		var l lasting
+		if once || errors.As(err, &l) || s.stopping() || ctx.Err() != nil {
+			s.Say(fmt.Sprintf("%s: not running: %v", e.Repo, err))
+			return false
+		}
+		s.Say(fmt.Sprintf("%s: not running: %v; trying again in %s", e.Repo, err, wait))
+		report(false)
+		if !s.pause(ctx, wait) {
+			return false
+		}
+		wait = min(2*wait, LastRetry)
+	}
+}
+
+// pause waits d a second at a time; false when the daemon was asked to stop meanwhile.
+func (s *Supervisor) pause(ctx context.Context, d time.Duration) bool {
+	nap := s.Sleep
+	if nap == nil {
+		nap = sleep
+	}
+	for range int(d / time.Second) {
+		if s.stopping() || ctx.Err() != nil {
+			return false
+		}
+		nap(ctx, time.Second)
+	}
+	return !s.stopping() && ctx.Err() == nil
 }
 
 // Idle says the job service runs no test of any project of this daemon: a stopped or failing project counts as idle

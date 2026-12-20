@@ -198,7 +198,7 @@ func projectBuilder(service daemon.JobService, every time.Duration, up *selfupda
 				return err
 			}
 			if bot != facts.Markers.LandingBot {
-				return fmt.Errorf("only %s may write landing/tests", facts.Markers.LandingBot)
+				return daemon.Lasting(fmt.Errorf("only %s may write landing/tests", facts.Markers.LandingBot))
 			}
 			_, err = gh.Token(ctx)
 			return err

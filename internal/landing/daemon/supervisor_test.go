@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -234,5 +235,108 @@ func TestADaemonStopFileStopsEveryProjectBeforeItStartsATest(t *testing.T) {
 	}
 	if code := sup.Run(context.Background(), false); code != 0 || len(r.jobs.started) != 0 {
 		t.Fatalf("exit %d, started %v", code, r.jobs.started)
+	}
+}
+
+// runningDesk is a review desk that starts and passes until the daemon stops, so a project's failure does not end it;
+// after 10 seconds it stops the daemon, so a project that never runs fails the test instead of holding it.
+func runningDesk(sup *Supervisor) func(context.Context, bool, func() bool, func(bool)) {
+	return func(_ context.Context, _ bool, stopping func() bool, ready func(bool)) {
+		ready(true)
+		for end := time.Now().Add(10 * time.Second); !stopping() && time.Now().Before(end); {
+			time.Sleep(time.Millisecond)
+		}
+		sup.Stop()
+	}
+}
+
+// failsFirst is a check whose first n calls fail as GitHub would on a passing fault.
+func failsFirst(n int, calls *int) func(context.Context) error {
+	return func(context.Context) error {
+		if *calls++; *calls <= n {
+			return errors.New("GitHub answered 502")
+		}
+		return nil
+	}
+}
+
+// FOMO-213: a project whose first GitHub calls fail is tried again after a growing wait and lands its pull request
+// without a restart. A mutation that ends the project at its first failed check turns this red.
+func TestAProjectWhoseCheckFailsAtStartIsTriedAgainAndLands(t *testing.T) {
+	r := newRig(t)
+	r.readyToTest()
+	log := &said{}
+	calls := 0
+	sup := daemonOf(t, log, map[string]func() (Wiring, error){repoA.Repo: func() (Wiring, error) {
+		return Wiring{Loop: r.loop, Verify: failsFirst(2, &calls)}, nil
+	}})
+	sup.Host.Projects = sup.Host.Projects[:1]
+	sup.Desk = runningDesk(sup)
+	var waited time.Duration
+	sup.Sleep = func(_ context.Context, d time.Duration) { waited += d }
+	r.loop.Sleep = r.sleeper(sup, 1)
+	if code := sup.Run(context.Background(), false); code != 0 {
+		t.Fatalf("exit %d, want 0", code)
+	}
+	if calls != 3 || len(r.jobs.started) != 1 {
+		t.Fatalf("checks %d, started %v: want 3 checks and the test started", calls, r.jobs.started)
+	}
+	if waited != FirstRetry+2*FirstRetry {
+		t.Fatalf("waited %s, want %s then twice that", waited, FirstRetry)
+	}
+	for _, line := range []string{"acme/widgets: not running: GitHub answered 502; trying again in 30s", "trying again in 1m0s"} {
+		if !log.has(line) {
+			t.Fatalf("%q was not said: %v", line, log.lines)
+		}
+	}
+}
+
+// FOMO-213: a wrong bot login is lasting: the project ends at its first check, with no wait.
+func TestAWrongBotLoginEndsTheProjectWithoutTryingAgain(t *testing.T) {
+	log := &said{}
+	var calls atomic.Int32
+	sup := daemonOf(t, log, map[string]func() (Wiring, error){repoA.Repo: func() (Wiring, error) {
+		return Wiring{Loop: newRig(t).loop, Verify: func(context.Context) error {
+			calls.Add(1)
+			return Lasting(errors.New("only xyz-landing[bot] may write landing/tests"))
+		}}, nil
+	}})
+	sup.Host.Projects = sup.Host.Projects[:1]
+	var stopper sync.Once
+	sup.Desk = func(ctx context.Context, once bool, stopping func() bool, ready func(bool)) {
+		ready(true)
+		for calls.Load() == 0 { // the desk runs on until the project has been checked
+			time.Sleep(time.Millisecond)
+		}
+		stopper.Do(sup.Stop)
+	}
+	sup.Sleep = func(context.Context, time.Duration) { t.Error("a lasting failure was waited on") }
+	if code := sup.Run(context.Background(), false); code != 0 {
+		t.Fatalf("exit %d, want 0: the desk runs", code)
+	}
+	if calls.Load() != 1 || !log.has("acme/widgets: not running: only xyz-landing[bot] may write landing/tests") || log.has("trying again") {
+		t.Fatalf("checks %d, said %v: want one check, said, not tried again", calls.Load(), log.lines)
+	}
+}
+
+// FOMO-213: when nothing could start, a project still being tried again stops and the daemon ends with 1, so the
+// service manager restarts it.
+func TestADaemonWithNothingRunningEndsWithOneWhileAProjectWaitsToTryAgain(t *testing.T) {
+	log := &said{}
+	calls := 0
+	sup := daemonOf(t, log, map[string]func() (Wiring, error){repoA.Repo: func() (Wiring, error) {
+		return Wiring{Loop: newRig(t).loop, Verify: failsFirst(1<<30, &calls)}, nil
+	}})
+	sup.Host.Projects = sup.Host.Projects[:1]
+	sup.Sleep = func(context.Context, time.Duration) { time.Sleep(time.Millisecond) }
+	done := make(chan int)
+	go func() { done <- sup.Run(context.Background(), false) }()
+	select {
+	case code := <-done:
+		if code != 1 {
+			t.Fatalf("exit %d, want 1", code)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the daemon waited on a project with nothing running")
 	}
 }
