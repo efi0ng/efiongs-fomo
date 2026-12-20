@@ -3,7 +3,9 @@ package target
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -57,12 +59,27 @@ func (r Remote) Join(parts ...string) string {
 	return path.Join(append([]string{r.Target.Folder}, parts...)...)
 }
 
+// maxWindowsLine is what one command line of a Windows ssh shell takes: cmd.exe's 8,191 characters, less its own words.
+const maxWindowsLine = 8191 - 40
+
 // Run runs a script of the target's own system and returns what it printed. A nonzero exit is an error carrying the end of it.
+// A Windows script whose encoded command line would not fit in cmd.exe's is put on the target as a file first and run from it.
 func (r Remote) Run(ctx context.Context, script string, stdin []byte) (string, error) {
-	if r.Target.Windows() {
-		script = WindowsCommand(script)
+	if !r.Target.Windows() {
+		return r.RunLine(ctx, script, stdin)
 	}
-	return r.RunLine(ctx, script, stdin)
+	line := WindowsCommand(script)
+	if len(line) <= maxWindowsLine {
+		return r.RunLine(ctx, line, stdin)
+	}
+	sum := sha256.Sum256([]byte(script))
+	file := r.Join("tmp", "script-"+hex.EncodeToString(sum[:6])+".ps1")
+	if err := r.Upload(ctx, file, []byte("$ErrorActionPreference = 'Stop'\n"+script)); err != nil {
+		return "", fmt.Errorf("a script could not be put on the target (%v)", err)
+	}
+	out, err := r.RunLine(ctx, `pwsh -NoProfile -NonInteractive -File "`+file+`"`, stdin)
+	_, _ = r.RunLine(ctx, WindowsCommand("Remove-Item -LiteralPath "+psQuote(file)+" -Force -ErrorAction SilentlyContinue"), nil)
+	return out, err
 }
 
 // RunLine is Run of a command line that is ready for the target's ssh shell, such as a receiver's.

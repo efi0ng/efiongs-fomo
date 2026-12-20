@@ -12,9 +12,7 @@
 # session_after in the reverse order once after it, however it ends. A failing hook warns and the session goes on.
 clone=__CLONE__
 model_file=__MODEL_FILE__
-tools=__TOOLS_DIR__
 place=__PLACE__
-path_first=__PATH_FIRST__
 prompt_file=$HOME/.fomo/session-prompt.txt
 
 say() { printf 'fomo-session: %s\n' "$*" >&2; }
@@ -44,14 +42,7 @@ if [ -z "$products" ]; then
 fi
 [ -n "$cwd" ] || { cwd=${products%%"$nl"*}; cwd=${cwd#*=}; }
 cd "$cwd" 2>/dev/null || { say "the folder $cwd does not exist"; exit 1; }
-# The pinned harnesses first, so an updated one is the one that starts.
-[ -n "$tools" ] && [ -d "$tools/bin" ] && PATH=$tools/bin:$PATH
-if [ -n "$path_first" ]; then
-  while IFS= read -r dir; do [ -n "$dir" ] && PATH=$dir:$PATH; done <<PATHS
-$path_first
-PATHS
-fi
-export PATH
+__PATH_SETUP__
 [ -z "$token" ] || { FOMO_PROGRESS_TOKEN_FILE=$token; export FOMO_PROGRESS_TOKEN_FILE; }
 command -v fomo-agents >/dev/null 2>&1 || { say "fomo-agents is not on the PATH"; exit 1; }
 [ -r "$prompt_file" ] || { say "no first prompt at $prompt_file"; exit 1; }

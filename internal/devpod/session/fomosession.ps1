@@ -19,7 +19,6 @@ param(
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandArgumentPassing = 'Standard'
 $modelFile = __MODEL_FILE__
-$pathFirst = @(__PATH_FIRST__)
 $tempFolder = __TEMP__
 $env:FOMO_PLACE = 'target'
 
@@ -37,8 +36,7 @@ $reversed = @($entries[($entries.Count - 1)..0])
 $work = if ($Cwd) { $Cwd } else { $entries[0].Dir }
 if (-not (Test-Path -LiteralPath $work -PathType Container)) { Write-Say "the folder $work does not exist"; exit 1 }
 Set-Location -LiteralPath $work
-# The target's pinned harnesses first, so an updated one is the one that starts.
-$env:PATH = (@($pathFirst) + @($env:PATH) | Where-Object { $_ }) -join ';'
+__PATH_SETUP__
 New-Item -ItemType Directory -Force -Path $tempFolder | Out-Null
 $env:TEMP = $env:TMP = $tempFolder
 if ($ProgressToken) { $env:FOMO_PROGRESS_TOKEN_FILE = $ProgressToken }
