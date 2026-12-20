@@ -194,12 +194,12 @@ func probe(ctx context.Context, l layout, tools []pins.Tool) (map[string]string,
 		b.WriteString("function Read-Version($p) { if (Test-Path -LiteralPath $p) { try { & $p --version 2>$null | Select-Object -First 1 } catch { '' } } }\n")
 		b.WriteString("function Read-Sum($p) { if (Test-Path -LiteralPath $p) { (Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash.ToLower() } }\n")
 		for _, t := range tools {
-			fmt.Fprintf(&b, "\"version `t%s`t$(Read-Version %s)\"\n", t.Name, psQuote(l.program(t)))
+			fmt.Fprintf(&b, "\"version`t%s`t$(Read-Version %s)\"\n", t.Name, psQuote(l.program(t)))
 		}
 		for _, name := range factoryTools {
-			fmt.Fprintf(&b, "\"sha `t%s`t$(Read-Sum %s)\"\n", name, psQuote(l.bin(l.exe(name))))
+			fmt.Fprintf(&b, "\"sha`t%s`t$(Read-Sum %s)\"\n", name, psQuote(l.bin(l.exe(name))))
 		}
-		fmt.Fprintf(&b, "\"sha `t%s`t$(Read-Sum %s)\"\n", needsYouFile, psQuote(l.r.Join(needsYouFile)))
+		fmt.Fprintf(&b, "\"sha`t%s`t$(Read-Sum %s)\"\n", needsYouFile, psQuote(l.r.Join(needsYouFile)))
 	} else {
 		b.WriteString(l.pathWith(folders...) + "\n")
 		b.WriteString("v() { [ -x \"$1\" ] && \"$1\" --version 2>/dev/null | head -n 1; true; }\n")
