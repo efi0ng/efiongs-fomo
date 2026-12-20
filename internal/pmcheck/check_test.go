@@ -115,6 +115,14 @@ func TestEveryFailureIsSaid(t *testing.T) {
 	if !strings.HasPrefix(line, "FAILED: gh pr list: HTTP 401: éé") || utf8.RuneCountInString(line) != 200 {
 		t.Errorf("%d characters: %.60s", utf8.RuneCountInString(line), line)
 	}
+
+	// Git's reason is its first "fatal:" or "error:" line, not the advice that follows it.
+	r.sh.answers[prs] = Result{Code: 128, Stderr: "fatal: 'origin' does not appear to be a git repository\n" +
+		"fatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n"}
+	equal(t, "git advice", section(r.check(t), "PRs acme/widgets"),
+		"FAILED: gh pr list: fatal: 'origin' does not appear to be a git repository")
+	r.sh.answers[prs] = Result{Code: 1, Stderr: "warning: noise\nerror: pathspec 'x' did not match\nhint: try again\n"}
+	equal(t, "error line", section(r.check(t), "PRs acme/widgets"), "FAILED: gh pr list: error: pathspec 'x' did not match")
 }
 
 func emptyLinear(t *testing.T) string {
