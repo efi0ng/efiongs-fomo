@@ -36,6 +36,7 @@ The Go tools. Each is one program in `cmd/<tool>/`, built for Windows, Linux and
 | `pages` | Publishes an agent page (HTML or Markdown) to a project's pages repository and prints its link, with `list` and `remove`. |
 | `release` | Makes a release and checks that a pull request asks for one: the suite's per-tool versions and dated tags, and the workflow package's single version, by a `release.toml` each repository commits. |
 | `quality` | The quality figures of a project's landings (what a branch changed, how long its pod took, why a red run was red), from the `[quality]` table of its `factory.toml`. |
+| `pm-check` | The PM's check: sessions, the Needs you list, dev pods, default branches, pull requests and Linear lists in one read-only command. |
 | `soak-check` | Refuses a branch whose counted files changed, unless a record shows they were tested as they are. |
 
 ## The workflow package
