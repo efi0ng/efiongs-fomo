@@ -342,6 +342,9 @@ func (r *run) said(pairs []envfile.Pair) {
 	r.say("%s on %s rewritten with %d keys: %s", r.d.Box.SecretsFile(), r.name, len(pairs), strings.Join(names, ", "))
 }
 
+// inactiveExit is `systemctl is-active`'s exit for a unit that is not running.
+const inactiveExit = 3
+
 // restartLimit is the pool's stop and start, well under it.
 const restartLimit = 2 * time.Minute
 
@@ -384,7 +387,8 @@ func (r *run) keepPoolEnv(ctx context.Context, ip string, get func(string) strin
 		return stillOld(err)
 	}
 	service := box.Services.Pool
-	if res, err := r.d.SSH.Run(ctx, ip, "systemctl is-active --quiet "+remote.Quote(service), nil, callLimit); err == nil && res.Code != 0 {
+	// is-active says 3 for a unit that is not running; any other answer (ssh's own 255, a lost connection) is no proof of it, so the restart is tried.
+	if res, err := r.d.SSH.Run(ctx, ip, "systemctl is-active --quiet "+remote.Quote(service), nil, callLimit); err == nil && res.Code == inactiveExit {
 		r.say("%s on %s rewritten (%s); %s is not running, so it takes them when it starts", file, r.name, keys, service)
 		return nil
 	}
