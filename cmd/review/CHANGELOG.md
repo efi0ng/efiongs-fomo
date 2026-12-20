@@ -1,5 +1,9 @@
 # review changelog
 
+## 0.10.2
+
+Built with the landing settings' new path rule: no change to what `review` does.
+
 ## 0.10.1
 
 Built with the landing daemon's new start: no change to what `review` does.
