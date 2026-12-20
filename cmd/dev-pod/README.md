@@ -122,7 +122,7 @@ setup_seconds     = 900
 update_seconds    = 300
 
 [commands]
-setup = "git clone https://example.com/team/project.git project"   # as the work user, bash, in its home; optional: left out, `up` runs no command here (the product's own setup hook is for a later step)
+setup = "git clone https://example.com/team/project.git project"   # as the work user, bash, in its home; optional: left out, the Factory sets the pod up (see "From `[commands] setup` to the hook")
 
 [commands.update]                      # for --latest: one command for each harness it can bring up
 claude = "my-harness update"
@@ -166,6 +166,39 @@ every_seconds   = 60                                           # at least 30
 timeout_seconds = 120                                          # at least 90
 keep_hours      = 12                                           # a pod with an unanswered question is kept this long idle; not below idle_minutes
 ```
+
+### From `[commands] setup` to the hook
+
+A project file with `[commands] setup` is brought up as before: the command runs as the work user, then `--latest`'s update, then the workflow package where a clone's `factory.toml` has an `[agents]` table. When a clone also declares `[account.setup]` for Linux, `up` says in one note that the hook was not run.
+
+Without the key the Factory sets the pod up itself, as the work user, in one `set-up` stage that has `setup_seconds` for everything, clones included:
+
+1. it clones each path of `repos`, in full, from `clone_from` (a repository name to `owner/name`, in the project's file) or, when that is left out, from the caller's own `origin` for the repository of that name; the first clone signs in with a read-only token for that one repository, sent as the command's input and never in a command line;
+2. `--latest`'s update;
+3. the workflow package in each clone with an `[agents]` table (`fomo-agents` must be placeable: here a failure fails the stage, where it is a warning on the other route, because the hooks could not run);
+4. the work user's git sign-in (the Factory's `plan credential` helper from the first clone that has `.fomo-bin/fomo`);
+5. the harnesses' settings, for every clone of `repos`, with `/tmp` as the temp folder (`fomo-agents settings`);
+6. each clone's `setup` hook, in the order of `repos`, as a process of its own in the clone with `FOMO_PLACE=pod` and no input.
+
+A failed or timed-out stage removes the pod and names `set-up`, as before. The later package stage has nothing left to do and is skipped. A pod never reads a `[[targets]]` entry. `up` refuses before renting when a path in `repos` has no known address, when a read-only token cannot be made, and when a clone sits directly in the work user's home folder (which holds the logins): put it one level deeper, such as `/home/worker/work/<repo>`.
+
+To move a made-up project, `notes`, whose file said
+
+```toml
+repos = ["/home/worker/notes"]
+[commands]
+setup = "git clone https://github.com/acme/notes.git notes && cd notes && npm ci"
+```
+
+change `repos` to `["/home/worker/work/notes"]`, add `clone_from = { notes = "acme/notes" }` unless the caller's own checkout is `notes`, delete `[commands] setup`, and put the rest in the product's own `factory.toml`:
+
+```toml
+[account.setup]
+linux   = "npm ci"
+windows = "npm ci"
+```
+
+The same hook sets up an account (`target setup`) and a pod; `FOMO_PLACE` tells it which.
 
 ## Secret files
 

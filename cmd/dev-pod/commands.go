@@ -104,6 +104,7 @@ func upCommand(args []string, out io.Writer) error {
 		return err
 	}
 	deps.ToolsDir = o.podTools
+	deps.PodSetup = podSetup()
 	ctx, stop := interrupt.Context()
 	defer stop()
 	began, ready, said := time.Now(), 0, ""

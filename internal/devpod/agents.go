@@ -15,6 +15,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/efi0ng/efiongs-fomo/internal/accounthooks"
 	"github.com/efi0ng/efiongs-fomo/internal/manifest"
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
 	"github.com/efi0ng/efiongs-fomo/internal/review/scrub"
@@ -46,6 +47,9 @@ func (b *bringing) agents(ctx context.Context) error {
 			return err
 		}
 		section, has, perr := agentsTable(text)
+		if !b.hooked() && perr == nil {
+			b.noteUnrunHook(text, repo)
+		}
 		switch {
 		case perr != nil:
 			b.warn("warning: %s is not valid TOML (%v): the workflow package was not placed in %s", file, perr, repo)
@@ -54,7 +58,7 @@ func (b *bringing) agents(ctx context.Context) error {
 			placing = append(placing, section)
 		}
 	}
-	if len(placing) == 0 {
+	if len(placing) == 0 && !b.hooked() { // the hook route needs the tool for the settings and the hooks
 		return nil
 	}
 	for _, s := range placing {
@@ -65,13 +69,16 @@ func (b *bringing) agents(ctx context.Context) error {
 	if err := b.putTool(ctx, agentsTool); err != nil {
 		var refused toolRefused
 		if errors.As(err, &refused) {
+			if b.hooked() { // the hooks could not run without it
+				return b.fail("the workflow package could not be placed, so the setup hook cannot run: %v", err)
+			}
 			b.warn("warning: the workflow package was not placed: %v", err)
 			return nil
 		}
 		return err
 	}
 	for _, s := range placing {
-		out, err := b.command(ctx, "the workflow package install in "+s.repo, agentsBinary+" install --project --config "+podssh.Quote(s.file)+" "+podssh.Quote(s.repo), agentsSeconds)
+		out, err := b.command(ctx, "the workflow package install in "+s.repo, agentsBinary+" install --project --config "+podssh.Quote(s.file)+" "+podssh.Quote(s.repo), b.limit(agentsSeconds))
 		b.read(out)
 		if err != nil {
 			return err
@@ -105,6 +112,13 @@ func agentsTable(text string) (section agentsRepo, has bool, err error) {
 		}
 	}
 	return section, true, nil
+}
+
+// noteUnrunHook says once that a clone declares a Linux setup hook that this pod's [commands] setup does not run.
+func (b *bringing) noteUnrunHook(text, repo string) {
+	if h, err := accounthooks.Parse(text); err == nil && h.Setup.Linux != "" {
+		b.warn("note: %s declares a setup hook for linux, which is not run here because the project's file has [commands] setup", path.Join(repo, "factory.toml"))
+	}
 }
 
 // HasAgentsTable is whether a factory.toml's text has an [agents] table, as an `up` places the workflow package only then.

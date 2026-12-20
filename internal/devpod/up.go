@@ -76,6 +76,11 @@ func Bring(ctx context.Context, d Deps, c config.Config, q UpRequest) (Up, error
 	if q.Harness == "claude" && lg.Set && (c.Session == nil || c.Session.ModelFile == "") { // a target has its own model file; a pod has this one
 		return Up{}, errors.New("the model login is refused: Claude's token has no place on the pod, the project's file has no [session] model_file")
 	}
+	plan, err := planHooked(ctx, d, c)
+	if err != nil {
+		return Up{}, err
+	}
+	keys = append(keys, plan.secrets()...)
 	var last string
 	in := pool.RequestIn{V: pool.ProtocolVersion, Plan: q.Plan, Branch: q.Harness, Run: "dev-" + d.Clock.Now().UTC().Format("20060102-150405"),
 		Kind: pool.KindDev, CPU: !q.GPU, RefuseIfFull: true, Origin: q.Origin}
@@ -83,11 +88,19 @@ func Bring(ctx context.Context, d Deps, c config.Config, q UpRequest) (Up, error
 	if outcome != rounds.Granted {
 		return Up{}, errors.New(last)
 	}
-	b := &bringing{d: d, c: c, q: q, grant: reply, keys: keys, logins: lg}
+	b := &bringing{d: d, c: c, q: q, grant: reply, keys: keys, logins: lg, plan: plan}
 	if err := b.prepare(ctx); err != nil {
 		return Up{}, b.undo(ctx, err)
 	}
 	return b.finish(ctx)
+}
+
+// laterPackage is the workflow package stage of the project's own route; the hook route places it inside its set-up.
+func (b *bringing) laterPackage(ctx context.Context) error {
+	if b.hooked() {
+		return nil
+	}
+	return b.agents(ctx)
 }
 
 func precheck(c config.Config, q UpRequest) error {
@@ -119,7 +132,9 @@ type bringing struct {
 	pkg        string
 	warnings   []string
 	logins     logins.Logins
-	pinned     string // the known-hosts file the host key was pinned in
+	pinned     string    // the known-hosts file the host key was pinned in
+	plan       hookPlan  // the hook route's clones, known before renting
+	deadline   time.Time // the hook route's set-up stage ends here
 }
 
 func (b *bringing) access() Access {
@@ -140,7 +155,7 @@ func (b *bringing) prepare(ctx context.Context) error {
 	steps := []struct {
 		name string
 		run  func(context.Context) error
-	}{{"login", b.login}, {"keys", b.keysStage}, {"secrets", b.secrets}, {"set-up", b.setup}, {"update", b.update}, {"set-up", b.agents}, {"usage", b.usage}, {"report", b.report}, {"guard", b.guard}, {"confirm", b.confirm}, {"record", b.record}}
+	}{{"login", b.login}, {"keys", b.keysStage}, {"secrets", b.secrets}, {"set-up", b.setup}, {"update", b.update}, {"set-up", b.laterPackage}, {"usage", b.usage}, {"report", b.report}, {"guard", b.guard}, {"confirm", b.confirm}, {"record", b.record}}
 	for _, s := range steps {
 		b.stage = s.name
 		if err := s.run(ctx); err != nil {
@@ -234,18 +249,26 @@ func (b *bringing) asWork(script string, seconds int) string {
 }
 
 func (b *bringing) setup(ctx context.Context) error {
-	if b.c.Commands.Setup == "" {
-		return nil // the product's own setup hook is not run here yet
+	if b.hooked() {
+		return b.hookedSetup(ctx)
 	}
 	_, err := b.command(ctx, "the set-up", b.c.Commands.Setup, b.c.SetupSeconds)
 	return err
 }
 
+// update is the stage of the project's own route; the hook route runs the update inside its set-up.
 func (b *bringing) update(ctx context.Context) error {
+	if b.hooked() {
+		return nil
+	}
+	return b.runUpdate(ctx)
+}
+
+func (b *bringing) runUpdate(ctx context.Context) error {
 	if !b.q.Latest {
 		return nil
 	}
-	_, err := b.command(ctx, "the update", b.c.Commands.Update[b.q.Harness], b.c.UpdateSeconds)
+	_, err := b.command(ctx, "the update", b.c.Commands.Update[b.q.Harness], b.limit(b.c.UpdateSeconds))
 	return err
 }
 

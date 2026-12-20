@@ -164,18 +164,11 @@ func targetSetup(source *config.Source, name, podTools string, products repeated
 	}
 	ctx, stop := interrupt.Context()
 	defer stop()
-	home, _ := os.UserHomeDir()
-	app, appErr := githubapp.LoadSettings(".", os.Environ(), home)
 	req := target.SetupRequest{
 		Config: cfg, Remote: remote, Products: listed,
-		Install:      target.InstallRequest{Suite: suiteVersion(), ToolsDir: podTools},
-		CallerOrigin: func(ctx context.Context, repo string) string { return target.OriginAddress(ctx, ".", repo) },
-		CloneToken: func(ctx context.Context, address string) (string, error) {
-			if appErr != nil { // no App settings here: the clone is anonymous
-				return "", nil
-			}
-			return target.MintCloneToken(ctx, &app, address, "")
-		},
+		Install:       target.InstallRequest{Suite: suiteVersion(), ToolsDir: podTools},
+		CallerOrigin:  func(ctx context.Context, repo string) string { return target.OriginAddress(ctx, ".", repo) },
+		CloneToken:    cloneToken(),
 		Login:         loginFunc(cfg, t, remote, podTools),
 		ClaudeMissing: logins.ClaudeTokenNote(cfg),
 		Out:           out,
@@ -227,4 +220,30 @@ func targetSession(source *config.Source, name, harness, plan, quickFix, words, 
 	}
 	return target.Start(ctx, target.SessionRequest{Config: cfg, Target: t, Task: task, Harness: harness, Remote: remote, Products: listed, Plan: planProduct,
 		Cwd: cwd, ProgressToken: token, Local: session.System{}, CallerWindows: runtime.GOOS == "windows", Say: func(s string) { fmt.Fprintln(out, s) }})
+}
+
+// cloneToken makes a read-only token for one repository from the App's settings of this checkout; with none the clone is anonymous.
+func cloneToken() func(ctx context.Context, address string) (string, error) {
+	home, _ := os.UserHomeDir()
+	app, appErr := githubapp.LoadSettings(".", os.Environ(), home)
+	return func(ctx context.Context, address string) (string, error) {
+		if appErr != nil {
+			return "", nil
+		}
+		return target.MintCloneToken(ctx, &app, address, "")
+	}
+}
+
+// podSetup is the clone and the git sign-in of an account's set-up, for a pod whose project has no [commands] setup.
+func podSetup() *devpod.PodSetup {
+	return &devpod.PodSetup{
+		Origin: func(ctx context.Context, repo string) string { return target.OriginAddress(ctx, ".", repo) },
+		Token:  cloneToken(),
+		Clone: func(ctx context.Context, run devpod.Runner, address, dir, token string) (string, error) {
+			return target.Clone(ctx, target.CloneRequest{Run: run, Repo: address, Dir: dir, Token: token})
+		},
+		SignIn: func(ctx context.Context, run devpod.Runner, clones []string) ([]string, error) {
+			return target.SignIn(ctx, target.SignInRequest{Run: run, Clones: clones})
+		},
+	}
 }
