@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/cloud"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/poolfile"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/status"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
 	"github.com/efi0ng/efiongs-fomo/internal/jobs"
@@ -205,8 +206,9 @@ func (r *run) endPool(ctx context.Context, ip string) {
 	login := r.d.Pool(r.d.Folder)
 	host, has := login.Login()
 	why := ""
+	var want poolfile.Prefixes
 	if has {
-		why = r.loginsAreTheBoxs(login, host, ip)
+		want, why = r.loginsAreTheBoxs(login, host, ip)
 	}
 	if has && why == "" {
 		r.sayDevPods(ctx, login)
@@ -222,7 +224,7 @@ func (r *run) endPool(ctx context.Context, ip string) {
 		r.say("pool sweep skipped: %s; look with `pod-pool list --provider`", why)
 		return
 	}
-	removed, err := login.Sweep(ctx)
+	removed, err := login.Sweep(ctx, want.Landing, want.Reserve)
 	if err != nil {
 		r.say("pool sweep failed (%v); look with `pod-pool list --provider`", err)
 		return

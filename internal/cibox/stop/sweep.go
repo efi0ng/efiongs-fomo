@@ -7,25 +7,26 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/poolfile"
 )
 
-// loginsAreTheBoxs is "" when this computer's saved logins are the box's own, else why not: they name another box's address, or their pod prefixes are
-// not the ones this box's pods have. The pool's providers' keys reach every pod of the account, the live landings' too, so a sweep takes only
-// prefixes the box's own settings give (a trial's: only its name), never an empty one.
-func (r *run) loginsAreTheBoxs(login Pool, host, ip string) string {
+// loginsAreTheBoxs is the prefixes to sweep and "" when this computer's saved logins are the box's own, else why not: they name another box's address, or
+// their pod prefixes are not the ones this box's pods have. The pool's providers' keys reach every pod of the account, the live landings' too, so a sweep
+// takes only prefixes the box's own settings give (a trial's: only its name), never an empty one. A saved file from before the project had a landing
+// table has no landing prefix: it is the box's, and the sweep names the box's own.
+func (r *run) loginsAreTheBoxs(login Pool, host, ip string) (poolfile.Prefixes, string) {
 	if ip != "" && host != "" && host != ip {
-		return fmt.Sprintf("this PC's logins are for the box at %s, not %s's at %s", host, r.o.Name, ip)
+		return poolfile.Prefixes{}, fmt.Sprintf("this PC's logins are for the box at %s, not %s's at %s", host, r.o.Name, ip)
 	}
 	pod, landing, err := login.Prefixes()
 	if err != nil {
-		return "this PC's logins cannot be read"
+		return poolfile.Prefixes{}, "this PC's logins cannot be read"
 	}
 	want, err := r.wantedPrefixes()
 	if err != nil {
-		return err.Error()
+		return want, err.Error()
 	}
-	if pod != want.Pod || landing != want.Landing {
-		return fmt.Sprintf("this PC's logins (pod prefix %q, landing prefix %q) are not %s's", pod, landing, r.o.Name)
+	if pod != want.Pod || (landing != "" && landing != want.Landing) {
+		return want, fmt.Sprintf("this PC's logins (pod prefix %q, landing prefix %q) are not %s's", pod, landing, r.o.Name)
 	}
-	return ""
+	return want, ""
 }
 
 // wantedPrefixes are the pod prefixes of the box being stopped: a trial's come from its name alone, the live box's from the project's pool settings,

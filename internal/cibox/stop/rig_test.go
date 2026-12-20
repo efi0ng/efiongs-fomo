@@ -34,6 +34,7 @@ const template = `prefix = "example-pool-"
 name_prefix = "example-dev-"
 
 [landing]
+reserve = 1
 name_prefix = "example-landing-"
 `
 
@@ -297,8 +298,11 @@ func (p fakePool) Prefixes() (string, string, error) {
 	return l.pod, l.landing, nil
 }
 
-func (p fakePool) Sweep(context.Context) ([]string, error) {
+func (p fakePool) Sweep(_ context.Context, landing string, reserve int) ([]string, error) {
 	p.w.event("sweep %s", filepath.ToSlash(strings.TrimPrefix(p.folder, p.w.home))) // the folder below home, written with "/" on every system
+	if p.w.logins[p.folder].landing == "" {
+		p.w.event("sweep %s landing %s reserve %d", filepath.ToSlash(strings.TrimPrefix(p.folder, p.w.home)), landing, reserve)
+	}
 	return p.w.sweepRemoved, p.w.sweepErr
 }
 

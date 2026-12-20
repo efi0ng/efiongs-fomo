@@ -65,6 +65,18 @@ func WithTableNamePrefix(text, table, prefix string) (string, error) {
 	return text[:start] + line.ReplaceAllLiteralString(body, `name_prefix = "`+prefix+`"`) + text[end:], nil
 }
 
+// WithLandingPrefix is text whose [landing] table names prefix: the one name_prefix line replaced, or, in a file from before the project had the table,
+// the table added with reserve (the one other key a landing table needs).
+func WithLandingPrefix(text, prefix string, reserve int) (string, error) {
+	if _, _, ok := TableSpan(text, "landing"); ok {
+		return WithTableNamePrefix(text, "landing", prefix)
+	}
+	if !strings.HasSuffix(text, "\n") {
+		text += "\n"
+	}
+	return fmt.Sprintf("%s\n[landing]\nreserve = %d\nname_prefix = %q\n", text, reserve, prefix), nil
+}
+
 // Trial is the pool settings of trial box name: its own pod, dev-pod and landing-pod prefixes and its short limits.
 func Trial(template string, t cibox.Trial, name string) (string, error) {
 	text, err := WithPrefix(template, t.PodPrefixOf(name))
@@ -95,7 +107,10 @@ func Fill(text string, names []string, values map[string]string) (string, error)
 }
 
 // Prefixes are the name prefixes a pool file gives its pods: the pool's own, the dev pods' and the landings'. A table the file does not have gives "".
-type Prefixes struct{ Pod, Dev, Landing string }
+type Prefixes struct {
+	Pod, Dev, Landing string
+	Reserve           int // the landing table's reserve
+}
 
 // PrefixesOf reads the prefixes of a pool file's text, marks and all: a mark is only ever inside a string.
 func PrefixesOf(text string) (Prefixes, error) {
@@ -106,10 +121,11 @@ func PrefixesOf(text string) (Prefixes, error) {
 		} `toml:"dev"`
 		Landing struct {
 			NamePrefix string `toml:"name_prefix"`
+			Reserve    int    `toml:"reserve"`
 		} `toml:"landing"`
 	}
 	if _, err := toml.Decode(text, &c); err != nil {
 		return Prefixes{}, fmt.Errorf("the pool settings cannot be read")
 	}
-	return Prefixes{Pod: c.Prefix, Dev: c.Dev.NamePrefix, Landing: c.Landing.NamePrefix}, nil
+	return Prefixes{Pod: c.Prefix, Dev: c.Dev.NamePrefix, Landing: c.Landing.NamePrefix, Reserve: c.Landing.Reserve}, nil
 }

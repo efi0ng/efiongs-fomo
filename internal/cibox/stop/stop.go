@@ -43,8 +43,9 @@ type Pool interface {
 	status.Pool
 	// Prefixes are the pod name prefixes the saved settings give: an error means they cannot be read.
 	Prefixes() (pod, landing string, err error)
-	// Sweep removes every pod with the saved settings' two prefixes through the providers, with this computer's keys, and says which went.
-	Sweep(ctx context.Context) (removed []string, err error)
+	// Sweep removes every pod with the saved settings' pool prefix and the given landing prefix (the box's own, not the saved file's) through the providers,
+	// with this computer's keys, and says which went. reserve fills the landing table of a saved file that has none.
+	Sweep(ctx context.Context, landing string, reserve int) (removed []string, err error)
 }
 
 // Deps is everything outside the decisions of a stop.

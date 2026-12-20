@@ -122,7 +122,7 @@ func TestTheSweepRefusesAnEmptyPrefixAndAnotherBoxsPrefixesAndLogins(t *testing.
 		words string
 	}{
 		{"empty pod prefix", false, login{host: liveIP, pod: "", landing: "example-landing-"}, "are not example-ci's"},
-		{"empty landing prefix", false, login{host: liveIP, pod: "example-pool-", landing: ""}, "are not example-ci's"},
+		{"a landing prefix of another box", false, login{host: liveIP, pod: "example-pool-", landing: "example-other-landing-"}, "are not example-ci's"},
 		{"a trial's logins in the live folder", false, login{host: liveIP, pod: "example-trialpods-t1-", landing: "example-trialci-t1-"}, "are not example-ci's"},
 		{"another box's address", false, login{host: "100.64.0.99", pod: "example-pool-", landing: "example-landing-"}, "are for the box at 100.64.0.99"},
 		{"the live logins in a trial's folder", true, login{host: trialIP, pod: "example-pool-", landing: "example-landing-"}, "are not example-trial-t1's"},
@@ -160,6 +160,20 @@ func TestTheSweepRefusesAnEmptyPrefixAndAnotherBoxsPrefixesAndLogins(t *testing.
 	d.Template = func() (string, error) { return strings.Replace(template, "example-pool-", "example-trial", 1), nil }
 	if err := stop.Run(t.Context(), d, stop.Options{Force: true}); err != nil || w.has("sweep /creds") || !strings.Contains(w.said(), "reaches pods that are not the box's") {
 		t.Errorf("overlap: %v %q %q", err, w.events, w.said())
+	}
+}
+
+// A live box started before the project's settings had a landing table has saved logins with no landing prefix: they are the box's, and the sweep still
+// goes, with the box's own landing prefix and reserve.
+func TestTheSweepGoesWithAnOlderSavedFileThatHasNoLandingPrefix(t *testing.T) {
+	w := newWorld(t)
+	w.ownLogins()
+	w.logins[w.live()].landing = ""
+	if err := w.stop(w.live(), stop.Options{Force: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !w.has("sweep /creds landing example-landing- reserve 1") || strings.Contains(w.said(), "pool sweep skipped") {
+		t.Errorf("events %q output:\n%s", w.events, w.said())
 	}
 }
 

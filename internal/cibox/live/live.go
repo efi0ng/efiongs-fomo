@@ -17,11 +17,13 @@ import (
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/poolfile"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule"
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 	"github.com/efi0ng/efiongs-fomo/internal/pool/client"
+	"github.com/efi0ng/efiongs-fomo/internal/privatefile"
 )
 
 const (
@@ -170,13 +172,20 @@ func (p PoolLogin) Prefixes() (pod, landing string, err error) {
 	return cfg.Prefix, landing, nil
 }
 
-// Sweep removes every pod with the saved settings' pool prefix and landing prefix through the providers, by the pinned pod-pool program: the providers'
-// keys go in its environment, never its command line. The caller has checked that the prefixes are the box's own.
-func (p PoolLogin) Sweep(ctx context.Context) ([]string, error) {
+// Sweep removes every pod with the saved settings' pool prefix and the given landing prefix through the providers, by the pinned pod-pool program: the
+// providers' keys go in its environment, never its command line. The caller has checked that the saved prefixes are the box's own. A saved file whose landing
+// prefix is not the given one (an older file has none) is swept through a temporary copy that names it, with reserve in the table it adds; the saved file is never changed.
+func (p PoolLogin) Sweep(ctx context.Context, landing string, reserve int) ([]string, error) {
 	file := filepath.Join(p.Folder, p.File)
 	cfg, err := pool.LoadConfig(file)
 	if err != nil || cfg.Rental == nil {
 		return nil, fmt.Errorf("the pool settings cannot be read")
+	}
+	if cfg.Landing == nil || cfg.Landing.NamePrefix != landing {
+		if file, err = p.withLandingCopy(file, landing, reserve); err != nil {
+			return nil, err
+		}
+		defer os.RemoveAll(filepath.Dir(file))
 	}
 	var env []string
 	for _, e := range cfg.Rental.Providers {
@@ -208,6 +217,32 @@ func (p PoolLogin) Sweep(ctx context.Context) ([]string, error) {
 		return removed, fmt.Errorf("exit %d", code)
 	}
 	return removed, nil
+}
+
+// withLandingCopy writes the saved settings with their landing prefix set to a private temporary folder and returns the copy's path; its content is never shown.
+func (p PoolLogin) withLandingCopy(file, landing string, reserve int) (string, error) {
+	text, err := os.ReadFile(file)
+	if err != nil {
+		return "", fmt.Errorf("the pool settings cannot be read")
+	}
+	changed, err := poolfile.WithLandingPrefix(string(text), landing, reserve)
+	if err != nil {
+		return "", err
+	}
+	dir, err := os.MkdirTemp("", "ci-box-sweep-")
+	if err != nil {
+		return "", fmt.Errorf("a temporary folder for the sweep's settings could not be made")
+	}
+	copyPath := filepath.Join(dir, p.File)
+	if err := privatefile.Write(copyPath, []byte(changed)); err != nil {
+		os.RemoveAll(dir)
+		return "", fmt.Errorf("the sweep's settings could not be written")
+	}
+	if _, err := pool.LoadConfig(copyPath); err != nil {
+		os.RemoveAll(dir)
+		return "", fmt.Errorf("the pool settings with the box's landing prefix are not usable")
+	}
+	return copyPath, nil
 }
 
 func execProgram(ctx context.Context, program string, args, env []string) (string, int) {
