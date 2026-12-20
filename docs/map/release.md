@@ -39,10 +39,12 @@ Every tool's source change; [commit-hooks](commit-hooks.md) supplies the denylis
 * A failed dispatch shows only as a red run (the Release stays published); run the pin workflow by hand in `efiongs-fomo-agents` with the tag to recover it. A pin that stops after the dispatch opens one issue in `efiongs-fomo-agents` for that tag, not a failure here.
 * A change file for a name that is not a folder under `cmd/` refuses the release.
 * A new tool needs `cmd/<tool>/version.go`, a `CHANGELOG.md` holding only its title, and a `--version` line ending `(efiongs-fomo <tag>)`; `release` has all three.
+* A tool that reads a project's `factory.toml` reads only its own table (and the top-level keys it needs) and ignores the rest; it refuses an unknown key only inside its own table, so a new tool adds its table with no change to the others. Every reader does so today: `[plan]` (`internal/planconf`), `[landing]`, `[daemon]`, `[quality]`, `[agents]`, `[account]` (FOMO-226).
 * A hand-run `release.yml` for a tag from before `cmd/release` existed checks out code without it, so its build fails.
 
 ## Avoid
 * A session writing or tagging a release: only `release.yml` does.
+* A `factory.toml` reader that decodes the whole file strictly (`internal/tomlstrict`, or every `Undecoded` key refused): it would refuse every other tool's table.
 * A card path of `changes/`: change files come and go with every pull request ([map-check](map-check.md)).
 
 ## Removed
