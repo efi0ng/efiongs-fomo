@@ -62,7 +62,8 @@ func TestDevPodSettingsWritesTheFileOrSaysWhyNot(t *testing.T) {
 	if err := os.WriteFile(included, []byte("[aft]\n\tdenylist = /lists/words.txt\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(global, []byte("[include]\n\tpath = "+included+"\n"), 0o600); err != nil {
+	// Forward slashes: git reads a backslash in a value as an escape, so a Windows path written as it is (C:\Users\...) is a bad config line.
+	if err := os.WriteFile(global, []byte("[include]\n\tpath = "+filepath.ToSlash(included)+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("GIT_CONFIG_GLOBAL", global)
