@@ -1,5 +1,9 @@
 # ci-box changelog
 
+## 0.3.1
+
+`secrets push` to a trial writes the pool's keys file with every provider's key, as the trial's `start` writes it. Since 0.2.0 it kept only the names in `[secrets] trial`, so a trial's pool stopped on its next restart for want of another provider's key. A probe of the pool that ssh could not finish is no longer taken for a stopped pool: only `systemctl is-active`'s own "not running" skips the restart.
+
 ## 0.3.0
 
 The settings file's `[daemon] dev_bot` and `dev_email` are optional: left out, `ci-box` takes the login from the project's factory.toml (`dev_bot`) and builds the email as `<dev_bot_id>+<dev_bot>@users.noreply.github.com`. A value in the settings file still wins; a settings file that names its own `dev_bot` must name its `dev_email` too, and a blank value, or one that neither file gives, is refused by name as before.
