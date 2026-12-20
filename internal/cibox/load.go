@@ -1,6 +1,7 @@
 package cibox
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -101,6 +102,9 @@ func (s Settings) validate() error {
 		if !filepath.IsLocal(filepath.FromSlash(p)) {
 			return fmt.Errorf("%s %q must be a path inside the project (pc.settings_file: inside the local folder; pc.deploy_key_file: inside the user's home)", key, p)
 		}
+	}
+	if err := s.DevPod.validate(); err != nil {
+		return err
 	}
 	if s.Pool.BrokerPort < 1 || s.Pool.BrokerPort > 65535 {
 		return fmt.Errorf("pool.broker_port %d is not a port", s.Pool.BrokerPort)
@@ -216,4 +220,35 @@ func (s Settings) JobOfKind(kind string) string {
 		}
 	}
 	return ""
+}
+
+func (p *DevPod) validate() error {
+	if p == nil {
+		return nil
+	}
+	local := map[string]string{"dev_pod.extra_file": p.ExtraFile, "dev_pod.claude_token_file": p.ClaudeTokenFile}
+	for name, f := range p.Files {
+		if name == AppKeyEntry {
+			return fmt.Errorf("dev_pod.files.%s is the GitHub App's key file, which the computer's own setting names", AppKeyEntry)
+		}
+		local["dev_pod.files."+name] = f
+	}
+	for key, f := range local {
+		if f != "" && !filepath.IsLocal(filepath.FromSlash(f)) {
+			return fmt.Errorf("%s %q must be a path inside the user's local folder", key, f)
+		}
+	}
+	if (p.PaidKey == "") != (p.PaidKeyFile == "") {
+		return errors.New("dev_pod.paid_key and dev_pod.paid_key_file go together")
+	}
+	if _, ok := p.Files[p.PaidKeyFile]; p.PaidKeyFile != "" && !ok {
+		return fmt.Errorf("dev_pod.paid_key_file %q is not a name in dev_pod.files", p.PaidKeyFile)
+	}
+	if (p.ClaudeTokenFile != "" || p.ClaudeTokenField != "") && p.Model == "" {
+		return errors.New("dev_pod.model is needed with the Claude token's file")
+	}
+	if p.ClaudeTokenField != "" && p.ClaudeTokenFile == "" {
+		return errors.New("dev_pod.claude_token_field needs dev_pod.claude_token_file")
+	}
+	return nil
 }

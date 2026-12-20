@@ -90,6 +90,13 @@ func startCommand(args []string, out io.Writer) error {
 			return (&githubapp.Client{ClientID: id, KeyFile: keyFile}).BotLogin(ctx)
 		},
 		Preflight: func(context.Context) error { return preflight(box.Root) },
+		DevPodSettings: func(context.Context, string) (string, error) {
+			computer, err := devPodComputer(box)
+			if err != nil {
+				return "", err
+			}
+			return computer.Write("")
+		},
 		RoundTrip: roundTrip,
 		TCP:       live.TCP,
 		Sleep:     sleep,

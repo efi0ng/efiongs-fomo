@@ -11,6 +11,7 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/brokerconf"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/envfile"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/poolfile"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
 	"github.com/efi0ng/efiongs-fomo/internal/privatefile"
@@ -100,13 +101,7 @@ func (r *run) poolEnv(text string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var pairs []pair
-	for _, n := range names {
-		if v := r.d.Values.Get(n); v != "" {
-			pairs = append(pairs, pair{n, v})
-		}
-	}
-	return dump(pairs)
+	return envfile.Dump(r.d.Box.SecretPairs(r.d.Values.Get, names, false))
 }
 
 // keepLogins brings down what the box made for this computer, into the box's credentials folder (readable by this user only), and gives the daemon user

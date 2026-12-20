@@ -193,14 +193,17 @@ max_slowdown = 2
 `
 
 // Project is a project folder: its factory.toml (with [ci_box] and [landing]) and the settings file it names.
-func Project(t *testing.T) string {
+func Project(t *testing.T) string { return ProjectWith(t, Text) }
+
+// ProjectWith is Project with the settings text given: a test's own change of Text.
+func ProjectWith(t *testing.T, text string) string {
 	t.Helper()
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "tools"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for name, text := range map[string]string{"tools/box.toml": Text, "factory.toml": "[ci_box]\nsettings = \"tools/box.toml\"\n" + LandingTable} {
-		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o644); err != nil {
+	for name, body := range map[string]string{"tools/box.toml": text, "factory.toml": "[ci_box]\nsettings = \"tools/box.toml\"\n" + LandingTable} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}

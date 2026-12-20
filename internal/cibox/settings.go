@@ -27,6 +27,8 @@ type Settings struct {
 	Jobs []Job `toml:"job"`
 	// Pages is the agents' pages server, an optional last part of the set-up: a project without it has none.
 	Pages *Pages `toml:"pages"`
+	// DevPod is what the project adds to the dev pod's settings file on this computer: optional, so a project with none writes the pool, the report and the folders only.
+	DevPod *DevPod `toml:"dev_pod"`
 }
 
 // Droplet is the machine and the names that find it: the name is also its tailnet host name and its DigitalOcean tag.
@@ -202,4 +204,21 @@ type Job struct {
 	Name             string `toml:"name"`
 	Kind             string `toml:"kind"`
 	TimeLimitSeconds int    `toml:"time_limit_seconds"`
+}
+
+// DevPod is the project's part of the machine file the Factory's `dev-pod` reads on this computer. Every path is below this user's local folder; the file holds names
+// of files and keys, never a value.
+type DevPod struct {
+	// Files name the local files a pod's secret files read (keys of the machine file's [files]); the GitHub App's key file, named by the computer's own setting, is also there as app_key.
+	Files map[string]string `toml:"files" optional:"true"`
+	// PaidKey is the name of the paid model key in the file of Files named by PaidKeyFile.
+	PaidKey     string `toml:"paid_key" optional:"true"`
+	PaidKeyFile string `toml:"paid_key_file" optional:"true"`
+	// Model is the OpenAI model the one tiny check question goes to before a pod is rented; ClaudeTokenFile and ClaudeTokenField say where Claude's token is.
+	Model            string `toml:"model" optional:"true"`
+	ClaudeTokenFile  string `toml:"claude_token_file" optional:"true"`
+	ClaudeTokenField string `toml:"claude_token_field" optional:"true"`
+	// ExtraFile is a file of the project's own tables ([[targets]] and the like) that the project's tooling keeps up to date; its text is added to the machine file
+	// when the file is there. It holds tables only: no key of the machine file's own.
+	ExtraFile string `toml:"extra_file" optional:"true"`
 }

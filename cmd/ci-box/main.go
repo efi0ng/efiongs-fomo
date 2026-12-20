@@ -29,6 +29,9 @@ const usage = `usage: ci-box start [--region R] [--size S] [--ref REF] [--target
        ci-box stop [--wait | --force] [--name NAME] [--config FILE]
        ci-box status [--name NAME] [--config FILE]
        ci-box set-up [--target BRANCH] [--trial] [--config FILE]
+       ci-box settings set KEY=VALUE [--once] [--name NAME] [--config FILE]
+       ci-box secrets push [--name NAME] [--config FILE]
+       ci-box dev-pod-settings [--machine FILE] [--config FILE]
        ci-box memory
        ci-box --version`
 
@@ -72,6 +75,12 @@ func run(args []string, out, errs io.Writer) int {
 		err = statusCommand(args[1:], out)
 	case "set-up":
 		err = setUpCommand(args[1:], out, realSetUp())
+	case "settings":
+		err = settingsCommand(args[1:], out)
+	case "secrets":
+		err = secretsCommand(args[1:], out)
+	case "dev-pod-settings":
+		err = devPodSettingsCommand(args[1:], out)
 	case "memory":
 		err = memoryCommand(args[1:], out, time.Now)
 	default:

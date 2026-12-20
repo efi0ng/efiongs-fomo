@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/envfile"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
 )
 
@@ -136,25 +137,9 @@ func (r *run) exists(ctx context.Context, p string) (bool, error) {
 	return res.Code == 0, nil
 }
 
-// secrets is the secrets file's text: the named settings that are set, and for the live box the App's and the caretaker's key files at their places
-// on the box.
+// secrets is the secrets file's text: see cibox.Box.SecretPairs.
 func (r *run) secrets(names []string, live bool) (string, error) {
-	box := r.d.Box
-	var pairs []pair
-	for _, n := range names {
-		if v := r.d.Values.Get(n); v != "" {
-			pairs = append(pairs, pair{n, v})
-		}
-	}
-	if live {
-		if r.d.Values.Get(box.Secrets.AppKeyFile) != "" {
-			pairs = append(pairs, pair{box.Secrets.AppKeyFile, box.AppKey()})
-		}
-		if k := box.Secrets.CaretakerKeyFile; k != "" && r.d.Values.Get(k) != "" {
-			pairs = append(pairs, pair{k, box.CaretakerKey()})
-		}
-	}
-	return dump(pairs)
+	return envfile.Dump(r.d.Box.SecretPairs(r.d.Values.Get, names, live))
 }
 
 // putLiveFiles puts what only the live box has: the clone's .env that names its two files, its secrets, its settings where it has none yet (they are
@@ -173,13 +158,7 @@ func (r *run) putLiveFiles(ctx context.Context, p plan, settingsThere bool) erro
 		return err
 	}
 	if !settingsThere {
-		var pairs []pair
-		for _, n := range box.Names.Box {
-			if v := r.d.Values.Get(n); v != "" {
-				pairs = append(pairs, pair{n, v})
-			}
-		}
-		text, err := dump(pairs)
+		text, err := envfile.Dump(box.SecretPairs(r.d.Values.Get, box.Names.Box, false))
 		if err != nil {
 			return err
 		}
@@ -217,7 +196,7 @@ func (r *run) putOptionalKey(ctx context.Context, setting, onBox, off string, so
 		r.say("%s names %s, which is missing: %s", setting, file, off)
 		return nil
 	}
-	if err := r.put(ctx, onBox, []byte(lf(string(data))), 0o600); err != nil {
+	if err := r.put(ctx, onBox, []byte(cibox.LF(string(data))), 0o600); err != nil {
 		if soft {
 			r.say("the pages key could not be sent (%v): the pages stay off", err)
 			return nil

@@ -3,6 +3,8 @@ package cibox
 import (
 	"path"
 	"regexp"
+
+	"github.com/efi0ng/efiongs-fomo/internal/landing"
 )
 
 // The names of the files the Factory's own programs keep on the box and on this computer: never a project's.
@@ -20,6 +22,8 @@ const (
 	CaretakerName  = "github-app-caretaker.pem"
 	PagesKeyName   = "pages_read"
 	CaddySocket    = "caddy.sock"
+	// AppKeyEntry is the name the GitHub App's key file has in the dev pod's [files].
+	AppKeyEntry = "app_key"
 )
 
 // SettingsFile is the box's own settings, which `settings set` changes.
@@ -27,6 +31,19 @@ func (s Settings) SettingsFile() string { return path.Join(s.Folders.Home, Setti
 
 // SecretsFile is the box's secrets.
 func (s Settings) SecretsFile() string { return path.Join(s.Folders.Home, SecretsName) }
+
+// OnceFile is the settings only the box's next landing reads, which the landing takes and deletes.
+func (s Settings) OnceFile() string { return path.Join(s.Folders.Home, landing.OnceName) }
+
+// SweepSetting is whether name is a schedule's period.
+func (s Settings) SweepSetting(name string) bool {
+	for _, sw := range s.Sweeps {
+		if sw.Setting == name {
+			return true
+		}
+	}
+	return false
+}
 
 // ToolsFile is the daemon's note of the tooling it runs.
 func (s Settings) ToolsFile() string { return path.Join(s.Folders.Daemon, ToolsName) }

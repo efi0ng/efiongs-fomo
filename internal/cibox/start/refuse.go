@@ -9,6 +9,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/poolfile"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 )
@@ -120,15 +121,7 @@ func (r *run) loginsRefusal(ctx context.Context) (string, error) {
 
 // appRefusal is why the GitHub App in the computer's secrets may not be the box's (it is not the landing bot, or cannot sign in).
 func (r *run) appRefusal(ctx context.Context) string {
-	box := r.d.Box
-	login, err := r.d.AppLogin(ctx, r.d.Values.Get(box.Daemon.ClientIDSecret), r.d.Values.Get(box.Secrets.AppKeyFile))
-	if err != nil {
-		return fmt.Sprintf("the GitHub App in .env could not sign in: %v", err)
-	}
-	if login != box.Landing.BotLogin {
-		return fmt.Sprintf("the GitHub App in .env signs in as %s; the box's daemon must be %s", login, box.Landing.BotLogin)
-	}
-	return ""
+	return r.d.Box.AppRefusal(ctx, r.d.Values.Get, r.d.AppLogin)
 }
 
 // readFiles reads what the start will put on the box: the project's pool settings (a trial's own prefixes and short limits given) and log store key
@@ -160,11 +153,11 @@ func (r *run) readFiles(p plan) (plan, string, error) {
 	if err != nil {
 		return p, "the deploy key cannot be read", nil
 	}
-	p.deployKey = lf(string(data))
+	p.deployKey = cibox.LF(string(data))
 	if data, err = os.ReadFile(r.d.Values.Get(box.Secrets.AppKeyFile)); err != nil {
 		return p, "the GitHub App's key file cannot be read", nil
 	}
-	p.appKey = lf(string(data))
+	p.appKey = cibox.LF(string(data))
 	return p, "", nil
 }
 
@@ -192,12 +185,7 @@ func readText(root, rel string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%s cannot be read", rel)
 	}
-	return lf(string(data)), nil
-}
-
-// lf is text with Windows and old Mac line ends as line feeds: the box is Linux.
-func lf(s string) string {
-	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+	return cibox.LF(string(data)), nil
 }
 
 func joinRoot(root, rel string) string { return filepath.Join(root, filepath.FromSlash(rel)) }

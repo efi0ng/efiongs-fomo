@@ -146,3 +146,27 @@ func TestATrialNameCanNeverBeTheLiveBoxs(t *testing.T) {
 		t.Errorf("refusal %q", trial.Refusal("example-ci"))
 	}
 }
+
+// The project's [dev_pod] part is optional and refused by its key when it cannot work: a path outside the local folder, a paid key with no file to name it, a
+// file name the Factory gives itself, or a Claude token with no model.
+func TestTheDevPodPartIsOptionalAndRefusedByItsKey(t *testing.T) {
+	cases := map[string]struct{ table, want string }{
+		"none":               {"", ""},
+		"whole":              {"[dev_pod]\nmodel = \"m\"\npaid_key = \"K\"\npaid_key_file = \"s\"\nclaude_token_file = \"a/b.json\"\n[dev_pod.files]\ns = \"a/s.env\"\n", ""},
+		"outside the folder": {"[dev_pod]\nextra_file = \"../x.toml\"\n", "dev_pod.extra_file"},
+		"paid key alone":     {"[dev_pod]\npaid_key = \"K\"\n", "go together"},
+		"unknown file":       {"[dev_pod]\npaid_key = \"K\"\npaid_key_file = \"s\"\n", "not a name in dev_pod.files"},
+		"the app key's name": {"[dev_pod.files]\napp_key = \"x\"\n", "dev_pod.files.app_key"},
+		"token, no model":    {"[dev_pod]\nclaude_token_file = \"a.json\"\n", "dev_pod.model is needed"},
+		"unknown key":        {"[dev_pod]\nnote = \"x\"\n", "unknown key dev_pod.note"},
+	}
+	for name, c := range cases {
+		_, err := cibox.Parse(boxtest.Text+"\n"+c.table, "box.toml")
+		switch {
+		case c.want == "" && err != nil:
+			t.Errorf("%s: refused: %v", name, err)
+		case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
+			t.Errorf("%s: error %v, want one naming %q", name, err, c.want)
+		}
+	}
+}
