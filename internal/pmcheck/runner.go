@@ -86,20 +86,33 @@ func childEnv(env []string) []string {
 	return append(out, "GIT_TERMINAL_PROMPT=0")
 }
 
-// reason is why a finished Call counts as failed, or "" when it succeeded: the program, then the last line of
-// its error. prog names the program as the PM would type it, e.g. "gh pr list".
+// reason is why a finished Call counts as failed, or "" when it succeeded: the program, then the line of its
+// error that says why (errorLine). prog names the program as the PM would type it, e.g. "gh pr list".
 func (r Result) reason(prog string) string {
 	switch {
 	case r.Err != nil:
 		return prog + ": " + lastLine(r.Err.Error())
 	case r.Code != 0:
-		why := lastLine(r.Stderr)
+		why := errorLine(r.Stderr)
 		if why == "" {
 			why = fmt.Sprintf("exit %d", r.Code)
 		}
 		return prog + ": " + why
 	}
 	return ""
+}
+
+// errorLine is the first line of text that starts "fatal:" or "error:", or else its last non-empty line. Git
+// puts its reason on such a line and may follow it with advice ("Please make sure ... / and the repository
+// exists."), whose last line says nothing about what failed.
+func errorLine(text string) string {
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if lower := strings.ToLower(line); strings.HasPrefix(lower, "fatal:") || strings.HasPrefix(lower, "error:") {
+			return line
+		}
+	}
+	return lastLine(text)
 }
 
 // lastLine is the last non-empty line of text.
