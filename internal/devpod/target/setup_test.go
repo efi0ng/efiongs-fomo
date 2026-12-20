@@ -618,3 +618,38 @@ func alive(pid string) bool {
 	fields := strings.Fields(string(stat[bytes.LastIndexByte(stat, ')')+1:]))
 	return len(fields) > 0 && fields[0] != "Z"
 }
+
+// A rerun fetches an existing clone with the caller-made token too: the account's git sign-in answers only after the product's
+// setup hook has written the App's settings, and that hook runs after the clone. A clone with no known address is still fetched
+// as it is, and is no refusal.
+func TestARerunFetchesAnExistingCloneWithTheCallersToken(t *testing.T) {
+	forEachSystem(t, func(t *testing.T, a *account) {
+		e := newSetupEnv(t, a)
+		e.product("alpha", false, false)
+		e.product("beta", false, false)
+		var mu sync.Mutex
+		var asked []string
+		req := e.request()
+		req.CloneToken = func(_ context.Context, repo string) (string, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			asked = append(asked, repo)
+			return "tok-" + repo, nil
+		}
+		if _, err := target.Setup(context.Background(), req); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Join(asked, ",") != "owner/alpha,owner/beta" {
+			t.Fatalf("first run: tokens for %q", asked)
+		}
+		asked = nil
+		delete(e.a.remote.Target.CloneFrom, "beta") // no known address for a clone that is there
+		req.Remote = e.a.remote
+		if _, err := target.Setup(context.Background(), req); err != nil {
+			t.Fatalf("an existing clone with no address is no refusal: %v", err)
+		}
+		if strings.Join(asked, ",") != "owner/alpha" {
+			t.Errorf("rerun: tokens for %q, want the existing clone with an address only", asked)
+		}
+	})
+}

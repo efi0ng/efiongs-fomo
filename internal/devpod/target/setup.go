@@ -211,8 +211,10 @@ func (q SetupRequest) unreachable(err error) error {
 	return fmt.Errorf("the target %s could not be asked (%v)", q.Remote.Target.Name, hostKeyWords(err, q.Remote.Target.Name))
 }
 
-// addresses are the GitHub addresses of the clones that are missing: the target's clone_from, the project's, else the caller's own
-// origin for the repository. A missing clone with none is refused. A clone that is there needs none.
+// addresses are the GitHub addresses of the clones: the target's clone_from, the project's, else the caller's own origin for the
+// repository. A missing clone with none is refused; a clone that is there with none is fetched as it is (the account's helper).
+// A clone that is there needs its address too, for the token of its fetch: the account's helper cannot answer before the
+// product's setup hook has written the App settings, and that hook runs after the clone.
 func (q SetupRequest) addresses(ctx context.Context, products []Product) (map[string]string, error) {
 	out := map[string]string{}
 	for _, p := range products {
@@ -221,15 +223,15 @@ func (q SetupRequest) addresses(ctx context.Context, products []Product) (map[st
 		if err != nil {
 			return nil, q.unreachable(err)
 		}
-		if have {
-			continue
-		}
 		addr := q.Remote.Target.CloneFrom[p.Repo]
 		if addr == "" {
 			addr = q.Config.CloneFrom[p.Repo]
 		}
 		if addr == "" && q.CallerOrigin != nil {
 			addr = q.CallerOrigin(ctx, p.Repo)
+		}
+		if addr == "" && have {
+			continue
 		}
 		if addr == "" {
 			return nil, fmt.Errorf("the clone of %s is missing on the target %s and nothing says where it comes from: give clone_from for it (nothing was changed)", p.Repo, q.Remote.Target.Name)
