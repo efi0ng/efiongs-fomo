@@ -1,0 +1,132 @@
+package cibox_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/efi0ng/efiongs-fomo/internal/cibox"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/boxtest"
+)
+
+// A settings file with an unknown key, a missing key, or a value that cannot be is refused by the key's name, before
+// anything is made.
+func TestASettingsFileWithAnUnknownOrMissingKeyIsRefusedByName(t *testing.T) {
+	cases := map[string]struct{ from, to, want string }{
+		"unknown key":        {"swap_gb = 2\n", "swap_gb = 2\nswap_mb = 2\n", "unknown key droplet.swap_mb"},
+		"unknown table":      {"[programs]", "[extras]\nx = 1\n\n[programs]", "unknown key extras"},
+		"missing key":        {"image = \"ubuntu-24-04-x64\"\n", "", "droplet.image is missing"},
+		"missing in a sweep": {"setting = \"SWEEP_CHECK_DAYS\"\n", "", "sweep.setting is empty"},
+		"empty list":         {`once = ["SPEND_CAP"]`, `once = []`, "settings.once is empty"},
+		"relative path":      {`home = "/srv/box"`, `home = "srv/box"`, "folders.home"},
+		"windows path":       {`bin = "/srv/box/bin"`, `bin = 'C:\box\bin'`, "folders.bin"},
+		"not a host name":    {`name = "example-ci"`, `name = "Example CI"`, "droplet.name"},
+		"trial may be live":  {`name_prefix = "example-trial-"`, `name_prefix = "example-"`, "trial.name_prefix"},
+		"optional is fine":   {"caretaker", "caretaker", ""},
+	}
+	for name, c := range cases {
+		text := strings.Replace(boxtest.Text, c.from, c.to, 1)
+		if c.from == "caretaker" {
+			text = boxtest.Text
+		}
+		if c.from != "caretaker" && text == boxtest.Text {
+			t.Fatalf("%s: the case changes nothing", name)
+		}
+		_, err := cibox.Parse(text, "box.toml")
+		switch {
+		case c.want == "" && err != nil:
+			t.Errorf("%s: refused: %v", name, err)
+		case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
+			t.Errorf("%s: error %v, want one naming %q", name, err, c.want)
+		}
+	}
+}
+
+// A Linux path in the settings file reads the same on every system: a path on the box is joined with "/", never with
+// the computer's own separator.
+func TestALinuxPathInTheSettingsReadsTheSameOnEverySystem(t *testing.T) {
+	s, err := cibox.Parse(boxtest.Text, "box.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		s.SettingsFile(): "/srv/box/settings.env", s.ToolsFile(): "/srv/box/daemon/tools.json", s.CredsDir(): "/srv/box/.config/example-ci",
+		s.JobConfig(): "/srv/box/.config/example-ci/job-runner.toml", s.Program("cistore"): "/usr/local/bin/cistore",
+		s.DaemonFile(): "/etc/landing/daemons/example.toml", s.Pages.Socket(): "/run/example-pages/caddy.sock",
+	}
+	for got, expected := range want {
+		if got != expected {
+			t.Errorf("got %q, want %q", got, expected)
+		}
+	}
+}
+
+const landingTable = `
+[landing]
+start_script = "ci/start.sh"
+scope_command = ["/usr/bin/scope", "--json"]
+scope_user = "agent"
+floor_paths = ["ci/**"]
+floor_tests = ["t/test_scope.py"]
+card_paths = ["docs/map/?*.md"]
+deploy_key = "/srv/box/.ssh/deploy"
+deploy_key_proof = "/etc/box-deploy.sha256"
+bot_login = "example-bot[bot]"
+bot_name = "example-bot[bot]"
+bot_email = "1+example-bot[bot]@users.noreply.example.test"
+release_tags = "tools-v*"
+spend_key = "SPEND_CAP"
+spend_default = 0.67
+spend_ceiling = 2.00
+suite_spend = 0.67
+cards = ["Example Card"]
+
+[landing.limits]
+scope_seconds = 120
+git_seconds = 120
+clone_seconds = 600
+command_seconds = 300
+ready_seconds = 300
+renting_seconds = 900
+pod_cap_seconds = 1652
+renew_seconds = 300
+poll_seconds = 5
+grace_seconds = 20
+max_failed_starts = 5
+removed_before_use = 2
+min_free_cpus = 8
+max_slowdown = 2
+`
+
+// The settings file is the one the project's factory.toml's [ci_box] table names, inside the project, and what [landing] holds is
+// read from the same factory.toml, not said twice.
+func TestTheSettingsFileIsNamedByTheFactoryTomlAndTakesLandingFromIt(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "tools"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "tools", "box.toml"), []byte(boxtest.Text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for text, want := range map[string]string{"[ci_box]\nsettings = \"tools/box.toml\"\n": "[landing]", "[ci_box]\nsettings = \"../box.toml\"\n": "inside it", "[landing]\nscope_user = \"agent\"\n": "[ci_box]"} {
+		if err := os.WriteFile(filepath.Join(root, "factory.toml"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cibox.Load("", root); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: the error is %v, want one with %q", text, err, want)
+		}
+	}
+	for name, text := range map[string]string{"tools/box.toml": boxtest.Text, "factory.toml": "[ci_box]\nsettings = \"tools/box.toml\"\n" + landingTable} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	box, err := cibox.Load("", filepath.Join(root, "tools"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if box.Landing.ScopeUser != "agent" || box.Droplet.Name != "example-ci" || box.Root != root {
+		t.Errorf("read %q, %q in %q", box.Landing.ScopeUser, box.Droplet.Name, box.Root)
+	}
+}

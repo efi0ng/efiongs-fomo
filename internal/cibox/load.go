@@ -1,0 +1,179 @@
+package cibox
+
+import (
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"strings"
+
+	"github.com/BurntSushi/toml"
+
+	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
+	"github.com/efi0ng/efiongs-fomo/internal/landing"
+	"github.com/efi0ng/efiongs-fomo/internal/tomlstrict"
+)
+
+// Box is a project's facts for its Droplet: the settings file and the `[landing]` table beside it.
+type Box struct {
+	Settings
+	Landing landing.Settings
+	// Root is the project's folder, the one that holds the factory.toml.
+	Root string
+}
+
+// Load finds the project's factory.toml from dir upward (or takes file when given), reads the settings file its
+// `[ci_box]` table names and the `[landing]` table beside it. Anything unknown, missing or unusable is refused by name.
+func Load(file, dir string) (*Box, error) {
+	factory, err := agentconf.Find(file, dir)
+	if err != nil {
+		return nil, err
+	}
+	var doc struct {
+		CIBox *struct {
+			Settings string `toml:"settings"`
+		} `toml:"ci_box"`
+	}
+	if _, err := toml.DecodeFile(factory, &doc); err != nil {
+		return nil, fmt.Errorf("%s: %w", factory, err)
+	}
+	if doc.CIBox == nil || doc.CIBox.Settings == "" {
+		return nil, fmt.Errorf("%s has no [ci_box] settings", factory)
+	}
+	if !filepath.IsLocal(filepath.FromSlash(doc.CIBox.Settings)) {
+		return nil, fmt.Errorf("%s: ci_box.settings is a path from the project's folder, inside it", factory)
+	}
+	root := filepath.Dir(factory)
+	settingsFile := filepath.Join(root, filepath.FromSlash(doc.CIBox.Settings))
+	text, err := os.ReadFile(settingsFile)
+	if err != nil {
+		return nil, fmt.Errorf("the settings file %s cannot be read: %w", settingsFile, err)
+	}
+	s, err := Parse(string(text), settingsFile)
+	if err != nil {
+		return nil, err
+	}
+	l, err := landing.Load(root)
+	if err != nil {
+		return nil, err
+	}
+	return &Box{Settings: s, Landing: l, Root: root}, nil
+}
+
+// Parse reads the settings text, which source names in a refusal.
+func Parse(text, source string) (Settings, error) {
+	var s Settings
+	if err := tomlstrict.Decode(text, source, &s); err != nil {
+		return Settings{}, err
+	}
+	if err := s.validate(); err != nil {
+		return Settings{}, fmt.Errorf("%s: %w", source, err)
+	}
+	return s, nil
+}
+
+var hostName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
+
+func (s Settings) validate() error {
+	if err := nonEmpty(reflect.ValueOf(s), nil); err != nil {
+		return err
+	}
+	if !hostName.MatchString(s.Droplet.Name) {
+		return fmt.Errorf("droplet.name %q is not a host name (lower-case letters, digits and -)", s.Droplet.Name)
+	}
+	boxPaths := map[string]string{"programs.dir": s.Programs.Dir, "pool.dir": s.Pool.Dir}
+	for k, v := range pathFields("folders", reflect.ValueOf(s.Folders)) {
+		boxPaths[k] = v
+	}
+	if p := s.Pages; p != nil {
+		for k, v := range map[string]string{"pages.home": p.Home, "pages.root": p.Root, "pages.config_dir": p.ConfigDir, "pages.socket_dir": p.SocketDir} {
+			boxPaths[k] = v
+		}
+	}
+	for key, p := range boxPaths {
+		if !path.IsAbs(p) || path.Clean(p) != p {
+			return fmt.Errorf("%s %q must be a clean absolute path on the box", key, p)
+		}
+	}
+	for key, p := range map[string]string{"pool.template": s.Pool.Template, "pc.cistore_config": s.PC.CistoreConfig, "pc.settings_file": s.PC.SettingsFile} {
+		if !filepath.IsLocal(filepath.FromSlash(p)) {
+			return fmt.Errorf("%s %q must be a path inside the project (pc.settings_file: inside the local folder)", key, p)
+		}
+	}
+	if s.Pool.BrokerPort < 1 || s.Pool.BrokerPort > 65535 {
+		return fmt.Errorf("pool.broker_port %d is not a port", s.Pool.BrokerPort)
+	}
+	return s.Trial.validate(s.Droplet.Name)
+}
+
+func (t Trial) validate(live string) error {
+	prefixes := map[string]string{"trial.name_prefix": t.NamePrefix, "trial.pod_prefix": t.PodPrefix, "trial.dev_prefix": t.DevPrefix, "trial.landing_prefix": t.LandingPrefix}
+	for key, p := range prefixes {
+		if !strings.HasSuffix(p, "-") {
+			return fmt.Errorf("%s %q must end in -", key, p)
+		}
+		for other, q := range prefixes {
+			if key < other && (strings.HasPrefix(p, q) || strings.HasPrefix(q, p)) {
+				return fmt.Errorf("%s and %s must not begin each other", key, other)
+			}
+		}
+	}
+	if strings.HasPrefix(live+"-", t.NamePrefix) {
+		return fmt.Errorf("trial.name_prefix %q would name the live Droplet %q a trial", t.NamePrefix, live)
+	}
+	return nil
+}
+
+// nonEmpty refuses an empty text, list or number that the file spells out, by the key's name. An optional key may be empty.
+func nonEmpty(v reflect.Value, key []string) error {
+	typ := v.Type()
+	for i := 0; i < typ.NumField(); i++ {
+		field, value := typ.Field(i), v.Field(i)
+		name, _, _ := strings.Cut(field.Tag.Get("toml"), ",")
+		k := append(append([]string{}, key...), name)
+		if value.Kind() == reflect.Pointer {
+			if value.IsNil() {
+				continue
+			}
+			value = value.Elem()
+		}
+		switch {
+		case value.Kind() == reflect.Struct:
+			if err := nonEmpty(value, k); err != nil {
+				return err
+			}
+		case value.Kind() == reflect.Slice && value.Type().Elem().Kind() == reflect.Struct:
+			if value.Len() == 0 {
+				return fmt.Errorf("%s is empty", strings.Join(k, "."))
+			}
+			for j := 0; j < value.Len(); j++ {
+				if err := nonEmpty(value.Index(j), k); err != nil {
+					return err
+				}
+			}
+		case field.Tag.Get("optional") == "true":
+		case value.Kind() == reflect.String && strings.TrimSpace(value.String()) == "",
+			value.Kind() == reflect.Slice && value.Len() == 0,
+			value.CanInt() && value.Int() <= 0:
+			return fmt.Errorf("%s is empty", strings.Join(k, "."))
+		}
+	}
+	return nil
+}
+
+// pathFields are a struct's text fields by key.
+func pathFields(table string, v reflect.Value) map[string]string {
+	out := map[string]string{}
+	for i := 0; i < v.NumField(); i++ {
+		name, _, _ := strings.Cut(v.Type().Field(i).Tag.Get("toml"), ",")
+		out[table+"."+name] = v.Field(i).String()
+	}
+	return out
+}
+
+// CistoreConfigPath is the project's file of the log store's key names, on this computer.
+func (b *Box) CistoreConfigPath() string {
+	return filepath.Join(b.Root, filepath.FromSlash(b.PC.CistoreConfig))
+}

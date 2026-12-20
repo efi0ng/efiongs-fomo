@@ -1,0 +1,151 @@
+// Package cibox holds what every `ci-box` command needs: the project's settings file (the Droplet, its users, folders,
+// services, programs, secrets and settings lists, pod prefixes, trial names and the optional parts) and the computer's
+// own secrets and settings by name. Nothing here names a project: every fact is read from the files, and every path on
+// the box is a Linux path on any system (package path, never filepath).
+//
+// The file is named by the `[ci_box]` table of the project's factory.toml. What `[landing]` holds is read from there and
+// is never said twice.
+package cibox
+
+// Settings is the box's settings file. Every key is required unless it is tagged optional; an unknown or missing key is
+// refused by name before anything is created. A path on the box is absolute.
+type Settings struct {
+	Droplet  Droplet  `toml:"droplet"`
+	Users    Users    `toml:"users"`
+	Folders  Folders  `toml:"folders"`
+	Services Services `toml:"services"`
+	Programs Programs `toml:"programs"`
+	Pool     Pool     `toml:"pool"`
+	Daemon   Daemon   `toml:"daemon"`
+	PC       PC       `toml:"pc"`
+	Secrets  Secrets  `toml:"secrets"`
+	Names    Names    `toml:"settings"`
+	Trial    Trial    `toml:"trial"`
+	// Sweeps are the daemon's schedules `status` reports, in the order it prints them.
+	Sweeps []Sweep `toml:"sweep"`
+	// Pages is the agents' pages server, an optional last part of the set-up: a project without it has none.
+	Pages *Pages `toml:"pages"`
+}
+
+// Droplet is the machine and the names that find it: the name is also its tailnet host name and its DigitalOcean tag.
+type Droplet struct {
+	Name  string `toml:"name"`
+	Size  string `toml:"size"`
+	Image string `toml:"image"`
+	// SwapGB is the swap file's size.
+	SwapGB int `toml:"swap_gb"`
+	// Repo is where the box clones the project from (an ssh address).
+	Repo string `toml:"repo"`
+}
+
+// Users are the box's accounts: the daemon's own, and the broker's. The scope step's user is `[landing] scope_user`.
+type Users struct {
+	Daemon string `toml:"daemon"`
+	Broker string `toml:"broker"`
+}
+
+// Folders are the box's folders.
+type Folders struct {
+	Home     string `toml:"home"`      // the daemon user's home and the project's folder: landing.json, the settings and secrets files
+	App      string `toml:"app"`       // the clone the daemon and the jobs run from
+	Work     string `toml:"work"`      // the landing clone
+	JobsWork string `toml:"jobs_work"` // the test and suite jobs' own clone
+	JobLogs  string `toml:"job_logs"`
+	Daemon   string `toml:"daemon"` // the daemon's own: tools.json, daemon.stop
+	Review   string `toml:"review"`
+	Bin      string `toml:"bin"`    // the program the daemon's service runs, which its update replaces
+	Config   string `toml:"config"` // the daemon user's .config, which holds its credentials folder
+}
+
+// Services are the systemd services' names, without ".service".
+type Services struct {
+	Daemon    string `toml:"daemon"`
+	Broker    string `toml:"broker"`
+	Pool      string `toml:"pool"`
+	Cistore   string `toml:"cistore"`
+	Jobs      string `toml:"jobs"`
+	NeedsYou  string `toml:"needs_you"`
+	Memory    string `toml:"memory"`
+	Provision string `toml:"provision"`
+}
+
+// Programs says where the pinned programs are put on the box; their names are the Factory's.
+type Programs struct {
+	Dir string `toml:"dir"`
+}
+
+// Pool is the pod pool's place on the box and the address of its broker.
+type Pool struct {
+	Dir        string `toml:"dir"`
+	BrokerPort int    `toml:"broker_port"`
+	// Template is the pool file's path in the project's release: marks in it are filled at a start.
+	Template string `toml:"template"`
+}
+
+// Daemon names the landing daemon's file, /etc/landing/daemons/<name>.toml.
+type Daemon struct {
+	Name string `toml:"name"`
+}
+
+// PC is what this computer keeps of the box.
+type PC struct {
+	// Folder is the credentials folder's name below the user's local folder; the same name is the box's own below its config folder.
+	Folder string `toml:"folder"`
+	// SettingsFile is the computer's settings file below the local folder, used when no SETTINGS_FILE names one.
+	SettingsFile string `toml:"settings_file"`
+	// CistoreConfig is the project's log store key names, a path in the project; it is read by the program that reads the sweeps' records.
+	CistoreConfig string `toml:"cistore_config"`
+}
+
+// Secrets are the names of the computer's secrets, in lists the project owns.
+type Secrets struct {
+	Box      []string `toml:"box"`      // copied to the box's secrets file
+	Required []string `toml:"required"` // a start refuses without them
+	Trial    []string `toml:"trial"`    // all a trial box's secrets file holds
+	Bucket   []string `toml:"bucket"`   // the log store's keys, optional on the box
+	PodOAuth []string `toml:"pod_oauth"`
+	// AppKeyFile and CaretakerKeyFile name the settings that hold a key file's path on this computer.
+	AppKeyFile       string `toml:"app_key_file"`
+	CaretakerKeyFile string `toml:"caretaker_key_file" optional:"true"`
+}
+
+// Names are the names of the project's settings: the ones a start copies, the ones `settings set` accepts and the ones
+// a single landing may be given.
+type Names struct {
+	Box      []string `toml:"box"`
+	Settable []string `toml:"settable"`
+	Once     []string `toml:"once"`
+}
+
+// Trial is what makes a Droplet a trial one: its name, and the prefixes its pods get, so a trial never reaches the live
+// box's pods. Each prefix ends in "-" and none begins another.
+type Trial struct {
+	NamePrefix      string `toml:"name_prefix"`
+	MaxSuffix       int    `toml:"max_suffix"`
+	PodPrefix       string `toml:"pod_prefix"`
+	DevPrefix       string `toml:"dev_prefix"`
+	LandingPrefix   string `toml:"landing_prefix"`
+	LeaseMinutes    int    `toml:"lease_minutes"`
+	IdleMinutes     int    `toml:"idle_minutes"`
+	BackstopMinutes int    `toml:"backstop_minutes"`
+}
+
+// Sweep is one daemon schedule: the name of its records, the setting that holds its period in days, and what else decides when it is due.
+type Sweep struct {
+	Name    string `toml:"name"`
+	Setting string `toml:"setting"`
+	Note    string `toml:"note" optional:"true"`
+}
+
+// Pages is the agents' pages server: Caddy on a socket over a copy of the pages repository, which `tailscale serve` shows to one reader.
+type Pages struct {
+	User          string `toml:"user"`
+	Home          string `toml:"home"`
+	Root          string `toml:"root"`
+	ConfigDir     string `toml:"config_dir"`
+	SocketDir     string `toml:"socket_dir"`
+	Service       string `toml:"service"`
+	PullService   string `toml:"pull_service"`
+	ReaderSetting string `toml:"reader_setting"`
+	KeyFileSecret string `toml:"key_file_secret"`
+}

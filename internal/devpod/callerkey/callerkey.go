@@ -10,13 +10,14 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/efi0ng/efiongs-fomo/internal/privatefile"
 )
 
 // Ensure reads the caller's private key, making it (ed25519, no passphrase, readable by its user only) when the file is
-// missing. The rights are set before the key is written.
+// missing. The rights are set before the key is written, and a key that appeared since the read is never written over.
 func Ensure(path string) ([]byte, error) {
 	data, err := os.ReadFile(path)
 	if err == nil {
@@ -34,28 +35,8 @@ func Ensure(path string) ([]byte, error) {
 		return nil, err
 	}
 	data = pem.EncodeToMemory(block)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, err
-	}
-	if err := write(path, data); err != nil {
-		return nil, fmt.Errorf("the SSH key %s cannot be made: %w", path, errors.Unwrap(err))
+	if err := privatefile.WriteUnchanged(path, data, privatefile.Absent); err != nil {
+		return nil, fmt.Errorf("the SSH key %s cannot be made: %w", path, err)
 	}
 	return data, nil
-}
-
-func write(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	if err := restrict(path); err != nil {
-		f.Close()
-		os.Remove(path)
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	return f.Close()
 }
