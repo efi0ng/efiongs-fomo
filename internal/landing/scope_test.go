@@ -170,3 +170,25 @@ func TestLoadRefusesAnUnknownAndAMissingKeyByNameAndIgnoresOtherToolsTables(t *t
 		t.Errorf("suite_workers = 12: %v %d", err, s.SuiteWorkers)
 	}
 }
+
+func TestLoadTakesALinuxDeployKeyOnEveryPlatformAndRefusesARelativeOne(t *testing.T) {
+	cases := []struct {
+		name, key, proof, want string
+	}{
+		{"Linux paths", "/srv/ci/.ssh/deploy", "/etc/landing/deploy.sha256", ""},
+		{"a relative key", "ci/deploy", "/etc/landing/deploy.sha256", "deploy_key must be an absolute path"},
+		{"a relative proof", "/srv/ci/.ssh/deploy", "deploy.sha256", "deploy_key_proof must be an absolute path"},
+		{"a dot-relative key", "./deploy", "/etc/landing/deploy.sha256", "deploy_key must be an absolute path"},
+	}
+	for _, c := range cases {
+		folder := t.TempDir()
+		os.WriteFile(filepath.Join(folder, "factory.toml"), []byte(settingsText(c.key, c.proof)), 0o600)
+		s, err := Load(folder)
+		switch {
+		case c.want == "" && (err != nil || s.DeployKey != c.key || s.DeployKeyProof != c.proof):
+			t.Errorf("%s: %v %q %q", c.name, err, s.DeployKey, s.DeployKeyProof)
+		case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
+	}
+}

@@ -7,6 +7,7 @@ package landing
 import (
 	"fmt"
 	"math"
+	"path"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -164,8 +165,10 @@ func (s Settings) validate() error {
 	if filepath.IsAbs(s.StartScript) || strings.HasPrefix(s.StartScript, "/") || strings.Contains(s.StartScript, "..") {
 		return fmt.Errorf("[landing] start_script %q must be a path inside the repository", s.StartScript)
 	}
-	for key, path := range map[string]string{"deploy_key": s.DeployKey, "deploy_key_proof": s.DeployKeyProof} {
-		if !filepath.IsAbs(path) {
+	// The keys are paths on the host that lands, which need not be the machine reading this (a watch on Windows of a
+	// project that lands on Linux): absolute there or here is enough.
+	for key, p := range map[string]string{"deploy_key": s.DeployKey, "deploy_key_proof": s.DeployKeyProof} {
+		if !path.IsAbs(p) && !filepath.IsAbs(p) {
 			return fmt.Errorf("[landing] %s must be an absolute path", key)
 		}
 	}
