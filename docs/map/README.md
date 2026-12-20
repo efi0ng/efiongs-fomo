@@ -28,7 +28,7 @@ One card per mechanism this repository owns, each listing the files it describes
 ## Build and release
 
 * [agent-image](agent-image.md): the pod image holding the three coding agents.
-* [release](release.md): change files, the change check and the release workflow.
+* [release](release.md): change files, the change check, the release workflow and what a new tool needs, `factory.toml` reading included.
 * [commit-hooks](commit-hooks.md): the commit hooks, the denylist and the workflows' scans.
 
 ## Standing rules
