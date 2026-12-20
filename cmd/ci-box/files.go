@@ -174,5 +174,18 @@ func devPodComputer(box *cibox.Box) (devpodsettings.Computer, error) {
 	if err != nil {
 		return devpodsettings.Computer{}, err
 	}
-	return devpodsettings.Computer{Box: box, Where: where, Get: computer.Get}, nil
+	return devpodsettings.Computer{Box: box, Where: where, Get: computer.Get, Denylist: globalGitSetting(devpodsettings.DenylistSetting)}, nil
+}
+
+// globalGitSetting reads a setting of this computer's global git configuration ("" when it is not set or git cannot be run).
+func globalGitSetting(name string) func() string {
+	return func() string {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		out, err := exec.CommandContext(ctx, "git", "config", "--global", "--includes", name).Output()
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSuffix(string(out), "\n")
+	}
 }

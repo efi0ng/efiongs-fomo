@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -117,8 +118,11 @@ func (c *Config) mergeMachine(file, project string, projectMeta toml.MetaData) e
 	}
 	c.SSHKeyFile, c.PoolSSHKeyFile = orElse(m.SSHKeyFile, c.SSHKeyFile), orElse(m.PoolSSHKeyFile, c.PoolSSHKeyFile)
 	c.StateDir, c.PaidKeyFile, c.PaidKeyName = orElse(m.StateDir, c.StateDir), orElse(m.PaidKeyFile, c.PaidKeyFile), orElse(m.PaidKeyName, c.PaidKeyName)
-	if m.Files != nil {
-		c.Files = m.Files
+	if len(m.Files) > 0 { // the machine's names are added to the project's, a name in both is refused above
+		files := make(map[string]string, len(c.Files)+len(m.Files))
+		maps.Copy(files, c.Files)
+		maps.Copy(files, m.Files)
+		c.Files = files
 	}
 	c.FeedDir, c.KnownHostsFile = orElse(m.FeedDir, c.FeedDir), orElse(m.KnownHostsFile, c.KnownHostsFile)
 	if m.ModelLogin != nil {

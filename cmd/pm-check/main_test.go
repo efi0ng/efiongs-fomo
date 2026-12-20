@@ -20,7 +20,7 @@ func TestVersionLineEndsWithTheSuite(t *testing.T) {
 	if code := run(context.Background(), []string{"--version"}, &out, &errs, pmcheck.Deps{}); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
-	if got := out.String(); got != "pm-check v0.0.0 (efiongs-fomo (devel))\n" {
+	if got := out.String(); got != "pm-check v"+Version+" (efiongs-fomo (devel))\n" {
 		t.Errorf("got %q", got)
 	}
 }

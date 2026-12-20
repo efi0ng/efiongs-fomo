@@ -26,6 +26,17 @@ secrets = "example/secrets.env"
 settings = "example/settings.env"
 `
 
+// botTable names the dev bot's own secrets file (the files entry eva_secrets) as the one whose APP_KEY_PATH setting is the App key file dev pods get.
+const botTable = `
+[dev_pod]
+app_key_from = "eva_secrets"
+app_key_setting = "APP_KEY_PATH"
+
+[dev_pod.files]
+eva_secrets = "example/bot.env"
+denylist = "example/denylist.txt"
+`
+
 // project is a dev pod project file that leaves the machine's facts to the machine file.
 const project = `work_user = "agent"
 wait_minutes = 10
@@ -56,6 +67,8 @@ type pc struct {
 	folder string
 	local  string
 	values map[string]string
+	// denylist is what the global git setting gives.
+	denylist string
 }
 
 // newPC is a computer with a complete pool login (the log store's reports too) in its credentials folder, and the project's [dev_pod] table.
@@ -88,7 +101,7 @@ func (p *pc) write(path, text string) {
 }
 
 func (p *pc) computer() devpodsettings.Computer {
-	return devpodsettings.Computer{Box: p.box, Where: p.where, Get: func(n string) string { return p.values[n] }}
+	return devpodsettings.Computer{Box: p.box, Where: p.where, Get: func(n string) string { return p.values[n] }, Denylist: func() string { return p.denylist }}
 }
 
 // load is what the Factory's own reader makes of the written file.
@@ -186,5 +199,72 @@ func TestAFailedWriteLeavesTheOldMachineFileWhole(t *testing.T) {
 	}
 	if text, _ := os.ReadFile(machine); string(text) != "old = true\n" {
 		t.Errorf("the machine file holds %q", text)
+	}
+}
+
+// Dev pods get the dev bot's key file, the path its own secrets file names, and never the checkout's own (the landing bot's): a file or setting that cannot be
+// read leaves the App key out; a project without the key names the checkout's own, as before.
+func TestDevPodsGetTheDevBotsKeyFileNeverTheLandingBots(t *testing.T) {
+	files := func(p *pc) map[string]string {
+		machine := filepath.Join(t.TempDir(), "dev-pod.toml")
+		if _, err := p.computer().Write(machine); err != nil {
+			t.Fatal(err)
+		}
+		got, err := p.load(machine)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Files
+	}
+	p := newPC(t, botTable)
+	p.write(filepath.Join(p.local, "example/bot.env"), "APP_KEY_PATH=/keys/dev-bot.pem\nOTHER=x\n")
+	if got := files(p)["app_key"]; got != "/keys/dev-bot.pem" {
+		t.Errorf("app_key is %q, want the dev bot's file", got)
+	}
+	for name, text := range map[string]string{"no setting": "OTHER=x\n", "unreadable": "not a dotenv line\n"} {
+		p.write(filepath.Join(p.local, "example/bot.env"), text)
+		if got, ok := files(p)["app_key"]; ok {
+			t.Errorf("%s: app_key is %q, want it left out (never %s)", name, got, p.values["APP_KEY_FILE"])
+		}
+	}
+	os.Remove(filepath.Join(p.local, "example/bot.env"))
+	if got, ok := files(p)["app_key"]; ok {
+		t.Errorf("no file: app_key is %q, want it left out", got)
+	}
+	if got := files(newPC(t, devPodTable))["app_key"]; got != "/keys/app.pem" {
+		t.Errorf("without the key: app_key is %q, want the checkout's own", got)
+	}
+}
+
+// The word list is the file the global git setting names, else the project's own entry.
+func TestTheWordListIsTheGitSettingsFileElseTheProjectsEntry(t *testing.T) {
+	p := newPC(t, botTable)
+	machine := filepath.Join(t.TempDir(), "dev-pod.toml")
+	for want, git := range map[string]string{"/home/me/words.txt": "/home/me/words.txt", filepath.ToSlash(filepath.Join(p.local, "example/denylist.txt")): ""} {
+		p.denylist = git
+		if _, err := p.computer().Write(machine); err != nil {
+			t.Fatal(err)
+		}
+		got, err := p.load(machine)
+		if err != nil || got.Files["denylist"] != want {
+			t.Errorf("git %q: word list %q (%v), want %q", git, got.Files["denylist"], err, want)
+		}
+	}
+}
+
+// The git setting's file moves the word list only: with no [dev_pod] table the file still names it, and where the project points its model credential at the
+// same alias that credential stays the project's own file.
+func TestTheGitWordListNeedsNoDevPodTableAndNeverMovesTheModelCredential(t *testing.T) {
+	p := newPC(t, "")
+	p.denylist = "/lists/words.txt"
+	text, err := p.computer().Text()
+	if err != nil || !strings.Contains(text, "/lists/words.txt") {
+		t.Errorf("without a [dev_pod] table: %v %q", err, text)
+	}
+	p = newPC(t, "\n[dev_pod]\npaid_key = \"PAID_KEY\"\npaid_key_file = \"denylist\"\n[dev_pod.files]\ndenylist = \"project.env\"\n")
+	p.denylist = "/lists/words.txt"
+	text, err = p.computer().Text()
+	if err != nil || !strings.Contains(text, `paid_key_file = "`+filepath.ToSlash(filepath.Join(p.local, "project.env"))+`"`) || !strings.Contains(text, "/lists/words.txt") {
+		t.Errorf("one alias for both: %v %q", err, text)
 	}
 }

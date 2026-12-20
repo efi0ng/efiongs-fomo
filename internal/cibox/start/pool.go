@@ -11,7 +11,6 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/brokerconf"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
-	"github.com/efi0ng/efiongs-fomo/internal/cibox/envfile"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/poolfile"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
 	"github.com/efi0ng/efiongs-fomo/internal/privatefile"
@@ -52,11 +51,11 @@ func (r *run) installPool(ctx context.Context, p plan) error {
 	if err := r.put(ctx, path.Join(box.Pool.Dir, cibox.PoolConfigName), []byte(boxConfig), 0o640); err != nil {
 		return err
 	}
-	env, err := r.poolEnv(p.pool)
+	env, err := poolfile.Env(box, r.d.Values.Get, p.pool)
 	if err != nil {
 		return err
 	}
-	if err := r.put(ctx, path.Join(box.Pool.Dir, "pool.env"), []byte(env), 0o600); err != nil {
+	if err := r.put(ctx, box.PoolEnvFile(), []byte(env), 0o600); err != nil {
 		return err
 	}
 	url := fmt.Sprintf("nats://%s:%d", r.ip, box.Pool.BrokerPort)
@@ -91,15 +90,6 @@ func (r *run) installPool(ctx context.Context, p plan) error {
 		}
 	}
 	return nil
-}
-
-// poolEnv is what the pool service reads: the providers' keys that are set, and nothing else.
-func (r *run) poolEnv(text string) (string, error) {
-	names, err := providerKeys(text)
-	if err != nil {
-		return "", err
-	}
-	return envfile.Dump(r.d.Box.SecretPairs(r.d.Values.Get, names, false))
 }
 
 // keepLogins brings down what the box made for this computer, into the box's credentials folder (readable by this user only), and gives the daemon user
