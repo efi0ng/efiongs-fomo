@@ -30,7 +30,7 @@ The work user on a dev pod, or any machine that wants the package; Linux, macOS 
 `dev-pod up` downloads it from its own suite's release and runs `install` in each repository whose `factory.toml` has an `[agents]` table ([dev-pod](dev-pod.md)). The Factory's session launcher, on a pod and on a target, runs `model`, `hook` and `run`; a project's own launcher runs `run`.
 
 ## Touches
-The project's `factory.toml` (`[account]` is a product's hooks and is ignored by `install`, `check` and `run`), the package repository and the cache folder. In the project it writes only `.fomo/`, `.fomo.lock`, `.fomo-bin/fomo` and lines in the clone's git exclude file; never the project's own `.claude`, `.opencode`, `.pi` or tracked settings. `opencode models` and `pi --list-models` for the model check.
+The project's `factory.toml` (`[account]` is a product's hooks and extra folders and is ignored by `install`, `check` and `run`), the package repository and the cache folder. In the project it writes only `.fomo/`, `.fomo.lock`, `.fomo-bin/fomo` and lines in the clone's git exclude file; never the project's own `.claude`, `.opencode`, `.pi` or tracked settings. `opencode models` and `pi --list-models` for the model check.
 
 ## Gotchas
 * The swap (`.fomo.new` to `.fomo/`, the old one to `.fomo.old`) runs under an OS lock on `.fomo.lock`; a swap killed between its renames is put right by the next run.

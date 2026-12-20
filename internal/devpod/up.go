@@ -234,6 +234,9 @@ func (b *bringing) asWork(script string, seconds int) string {
 }
 
 func (b *bringing) setup(ctx context.Context) error {
+	if b.c.Commands.Setup == "" {
+		return nil // the product's own setup hook is not run here yet
+	}
 	_, err := b.command(ctx, "the set-up", b.c.Commands.Setup, b.c.SetupSeconds)
 	return err
 }

@@ -67,3 +67,27 @@ func TestATargetIsTheMachineFilesAndItsOwnSecretFilesNeverReachAPod(t *testing.T
 		}
 	}
 }
+
+// A target's clone_from is read and held to owner/name, and its products come in one fixed order, by name.
+func TestATargetsCloneAddressesAndProductOrder(t *testing.T) {
+	dir := isolateConfigFolder(t)
+	project := write(t, dir, "project.toml", withoutMachineFacts())
+	load := func(text string) (config.Config, error) {
+		return config.Load(config.Source{Project: project, Machine: write(t, dir, "machine.toml", known+machineFacts+text)})
+	}
+	text := strings.Replace(winTarget, `products = { alpha = 'C:\work\alpha' }`, `products = { zed = 'C:\work\zed', alpha = 'C:\work\alpha', mid = 'C:\work\mid' }
+clone_from = { alpha = "team/alpha" }`, 1)
+	c, err := load(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tgt, _ := c.Target("acct")
+	if got := strings.Join(tgt.ProductOrder(), ","); got != "alpha,mid,zed" || tgt.CloneFrom["alpha"] != "team/alpha" {
+		t.Errorf("order %q, clone_from %v", got, tgt.CloneFrom)
+	}
+	for _, bad := range []string{`"team"`, `"team/alpha/x"`, `"git@host:team/alpha"`} {
+		if _, err := load(strings.Replace(text, `"team/alpha"`, bad, 1)); err == nil || !strings.Contains(err.Error(), "targets[0]: clone_from") {
+			t.Errorf("%s: %v", bad, err)
+		}
+	}
+}

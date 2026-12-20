@@ -3,6 +3,7 @@ package accounthooks_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/efi0ng/efiongs-fomo/internal/accounthooks"
@@ -47,7 +48,31 @@ func TestAFactoryFileWithTheHooksTableIsStillReadByTheOtherTools(t *testing.T) {
 	if before.For("windows") != "Write-Host before" || before.For("linux") != "echo before" || after.For("windows") != "" || after.For("linux") != "echo after" {
 		t.Errorf("hooks: %+v, %+v", before, after)
 	}
-	if _, err := hooks.Named("setup"); err == nil {
-		t.Error("the launcher may run setup")
+	if setup, err := hooks.Named(accounthooks.Setup); err != nil || setup.For("windows") != "Write-Host setup" || setup.For("linux") != "" {
+		t.Errorf("setup: %+v, %v", setup, err)
+	}
+	if _, err := hooks.Named("nothing"); err == nil {
+		t.Error("a hook that is none was found")
+	}
+}
+
+// A product's extra folders are read for each system; a folder that is no absolute plain path of its system, and a key of
+// [account] that is none, are refused by name.
+func TestTheProductsFoldersAreReadForEachSystemAndBadOnesAreRefused(t *testing.T) {
+	h, err := accounthooks.Parse("[account]\nfolders = { linux = [\"/data/lib\"], windows = ['D:\\lib', 'D:/more'] }\n")
+	if err != nil || h.Folders.For("linux")[0] != "/data/lib" || len(h.Folders.For("windows")) != 2 || h.Folders.For("windows")[0] != `D:\lib` {
+		t.Fatalf("folders: %+v, %v", h.Folders, err)
+	}
+	for want, text := range map[string]string{
+		`account.folders.linux: "lib"`:         "[account.folders]\nlinux = [\"lib\"]\n",
+		`account.folders.linux: "/a/../b"`:     "[account.folders]\nlinux = [\"/a/../b\"]\n",
+		`account.folders.windows: "/data"`:     "[account.folders]\nwindows = [\"/data\"]\n",
+		`account.folders.windows: "D:\\lib\\"`: "[account.folders]\nwindows = ['D:\\lib\\']\n",
+		`unknown key "account.folder"`:         "[account]\nfolder = 1\n",
+		`unknown key "account.folders.macos"`:  "[account.folders]\nmacos = []\n",
+	} {
+		if _, err := accounthooks.Parse(text); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("want %q, got %v", want, err)
+		}
 	}
 }

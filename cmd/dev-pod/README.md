@@ -122,7 +122,7 @@ setup_seconds     = 900
 update_seconds    = 300
 
 [commands]
-setup = "git clone https://example.com/team/project.git project"   # as the work user, bash, in its home
+setup = "git clone https://example.com/team/project.git project"   # as the work user, bash, in its home; optional: left out, `up` runs no command here (the product's own setup hook is for a later step)
 
 [commands.update]                      # for --latest: one command for each harness it can bring up
 claude = "my-harness update"
@@ -244,7 +244,7 @@ note       = "Your own words for the session."  # appended to the first prompt, 
   [account.session_after]
   linux = "..."
   windows = "..."
-  [account.setup]          # accepted, not read here
+  [account.setup]          # run by the set-up of an account and of a pod, not by the launcher
   ```
 
   Each runs as its own process (`sh -c`, in the clone, `FOMO_PLACE=pod` in its environment (`target` on a target, below), no input): `session_before` before the harness, `session_after` once after it, whatever the harness's exit and also when the launcher gets HUP, INT or TERM (a closed tab, a dropped ssh): the harness is told to stop and `session_after` runs when it has. A hook that fails only warns on stderr and the session goes on. The launcher's exit is the harness's.
@@ -282,3 +282,4 @@ The machine file needs `known_hosts_file` (the target's host key is pinned there
   * `--cwd PATH` is the folder on the target the harness starts in (default: the plan's product's clone); `--progress-token FILE` is a file on the target that the launcher exports as `FOMO_PROGRESS_TOKEN_FILE` (absent: not set). The caller makes both.
 * **The launcher** puts the target's `path_first` folders first on the path, sets `TEMP` and `TMP` (Windows: `<folder>\tmp`), loads `model.env` into the harness's environment only, appends the needs-you format to the system prompt, checks OpenCode's model list, then runs the hooks and the harness through `fomo-agents run`. It takes `HARNESS --prompt-file F --product NAME=DIR... --cwd D [--progress-token F]` (Windows: `HARNESS -PromptFile F -Products "NAME=DIR|NAME=DIR" -Cwd D [-ProgressToken F]`).
 * **The hooks** are each product's `factory.toml` at its root, in its clone on the target, with `windows` (PowerShell) and `linux` (sh) commands (the table is in "The session"; `plan` and `fomo-agents` read the file as before). `session_before` runs in each product's clone, in the order the products were given, before the harness starts, as a process of its own with `FOMO_PLACE=target`: a drive it maps holds for that logon; an environment variable it sets does not reach the harness. A failing hook, and a hook declared for the other system only, is one warning line, and the harness still starts; a product with no `session_before` at all is silent. `session_after` runs the same way when the harness exits, whatever its exit, in the reverse order. On Windows a `try`/`finally` runs it after a failing harness and Ctrl-C; **a console window closed by hand ends the launcher with no chance to run it**. The `setup` hook is declared beside them and not run here.
+* **Where a clone comes from, and the products' order**: `clone_from = { "repo" = "owner/name" }` in a `[[targets]]` entry, and at the top of the project's file, names the GitHub address a missing clone of that repository is made from; left out, the caller's own `origin` is used for the repository it names. Any other form is refused by name. A target's products have one fixed order, by name, wherever the Factory takes them all; the first product is the first of them.

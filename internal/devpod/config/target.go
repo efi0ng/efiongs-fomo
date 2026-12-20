@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -29,6 +30,8 @@ type Target struct {
 	Folder string `toml:"folder"`
 	// Products maps a repository's name to its clone folder on the target: the account's own clone is used as it is.
 	Products map[string]string `toml:"products"`
+	// CloneFrom maps a repository's name to the GitHub address ("owner/name") its missing clone comes from; the caller's own origin when a repository is not here.
+	CloneFrom map[string]string `toml:"clone_from"`
 	// PathFirst are folders put first on the launcher's path: the target's pinned harnesses.
 	PathFirst []string `toml:"path_first"`
 	// SecretFiles go to this target only; their files are paths on the target.
@@ -45,6 +48,17 @@ func (c Config) Target(name string) (Target, error) {
 	return Target{}, fmt.Errorf("the machine file has no [[targets]] entry named %q", name)
 }
 
+// ProductOrder is the target's products' repository names in the one fixed order, by name, wherever the Factory takes them
+// all; the first product is the first of them.
+func (t Target) ProductOrder() []string {
+	names := make([]string, 0, len(t.Products))
+	for name := range t.Products {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
+
 // Windows is whether the target runs Windows.
 func (t Target) Windows() bool { return t.OS == Windows }
 
@@ -54,6 +68,7 @@ var (
 	// escape the closing quote of a quoted argument.
 	winPathRe  = regexp.MustCompile(`^[A-Za-z]:[\\/][^"%<>|*?\r\n]*[^"%<>|*?\r\n\\/]$`)
 	winPathBad = regexp.MustCompile(`(^|[\\/])\.\.([\\/]|$)`)
+	cloneRe    = regexp.MustCompile(`^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`)
 )
 
 // PathOK is whether p is an absolute plain path on the target's system: a Windows path has a drive and none of the characters
@@ -63,6 +78,16 @@ func (t Target) PathOK(p string) bool {
 		return winPathRe.MatchString(p) && !winPathBad.MatchString(p)
 	}
 	return pathRe.MatchString(p) && !strings.Contains(p, "..")
+}
+
+// validateCloneFrom refuses a repository that is no plain name, and an address that is not "owner/name".
+func validateCloneFrom(where string, m map[string]string) error {
+	for repo, addr := range m {
+		if !nameRe.MatchString(repo) || !cloneRe.MatchString(addr) {
+			return fmt.Errorf("%s: clone_from: %q = %q is a repository name and an address of the form owner/name", where, repo, addr)
+		}
+	}
+	return nil
 }
 
 func (c Config) validateTargets() error {
@@ -92,6 +117,9 @@ func (c Config) validateTargets() error {
 			if !nameRe.MatchString(repo) || !t.PathOK(dir) {
 				return fmt.Errorf("%s: products: %q = %q is a repository name and an absolute plain path on the target", where, repo, dir)
 			}
+		}
+		if err := validateCloneFrom(where, t.CloneFrom); err != nil {
+			return err
 		}
 		for _, p := range t.PathFirst {
 			if !t.PathOK(p) {

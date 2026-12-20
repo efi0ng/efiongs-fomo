@@ -46,8 +46,11 @@ func TestModelAndHookAnswers(t *testing.T) {
 			t.Errorf("%v: exit %d, out %q (want %q), err %q", c.args, code, out, c.want, errs)
 		}
 	}
-	if code, _, errs := ask(file, "hook", "setup"); code != exitUsage || !strings.Contains(errs, "session_before") {
-		t.Errorf("hook setup: exit %d, err %q", code, errs)
+	if code, out, errs := ask(file, "hook", "setup"); code != 0 || out != "echo setup\n" || errs != "" {
+		t.Errorf("hook setup: exit %d, out %q, err %q", code, out, errs)
+	}
+	if code, _, errs := ask(file, "hook", "nothing"); code != exitUsage || !strings.Contains(errs, "session_before") {
+		t.Errorf("hook nothing: exit %d, err %q", code, errs)
 	}
 	other := filepath.Join(dir, "other.toml")
 	os.WriteFile(other, []byte("[account.session_before]\nwindows = \"echo win\"\n"), 0o644)

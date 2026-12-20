@@ -26,16 +26,17 @@ type Config struct {
 	Repos          []string `toml:"repos"`             // absolute paths on the pod; the look reads each and all its worktrees
 	IdleIgnore     []string `toml:"idle_ignore"`       // names of the work user's programs that are no work: the harness, its servers, shells
 	// IdleIgnoreChildren are those of IdleIgnore that run commands of their own with nobody working (a terminal server).
-	IdleIgnoreChildren []string     `toml:"idle_ignore_children"`
-	SetupSeconds       int          `toml:"setup_seconds"`
-	UpdateSeconds      int          `toml:"update_seconds"` // with `--latest`
-	Commands           Commands     `toml:"commands"`
-	SecretFiles        []SecretFile `toml:"secret_files"`
-	Pool               Pool         `toml:"pool"`
-	Report             *Report      `toml:"report"`    // absent: the pod does not report
-	Progress           *Progress    `toml:"progress"`  // absent: the pod sends no progress entries (it needs [report]: the session that holds the login)
-	NeedsYou           *NeedsYou    `toml:"needs_you"` // absent: the pod sends no questions to the owner (it needs [report]: the session that holds the login)
-	NeverSend          NeverSend    `toml:"never_send"`
+	IdleIgnoreChildren []string          `toml:"idle_ignore_children"`
+	SetupSeconds       int               `toml:"setup_seconds"`
+	UpdateSeconds      int               `toml:"update_seconds"` // with `--latest`
+	Commands           Commands          `toml:"commands"`
+	CloneFrom          map[string]string `toml:"clone_from"` // a repository's name to the address ("owner/name") its missing clone comes from; the caller's own origin when left out
+	SecretFiles        []SecretFile      `toml:"secret_files"`
+	Pool               Pool              `toml:"pool"`
+	Report             *Report           `toml:"report"`    // absent: the pod does not report
+	Progress           *Progress         `toml:"progress"`  // absent: the pod sends no progress entries (it needs [report]: the session that holds the login)
+	NeedsYou           *NeedsYou         `toml:"needs_you"` // absent: the pod sends no questions to the owner (it needs [report]: the session that holds the login)
+	NeverSend          NeverSend         `toml:"never_send"`
 
 	// The machine's facts, which the machine file holds (a project file may hold them too).
 	StateDir    string            `toml:"state_dir"`     // the folder for the records of pods, feeds and known hosts; the user config folder's dev-pod when empty
@@ -58,7 +59,7 @@ type Config struct {
 
 // Commands run on the pod as the work user, with bash. A command's own failure is a nonzero exit.
 type Commands struct {
-	Setup  string            `toml:"setup"`  // makes the pod ready: the clone, the settings, the folders
+	Setup  string            `toml:"setup"`  // optional: makes the pod ready (the clone, the settings, the folders); left out, the product's own setup hook does
 	Update map[string]string `toml:"update"` // for `--latest`: one command for each harness it can bring up
 }
 
@@ -133,7 +134,7 @@ var (
 // Validate names the first value that is missing or not usable.
 func (c Config) Validate() error {
 	for name, v := range map[string]string{"ssh_key_file": c.SSHKeyFile, "pool_ssh_key_file": c.PoolSSHKeyFile, "work_user": c.WorkUser,
-		"commands.setup": c.Commands.Setup, "pool.url": c.Pool.URL, "pool.credentials_file": c.Pool.CredentialsFile,
+		"pool.url": c.Pool.URL, "pool.credentials_file": c.Pool.CredentialsFile,
 		"pool.monitor_credentials_file": c.Pool.MonitorCredentialsFile} {
 		if v == "" {
 			return fmt.Errorf("%s is needed", name)
@@ -146,6 +147,9 @@ func (c Config) Validate() error {
 	}
 	if !nameRe.MatchString(c.WorkUser) || c.WorkUser == "root" {
 		return errors.New("work_user is a user name (letters, digits, . _ -), never root")
+	}
+	if err := validateCloneFrom("", c.CloneFrom); err != nil {
+		return err
 	}
 	if len(c.Repos) == 0 {
 		return errors.New("repos is needed: the repositories the look reads")

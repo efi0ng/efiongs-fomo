@@ -90,3 +90,28 @@ func TestTheProjectFileIsHeldToItsRules(t *testing.T) {
 		}
 	}
 }
+
+// A project file without [commands] setup loads (the product's own setup hook makes the pod ready), one without setup_seconds
+// does not, and its clone_from is read and held to the form owner/name.
+func TestTheProjectFileNeedsNoSetupCommandAndReadsWhereAClonesComesFrom(t *testing.T) {
+	isolateConfigFolder(t)
+	load := func(text string) (config.Config, error) {
+		path := filepath.Join(t.TempDir(), "dev-pod.toml")
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return config.Load(config.Source{Project: path})
+	}
+	noSetup := strings.Replace(good, `setup = "git clone ..."`, "", 1)
+	if c, err := load("clone_from = { alpha = \"team/alpha\" }\n" + noSetup); err != nil || c.Commands.Setup != "" || c.CloneFrom["alpha"] != "team/alpha" {
+		t.Fatalf("no setup: %+v, %v", c.Commands, err)
+	}
+	if _, err := load(strings.Replace(noSetup, "setup_seconds = 600", "", 1)); err == nil || !strings.Contains(err.Error(), "setup_seconds is needed") {
+		t.Errorf("no setup_seconds: %v", err)
+	}
+	for _, bad := range []string{`{ alpha = "alpha" }`, `{ alpha = "https://x/y/z" }`, `{ alpha = "a/b/c" }`, `{ "a b" = "o/n" }`} {
+		if _, err := load("clone_from = " + bad + "\n" + good); err == nil || !strings.Contains(err.Error(), "clone_from") {
+			t.Errorf("%s: %v", bad, err)
+		}
+	}
+}
