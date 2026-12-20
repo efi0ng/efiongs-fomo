@@ -63,23 +63,33 @@ func (r Remote) Join(parts ...string) string {
 const maxWindowsLine = 8191 - 40
 
 // Run runs a script of the target's own system and returns what it printed. A nonzero exit is an error carrying the end of it.
-// A Windows script whose encoded command line would not fit in cmd.exe's is put on the target as a file first and run from it.
 func (r Remote) Run(ctx context.Context, script string, stdin []byte) (string, error) {
+	var out bytes.Buffer
+	rc, err := r.Stream(ctx, script, stdin, &out)
+	if err == nil && rc != 0 {
+		err = fmt.Errorf("exit %d: %s", rc, tail(out.String()))
+	}
+	return out.String(), err
+}
+
+// Stream runs a script of the target's own system, its output going to out as it comes, and returns its exit status. A Windows
+// script whose encoded command line would not fit in cmd.exe's is put on the target as a file first and run from it.
+func (r Remote) Stream(ctx context.Context, script string, stdin []byte, out io.Writer) (int, error) {
 	if !r.Target.Windows() {
-		return r.RunLine(ctx, script, stdin)
+		return r.Exec(ctx, script, stdin, out)
 	}
 	line := WindowsCommand(script)
 	if len(line) <= maxWindowsLine {
-		return r.RunLine(ctx, line, stdin)
+		return r.Exec(ctx, line, stdin, out)
 	}
 	sum := sha256.Sum256([]byte(script))
 	file := r.Join("tmp", "script-"+hex.EncodeToString(sum[:6])+".ps1")
 	if err := r.Upload(ctx, file, []byte("$ErrorActionPreference = 'Stop'\n"+script)); err != nil {
-		return "", fmt.Errorf("a script could not be put on the target (%v)", err)
+		return 0, fmt.Errorf("a script could not be put on the target (%v)", err)
 	}
-	out, err := r.RunLine(ctx, `pwsh -NoProfile -NonInteractive -File "`+file+`"`, stdin)
+	rc, err := r.Exec(ctx, `pwsh -NoProfile -NonInteractive -File "`+file+`"`, stdin, out)
 	_, _ = r.RunLine(ctx, WindowsCommand("Remove-Item -LiteralPath "+psQuote(file)+" -Force -ErrorAction SilentlyContinue"), nil)
-	return out, err
+	return rc, err
 }
 
 // RunLine is Run of a command line that is ready for the target's ssh shell, such as a receiver's.

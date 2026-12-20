@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/config"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/pins"
@@ -159,6 +160,13 @@ func (a *account) program(output string) []byte {
 
 // TestMain lets a copy of the test binary play a Windows program: it prints the text kept after it and exits.
 func TestMain(m *testing.M) {
+	if os.Getenv("FOMO_FAKE_SLEEP") != "" { // a copy of this binary playing a harness that is running a session
+		time.Sleep(10 * time.Minute)
+		os.Exit(0)
+	}
+	if base := filepath.Base(os.Args[0]); base == "fomo-agents" || base == "fomo-agents.exe" {
+		os.Exit(fakeAgents(os.Args[1:]))
+	}
 	if runtime.GOOS == "windows" {
 		if text, ok := fakeText(); ok {
 			fmt.Println(text)

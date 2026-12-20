@@ -19,6 +19,8 @@ var subcommands = []subcommand{
 		func(f *flag.FlagSet) { (&dropOptions{}).define(f) }},
 	{"list", "dev-pod list [--config F] [--machine F] [--json]",
 		func(f *flag.FlagSet) { (&listOptions{}).define(f) }},
+	{"target setup", "dev-pod target setup [--config F] [--machine F] --target NAME [--product repo[:root]]... [--pod-tools DIR]",
+		func(f *flag.FlagSet) { (&targetOptions{setup: true}).define(f) }},
 	{"target login", "dev-pod target login [--config F] [--machine F] --target NAME --harness claude|pi|opencode [--pod-tools DIR]",
 		func(f *flag.FlagSet) { (&targetOptions{}).define(f) }},
 	{"target session", "dev-pod target session [--config F] [--machine F] --target NAME --harness claude|pi|opencode (--plan P | --quick-fix KEY --words W) [--product repo[:root]]... [--cwd PATH] [--progress-token FILE]",

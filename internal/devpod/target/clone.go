@@ -60,30 +60,36 @@ func MintCloneToken(ctx context.Context, s *githubapp.Settings, repo, baseURL st
 // one is moved forward only when it is on the repository's default branch with no local change and nothing of its own to
 // lose; otherwise it is left as it is and the line says why. The token is scrubbed from every error.
 func Clone(ctx context.Context, q CloneRequest) (string, error) {
-	line, err := q.clone(ctx)
-	if err != nil {
-		return "", errors.New(scrub.Text(err.Error(), q.Token))
-	}
-	return line, nil
+	line, _, err := CloneChange(ctx, q)
+	return line, err
 }
 
-func (q CloneRequest) clone(ctx context.Context) (string, error) {
+// CloneChange is Clone that also says whether it changed the machine: a clone made, or a clone moved forward.
+func CloneChange(ctx context.Context, q CloneRequest) (line string, changed bool, err error) {
+	line, changed, err = q.clone(ctx)
+	if err != nil {
+		return "", false, errors.New(scrub.Text(err.Error(), q.Token))
+	}
+	return line, changed, nil
+}
+
+func (q CloneRequest) clone(ctx context.Context) (string, bool, error) {
 	url := strings.TrimSuffix(q.BaseURL, "/")
 	if url == "" {
 		url = GitHub
 	}
 	url += "/" + q.Repo + ".git"
 	if ok, err := q.exists(ctx); err != nil {
-		return "", err
+		return "", false, err
 	} else if !ok {
 		if _, err := q.git(ctx, "", "clone", "--quiet", url, q.Dir); err != nil {
-			return "", fmt.Errorf("%s could not be cloned (%v)", q.Repo, err)
+			return "", false, fmt.Errorf("%s could not be cloned (%v)", q.Repo, err)
 		}
-		return fmt.Sprintf("clone: %s cloned to %s", q.Repo, q.Dir), nil
+		return fmt.Sprintf("clone: %s cloned to %s", q.Repo, q.Dir), true, nil
 	}
 	dir := q.Dir
-	left := func(why string) (string, error) {
-		return fmt.Sprintf("clone: %s left as it is: %s", q.Repo, why), nil
+	left := func(why string) (string, bool, error) {
+		return fmt.Sprintf("clone: %s left as it is: %s", q.Repo, why), false, nil
 	}
 	branch, err := q.git(ctx, dir, "symbolic-ref", "--quiet", "--short", "HEAD")
 	if err != nil {
@@ -101,22 +107,22 @@ func (q CloneRequest) clone(ctx context.Context) (string, error) {
 	}
 	before, err := q.git(ctx, dir, "rev-parse", "HEAD")
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if _, err := q.git(ctx, dir, "fetch", "--quiet", "origin"); err != nil {
-		return "", fmt.Errorf("%s could not be fetched (%v)", q.Repo, err)
+		return "", false, fmt.Errorf("%s could not be fetched (%v)", q.Repo, err)
 	}
 	if _, err := q.git(ctx, dir, "merge", "--quiet", "--ff-only", "origin/"+def); err != nil {
 		return left("it has commits origin does not")
 	}
 	after, err := q.git(ctx, dir, "rev-parse", "HEAD")
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if before == after {
-		return fmt.Sprintf("clone: %s is up to date", q.Repo), nil
+		return fmt.Sprintf("clone: %s is up to date", q.Repo), false, nil
 	}
-	return fmt.Sprintf("clone: %s moved forward %s..%s", q.Repo, short7(before), short7(after)), nil
+	return fmt.Sprintf("clone: %s moved forward %s..%s", q.Repo, short7(before), short7(after)), true, nil
 }
 
 func short7(rev string) string {

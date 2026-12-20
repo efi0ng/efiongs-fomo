@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
@@ -10,8 +11,10 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/devpod"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/config"
+	"github.com/efi0ng/efiongs-fomo/internal/devpod/logins"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/session"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/target"
+	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
 	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
@@ -23,15 +26,22 @@ type repeated []string
 func (r *repeated) String() string     { return strings.Join(*r, " ") }
 func (r *repeated) Set(v string) error { *r = append(*r, v); return nil }
 
-// targetCommand is `dev-pod target login|session`: an ssh machine of the machine file that is no pool pod.
+// targetCommand is `dev-pod target setup|login|session`: an ssh machine of the machine file that is no pool pod.
 func targetCommand(args []string, out io.Writer) error {
-	if len(args) == 0 || (args[0] != "login" && args[0] != "session") {
-		return usageError("target needs login or session")
+	if len(args) == 0 || (args[0] != "login" && args[0] != "session" && args[0] != "setup") {
+		return usageError("target needs setup, login or session")
 	}
-	isSession := args[0] == "session"
-	o := &targetOptions{session: isSession}
-	if _, err := parse("target "+args[0], args[1:], o.define, "target", "harness"); err != nil {
+	isSession, isSetup := args[0] == "session", args[0] == "setup"
+	o := &targetOptions{session: isSession, setup: isSetup}
+	required := []string{"target", "harness"}
+	if isSetup {
+		required = required[:1]
+	}
+	if _, err := parse("target "+args[0], args[1:], o.define, required...); err != nil {
 		return err
+	}
+	if isSetup {
+		return targetSetup(o.source, o.name, o.podTools, o.products, out)
 	}
 	if isSession {
 		return targetSession(o.source, o.name, o.harness, o.plan, o.quickFix, o.words, o.cwd, o.token, o.products, out)
@@ -41,7 +51,7 @@ func targetCommand(args []string, out io.Writer) error {
 
 // targetOptions are the flags of `dev-pod target login` and, with session set, of `target session`.
 type targetOptions struct {
-	session                                                    bool
+	session, setup                                             bool
 	source                                                     *config.Source
 	name, harness, plan, quickFix, words, cwd, token, podTools string
 	products                                                   repeated
@@ -53,7 +63,12 @@ func (o *targetOptions) define(f *flag.FlagSet) {
 	if !o.session {
 		f.StringVar(&o.podTools, "pod-tools", "", "a folder whose pod-login (pod-login.exe for Windows) is placed on the target in place of the release's")
 	}
-	f.StringVar(&o.harness, "harness", "", strings.Join(config.Harnesses, ", "))
+	if !o.setup {
+		f.StringVar(&o.harness, "harness", "", strings.Join(config.Harnesses, ", "))
+	}
+	if o.setup {
+		f.Var(&o.products, "product", "a product repo[:root] to clone and run the setup hook of (repeatable; default: every product of the target's entry); only the root . is taken")
+	}
 	if o.session {
 		f.StringVar(&o.plan, "plan", "", "the plan's name (a slug): the session orchestrates it")
 		f.StringVar(&o.quickFix, "quick-fix", "", "an issue key such as ABC-123: the session makes its quick fix (needs --words; in place of --plan)")
@@ -89,6 +104,18 @@ func opened(source *config.Source, name string) (config.Config, config.Target, t
 	return cfg, t, target.Remote{Client: client, Target: t}, nil
 }
 
+// loginFunc is the logins a harness's session needs, put on the target as `target login` does.
+func loginFunc(cfg config.Config, t config.Target, remote target.Remote, podTools string) func(context.Context, string) ([]string, error) {
+	var model *modellogin.Source
+	if cfg.ModelLogin != nil {
+		_, nc, cerr := connect(cfg, cfg.Pool.CredentialsFile) // the agents' login may ask models.login
+		model = modelSource(nc, cerr, cfg.ModelLogin.Model)
+	}
+	return func(ctx context.Context, harness string) ([]string, error) {
+		return target.Login(ctx, target.LoginRequest{Config: cfg, Target: t, Harness: harness, Remote: remote, Model: model, Getenv: os.Getenv, Suite: suiteVersion(), ToolsDir: podTools})
+	}
+}
+
 func targetLogin(source *config.Source, name, harness, podTools string, out io.Writer) error {
 	if !config.Known(harness) {
 		return usageError("--harness is one of " + strings.Join(config.Harnesses, ", "))
@@ -102,14 +129,9 @@ func targetLogin(source *config.Source, name, harness, podTools string, out io.W
 	if err != nil {
 		return err
 	}
-	var model *modellogin.Source
-	if cfg.ModelLogin != nil {
-		_, nc, cerr := connect(cfg, cfg.Pool.CredentialsFile) // the agents' login may ask models.login
-		model = modelSource(nc, cerr, cfg.ModelLogin.Model)
-	}
 	ctx, stop := interrupt.Context()
 	defer stop()
-	notes, err := target.Login(ctx, target.LoginRequest{Config: cfg, Target: t, Harness: harness, Remote: remote, Model: model, Getenv: os.Getenv, Suite: suiteVersion(), ToolsDir: podTools})
+	notes, err := loginFunc(cfg, t, remote, podTools)(ctx, harness)
 	for _, n := range append(append([]string{}, cfg.Notes...), notes...) {
 		fmt.Fprintln(out, n)
 	}
@@ -118,6 +140,58 @@ func targetLogin(source *config.Source, name, harness, podTools string, out io.W
 	}
 	_, err = fmt.Fprintf(out, "the logins for a %s session are on the target %s\n", harness, name)
 	return err
+}
+
+// targetSetup is `dev-pod target setup`: the account made ready for agent sessions, and each product's setup hook run. A failed
+// product or login is named at the end, exit 3.
+func targetSetup(source *config.Source, name, podTools string, products repeated, out io.Writer) error {
+	var listed []target.Product
+	for _, s := range products { // every refusal that needs no machine comes first
+		p, err := target.ParseProduct(s)
+		if err != nil {
+			return usageError(err.Error())
+		}
+		listed = append(listed, p)
+	}
+	if podTools != "" {
+		if err := devpod.CheckToolsDir(podTools, "pod-login", "pod-login.exe"); err != nil {
+			return usageError(err.Error())
+		}
+	}
+	cfg, t, remote, err := opened(source, name)
+	if err != nil {
+		return err
+	}
+	ctx, stop := interrupt.Context()
+	defer stop()
+	home, _ := os.UserHomeDir()
+	app, appErr := githubapp.LoadSettings(".", os.Environ(), home)
+	req := target.SetupRequest{
+		Config: cfg, Remote: remote, Products: listed,
+		Install:      target.InstallRequest{Suite: suiteVersion(), ToolsDir: podTools},
+		CallerOrigin: func(ctx context.Context, repo string) string { return target.OriginAddress(ctx, ".", repo) },
+		CloneToken: func(ctx context.Context, address string) (string, error) {
+			if appErr != nil { // no App settings here: the clone is anonymous
+				return "", nil
+			}
+			return target.MintCloneToken(ctx, &app, address, "")
+		},
+		Login:         loginFunc(cfg, t, remote, podTools),
+		ClaudeMissing: logins.ClaudeTokenNote(cfg),
+		Out:           out,
+		Say:           func(s string) { fmt.Fprintln(out, s) },
+	}
+	for _, n := range cfg.Notes {
+		fmt.Fprintln(out, n)
+	}
+	res, err := target.Setup(ctx, req)
+	if err != nil {
+		return err
+	}
+	if len(res.Failed) > 0 {
+		return fmt.Errorf("the set-up of the target %s failed for:\n  %s", name, strings.Join(res.Failed, "\n  "))
+	}
+	return nil
 }
 
 func targetSession(source *config.Source, name, harness, plan, quickFix, words, cwd, token string, products repeated, out io.Writer) error {

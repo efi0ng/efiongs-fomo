@@ -130,3 +130,14 @@ func claudeToken(c config.Config, m config.ModelLogin) (token, note string) {
 	}
 	return text, ""
 }
+
+// ClaudeTokenNote says why Claude's token is missing, "" when it is there: the machine file's [model_login] names a file that holds it.
+func ClaudeTokenNote(c config.Config) string {
+	if c.ModelLogin == nil {
+		return "the machine file has no [model_login]"
+	}
+	if _, note := claudeToken(c, *c.ModelLogin); note != "" {
+		return strings.TrimSuffix(note, ": the pod has no Claude login")
+	}
+	return ""
+}

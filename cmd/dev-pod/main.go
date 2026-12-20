@@ -4,6 +4,7 @@
 //	dev-pod up [--config F] [--machine F] (--plan P | --quick-fix KEY --words W) --harness claude|pi|opencode [--no-session] [--idle-minutes N] [--gpu] [--latest] [--pod-tools DIR] [--asked-by BY] [--asked-for WHAT] [--json]
 //	dev-pod drop [--config F] [--machine F] NAME [--force] [--json]
 //	dev-pod list [--config F] [--machine F] [--json]
+//	dev-pod target setup --target NAME [--product repo[:root]]... [--pod-tools DIR]
 //	dev-pod target login|session --target NAME --harness H [...]
 package main
 

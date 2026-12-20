@@ -107,6 +107,12 @@ func agentsTable(text string) (section agentsRepo, has bool, err error) {
 	return section, true, nil
 }
 
+// HasAgentsTable is whether a factory.toml's text has an [agents] table, as an `up` places the workflow package only then.
+func HasAgentsTable(text string) (bool, error) {
+	_, has, err := agentsTable(text)
+	return has, err
+}
+
 // read keeps the install's tag and its warnings and notes, as the tool prints them.
 func (b *bringing) read(out string) {
 	for _, line := range strings.Split(out, "\n") {
