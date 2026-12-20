@@ -126,3 +126,40 @@ func TestTheDryRunNamesEveryPartAndChangesNothing(t *testing.T) {
 		}
 	}
 }
+
+// Claim 1, a host key the user may not read (an ordinary user's case; the deny stands in for it when the runner is an administrator):
+// the dry run says so in one line and ends well, and the entry is not printed.
+func TestTheDryRunSkipsAHostKeyItCannotRead(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("the script is Windows'")
+	}
+	if _, err := exec.LookPath("pwsh"); err != nil {
+		t.Skip("no PowerShell 7")
+	}
+	programData := t.TempDir()
+	keyFile := filepath.Join(programData, "ssh", "ssh_host_ed25519_key.pub")
+	if err := os.MkdirAll(filepath.Dir(keyFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyFile, []byte(hostKey+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	me := os.Getenv("USERDOMAIN") + `\` + os.Getenv("USERNAME")
+	if o, err := exec.Command("icacls", keyFile, "/deny", me+":(R)").CombinedOutput(); err != nil {
+		t.Fatalf("icacls: %v\n%s", err, o)
+	}
+	t.Cleanup(func() { exec.Command("icacls", keyFile, "/remove:d", me).Run() })
+	if _, err := os.ReadFile(keyFile); err == nil {
+		t.Fatal("the key file is still readable after the deny")
+	}
+	t.Setenv("ProgramData", programData)
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	var out bytes.Buffer
+	err := newaccount.Run(context.Background(), newaccount.Request{User: fmt.Sprintf("dry%d", os.Getpid()), Folder: filepath.Join(t.TempDir(), "work"), DryRun: true, Out: &out})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "skip: cannot read the ssh server's host key without admin rights") || strings.Contains(out.String(), "host_key") {
+		t.Errorf("the skip line is missing or a host key was printed:\n%s", out.String())
+	}
+}

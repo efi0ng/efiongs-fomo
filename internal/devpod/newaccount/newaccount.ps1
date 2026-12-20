@@ -196,7 +196,13 @@ else {
 
 # The machine file's entry: dev-pod reads these lines. The host key is the public half of the ssh server's own key.
 $hostKey = $null
-if (Test-Path -LiteralPath $HostKeyFile) { $hostKey = ((Get-Content -LiteralPath $HostKeyFile -Raw).Trim() -split '\s+' | Select-Object -First 2) -join ' ' }
+if (Test-Path -LiteralPath $HostKeyFile) {
+    try { $hostKey = ((Get-Content -LiteralPath $HostKeyFile -Raw -ErrorAction Stop).Trim() -split '\s+' | Select-Object -First 2) -join ' ' }
+    catch [UnauthorizedAccessException] {
+        if (-not $DryRun) { throw }
+        Write-Host "  skip: cannot read the ssh server's host key without admin rights; the real run prints it"
+    }
+}
 [Console]::Out.WriteLine("FOMO-ENTRY`taddress`t$([Net.Dns]::GetHostName())")
 [Console]::Out.WriteLine("FOMO-ENTRY`tport`t$port")
 [Console]::Out.WriteLine("FOMO-ENTRY`tkey_file`t$KeyFile")
