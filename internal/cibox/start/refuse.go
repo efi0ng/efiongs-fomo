@@ -7,11 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/BurntSushi/toml"
-
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/poolfile"
-	"github.com/efi0ng/efiongs-fomo/internal/pool"
 )
 
 // plan is what a start has decided and read before it creates anything: the ref, and the project's files as text, so a missing or unusable one
@@ -159,25 +156,6 @@ func (r *run) readFiles(p plan) (plan, string, error) {
 	}
 	p.appKey = cibox.LF(string(data))
 	return p, "", nil
-}
-
-// providerKeys are the names of the settings that hold the pool providers' keys, in the order the pool file lists them.
-func providerKeys(text string) ([]string, error) {
-	filled, err := poolfile.Fill(text, []string{"TAILNET_IP", "CREDENTIALS_FILE", "AGENT_PUBLIC_KEY"}, map[string]string{"TAILNET_IP": "0.0.0.0", "CREDENTIALS_FILE": "x", "AGENT_PUBLIC_KEY": "x"})
-	if err != nil {
-		return nil, err
-	}
-	var c pool.Config
-	if _, err := toml.Decode(filled, &c); err != nil {
-		return nil, fmt.Errorf("the pool settings cannot be read: %w", err)
-	}
-	var keys []string
-	if c.Rental != nil {
-		for _, e := range c.Rental.Providers {
-			keys = append(keys, e.KeyEnv)
-		}
-	}
-	return keys, nil
 }
 
 func readText(root, rel string) (string, error) {

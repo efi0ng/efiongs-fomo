@@ -1,6 +1,7 @@
 // Package devpodsettings is `ci-box dev-pod-settings`: the machine file the Factory's `dev-pod` reads, written from this computer's pool login and the
-// project's own part (its `[dev_pod]` table in the box's settings). The file names files and keys and holds no value: it reads only the two files that
-// hold an address (the pool's and the log store's settings), and never a secret file's text.
+// project's own part (its `[dev_pod]` table in the box's settings). The file names files and keys and holds no value: it reads the two files that hold an
+// address (the pool's and the log store's settings) and, when the project names one, the dev bot's secrets file for one path (the App's key file); never a
+// value.
 package devpodsettings
 
 import (
@@ -16,6 +17,7 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/brokerconf"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/envfile"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/config"
 	"github.com/efi0ng/efiongs-fomo/internal/privatefile"
 )
@@ -26,6 +28,10 @@ const (
 	KnownHosts = "dev_pod_known_hosts"
 	// cistoreConfig is the log store's settings in the credentials folder, which name the broker the reports go to.
 	cistoreConfig = "cistore.toml"
+	// DenylistSetting is the global git setting that names the private word list's file; the Factory's own name.
+	DenylistSetting = "aft.denylist"
+	// denylistEntry is the name of the word list in the machine file's [files], and in the project's.
+	denylistEntry = "denylist"
 )
 
 // Refused is a reason the file is not written, in one line (names only, never a value).
@@ -38,6 +44,8 @@ type Computer struct {
 	Box   *cibox.Box
 	Where cibox.Where
 	Get   func(name string) string
+	// Denylist is the path the global git setting DenylistSetting gives, "" when it is not set.
+	Denylist func() string
 }
 
 type modelLogin struct {
@@ -139,8 +147,16 @@ func (c Computer) addProject(m *machine, p *cibox.DevPod) error {
 			m.Files[name] = below(rel)
 		}
 	}
-	if key := c.Get(c.Box.Secrets.AppKeyFile); key != "" && m.Files != nil { // a path, not the key
-		m.Files[cibox.AppKeyEntry] = filepath.ToSlash(key)
+	if m.Files != nil {
+		if key := c.appKeyPath(p, m.Files); key != "" { // a path, not the key
+			m.Files[cibox.AppKeyEntry] = filepath.ToSlash(key)
+		}
+	}
+	if list := c.denylist(); list != "" {
+		if m.Files == nil {
+			m.Files = map[string]string{}
+		}
+		m.Files[denylistEntry] = filepath.ToSlash(list)
 	}
 	if p.PaidKey != "" {
 		m.PaidKeyFile, m.PaidKeyName = m.Files[p.PaidKeyFile], p.PaidKey
@@ -152,6 +168,37 @@ func (c Computer) addProject(m *machine, p *cibox.DevPod) error {
 		}
 	}
 	return nil
+}
+
+// appKeyPath is the App key file dev pods get. With the project's `app_key_from` it is the path the dev bot's own secrets file names, and a file or setting that
+// cannot be read gives "" (the App key is left out), never the computer's own key file, which is the landing bot's. Without it, the computer's own.
+func (c Computer) appKeyPath(p *cibox.DevPod, files map[string]string) string {
+	if p.AppKeyFrom == "" {
+		return c.Get(c.Box.Secrets.AppKeyFile)
+	}
+	file := files[p.AppKeyFrom]
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return ""
+	}
+	pairs, err := envfile.Parse(cibox.LF(string(data)), path.Base(file))
+	if err != nil {
+		return ""
+	}
+	for _, pair := range pairs {
+		if pair.Key == p.AppKeySetting {
+			return pair.Value
+		}
+	}
+	return ""
+}
+
+// denylist is the private word list's file: the one the global git setting names, else the project's own entry in its files (which stays as it is).
+func (c Computer) denylist() string {
+	if c.Denylist == nil {
+		return ""
+	}
+	return c.Denylist()
 }
 
 // extra is the project's own text, from its file below this computer's local folder, to go after the file's own: tables only, so no key of the machine file

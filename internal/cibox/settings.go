@@ -211,6 +211,10 @@ type Job struct {
 type DevPod struct {
 	// Files name the local files a pod's secret files read (keys of the machine file's [files]); the GitHub App's key file, named by the computer's own setting, is also there as app_key.
 	Files map[string]string `toml:"files" optional:"true"`
+	// AppKeyFrom and AppKeySetting say whose GitHub App key file dev pods get: the file of Files with that name (the dev bot's own secrets) holds a setting with
+	// that name, whose value is the key file's path. Without them, the computer's own App key file (the landing bot's) is named.
+	AppKeyFrom    string `toml:"app_key_from" optional:"true"`
+	AppKeySetting string `toml:"app_key_setting" optional:"true"`
 	// PaidKey is the name of the paid model key in the file of Files named by PaidKeyFile.
 	PaidKey     string `toml:"paid_key" optional:"true"`
 	PaidKeyFile string `toml:"paid_key_file" optional:"true"`

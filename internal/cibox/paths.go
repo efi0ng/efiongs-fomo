@@ -52,6 +52,9 @@ func (s Settings) ToolsFile() string { return path.Join(s.Folders.Daemon, ToolsN
 func (s Settings) AppKey() string       { return path.Join(s.Folders.Home, AppKeyName) }
 func (s Settings) CaretakerKey() string { return path.Join(s.Folders.Home, CaretakerName) }
 
+// PoolEnvFile is the pool service's own file of its providers' keys.
+func (s Settings) PoolEnvFile() string { return path.Join(s.Pool.Dir, "pool.env") }
+
 // SSHDir and KnownHosts are the daemon user's ssh folder and its known hosts file.
 func (s Settings) SSHDir() string     { return path.Join(s.Folders.Home, ".ssh") }
 func (s Settings) KnownHosts() string { return path.Join(s.SSHDir(), "known_hosts") }

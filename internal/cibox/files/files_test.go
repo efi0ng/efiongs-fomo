@@ -28,6 +28,21 @@ const (
 	ip    = "100.64.0.7"
 )
 
+// poolTemplate is the project's pool settings, with the one provider key it names.
+const poolTemplate = `prefix = "example-pool-"
+
+[broker]
+url = "nats://@TAILNET_IP@:4222"
+credentials_file = "@CREDENTIALS_FILE@"
+
+[rental]
+public_keys = ["@AGENT_PUBLIC_KEY@"]
+
+[[rental.providers]]
+name = "one"
+key_env = "POOL_KEY"
+`
+
 // write is a file the box was given.
 type write struct {
 	path, owner, mode string
@@ -125,6 +140,12 @@ func newRig(t *testing.T) *rig {
 	text := strings.NewReplacer(`settable = ["READY_LIMIT"`, `settable = ["SPEND_CAP", "READY_LIMIT"`, `trial = ["POOL_KEY"]`, `trial = ["POOL_KEY", "BUCKET_NAME"]`).Replace(boxtest.Text)
 	b, err := cibox.Load(filepath.Join(boxtest.ProjectWith(t, text), "factory.toml"), ".")
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(b.Root, "tools/box"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(b.Root, b.Pool.Template), []byte(poolTemplate), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	home := t.TempDir()
@@ -269,7 +290,7 @@ func TestAPushSendsTheKeysFirstAndTheSecretsAndSaysNamesOnly(t *testing.T) {
 	for _, w := range r.box.writes {
 		paths = append(paths, w.path+" "+w.owner)
 	}
-	want := []string{"/srv/box/github-app.pem ci", "/srv/box/secrets.env ci", "/var/lib/pages/.ssh/pages_read pages"}
+	want := []string{"/srv/box/github-app.pem ci", "/srv/box/secrets.env ci", "/etc/pod-pool/pool.env ci", "/var/lib/pages/.ssh/pages_read pages"}
 	if strings.Join(paths, "|") != strings.Join(want, "|") {
 		t.Fatalf("wrote %v, want %v", paths, want)
 	}
@@ -279,7 +300,7 @@ func TestAPushSendsTheKeysFirstAndTheSecretsAndSaysNamesOnly(t *testing.T) {
 	if strings.Contains(r.box.writes[1].content, "sentinel-pages") || strings.Contains(r.box.writes[1].content, "pages_read") {
 		t.Error("the pages key is in the secrets file")
 	}
-	if r.said() != "/srv/box/secrets.env on example-ci rewritten with 3 keys: POOL_KEY, LOG_KEY, APP_KEY_FILE" || strings.Contains(r.said(), "sentinel") {
+	if !strings.HasPrefix(r.said(), "/srv/box/secrets.env on example-ci rewritten with 3 keys: POOL_KEY, LOG_KEY, APP_KEY_FILE\n") || strings.Contains(r.said(), "sentinel") {
 		t.Errorf("said %q", r.said())
 	}
 }
@@ -333,7 +354,7 @@ func TestAPushToATrialSendsNoGitHubCaretakerOrPagesKey(t *testing.T) {
 	if err := r.push(trial); err != nil {
 		t.Fatal(err)
 	}
-	if len(r.box.writes) != 1 || r.box.writes[0].path != "/srv/box/secrets.env" || r.box.writes[0].content != "POOL_KEY=sentinel-pool\n" {
+	if len(r.box.writes) != 2 || r.box.writes[0].path != "/srv/box/secrets.env" || r.box.writes[0].content != "POOL_KEY=sentinel-pool\n" || r.box.writes[1].path != "/etc/pod-pool/pool.env" {
 		t.Errorf("wrote %+v", r.box.writes)
 	}
 	if !strings.Contains(r.said(), "not set here, so not sent (cistore serve runs without them): BUCKET_NAME") || !strings.Contains(r.said(), "rewritten with 1 keys: POOL_KEY") || strings.Contains(r.said(), "sentinel") {
@@ -343,5 +364,69 @@ func TestAPushToATrialSendsNoGitHubCaretakerOrPagesKey(t *testing.T) {
 	delete(r.vals, "POOL_KEY")
 	if err := r.push(trial); !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), "not sent, missing here: POOL_KEY") || len(r.box.writes) != 0 {
 		t.Errorf("%v, said %q", err, r.said())
+	}
+}
+
+// A push, live or trial, makes the pool's keys file what a start writes and restarts the pool to take it only when the file differs: the first push writes and
+// restarts, an unchanged one writes and restarts nothing. The lines name keys, never a value.
+func TestAPushRestartsThePoolOnlyWhenItsKeysFileChanged(t *testing.T) {
+	for _, name := range []string{live, trial} {
+		r := pushRig(t)
+		if err := r.push(name); err != nil {
+			t.Fatal(name, err)
+		}
+		var pool *write
+		for i, w := range r.box.writes {
+			if w.path == "/etc/pod-pool/pool.env" {
+				pool = &r.box.writes[i]
+			}
+		}
+		if pool == nil || pool.owner != "ci" || pool.mode != "600" || pool.content != "POOL_KEY=sentinel-pool\n" || strings.Contains(strings.Join(r.box.commands, "\n"), "sentinel") {
+			t.Fatalf("%s: wrote %+v", name, r.box.writes)
+		}
+		if !strings.Contains(r.said(), "/etc/pod-pool/pool.env on "+name+" rewritten (POOL_KEY); example-pool restarted to take them") || strings.Contains(r.said(), "sentinel") {
+			t.Errorf("%s: said %q", name, r.said())
+		}
+		before, restarts := len(r.box.writes), countOf(r.box.commands, "try-restart example-pool")
+		r.out.Reset()
+		if err := r.push(name); err != nil {
+			t.Fatal(name, err)
+		}
+		after := countOf(r.box.commands, "try-restart example-pool")
+		if restarts != 1 || after != 1 || !strings.Contains(r.said(), "/etc/pod-pool/pool.env on "+name+" unchanged (POOL_KEY); the pool was not restarted") {
+			t.Errorf("%s: restarts %d then %d, said %q", name, restarts, after, r.said())
+		}
+		for _, w := range r.box.writes[before:] {
+			if w.path == "/etc/pod-pool/pool.env" {
+				t.Errorf("%s: an unchanged keys file was written again", name)
+			}
+		}
+	}
+}
+
+func countOf(commands []string, part string) int {
+	n := 0
+	for _, c := range commands {
+		if strings.Contains(c, part) {
+			n++
+		}
+	}
+	return n
+}
+
+// A failed write of the pool's keys file or a failed restart ends the push with an error that says the pool still runs on the old keys, and the restart's also
+// gives the command to run, since a second push finds the file unchanged.
+func TestAFailedPoolKeysWriteOrRestartSaysThePoolRunsOnTheOldKeys(t *testing.T) {
+	r := pushRig(t)
+	r.box.failOn = map[string]int{"/etc/pod-pool/pool.env": 1}
+	err := r.push(live)
+	if !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), "the pool still runs on the old keys") || countOf(r.box.commands, "try-restart") != 0 {
+		t.Errorf("write: %v, said %q", err, r.said())
+	}
+	r = pushRig(t)
+	r.box.restart = 5
+	err = r.push(live)
+	if !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), "the pool still runs on the old keys") || !strings.Contains(r.said(), "`systemctl try-restart example-pool`") || strings.Contains(r.said(), "sentinel") {
+		t.Errorf("restart: %v, said %q", err, r.said())
 	}
 }

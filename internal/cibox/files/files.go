@@ -11,6 +11,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/envfile"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/poolfile"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/status"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
@@ -261,8 +263,8 @@ func (r *run) takeSettings(ctx context.Context, ip string) string {
 // PushOptions are `secrets push`'s command line.
 type PushOptions struct{ Name string }
 
-// Push rewrites the box's secrets file and the App's key file from this computer's files; the App must be the landing's. A trial box gets only its own
-// secrets and no key file.
+// Push rewrites the box's secrets file and the App's key file from this computer's files, then the pool's keys file when it differs; the App must be the
+// landing's. A trial box gets only its own secrets and the pool's keys, no key file.
 func Push(ctx context.Context, d Deps, o PushOptions) error {
 	r := &run{d: d, name: o.Name}
 	return r.finish(r.push(ctx))
@@ -314,6 +316,9 @@ func (r *run) push(ctx context.Context) error {
 		return err
 	}
 	r.said(pairs)
+	if err := r.keepPoolEnv(ctx, ip); err != nil {
+		return err
+	}
 	r.sendPagesKey(ctx, ip)
 	return nil
 }
@@ -324,6 +329,54 @@ func (r *run) said(pairs []envfile.Pair) {
 		names[i] = p.Key
 	}
 	r.say("%s on %s rewritten with %d keys: %s", r.d.Box.SecretsFile(), r.name, len(pairs), strings.Join(names, ", "))
+}
+
+// restartLimit is the pool's stop and start, well under it.
+const restartLimit = 2 * time.Minute
+
+// keepPoolEnv makes the pool's own file of its providers' keys what a start would write from this computer's keys, and restarts the pool to take it only
+// when the file changed: an ordinary push leaves the pool alone. A failure says the pool still runs on the old keys; a failed restart gives the command, as
+// a second push finds the file unchanged and restarts nothing.
+func (r *run) keepPoolEnv(ctx context.Context, ip string) error {
+	box := r.d.Box
+	const old = "the pool still runs on the old keys"
+	template, err := os.ReadFile(filepath.Join(box.Root, filepath.FromSlash(box.Pool.Template)))
+	if err != nil {
+		return failf("%s cannot be read here, so the pool's keys are not checked; %s", box.Pool.Template, old)
+	}
+	text, err := poolfile.Env(box, r.d.Values.Get, cibox.LF(string(template)))
+	if err != nil {
+		return failf("%v; %s", err, old)
+	}
+	file := box.PoolEnvFile()
+	before, err := r.read(ctx, ip, file)
+	if err != nil {
+		return failf("%v; %s", err, old)
+	}
+	pairs, _ := envfile.Parse(text, file)
+	keys := "none"
+	if len(pairs) > 0 {
+		names := make([]string, len(pairs))
+		for i, p := range pairs {
+			names[i] = p.Key
+		}
+		keys = strings.Join(names, ", ")
+	}
+	if text == before {
+		r.say("%s on %s unchanged (%s); the pool was not restarted", file, r.name, keys)
+		return nil
+	}
+	if err := r.write(ctx, ip, file, box.Users.Daemon, []byte(text), &before); err != nil {
+		return failf("%v; %s", err, old)
+	}
+	service := box.Services.Pool
+	res, err := r.d.SSH.Run(ctx, ip, "systemctl try-restart "+remote.Quote(service), nil, restartLimit)
+	if err != nil || res.Code != 0 {
+		return failf("%s on %s rewritten (%s), but %s did not restart; %s until it does: run `systemctl try-restart %s` on the box (a push again finds the file unchanged and restarts nothing), `journalctl -u %s` says why",
+			file, r.name, keys, service, old, service, service)
+	}
+	r.say("%s on %s rewritten (%s); %s restarted to take them", file, r.name, keys, service)
+	return nil
 }
 
 // sendPagesKey is the pages repository's read-only key, when the computer names one: optional, so a file that is missing or a box that cannot take it (no
@@ -378,5 +431,5 @@ func (r *run) pushTrial(ctx context.Context) error {
 		return err
 	}
 	r.said(pairs)
-	return nil
+	return r.keepPoolEnv(ctx, ip)
 }
