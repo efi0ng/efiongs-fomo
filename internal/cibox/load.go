@@ -34,8 +34,8 @@ func Load(file, dir string) (*Box, error) {
 	}
 	var doc struct {
 		// DevBot and DevBotID are the project's session bot, kept once in the factory.toml.
-		DevBot   string `toml:"dev_bot"`
-		DevBotID int64  `toml:"dev_bot_id"`
+		DevBot   any `toml:"dev_bot"`
+		DevBotID any `toml:"dev_bot_id"`
 		CIBox    *struct {
 			Settings string `toml:"settings"`
 		} `toml:"ci_box"`
@@ -59,7 +59,9 @@ func Load(file, dir string) (*Box, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.Daemon.fillDevBot(doc.DevBot, doc.DevBotID)
+	if err := s.Daemon.fillDevBot(doc.DevBot, doc.DevBotID, factory); err != nil {
+		return nil, fmt.Errorf("%s: %w", settingsFile, err)
+	}
 	l, err := landing.Load(root)
 	if err != nil {
 		return nil, err
@@ -68,14 +70,34 @@ func Load(file, dir string) (*Box, error) {
 }
 
 // fillDevBot gives the session bot's login and commit email, when the settings file leaves them out, from the factory.toml's own: the email is GitHub's
-// noreply form of the bot's id and login. Nothing is guessed: with no id the email stays empty, as the marks of a project that does not use them are.
-func (d *Daemon) fillDevBot(login string, id int64) {
-	if d.DevBot == "" {
-		d.DevBot = login
+// noreply form of the bot's id and login. The factory.toml's values are read only when needed, and nothing is guessed: a blank value, a login the
+// settings name without its email, or a value neither file gives is refused by name.
+func (d *Daemon) fillDevBot(login, id any, factory string) error {
+	for key, v := range map[string]string{"daemon.dev_bot": d.DevBot, "daemon.dev_email": d.DevEmail} {
+		if v != "" && strings.TrimSpace(v) == "" {
+			return fmt.Errorf("%s is blank", key)
+		}
 	}
-	if d.DevEmail == "" && d.DevBot != "" && id > 0 {
-		d.DevEmail = fmt.Sprintf("%d+%s@users.noreply.github.com", id, d.DevBot)
+	if d.DevBot != "" {
+		if d.DevEmail == "" {
+			return errors.New("daemon.dev_email is missing: the settings name dev_bot, so they name its email too")
+		}
+		return nil
 	}
+	name, ok := login.(string)
+	if !ok || strings.TrimSpace(name) == "" {
+		return fmt.Errorf("daemon.dev_bot is missing, and %s has no dev_bot", factory)
+	}
+	d.DevBot = name
+	if d.DevEmail != "" {
+		return nil
+	}
+	n, ok := id.(int64)
+	if !ok || n <= 0 {
+		return fmt.Errorf("daemon.dev_email is missing, and %s has no dev_bot_id", factory)
+	}
+	d.DevEmail = fmt.Sprintf("%d+%s@users.noreply.github.com", n, d.DevBot)
+	return nil
 }
 
 // Parse reads the settings text, which source names in a refusal.

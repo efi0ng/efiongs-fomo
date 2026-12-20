@@ -178,18 +178,30 @@ func TestTheDevBotComesFromTheFactoryTomlUnlessTheSettingsNameIt(t *testing.T) {
 	if noBot == boxtest.Text {
 		t.Fatal("the fixture's bot lines are not there to remove")
 	}
-	for name, c := range map[string]struct{ settings, factory, bot, email string }{
-		"left out":       {noBot, factory, "project-dev[bot]", "42+project-dev[bot]@users.noreply.github.com"},
-		"settings win":   {boxtest.Text, factory, "example-dev[bot]", "2+example-dev[bot]@users.noreply.example.test"},
-		"neither names":  {noBot, "[ci_box]\nsettings = \"tools/box.toml\"\n", "", ""},
-		"login, no id":   {noBot, "dev_bot = \"project-dev[bot]\"\n\n[ci_box]\nsettings = \"tools/box.toml\"\n", "project-dev[bot]", ""},
-		"email only own": {strings.Replace(noBot, "[daemon]\n", "[daemon]\ndev_email = \"own@example.test\"\n", 1), factory, "project-dev[bot]", "own@example.test"},
+	ownLogin := strings.Replace(noBot, "[daemon]\n", "[daemon]\ndev_bot = \"own-dev[bot]\"\n", 1)
+	for name, c := range map[string]struct{ settings, factory, bot, email, refused string }{
+		"left out":       {noBot, factory, "project-dev[bot]", "42+project-dev[bot]@users.noreply.github.com", ""},
+		"settings win":   {boxtest.Text, factory, "example-dev[bot]", "2+example-dev[bot]@users.noreply.example.test", ""},
+		"email only own": {strings.Replace(noBot, "[daemon]\n", "[daemon]\ndev_email = \"own@example.test\"\n", 1), factory, "project-dev[bot]", "own@example.test", ""},
+		// The factory.toml's values are read only when needed: one of the wrong type does not stop a file that names both.
+		"both own, factory id not a number": {boxtest.Text, "dev_bot_id = \"x\"\n\n[ci_box]\nsettings = \"tools/box.toml\"\n", "example-dev[bot]", "2+example-dev[bot]@users.noreply.example.test", ""},
+		"neither names":                     {noBot, "[ci_box]\nsettings = \"tools/box.toml\"\n", "", "", "daemon.dev_bot is missing"},
+		"login, no id":                      {noBot, "dev_bot = \"project-dev[bot]\"\n\n[ci_box]\nsettings = \"tools/box.toml\"\n", "", "", "daemon.dev_email is missing"},
+		// An own login is never paired with the factory.toml's id: that would be another account's email.
+		"own login, no email": {ownLogin, factory, "", "", "daemon.dev_email is missing"},
+		"blank login":         {strings.Replace(noBot, "[daemon]\n", "[daemon]\ndev_bot = \" \"\n", 1), factory, "", "", "daemon.dev_bot is blank"},
 	} {
 		root := boxtest.ProjectWith(t, c.settings)
 		if err := os.WriteFile(filepath.Join(root, "factory.toml"), []byte(c.factory+boxtest.LandingTable), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		box, err := cibox.Load("", root)
+		if c.refused != "" {
+			if err == nil || !strings.Contains(err.Error(), c.refused) {
+				t.Errorf("%s: got %v, want a refusal %q", name, err, c.refused)
+			}
+			continue
+		}
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
