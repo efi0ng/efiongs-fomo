@@ -25,7 +25,8 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/pages"
 )
 
-const usage = `usage: ci-box status [--name NAME] [--config FILE]
+const usage = `usage: ci-box start [--region R] [--size S] [--ref REF] [--target BRANCH] [--name NAME [--program FILE]] [--config FILE]
+       ci-box status [--name NAME] [--config FILE]
        ci-box set-up [--target BRANCH] [--trial] [--config FILE]
        ci-box memory
        ci-box --version`
@@ -62,6 +63,8 @@ func run(args []string, out, errs io.Writer) int {
 	case "--version":
 		fmt.Fprintln(out, versionLine())
 		return 0
+	case "start":
+		err = startCommand(args[1:], out)
 	case "status":
 		err = statusCommand(args[1:], out)
 	case "set-up":
@@ -111,6 +114,7 @@ func statusCommand(args []string, out io.Writer) error {
 		return err
 	}
 	creds := box.Credentials(where)
+	logins := box.CredentialsFor(where, *name)
 	ctx, stop := interrupt.Context()
 	defer stop()
 	deps := status.Deps{
@@ -121,7 +125,7 @@ func statusCommand(args []string, out io.Writer) error {
 		Sweeps: live.Sweeps{Cache: filepath.Join(creds, "ci-logs"), Store: live.LazyStore{Build: func() (live.Syncer, error) {
 			return live.LogStore(box, computer)
 		}}},
-		Pool:        live.PoolLogin{Folder: creds, File: cibox.PoolConfigName},
+		Pool:        live.PoolLogin{Folder: logins, File: cibox.PoolConfigName},
 		TCP:         live.TCP,
 		LinksHost:   func() string { return linksHost(box.Root) },
 		Now:         time.Now,

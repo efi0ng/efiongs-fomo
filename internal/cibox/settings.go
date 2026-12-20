@@ -92,6 +92,8 @@ type Pool struct {
 	BrokerPort int    `toml:"broker_port"`
 	// Template is the pool file's path in the project's release: marks in it are filled at a start.
 	Template string `toml:"template"`
+	// PodTag is the one tailnet tag the pod OAuth client may give a key, which the log store service mints each job's pod key with.
+	PodTag string `toml:"pod_tag"`
 }
 
 // Daemon is the landing daemon's file, /etc/landing/daemons/<name>.toml, and the facts the set-up writes into it. The daemon's folders, programs and
@@ -123,6 +125,8 @@ type PC struct {
 	SettingsFile string `toml:"settings_file"`
 	// CistoreConfig is the project's log store key names, a path in the project; it is read by the program that reads the sweeps' records.
 	CistoreConfig string `toml:"cistore_config"`
+	// DeployKeyFile is this computer's copy of the read-only deploy key a new box is given, a path below the user's home.
+	DeployKeyFile string `toml:"deploy_key_file"`
 }
 
 // Secrets are the names of the computer's secrets, in lists the project owns.
@@ -130,8 +134,10 @@ type Secrets struct {
 	Box      []string `toml:"box"`      // copied to the box's secrets file
 	Required []string `toml:"required"` // a start refuses without them
 	Trial    []string `toml:"trial"`    // all a trial box's secrets file holds
-	Bucket   []string `toml:"bucket"`   // the log store's keys, optional on the box
-	PodOAuth []string `toml:"pod_oauth"`
+	// TrialRequired are the ones a trial start refuses without: the pool's providers need at least these.
+	TrialRequired []string `toml:"trial_required"`
+	Bucket        []string `toml:"bucket"` // the log store's keys, optional on the box
+	PodOAuth      []string `toml:"pod_oauth"`
 	// AppKeyFile and CaretakerKeyFile name the settings that hold a key file's path on this computer.
 	AppKeyFile       string `toml:"app_key_file"`
 	CaretakerKeyFile string `toml:"caretaker_key_file" optional:"true"`

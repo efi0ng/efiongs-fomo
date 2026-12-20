@@ -132,3 +132,17 @@ func TestTheSettingsFileIsNamedByTheFactoryTomlAndTakesLandingFromIt(t *testing.
 		t.Errorf("read %q, %q in %q", box.Landing.ScopeUser, box.Droplet.Name, box.Root)
 	}
 }
+
+// A trial name is the trial prefix and up to the limit of lower-case letters or digits, so no trial name is ever the live box's.
+func TestATrialNameCanNeverBeTheLiveBoxs(t *testing.T) {
+	trial := boxtest.Box(t).Trial
+	for name, ok := range map[string]bool{"example-trial-a1": true, "example-trial-abcdefghijkl": true, "example-trial-abcdefghijklm": false, "example-trial-": false,
+		"example-trial-A": false, "example-ci": false, "example-trial-a-b": false, "xexample-trial-a": false} {
+		if got := trial.Refusal(name) == ""; got != ok {
+			t.Errorf("%q: trial %v, want %v", name, got, ok)
+		}
+	}
+	if want := "'example-ci' is not a trial name: use example-trial- and up to 12 letters or digits"; trial.Refusal("example-ci") != want {
+		t.Errorf("refusal %q", trial.Refusal("example-ci"))
+	}
+}

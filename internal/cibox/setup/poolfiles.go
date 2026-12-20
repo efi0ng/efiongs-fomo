@@ -8,14 +8,12 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/poolfile"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
 )
 
-var (
-	brokerURL = regexp.MustCompile(`(?m)^url = "(nats://[^"]+)"`)
-	tableHead = regexp.MustCompile(`(?m)^\[`)
-)
+var brokerURL = regexp.MustCompile(`(?m)^url = "(nats://[^"]+)"`)
 
 // brokerAddress is the broker's address in the box's pool file, "" when the file is missing or has none.
 func brokerAddress(poolConfig []byte) string {
@@ -25,22 +23,8 @@ func brokerAddress(poolConfig []byte) string {
 	return ""
 }
 
-// tableSpan is where [table] is in text, header included, to the next table or the end.
-func tableSpan(text, table string) (start, end int, ok bool) {
-	head := regexp.MustCompile(`(?m)^\[` + regexp.QuoteMeta(table) + `\].*$`).FindStringIndex(text)
-	if head == nil {
-		return 0, 0, false
-	}
-	if next := tableHead.FindStringIndex(text[head[1]:]); next != nil {
-		return head[0], head[1] + next[0], true
-	}
-	return head[0], len(text), true
-}
-
 // poolLimits are the limit lines of a pool file, by name.
 type poolLimits map[string]int
-
-var limitNames = []string{"max_pods", "lease_minutes", "idle_minutes", "backstop_minutes", "reserve"} // reserve is [landing]'s
 
 // readPool reads a pool file by the pool's own type and rules (unknown keys and unusable values are refused).
 func readPool(text string) (pool.Config, error) {
@@ -67,24 +51,12 @@ func limitsOf(text string) (poolLimits, error) {
 	return poolLimits{"max_pods": c.MaxPods, "lease_minutes": c.LeaseMinutes, "idle_minutes": c.IdleMinutes, "backstop_minutes": c.BackstopMinutes, "reserve": c.Landing.Reserve}, nil
 }
 
-// withLimits is text with each limit's one line replaced: the box's other lines, comments and all, stay its own.
-func withLimits(text string, limits poolLimits) (string, error) {
-	for _, name := range limitNames {
-		line := regexp.MustCompile(`(?m)^` + name + ` = \d[\d_]*`)
-		if n := len(line.FindAllStringIndex(text, -1)); n != 1 {
-			return "", fmt.Errorf("the pool settings have %d lines for %s, not one", n, name)
-		}
-		text = line.ReplaceAllLiteralString(text, fmt.Sprintf("%s = %d", name, limits[name]))
-	}
-	return text, nil
-}
-
 // withLandingTable is text with the release's [landing] table added when text has none (a box made before landings leased).
 func withLandingTable(text, release string) (string, error) {
-	if _, _, ok := tableSpan(text, "landing"); ok {
+	if _, _, ok := poolfile.TableSpan(text, "landing"); ok {
 		return text, nil
 	}
-	start, end, ok := tableSpan(release, "landing")
+	start, end, ok := poolfile.TableSpan(release, "landing")
 	if !ok {
 		return "", errors.New("the release's pool settings have no [landing] table")
 	}
@@ -121,7 +93,7 @@ func (r *run) updatePoolLimits(pinned bool) (bool, error) {
 	}
 	text, err := withLandingTable(string(old), string(release))
 	if err == nil {
-		text, err = withLimits(text, limits)
+		text, err = poolfile.WithLimits(text, poolfile.LimitNames, limits)
 	}
 	if err != nil {
 		return skip(err)

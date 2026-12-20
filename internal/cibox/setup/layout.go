@@ -17,17 +17,14 @@ const (
 	programLanding  = "landing"
 	programReview   = "review"
 
-	poolEnvName      = "pool.env"
-	poolKeyName      = "ssh_key"
-	agentKeyName     = "agent_ssh_key"
-	cistoreConfig    = "cistore.toml"
-	onceName         = "settings.once.env"
-	appKeyName       = "github-app.pem"
-	caretakerKeyName = "github-app-caretaker.pem"
-	envName          = ".env"
-	gitConfigName    = ".gitconfig"
-	knownHostsName   = "known_hosts"
-	sshDirName       = ".ssh"
+	poolEnvName    = "pool.env"
+	poolKeyName    = "ssh_key"
+	cistoreConfig  = "cistore.toml"
+	onceName       = "settings.once.env"
+	envName        = ".env"
+	knownHostsName = "known_hosts"
+	sshDirName     = ".ssh"
+	gitConfigName  = ".gitconfig"
 	// recordsState is the one StateDirectory both pool services name: systemd makes /var/lib/pod-records for the daemon user before either starts.
 	recordsState  = "pod-records"
 	recordsFolder = "ci-logs/pods" // where the log store service keeps the pods' records in the bucket
@@ -41,8 +38,8 @@ func (l layout) scope() string           { return l.Landing.ScopeUser }
 func (l layout) pool(name string) string { return path.Join(l.Pool.Dir, name) }
 func (l layout) cred(name string) string { return path.Join(l.CredsDir(), name) }
 func (l layout) startPath() string       { return path.Join(l.Folders.Bin, programLanding) }
-func (l layout) sshDir() string          { return path.Join(l.Folders.Home, sshDirName) }
-func (l layout) knownHosts() string      { return path.Join(l.sshDir(), knownHostsName) }
+func (l layout) sshDir() string          { return l.SSHDir() }
+func (l layout) knownHosts() string      { return l.KnownHosts() }
 func (l layout) gitConfig() string       { return path.Join(l.Folders.Home, gitConfigName) }
 func (l layout) scopeGitConfig() string  { return path.Join(l.Users.ScopeHome, gitConfigName) }
 func (l layout) onceFile() string        { return path.Join(l.Folders.Home, onceName) }
@@ -80,12 +77,11 @@ func (l layout) folders() []owned {
 
 func (l layout) files() []owned {
 	ci, nats := l.ci(), l.Users.Broker
-	home := l.Folders.Home
 	return []owned{
-		{path.Join(home, appKeyName), ci, ci, 0o600},
-		{path.Join(home, caretakerKeyName), ci, ci, 0o600},
+		{l.AppKey(), ci, ci, 0o600},
+		{l.CaretakerKey(), ci, ci, 0o600},
 		{l.cred(brokerconf.AgentCred), ci, ci, 0o600},
-		{l.cred(agentKeyName), ci, ci, 0o600},
+		{l.cred(cibox.AgentKeyName), ci, ci, 0o600},
 		{l.cred(cibox.PoolConfigName), ci, ci, 0o600},
 		{path.Join(l.Folders.App, envName), ci, ci, 0o600},
 		{l.SecretsFile(), ci, ci, 0o600},

@@ -119,11 +119,11 @@ func (d Deps) ask(ctx context.Context, ip, command string, stdin []byte) (out st
 func DropletLine(name string, d cloud.Droplet, price float64, now time.Time) string {
 	up := Uptime(d.CreatedAt, now)
 	return fmt.Sprintf("%s: up (%s), %s in %s, since %s, up %s, cost so far $%.4f ($%s an hour)",
-		name, d.Status, d.SizeSlug, d.Region.Slug, d.CreatedAt, Words(up), up.Hours()*price, priceText(price))
+		name, d.Status, d.SizeSlug, d.Region.Slug, d.CreatedAt, Words(up), up.Hours()*price, PriceText(price))
 }
 
-// priceText is a price as the Python's float printed it: the shortest text that reads back, with ".0" for a whole number.
-func priceText(p float64) string {
+// PriceText is a price as the Python's float printed it: the shortest text that reads back, with ".0" for a whole number.
+func PriceText(p float64) string {
 	text := strconv.FormatFloat(p, 'f', -1, 64)
 	if !strings.Contains(text, ".") {
 		text += ".0"

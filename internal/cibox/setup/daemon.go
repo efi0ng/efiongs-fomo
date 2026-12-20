@@ -35,7 +35,7 @@ type reviewRepo struct {
 }
 
 // appKey is the GitHub App's key file, the daemon user's, which the daemon's file names.
-func (l layout) appKey() string { return path.Join(l.Folders.Home, appKeyName) }
+func (l layout) appKey() string { return l.AppKey() }
 
 // daemonFile is the daemon's file for this box, from the box's own files (the App's client id in the secrets file, the periods in the settings file) and
 // the project's list of review repositories; "" when the box cannot have it yet. A trial box that has no client id never lands and says nothing. Any other

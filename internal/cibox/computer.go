@@ -8,9 +8,10 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
 )
 
+// The names of the two settings that point at the computer's files, which the box's own .env names too.
 const (
-	secretsPointer  = "SECRETS_FILES"
-	settingsPointer = "SETTINGS_FILE"
+	SecretsPointer  = "SECRETS_FILES"
+	SettingsPointer = "SETTINGS_FILE"
 )
 
 // Where says which computer this is: the process environment, the user's home and platform, and the project's folder.
@@ -53,6 +54,20 @@ func (s Settings) Credentials(w Where) string {
 	return filepath.Join(w.Home, ".local", "share", s.PC.Folder)
 }
 
+// CredentialsFor is the folder of the box named name: the live box's own folder, and a folder of its own for each trial
+// box, so a trial never touches the live box's logins.
+func (s Settings) CredentialsFor(w Where, name string) string {
+	if name == s.Droplet.Name {
+		return s.Credentials(w)
+	}
+	return filepath.Join(s.Credentials(w), "trials", name)
+}
+
+// DeployKeyFile is this computer's copy of the project's read-only deploy key, a path below the user's home.
+func (s Settings) DeployKeyFile(w Where) string {
+	return filepath.Join(w.Home, filepath.FromSlash(s.PC.DeployKeyFile))
+}
+
 // Load reads the computer's values. The files are the ones the process environment names, else the project's `.env`:
 // SECRETS_FILES (in order, a later file winning) and SETTINGS_FILE (the first), else the project's default settings
 // file below the local folder. The process environment wins over every file; a missing file adds nothing.
@@ -70,7 +85,7 @@ func (s Settings) Computer(w Where) (*Computer, error) {
 		return v, ok
 	}
 	var layers []string
-	if p, ok := pointer(settingsPointer); ok {
+	if p, ok := pointer(SettingsPointer); ok {
 		if paths := secretfile.Paths(p, w.Environ, w.Home); len(paths) > 0 {
 			layers = append(layers, paths[0])
 		}
@@ -78,7 +93,7 @@ func (s Settings) Computer(w Where) (*Computer, error) {
 		layers = append(layers, filepath.Join(local, filepath.FromSlash(s.PC.SettingsFile)))
 	}
 	var secrets []string
-	if p, ok := pointer(secretsPointer); ok {
+	if p, ok := pointer(SecretsPointer); ok {
 		secrets = secretfile.Paths(p, w.Environ, w.Home)
 	}
 	merged, err := secretfile.Load(append(layers, secrets...))

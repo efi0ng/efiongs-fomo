@@ -58,7 +58,7 @@ func (l layout) sudoers() string {
 
 // sshCommand is a clone's core.sshCommand: the deploy key and the pinned host key.
 func (l layout) sshCommand() string {
-	return fmt.Sprintf("ssh -i %s -o IdentitiesOnly=yes -o UserKnownHostsFile=%s", l.Landing.DeployKey, l.knownHosts())
+	return l.Box.SSHCommand()
 }
 
 // gitConfigText is the daemon user's global git identity and ssh command.
@@ -191,7 +191,7 @@ func (l layout) jobCommand(kind, target string) []string {
 	case cibox.JobDownloads:
 		return []string{l.Program(programLanding), "scheduled-check", "downloads", "--dir", l.Folders.Home}
 	}
-	return []string{l.Program(programLanding), kind, "--dir", l.Folders.Home, "--target", target, "--pool-config", l.cred(cibox.PoolConfigName), "--pod-key", l.cred(agentKeyName),
+	return []string{l.Program(programLanding), kind, "--dir", l.Folders.Home, "--target", target, "--pool-config", l.cred(cibox.PoolConfigName), "--pod-key", l.cred(cibox.AgentKeyName),
 		"--cistore", l.Program(programCistore), "--cistore-config", l.cistoreConfig(), "--cistore-secrets", l.SecretsFile()}
 }
 

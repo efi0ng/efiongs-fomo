@@ -97,9 +97,9 @@ func (s Settings) validate() error {
 			return fmt.Errorf("%s %q must be a clean absolute path on the box", key, p)
 		}
 	}
-	for key, p := range map[string]string{"pool.template": s.Pool.Template, "services.provision_script": s.Services.ProvisionScript, "pc.cistore_config": s.PC.CistoreConfig, "pc.settings_file": s.PC.SettingsFile, "daemon.review_repos": s.Daemon.ReviewRepos} {
+	for key, p := range map[string]string{"pool.template": s.Pool.Template, "services.provision_script": s.Services.ProvisionScript, "pc.cistore_config": s.PC.CistoreConfig, "pc.settings_file": s.PC.SettingsFile, "pc.deploy_key_file": s.PC.DeployKeyFile, "daemon.review_repos": s.Daemon.ReviewRepos} {
 		if !filepath.IsLocal(filepath.FromSlash(p)) {
-			return fmt.Errorf("%s %q must be a path inside the project (pc.settings_file: inside the local folder)", key, p)
+			return fmt.Errorf("%s %q must be a path inside the project (pc.settings_file: inside the local folder; pc.deploy_key_file: inside the user's home)", key, p)
 		}
 	}
 	if s.Pool.BrokerPort < 1 || s.Pool.BrokerPort > 65535 {

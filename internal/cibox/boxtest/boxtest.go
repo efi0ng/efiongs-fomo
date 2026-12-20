@@ -55,6 +55,7 @@ dir = "/usr/local/bin"
 dir = "/etc/pod-pool"
 broker_port = 4222
 template = "tools/box/pod-pool.toml"
+pod_tag = "tag:example-pod"
 
 [daemon]
 name = "example"
@@ -71,11 +72,13 @@ review_repos = "tools/review_repos.toml"
 folder = "example-ci"
 settings_file = "example/settings.env"
 cistore_config = "tools/cistore.toml"
+deploy_key_file = ".ssh/example_deploy"
 
 [secrets]
 box = ["POOL_KEY", "LOG_KEY"]
 required = ["POOL_KEY"]
 trial = ["POOL_KEY"]
+trial_required = ["POOL_KEY"]
 bucket = ["BUCKET_NAME"]
 pod_oauth = ["POD_OAUTH_ID", "POD_OAUTH_SECRET"]
 app_key_file = "APP_KEY_FILE"
