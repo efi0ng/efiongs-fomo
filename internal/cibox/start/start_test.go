@@ -377,3 +377,46 @@ func TestATrialsProgramIsPutOnTheBoxNeverRunDirectly(t *testing.T) {
 		t.Errorf("the project's script ran %d times and its service %d times, want once each (the set-up, then the pool's files)", script, service)
 	}
 }
+
+// A set-up under its service that fails says its own words and the end of its journal, and the box is still taken back.
+func TestAFailedSetUpUnderItsServiceSaysItsJournal(t *testing.T) {
+	w := newWorld(t)
+	w.failCommand["systemctl start example-provision.service"] = remote.Result{Code: 3}
+	w.failCommand["journalctl -u example-provision.service -n 30"] = remote.Result{Output: "fomo-agents install: fatal: detected dubious ownership\n"}
+	d, o := w.trial() // a live box's daemon start runs the same service first
+	err := w.run(d, o)
+	if err == nil || !strings.Contains(err.Error(), "the set-up under its service failed on the box (exit 3)") {
+		t.Fatalf("error %v", err)
+	}
+	if !strings.Contains(w.said(), "the box said: fomo-agents install: fatal: detected dubious ownership") {
+		t.Errorf("said %q", w.said())
+	}
+	if len(w.droplets) != 0 || len(w.fws) != 0 {
+		t.Errorf("left %v and %v", w.droplets, w.fws)
+	}
+}
+
+// A failed start of the pool's services names each unit that is not active, with its state and journal, and not the active ones.
+func TestAFailedServiceStartNamesTheUnitThatIsNotActive(t *testing.T) {
+	w := newWorld(t)
+	w.failCommand["systemctl start example-nats "] = remote.Result{Code: 1}
+	w.failCommand["systemctl show -p ActiveState -p Result -p ExecMainStatus example-pool"] = remote.Result{Output: "ActiveState=failed\nResult=exit-code\nExecMainStatus=2\n"}
+	for _, unit := range []string{"example-nats", "example-cistore", "example-jobs", "example-needs-you"} {
+		w.failCommand["systemctl show -p ActiveState -p Result -p ExecMainStatus "+unit] = remote.Result{Output: "ActiveState=active\nResult=success\nExecMainStatus=0\n"}
+	}
+	w.failCommand["journalctl -u example-pool -n 15"] = remote.Result{Output: "pool: no credentials\n"}
+	err := w.run(w.deps(), start.Options{})
+	if err == nil || !strings.Contains(err.Error(), "start the pool's services failed on the box (exit 1)") {
+		t.Fatalf("error %v", err)
+	}
+	said := w.said()
+	if !strings.Contains(said, "example-pool: failed/exit-code (exit 2)\nthe box said: pool: no credentials") {
+		t.Errorf("said %q", said)
+	}
+	if strings.Contains(said, "example-nats:") || strings.Contains(strings.Join(w.commands, "\n"), "journalctl -u example-nats") {
+		t.Errorf("an active unit was said: %q", said)
+	}
+	if len(w.droplets) != 0 || len(w.fws) != 0 {
+		t.Errorf("left %v and %v", w.droplets, w.fws)
+	}
+}

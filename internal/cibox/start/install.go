@@ -41,13 +41,18 @@ func (r *run) run(ctx context.Context, op, command string, stdin []byte, limit t
 
 // showTail says the end of a box command's output: the set-up's and the clone's own words hold no value.
 func (r *run) showTail(output string) {
+	if output = tailOf(output); output != "" {
+		r.say("the box said: %s", output)
+	}
+}
+
+// tailOf is the last tailChars characters of a box command's output.
+func tailOf(output string) string {
 	output = strings.TrimSpace(output)
 	if len(output) > tailChars {
 		output = output[len(output)-tailChars:]
 	}
-	if output != "" {
-		r.say("the box said: %s", output)
-	}
+	return output
 }
 
 // setUp runs the project's own set-up script from the clone and says what the box said when it fails.
