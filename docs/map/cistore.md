@@ -5,6 +5,7 @@ paths:
   - internal/s3
   - internal/secretfile
   - internal/sigv4
+  - internal/tsauth
 ---
 # cistore
 
@@ -16,7 +17,7 @@ The one program that talks to a project's CI bucket (any S3-compatible service, 
 * `token --kind K --job ID --out FILE`: asks `serve` for a token and a one-use Tailscale key with the driver login; the values go only to FILE (mode 0600).
 * Client mode (a job's pod, when `CISTORE_JOB_FILE` names a file): `put`, `put-dir`, `report`, `progress`, `needs-you` and `end` go through one detached session (`session.go`) that joins the tailnet with the token and holds the broker connection, so the pod holds no bucket credential. `report` and `progress` also take `--token-file F` (a job file's `token` and `broker`): a direct broker connection with no session or tailnet, for a machine where the session's socket cannot be used (FOMO-97).
 * `needs-you [--open-file F] -- COMMAND...`: root only; runs a pod's `needs-you sync --bus-stdio` and forwards its requests through the session ([needs-you](needs-you.md)).
-* Shared packages: `jobtoken` is the asking side of tokens (also used by `dev-pod up`); `s3` and `sigv4` are the few S3 calls and their SigV4 signing; `secretfile` reads the dotenv-style secrets files.
+* Shared packages: `jobtoken` is the asking side of tokens (also used by `dev-pod up`); `s3` and `sigv4` are the few S3 calls and their SigV4 signing; `secretfile` reads the dotenv-style secrets files; `tsauth` is the Tailscale control API's token and single-use key calls (`serve` makes one for each pod; [ci-box](ci-box.md) makes the box's own).
 
 ## Runs on
 `serve` on the CI box; the bucket commands on any machine with the secrets files; client mode on a rented pod (the session's caller check is Linux's only).
@@ -25,7 +26,7 @@ The one program that talks to a project's CI bucket (any S3-compatible service, 
 The landing daemon's schedules (`internal/landing/store.go`: `sync --only` fills a records folder, `put --if-absent` claims a day) and project jobs that store and fetch artifacts, whoever holds the driver login (`token`, `wait`), and [dev-pod](dev-pod.md) (`up` asks for a pod's token; the guard runs `report`, `progress` and `needs-you` on the pod). The monitor login reads the last reports with `cistore.reports`.
 
 ## Touches
-The bucket (S3 API), the broker ([pod-pool](pod-pool.md) `broker-config` writes `serve`'s login, the driver login and the issuer seed), the Tailscale API (one key per job, for the pod tag only), and `POD_POOL_RECORDS` files.
+The bucket (S3 API), the broker ([pod-pool](pod-pool.md) `broker-config` writes `serve`'s login, the driver login and the issuer seed), the Tailscale API (one key per job, for the pod tag only, through `internal/tsauth`), and `POD_POOL_RECORDS` files.
 
 ## Gotchas
 * A job token's holder may publish only `cistore.job.<its id>.>`; a `report_kinds` token only `.report` and `.progress`. This rests on the broker's grant, not on `serve`'s list of issued tokens, which a restart empties.

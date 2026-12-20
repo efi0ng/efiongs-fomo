@@ -1,12 +1,12 @@
-package callerkey
+package privatefile
 
 import (
 	"golang.org/x/sys/windows"
 )
 
 // restrict gives the file one access entry, full control for the user running this process, and no inherited ones: the
-// mode of os.OpenFile means nothing on Windows, where a key made in a user's folder otherwise carries its group entries
-// and OpenSSH refuses it.
+// mode of a file means nothing on Windows, where a file made in a user's folder otherwise carries its group entries
+// and OpenSSH refuses a key.
 func restrict(path string) error {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {

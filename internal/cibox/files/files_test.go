@@ -1,0 +1,347 @@
+package files_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/cibox"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/boxtest"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/files"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
+)
+
+const (
+	live  = "example-ci"
+	trial = "example-trial-t1"
+	ip    = "100.64.0.7"
+)
+
+// write is a file the box was given.
+type write struct {
+	path, owner, mode string
+	content           string
+}
+
+// fakeBox is the box over ssh: its files, with a write that is whole or not at all and refuses when the file is not what the command was made from (the
+// checks the real command makes; remote's tests run it).
+type fakeBox struct {
+	mu       sync.Mutex
+	files    map[string]string
+	writes   []write
+	commands []string
+	failOn   map[string]int // a path whose write ends with this code, the old file kept
+	jobs     string         // the job service's reply to `list`
+	restart  int
+	// beforeWrite runs once, as the first write begins: another command's whole run, meanwhile.
+	beforeWrite func()
+}
+
+var (
+	moveRe  = regexp.MustCompile(`mv -f (\S+) (\S+); \}`)
+	sinceRe = regexp.MustCompile(`= ([0-9a-f]{64}) \] \|\| \{ rm`)
+	ownerRe = regexp.MustCompile(`chown (\S+):\S+ \S+ && chmod (\d+)`)
+)
+
+func sum(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:]) }
+
+func (b *fakeBox) Run(_ context.Context, _, command string, stdin []byte, _ time.Duration) (remote.Result, error) {
+	b.mu.Lock()
+	b.commands = append(b.commands, command)
+	hook := b.beforeWrite
+	if m := moveRe.FindStringSubmatch(command); m != nil && hook != nil {
+		b.beforeWrite = nil
+		b.mu.Unlock()
+		hook()
+		b.mu.Lock()
+	}
+	defer b.mu.Unlock()
+	switch {
+	case strings.HasPrefix(command, "if [ -e "):
+		path := strings.Fields(command)[3]
+		return remote.Result{Output: b.files[path]}, nil
+	case strings.Contains(command, "job-runner"):
+		return remote.Result{Output: b.jobs}, nil
+	case strings.Contains(command, "try-restart"):
+		return remote.Result{Code: b.restart}, nil
+	}
+	m := moveRe.FindStringSubmatch(command)
+	if m == nil {
+		return remote.Result{}, errors.New("a command the box does not know")
+	}
+	path := m[2]
+	if code := b.failOn[path]; code != 0 {
+		return remote.Result{Code: code}, nil
+	}
+	if s := sinceRe.FindStringSubmatch(command); s != nil && s[1] != sum(b.files[path]) {
+		return remote.Result{Code: remote.ChangedExit}, nil
+	}
+	o := ownerRe.FindStringSubmatch(command)
+	b.files[path] = string(stdin)
+	b.writes = append(b.writes, write{path, o[1], o[2], string(stdin)})
+	return remote.Result{}, nil
+}
+
+type onlineBox struct{ names []string }
+
+func (o onlineBox) Status(context.Context) (tailnet.Status, error) {
+	st := tailnet.Status{Peer: map[string]tailnet.Peer{}}
+	for _, n := range o.names {
+		st.Peer[n] = tailnet.Peer{HostName: n, Online: true, TailscaleIPs: []string{ip}}
+	}
+	return st, nil
+}
+
+type values map[string]string
+
+func (v values) Get(n string) string { return v[n] }
+
+type rig struct {
+	t      *testing.T
+	box    *fakeBox
+	vals   values
+	out    bytes.Buffer
+	cibox  *cibox.Box
+	cap    float64
+	capErr error
+	login  string
+	home   string
+}
+
+// newRig is a project whose settings allow its spend cap to be set, with a pages key, and a box with two settings of its own.
+func newRig(t *testing.T) *rig {
+	t.Helper()
+	text := strings.NewReplacer(`settable = ["READY_LIMIT"`, `settable = ["SPEND_CAP", "READY_LIMIT"`, `trial = ["POOL_KEY"]`, `trial = ["POOL_KEY", "BUCKET_NAME"]`).Replace(boxtest.Text)
+	b, err := cibox.Load(filepath.Join(boxtest.ProjectWith(t, text), "factory.toml"), ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	r := &rig{t: t, cibox: b, cap: 2.00, login: "example-bot[bot]", home: home}
+	r.box = &fakeBox{files: map[string]string{b.SettingsFile(): "OWNER=me\nREADY_LIMIT=300\n"}, jobs: `{"ok":true,"jobs":[]}`}
+	r.vals = values{"POOL_KEY": "sentinel-pool", "LOG_KEY": "sentinel-log", "APP_CLIENT_ID": "id-1", "BUCKET_NAME": "sentinel-bucket"}
+	for name, text := range map[string]string{"app.pem": "sentinel-app\r\n", "pages.key": "sentinel-pages\n"} {
+		if err := os.WriteFile(filepath.Join(home, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.vals["APP_KEY_FILE"], r.vals["PAGES_KEY_FILE"] = filepath.Join(home, "app.pem"), filepath.Join(home, "pages.key")
+	return r
+}
+
+func (r *rig) deps() files.Deps {
+	return files.Deps{
+		Box: r.cibox, Values: r.vals, Tailnet: onlineBox{[]string{live, trial}}, SSH: r.box, Out: &r.out,
+		Ceiling:  func(context.Context) (float64, error) { return r.cap, r.capErr },
+		AppLogin: func(context.Context, string, string) (string, error) { return r.login, nil },
+	}
+}
+
+func (r *rig) set(assignment string, once bool, name string) error {
+	return files.Set(context.Background(), r.deps(), files.SetOptions{Assignment: assignment, Once: once, Name: name})
+}
+
+func (r *rig) said() string { return strings.TrimSpace(r.out.String()) }
+
+// A change is written whole with its owner and mode, keeps the box's other settings in their order, and says when the job takes it: at once when no job
+// runs, later when one does or the service does not answer; a schedule's period goes through the daemon's update; a once change goes to the other file.
+func TestASettingIsWrittenWholeAndTheLineSaysWhenItIsUsed(t *testing.T) {
+	r := newRig(t)
+	if err := r.set("READY_LIMIT=450", false, live); err != nil {
+		t.Fatal(err)
+	}
+	w := r.box.writes[0]
+	if w.path != "/srv/box/settings.env" || w.owner != "ci" || w.mode != "600" || w.content != "OWNER=me\nREADY_LIMIT=450\n" {
+		t.Errorf("wrote %+v", w)
+	}
+	want := "READY_LIMIT set in /srv/box/settings.env on example-ci; the job service restarted to take it"
+	if r.said() != want {
+		t.Errorf("said %q, want %q", r.said(), want)
+	}
+	for name, c := range map[string]struct {
+		jobs, key string
+		once      bool
+		restart   int
+		want      string
+	}{
+		"a job runs":      {jobs: `{"ok":true,"jobs":[{"id":"j1","state":"running"}]}`, key: "READY_LIMIT", want: "(one runs): run the same command again once the box is idle"},
+		"no answer":       {jobs: `not json`, key: "READY_LIMIT", want: "(the service did not answer): run the same command again once the box is idle"},
+		"restart refused": {jobs: `{"ok":true,"jobs":[]}`, key: "READY_LIMIT", restart: 1, want: "the job service did not restart: run the same command again"},
+		"a period":        {jobs: `{"ok":true,"jobs":[]}`, key: "SWEEP_SUITE_DAYS", want: "the daemon uses the value after its next update"},
+		"once":            {jobs: `{"ok":true,"jobs":[]}`, key: "SPEND_CAP", once: true, want: "/srv/box/settings.once.env on example-ci; the next landing reads it, then it is gone"},
+	} {
+		r := newRig(t)
+		r.box.jobs, r.box.restart = c.jobs, c.restart
+		value := "2"
+		if err := r.set(c.key+"="+value, c.once, live); err != nil || !strings.HasSuffix(r.said(), c.want) {
+			t.Errorf("%s: %v, said %q, want ending %q", name, err, r.said(), c.want)
+		}
+	}
+}
+
+// What is refused is refused with one line and nothing written: a name that is no setting, a secret, a once change the project does not list, a value the file
+// cannot hold, and a spend cap above its approved ceiling, below the floor, not a number, or with no approved ceiling to read.
+func TestASettingThatMayNotBeSetIsRefusedWithOneLineAndNothingIsWritten(t *testing.T) {
+	for name, c := range map[string]struct {
+		assignment, want string
+		once             bool
+		capErr           error
+	}{
+		"not a setting": {"OTHER=1", "OTHER is not a setting", false, nil},
+		"a secret":      {"POOL_KEY=x", "POOL_KEY is a secret: `ci-box secrets push`", false, nil},
+		"no equals":     {"READY_LIMIT", "give the setting as KEY=VALUE", false, nil},
+		"not once":      {"READY_LIMIT=5", "cannot be set once", true, nil},
+		"over ceiling":  {"SPEND_CAP=2.50", "must be dollars from 0.10 to 2.00", false, nil},
+		"under floor":   {"SPEND_CAP=0.05", "must be dollars from 0.10 to 2.00", false, nil},
+		"not a number":  {"SPEND_CAP=lots", "must be dollars from 0.10 to 2.00", false, nil},
+		"no ceiling":    {"SPEND_CAP=0.50", "SPEND_CAP has no approved ceiling to read", false, errors.New("none")},
+		"line break":    {"READY_LIMIT=a\nb", "READY_LIMIT: the value has a line break", false, nil},
+	} {
+		r := newRig(t)
+		r.capErr = c.capErr
+		err := r.set(c.assignment, c.once, live)
+		if !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), c.want) || strings.Count(r.said(), "\n") != 0 || len(r.box.writes) != 0 {
+			t.Errorf("%s: %v, said %q, writes %v", name, err, r.said(), r.box.writes)
+		}
+	}
+	for _, ceiling := range []float64{math.NaN(), math.Inf(1)} { // a ceiling that is no number bounds nothing
+		r := newRig(t)
+		r.cap = ceiling
+		if err := r.set("SPEND_CAP=999999", false, live); !errors.Is(err, files.ErrRefused) || len(r.box.writes) != 0 {
+			t.Errorf("ceiling %v: %v, writes %v", ceiling, err, r.box.writes)
+		}
+	}
+	r := newRig(t)
+	if err := r.set("SPEND_CAP=2.00", false, live); err != nil || len(r.box.writes) != 1 {
+		t.Errorf("a cap at its ceiling: %v, writes %v", err, r.box.writes)
+	}
+}
+
+// Two changes at once never lose one: the second command's write finds the file changed since it was read, writes nothing and says so, so a change
+// reported as set is in the file.
+func TestTwoChangesAtOnceNeverLoseOneThatWasReportedAsSet(t *testing.T) {
+	r := newRig(t)
+	other := newRig(t)
+	other.box = r.box
+	r.box.beforeWrite = func() {
+		if err := other.set("PAGES_READER=you", false, live); err != nil {
+			t.Error(err, other.said())
+		}
+	}
+	err := r.set("READY_LIMIT=450", false, live)
+	if !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), "changed meanwhile; nothing was written, run it again") {
+		t.Errorf("%v, said %q", err, r.said())
+	}
+	if got := r.box.files[r.cibox.SettingsFile()]; got != "OWNER=me\nREADY_LIMIT=300\nPAGES_READER=you\n" {
+		t.Errorf("the file holds %q", got)
+	}
+}
+
+func pushRig(t *testing.T) *rig {
+	r := newRig(t)
+	r.box.files[r.cibox.SecretsFile()] = "POOL_KEY=old\n"
+	return r
+}
+
+func (r *rig) push(name string) error {
+	return files.Push(context.Background(), r.deps(), files.PushOptions{Name: name})
+}
+
+// A push says the keys' names, never a value: the App's key goes first (its line breaks made line feeds), then the secrets, whose App key is a path on the
+// box, then the pages key to the pages user's own file and never into the secrets file.
+func TestAPushSendsTheKeysFirstAndTheSecretsAndSaysNamesOnly(t *testing.T) {
+	r := pushRig(t)
+	if err := r.push(live); err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for _, w := range r.box.writes {
+		paths = append(paths, w.path+" "+w.owner)
+	}
+	want := []string{"/srv/box/github-app.pem ci", "/srv/box/secrets.env ci", "/var/lib/pages/.ssh/pages_read pages"}
+	if strings.Join(paths, "|") != strings.Join(want, "|") {
+		t.Fatalf("wrote %v, want %v", paths, want)
+	}
+	if r.box.writes[0].content != "sentinel-app\n" || r.box.writes[1].content != "POOL_KEY=sentinel-pool\nLOG_KEY=sentinel-log\nAPP_KEY_FILE=/srv/box/github-app.pem\n" {
+		t.Errorf("contents %q", r.box.writes)
+	}
+	if strings.Contains(r.box.writes[1].content, "sentinel-pages") || strings.Contains(r.box.writes[1].content, "pages_read") {
+		t.Error("the pages key is in the secrets file")
+	}
+	if r.said() != "/srv/box/secrets.env on example-ci rewritten with 3 keys: POOL_KEY, LOG_KEY, APP_KEY_FILE" || strings.Contains(r.said(), "sentinel") {
+		t.Errorf("said %q", r.said())
+	}
+}
+
+// A push is refused, with nothing sent, for an App that is not the landing bot, for a required secret that is not here, and for an App key file that is gone.
+func TestAPushIsRefusedBeforeAnythingIsSent(t *testing.T) {
+	for name, c := range map[string]struct {
+		change func(*rig)
+		want   string
+	}{
+		"another App":  {func(r *rig) { r.login = "session[bot]" }, "signs in as session[bot]; the box's daemon must be example-bot[bot]"},
+		"missing":      {func(r *rig) { delete(r.vals, "POOL_KEY") }, "not sent, missing here: POOL_KEY"},
+		"no key file":  {func(r *rig) { r.vals["APP_KEY_FILE"] = "/nowhere/app.pem" }, "not sent, missing here: APP_KEY_FILE"},
+		"not the live": {func(r *rig) {}, "'other' is not a trial name"},
+	} {
+		r := pushRig(t)
+		c.change(r)
+		name2 := live
+		if name == "not the live" {
+			name2 = "other"
+		}
+		if err := r.push(name2); !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), c.want) || len(r.box.writes) != 0 || strings.Contains(r.said(), "/nowhere/") {
+			t.Errorf("%s: %v, said %q, writes %v", name, err, r.said(), r.box.writes)
+		}
+	}
+}
+
+// A push that fails part way leaves the old secrets file whole: the failed write replaces nothing, and an unreachable box says so.
+func TestAPushThatFailsPartWayLeavesTheOldSecretsFileWhole(t *testing.T) {
+	r := pushRig(t)
+	r.box.failOn = map[string]int{r.cibox.SecretsFile(): 1}
+	err := r.push(live)
+	if !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), "the write of /srv/box/secrets.env failed (exit 1); the old file is as it was") {
+		t.Errorf("%v, said %q", err, r.said())
+	}
+	if r.box.files[r.cibox.SecretsFile()] != "POOL_KEY=old\n" {
+		t.Errorf("the secrets file holds %q", r.box.files[r.cibox.SecretsFile()])
+	}
+	r = pushRig(t)
+	r.box.failOn = map[string]int{r.cibox.AppKey(): 255}
+	if err := r.push(live); !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), "could not reach the box (ssh exit 255); nothing was changed") || r.box.files[r.cibox.SecretsFile()] != "POOL_KEY=old\n" {
+		t.Errorf("%v, said %q", err, r.said())
+	}
+}
+
+// A push to a trial sends only its own secrets, to its secrets file: no GitHub, caretaker or pages key, however many of them this computer has.
+func TestAPushToATrialSendsNoGitHubCaretakerOrPagesKey(t *testing.T) {
+	r := pushRig(t)
+	delete(r.vals, "BUCKET_NAME")
+	r.vals["CARETAKER_KEY_FILE"] = r.vals["APP_KEY_FILE"]
+	if err := r.push(trial); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.box.writes) != 1 || r.box.writes[0].path != "/srv/box/secrets.env" || r.box.writes[0].content != "POOL_KEY=sentinel-pool\n" {
+		t.Errorf("wrote %+v", r.box.writes)
+	}
+	if !strings.Contains(r.said(), "not set here, so not sent (cistore serve runs without them): BUCKET_NAME") || !strings.Contains(r.said(), "rewritten with 1 keys: POOL_KEY") || strings.Contains(r.said(), "sentinel") {
+		t.Errorf("said %q", r.said())
+	}
+	r = pushRig(t)
+	delete(r.vals, "POOL_KEY")
+	if err := r.push(trial); !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), "not sent, missing here: POOL_KEY") || len(r.box.writes) != 0 {
+		t.Errorf("%v, said %q", err, r.said())
+	}
+}

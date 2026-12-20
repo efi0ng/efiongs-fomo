@@ -1,0 +1,187 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/cibox"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/cloud"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/live"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/setup"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/start"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/status"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
+	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
+	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/release"
+	"github.com/efi0ng/efiongs-fomo/internal/launcher"
+	"github.com/efi0ng/efiongs-fomo/internal/tsauth"
+)
+
+func startCommand(args []string, out io.Writer) error {
+	flags := flag.NewFlagSet("start", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	region := flags.String("region", "", "a DigitalOcean region (default: the one with the lowest round trip from here)")
+	size := flags.String("size", "", "the Droplet's size (default: the project's)")
+	ref := flags.String("ref", "", "a branch or tag to clone onto the box instead of the newest tooling release (a trial: the tree of it is sent)")
+	target := flags.String("target", "master", "the branch its daemon lands on")
+	name := flags.String("name", "", "a trial box's own name: a pool and no landing daemon; never the live box")
+	program := flags.String("program", "", "a trial box's own set-up program, built for linux-amd64 (a trial only)")
+	config := flags.String("config", "", "the project's factory.toml (default: the nearest above the working folder)")
+	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
+		return usageError("start takes only --region, --size, --ref, --target, --name, --program and --config")
+	}
+	box, err := cibox.Load(*config, ".")
+	if err != nil {
+		return err
+	}
+	if *name == "" {
+		*name = box.Droplet.Name
+	}
+	if *program != "" && *name == box.Droplet.Name {
+		return usageError("--program is only for a trial box: give --name")
+	}
+	home, _ := os.UserHomeDir()
+	where := cibox.Where{Root: box.Root, Environ: os.Environ(), Home: home, GOOS: runtime.GOOS}
+	computer, err := box.Computer(where)
+	if err != nil {
+		return err
+	}
+	key, err := computer.Require(cibox.DigitalOceanKey)
+	if err != nil {
+		return err
+	}
+	ctx, stop := interrupt.Context()
+	defer stop()
+	deps := start.Deps{
+		Box:    box,
+		Values: computer,
+		Cloud:  &cloud.DigitalOcean{Key: key},
+		Tailscale: &tsauth.API{HTTP: &http.Client{Timeout: time.Minute}, Creds: func() (string, string, error) {
+			id, err := computer.Require(cibox.TailscaleClientID)
+			if err != nil {
+				return "", "", err
+			}
+			secret, err := computer.Require(cibox.TailscaleClientKey)
+			return id, secret, err
+		}},
+		Tailnet:       tailnet.Local{},
+		SSH:           remote.SSH{},
+		Pool:          func(folder string) status.Pool { return live.PoolLogin{Folder: folder, File: cibox.PoolConfigName} },
+		LiveFolder:    box.Credentials(where),
+		Folder:        box.CredentialsFor(where, *name),
+		DeployKeyFile: box.DeployKeyFile(where),
+		Archive:       func(ctx context.Context, ref string) ([]byte, error) { return gitArchive(ctx, box.Root, ref) },
+		NewestRelease: func(ctx context.Context) (string, error) { return newestRelease(ctx, box) },
+		AppLogin: func(ctx context.Context, id, keyFile string) (string, error) {
+			return (&githubapp.Client{ClientID: id, KeyFile: keyFile}).BotLogin(ctx)
+		},
+		Preflight: func(context.Context) error { return preflight(box.Root) },
+		DevPodSettings: func(context.Context, string) (string, error) {
+			computer, err := devPodComputer(box)
+			if err != nil {
+				return "", err
+			}
+			return computer.Write("")
+		},
+		RoundTrip: roundTrip,
+		TCP:       live.TCP,
+		Sleep:     sleep,
+		Now:       time.Now,
+		Out:       out,
+	}
+	err = start.Run(ctx, deps, start.Options{Region: *region, Size: *size, Ref: *ref, Target: *target, Name: *name, ProgramFile: *program})
+	if errors.Is(err, start.ErrRefused) {
+		return errReported
+	}
+	return err
+}
+
+func sleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// gitArchive is the tar of ref's tree in the project, the code of a trial box.
+func gitArchive(ctx context.Context, root, ref string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	return exec.CommandContext(ctx, "git", "-C", root, "archive", "--format=tar", ref).Output()
+}
+
+// newestRelease is the newest annotated tag of the project's tooling release line (the [landing] release_tags pattern) on its origin.
+func newestRelease(ctx context.Context, box *cibox.Box) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	listing, err := exec.CommandContext(ctx, "git", "-C", box.Root, "ls-remote", "--tags", "origin", box.Landing.ReleaseTags).Output()
+	if err != nil {
+		return "", err
+	}
+	var tags []string
+	for _, line := range strings.Split(string(listing), "\n") {
+		if _, ref, ok := strings.Cut(line, "\t"); ok && strings.HasSuffix(ref, "^{}") { // the peeled line of an annotated tag
+			tags = append(tags, strings.TrimSuffix(strings.TrimPrefix(ref, "refs/tags/"), "^{}"))
+		}
+	}
+	line := release.Line{Prefix: strings.TrimSuffix(box.Landing.ReleaseTags, "*")}
+	return line.NewestTag(tags), nil
+}
+
+// preflight proves the programs the box will fetch can be had, before anything is created: the pinned pool program for the box's platform, and the
+// pinned nats-server archive.
+func preflight(root string) error {
+	pin, err := launcher.LoadPin(filepath.Join(root, filepath.FromSlash(launcher.PinFile)))
+	if err != nil {
+		return err
+	}
+	cache, err := launcher.CacheRoot(os.Getenv, runtime.GOOS, os.UserHomeDir)
+	if err != nil {
+		return err
+	}
+	source := launcher.Default()
+	if _, err := source.Ensure(pin, "pod-pool", cache, setup.PlatformKey); err != nil {
+		return err
+	}
+	archive, err := source.Fetch(setup.DefaultNats.URL)
+	if err != nil {
+		return fmt.Errorf("the nats-server download failed")
+	}
+	_, err = setup.DefaultNats.Program(archive)
+	return err
+}
+
+// roundTrip is the median time of three connections to host:443, ok false when one cannot be made.
+func roundTrip(ctx context.Context, host string) (time.Duration, bool) {
+	var times []time.Duration
+	for range 3 {
+		began := time.Now()
+		dialer := net.Dialer{Timeout: 3 * time.Second}
+		conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(host, "443"))
+		if err != nil {
+			return 0, false
+		}
+		conn.Close()
+		times = append(times, time.Since(began))
+	}
+	slices.Sort(times)
+	return times[1], true
+}

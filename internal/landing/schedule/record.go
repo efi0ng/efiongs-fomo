@@ -18,11 +18,11 @@ const (
 	claimsFolder  = "sweep-days" // sweep-days/<name>/<day>.json: the day's claim
 )
 
-// Results of a run the scheduler writes itself; a sweep's own words are the others.
+// Results of a run the scheduler writes itself (read by `ci-box status` too); a sweep's own words are the others.
 const (
-	resultRunning = "running"
-	resultLost    = "lost" // the job service has no record of the job: nothing is known of what ran
-	resultRefused = "refused"
+	ResultRunning = "running"
+	ResultLost    = "lost" // the job service has no record of the job: nothing is known of what ran
+	ResultRefused = "refused"
 	resultFailed  = "failed"
 	resultOK      = "ok"
 )
@@ -34,7 +34,7 @@ type Record map[string]any
 // keys follow in name order.
 var firstKeys = []string{"sweep", "run_id", "started", "ended", "result", "cost_usd", "link", "ref", "period_days", "day", "at"}
 
-func (r Record) str(key string) string {
+func (r Record) Str(key string) string {
 	s, _ := r[key].(string)
 	return s
 }
@@ -102,9 +102,9 @@ func runID(t time.Time) string { return t.UTC().Format("20060102-150405") }
 
 func dayOf(t time.Time) string { return t.UTC().Format("2006-01-02") }
 
-// startedDay is the UTC day a record says its attempt started; ok is false when it does not say.
-func startedDay(r Record) (time.Time, bool) {
-	s := r.str("started")
+// StartedDay is the UTC day a record says its attempt started; ok is false when it does not say.
+func StartedDay(r Record) (time.Time, bool) {
+	s := r.Str("started")
 	if len(s) < 10 {
 		return time.Time{}, false
 	}
@@ -112,19 +112,19 @@ func startedDay(r Record) (time.Time, bool) {
 	return d, err == nil
 }
 
-// counts says whether a record uses up its sweep's period: a lost or refused one leaves it free.
-func counts(r Record) bool {
-	res := r.str("result")
-	return res != resultLost && res != resultRefused
+// Counts says whether a record uses up its sweep's period: a lost or refused one leaves it free.
+func Counts(r Record) bool {
+	res := r.Str("result")
+	return res != ResultLost && res != ResultRefused
 }
 
 func recordKey(prefix, name, id string) string {
 	return path.Join(prefix, recordsFolder, name, id+".json")
 }
 
-// readRecords are the sweep's records, newest first, read from the folder a sync of its place filled (an unreadable file
+// ReadRecords are the sweep's records, newest first, read from the folder a sync of its place filled (an unreadable file
 // is left out). At most limit when it is above 0.
-func readRecords(folder, name string, limit int) []Record {
+func ReadRecords(folder, name string, limit int) []Record {
 	names, _ := filepath.Glob(filepath.Join(folder, recordsFolder, name, "*.json"))
 	slices.Sort(names)
 	slices.Reverse(names)
@@ -150,5 +150,5 @@ func describe(r Record) string {
 	if r == nil {
 		return "never"
 	}
-	return fmt.Sprintf("%s on %s", strings.TrimSpace(r.str("result")), r.str("started")[:min(10, len(r.str("started")))])
+	return fmt.Sprintf("%s on %s", strings.TrimSpace(r.Str("result")), r.Str("started")[:min(10, len(r.Str("started")))])
 }

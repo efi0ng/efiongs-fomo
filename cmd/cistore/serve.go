@@ -23,6 +23,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/jobtoken"
 	"github.com/efi0ng/efiongs-fomo/internal/s3"
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
+	"github.com/efi0ng/efiongs-fomo/internal/tsauth"
 )
 
 // linkLife is how long a put link lives.
@@ -414,9 +415,9 @@ func (a *app) serveUntil(ctx context.Context, args []string) error {
 	bucket := func() (bucketAPI, error) { return a.openWith(c, cfg) }
 	api := sv.TailscaleAPI
 	if api == "" {
-		api = defaultTailscaleAPI
+		api = tsauth.DefaultBase
 	}
-	keys := &tailscaleAPI{base: api, http: &http.Client{Timeout: 30 * time.Second}, creds: func() (string, string, error) {
+	keys := &tsauth.API{Base: api, HTTP: &http.Client{Timeout: 30 * time.Second}, Creds: func() (string, string, error) {
 		values, err := a.secrets(c)
 		if err != nil {
 			return "", "", err

@@ -20,6 +20,7 @@ One card per mechanism this repository owns, each listing the files it describes
 * [model-use](model-use.md): what the model harnesses on a machine have spent: pod status, accounts' sessions, tokens and dollars by model.
 * [pod-login](pod-login.md): the receiver on a target that writes a pushed ChatGPT login for PI and OpenCode.
 * [cistore](cistore.md): the CI bucket and job broker: uploads, job tokens, reports.
+* [ci-box](ci-box.md): builds, sets up, stops and checks a project's CI Droplet; today its `status`.
 * [pod-check and soak-check](pod-check.md): a host load reading, and a refusal of untested counted files.
 * [quality](quality.md): the quality figures of a project's landings and its quality report, from the project's settings.
 

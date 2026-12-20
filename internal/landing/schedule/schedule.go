@@ -147,7 +147,7 @@ func (s *Scheduler) read(ctx context.Context, folder, name string, limit int) ([
 	if err != nil { // an old copy must not say a schedule has not run
 		return nil, fmt.Errorf("the records of %s could not be read: %w", name, err)
 	}
-	return readRecords(folder, name, limit), nil
+	return ReadRecords(folder, name, limit), nil
 }
 
 // adopt reads, for each schedule not yet read, its newest record for a run that was going on when the daemon last
@@ -165,7 +165,7 @@ func (s *Scheduler) adopt(ctx context.Context) {
 			}
 			continue
 		}
-		if len(recs) > 0 && recs[0].str("result") == resultRunning {
+		if len(recs) > 0 && recs[0].Str("result") == ResultRunning {
 			s.running[sw.Name] = recs[0]
 		}
 		s.adopted[sw.Name] = true
@@ -196,8 +196,8 @@ func (s *Scheduler) lastDay(ctx context.Context, name string) (day time.Time, ok
 		return time.Time{}, false, err
 	}
 	for _, r := range recs {
-		if counts(r) {
-			if d, has := startedDay(r); has {
+		if Counts(r) {
+			if d, has := StartedDay(r); has {
 				s.last[name] = d
 				return d, true, nil
 			}
@@ -273,8 +273,8 @@ func (s *Scheduler) ready(ctx context.Context, sw daemon.Schedule, now time.Time
 		return false
 	}
 	s.noted[sw.Name] = reason
-	if len(recs) == 0 || recs[0].str("result") != resultRefused || recs[0].str("reason") != reason {
-		s.write(ctx, sw, s.document(sw, now, &now, resultRefused, map[string]any{"reason": reason}))
+	if len(recs) == 0 || recs[0].Str("result") != ResultRefused || recs[0].Str("reason") != reason {
+		s.write(ctx, sw, s.document(sw, now, &now, ResultRefused, map[string]any{"reason": reason}))
 		s.Say(fmt.Sprintf("%s: not started: %s", sw.Name, reason))
 	}
 	return false
@@ -295,7 +295,7 @@ func (s *Scheduler) document(sw daemon.Schedule, started time.Time, ended *time.
 // write puts the record in the log store; false (said) when it cannot be.
 func (s *Scheduler) write(ctx context.Context, sw daemon.Schedule, r Record) bool {
 	_, err := Within(ctx, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, s.Store.Put(ctx, recordKey(s.Prefix, sw.Name, r.str("run_id")), r.text())
+		return struct{}{}, s.Store.Put(ctx, recordKey(s.Prefix, sw.Name, r.Str("run_id")), r.text())
 	})
 	if err != nil {
 		s.Say(fmt.Sprintf("%s: its record could not be written: %v", sw.Name, err))
@@ -311,7 +311,7 @@ func (s *Scheduler) begin(ctx context.Context, sw daemon.Schedule, now time.Time
 		t.Begun(now)
 	}
 	id := sw.Kind + "-" + now.Format("20060102")
-	running := s.document(sw, now, nil, resultRunning, map[string]any{"job": id})
+	running := s.document(sw, now, nil, ResultRunning, map[string]any{"job": id})
 	if !s.write(ctx, sw, running) {
 		return "" // nothing is started without its record; the day's claim stands
 	}
@@ -323,9 +323,9 @@ func (s *Scheduler) begin(ctx context.Context, sw daemon.Schedule, now time.Time
 		for k, v := range running {
 			refused[k] = v
 		}
-		refused["ended"], refused["result"], refused["reason"] = stamp(now), resultRefused, reason
+		refused["ended"], refused["result"], refused["reason"] = stamp(now), ResultRefused, reason
 		if !s.write(ctx, sw, refused) { // the running record stands: settle writes the refusal again next pass
-			s.running[sw.Name], s.endedAs[sw.Name], s.ended[sw.Name] = running, Record{"ended": refused["ended"], "result": resultRefused, "reason": reason}, ""
+			s.running[sw.Name], s.endedAs[sw.Name], s.ended[sw.Name] = running, Record{"ended": refused["ended"], "result": ResultRefused, "reason": reason}, ""
 		}
 		s.Say(fmt.Sprintf("%s: not started: %s", sw.Name, reason))
 		return ""
@@ -392,12 +392,12 @@ func (s *Scheduler) outcome(ctx context.Context, sw daemon.Schedule, rec Record)
 	if end, ok := s.endedAs[sw.Name]; ok {
 		return end, s.ended[sw.Name], true
 	}
-	id := rec.str("job")
+	id := rec.Str("job")
 	job, err := Within(ctx, func(ctx context.Context) (daemon.Job, error) { return s.Jobs.Get(ctx, id) })
 	switch err.(type) {
 	case nil:
 	case daemon.Unknown:
-		return Record{"result": resultLost}, fmt.Sprintf("%s: the job service has no record of job %s: lost", sw.Name, id), true
+		return Record{"result": ResultLost}, fmt.Sprintf("%s: the job service has no record of job %s: lost", sw.Name, id), true
 	default: // an ask that fails or times out is no answer: the run stays running
 		if key := sw.Name + " " + err.Error(); !s.told[key] {
 			s.told[key] = true
@@ -442,7 +442,7 @@ func (s *Scheduler) Status(ctx context.Context) []string {
 		}
 		var last Record
 		for _, r := range recs {
-			if counts(r) {
+			if Counts(r) {
 				last = r
 				break
 			}
@@ -450,7 +450,7 @@ func (s *Scheduler) Status(ctx context.Context) []string {
 		next := "off"
 		if sw.Days > 0 {
 			due := today
-			if day, ok := startedDay(last); last != nil && ok {
+			if day, ok := StartedDay(last); last != nil && ok {
 				due = day.AddDate(0, 0, sw.Days)
 			}
 			if due.Before(today) {
@@ -459,7 +459,7 @@ func (s *Scheduler) Status(ctx context.Context) []string {
 			next = fmt.Sprintf("every %d days, next due %s", sw.Days, due.Format("2006-01-02"))
 		}
 		running := ""
-		if len(recs) > 0 && recs[0].str("result") == resultRunning {
+		if len(recs) > 0 && recs[0].Str("result") == ResultRunning {
 			running = ", running now"
 		}
 		lines = append(lines, fmt.Sprintf("%slast %s%s; %s", head, describe(last), running, next))

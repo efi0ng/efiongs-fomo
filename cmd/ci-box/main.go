@@ -1,0 +1,159 @@
+// ci-box builds, sets up, stops and checks a project's CI Droplet: the server that tests and lands its pull requests.
+// The project's facts are in the settings file its factory.toml's [ci_box] table names; this program names no project.
+// Exit 0 done, 1 a refusal or a failure, 2 a bad command line.
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"runtime/debug"
+	"strings"
+	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/cibox"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/cloud"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/live"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/status"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
+	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
+	"github.com/efi0ng/efiongs-fomo/internal/pages"
+)
+
+const usage = `usage: ci-box start [--region R] [--size S] [--ref REF] [--target BRANCH] [--name NAME [--program FILE]] [--config FILE]
+       ci-box stop [--wait | --force] [--name NAME] [--config FILE]
+       ci-box status [--name NAME] [--config FILE]
+       ci-box set-up [--target BRANCH] [--trial] [--config FILE]
+       ci-box settings set KEY=VALUE [--once] [--name NAME] [--config FILE]
+       ci-box secrets push [--name NAME] [--config FILE]
+       ci-box dev-pod-settings [--machine FILE] [--config FILE]
+       ci-box memory
+       ci-box --version`
+
+const (
+	exitFailed = 1
+	exitUsage  = 2
+	command    = "ci-box"
+)
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+type usageError string
+
+func (e usageError) Error() string { return string(e) }
+
+func versionLine() string {
+	suite := "(devel)"
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+		suite = info.Main.Version
+	}
+	return fmt.Sprintf("ci-box v%s (efiongs-fomo %s)", Version, suite)
+}
+
+func run(args []string, out, errs io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(errs, usage)
+		return exitUsage
+	}
+	var err error
+	switch args[0] {
+	case "--version":
+		fmt.Fprintln(out, versionLine())
+		return 0
+	case "start":
+		err = startCommand(args[1:], out)
+	case "stop":
+		err = stopCommand(args[1:], out)
+	case "status":
+		err = statusCommand(args[1:], out)
+	case "set-up":
+		err = setUpCommand(args[1:], out, realSetUp())
+	case "settings":
+		err = settingsCommand(args[1:], out)
+	case "secrets":
+		err = secretsCommand(args[1:], out)
+	case "dev-pod-settings":
+		err = devPodSettingsCommand(args[1:], out)
+	case "memory":
+		err = memoryCommand(args[1:], out, time.Now)
+	default:
+		err = usageError(fmt.Sprintf("unknown command %q", args[0]))
+	}
+	var bad usageError
+	switch {
+	case err == nil:
+		return 0
+	case errors.Is(err, errReported):
+		return exitFailed
+	case errors.As(err, &bad):
+		fmt.Fprintf(errs, "%s: %v\n%s\n", command, err, usage)
+		return exitUsage
+	}
+	fmt.Fprintf(errs, "%s: %v\n", command, err)
+	return exitFailed
+}
+
+func statusCommand(args []string, out io.Writer) error {
+	flags := flag.NewFlagSet("status", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	name := flags.String("name", "", "a trial box's own name (default: the project's Droplet)")
+	config := flags.String("config", "", "the project's factory.toml (default: the nearest above the working folder)")
+	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
+		return usageError("status takes only --name and --config")
+	}
+	box, err := cibox.Load(*config, ".")
+	if err != nil {
+		return err
+	}
+	if *name == "" {
+		*name = box.Droplet.Name
+	}
+	home, _ := os.UserHomeDir()
+	where := cibox.Where{Root: box.Root, Environ: os.Environ(), Home: home, GOOS: runtime.GOOS}
+	computer, err := box.Computer(where)
+	if err != nil {
+		return err
+	}
+	key, err := computer.Require(cibox.DigitalOceanKey)
+	if err != nil {
+		return err
+	}
+	creds := box.Credentials(where)
+	logins := box.CredentialsFor(where, *name)
+	ctx, stop := interrupt.Context()
+	defer stop()
+	deps := status.Deps{
+		Box:     box,
+		Cloud:   &cloud.DigitalOcean{Key: key},
+		Tailnet: tailnet.Local{},
+		SSH:     remote.SSH{},
+		Sweeps: live.Sweeps{Cache: filepath.Join(creds, "ci-logs"), Store: live.LazyStore{Build: func() (live.Syncer, error) {
+			return live.LogStore(box, computer)
+		}}},
+		Pool:        live.PoolLogin{Folder: logins, File: cibox.PoolConfigName},
+		TCP:         live.TCP,
+		LinksHost:   func() string { return linksHost(box.Root) },
+		Now:         time.Now,
+		Out:         out,
+		CommandName: command,
+	}
+	return status.Run(ctx, deps, *name)
+}
+
+// linksHost is the tailnet name the pages' links use: the host of the pages client's base address, "" when unknown.
+func linksHost(root string) string {
+	s, err := pages.Load(root)
+	if err != nil {
+		return ""
+	}
+	_, after, _ := strings.Cut(s.Base, "://")
+	host, _, _ := strings.Cut(after, "/")
+	return host
+}
