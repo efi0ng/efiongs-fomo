@@ -52,15 +52,16 @@ type write struct {
 // fakeBox is the box over ssh: its files, with a write that is whole or not at all and refuses when the file is not what the command was made from (the
 // checks the real command makes; remote's tests run it).
 type fakeBox struct {
-	mu       sync.Mutex
-	files    map[string]string
-	writes   []write
-	commands []string
-	failOn   map[string]int // a path whose write ends with this code, the old file kept
-	jobs     string         // the job service's reply to `list`
-	restart  int
-	inactive bool  // the pool's unit is stopped: is-active says so, a try-restart leaves it so
-	readErr  error // a read of the pool's keys file that fails
+	mu         sync.Mutex
+	files      map[string]string
+	writes     []write
+	commands   []string
+	failOn     map[string]int // a path whose write ends with this code, the old file kept
+	jobs       string         // the job service's reply to `list`
+	restart    int
+	inactive   bool  // the pool's unit is stopped: is-active says so, a try-restart leaves it so
+	activeCode int   // is-active's exit when not inactive (ssh's 255 for a lost connection); 0 is a running unit
+	readErr    error // a read of the pool's keys file that fails
 	// beforeWrite runs once, as the first write begins: another command's whole run, meanwhile.
 	beforeWrite func()
 }
@@ -99,7 +100,7 @@ func (b *fakeBox) Run(_ context.Context, _, command string, stdin []byte, _ time
 		if b.inactive {
 			return remote.Result{Code: 3}, nil
 		}
-		return remote.Result{}, nil
+		return remote.Result{Code: b.activeCode}, nil
 	case strings.Contains(command, "job-runner"):
 		return remote.Result{Output: b.jobs}, nil
 	case strings.Contains(command, "try-restart"):
@@ -445,12 +446,12 @@ func TestAFailedPoolKeysWriteOrRestartSaysThePoolRunsOnTheOldKeys(t *testing.T) 
 	}
 }
 
-// The pool's keys file holds only the keys the box's own list allows: a trial's list leaves out a provider key the live box alone has. A pool that is not
+// The pool's keys file holds every provider's key, for a trial as a start writes it (its pool does not start without each one), never another secret. A pool that is not
 // running is said so, not "restarted"; a missing keys file is made even when it holds nothing, so the service's EnvironmentFile is there; a read that fails
 // after the secrets were written does not say nothing was changed.
 func TestThePoolKeysFileIsMadeFromTheBoxsOwnKeysAndSaysWhatBecameOfThePool(t *testing.T) {
 	extra := poolTemplate + "\n[[rental.providers]]\nname = \"two\"\nkey_env = \"LOG_KEY\"\n"
-	for name, want := range map[string]string{live: "POOL_KEY=sentinel-pool\nLOG_KEY=sentinel-log\n", trial: "POOL_KEY=sentinel-pool\n"} {
+	for name, want := range map[string]string{live: "POOL_KEY=sentinel-pool\nLOG_KEY=sentinel-log\n", trial: "POOL_KEY=sentinel-pool\nLOG_KEY=sentinel-log\n"} {
 		r := pushRig(t)
 		if err := os.WriteFile(filepath.Join(r.cibox.Root, r.cibox.Pool.Template), []byte(extra), 0o644); err != nil {
 			t.Fatal(err)
@@ -480,5 +481,18 @@ func TestThePoolKeysFileIsMadeFromTheBoxsOwnKeysAndSaysWhatBecameOfThePool(t *te
 	r.box.readErr = errors.New("connection reset")
 	if err := r.push(live); !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), "the pool still runs on the old keys") || strings.Contains(r.said(), "nothing was changed") || r.box.files[r.cibox.SecretsFile()] == "POOL_KEY=old\n" {
 		t.Errorf("%v, said %q", err, r.said())
+	}
+}
+
+// Only is-active's own "not running" (3) skips the restart: a probe that ssh could not finish (255) is no proof the pool is stopped, so the push tries the
+// restart and says what came of it, never that the pool takes the keys when it starts.
+func TestAPoolProbeThatSSHCouldNotFinishIsNotTakenForAStoppedPool(t *testing.T) {
+	r := pushRig(t)
+	r.box.activeCode = 255
+	if err := r.push(live); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(r.said(), "is not running") || countOf(r.box.commands, "try-restart") != 1 || !strings.Contains(r.said(), "restarted to take them") {
+		t.Errorf("said %q, commands %q", r.said(), r.box.commands)
 	}
 }
