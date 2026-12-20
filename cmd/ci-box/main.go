@@ -27,6 +27,7 @@ import (
 
 const usage = `usage: ci-box status [--name NAME] [--config FILE]
        ci-box set-up [--target BRANCH] [--trial] [--config FILE]
+       ci-box memory
        ci-box --version`
 
 const (
@@ -65,6 +66,8 @@ func run(args []string, out, errs io.Writer) int {
 		err = statusCommand(args[1:], out)
 	case "set-up":
 		err = setUpCommand(args[1:], out, realSetUp())
+	case "memory":
+		err = memoryCommand(args[1:], out, time.Now)
 	default:
 		err = usageError(fmt.Sprintf("unknown command %q", args[0]))
 	}

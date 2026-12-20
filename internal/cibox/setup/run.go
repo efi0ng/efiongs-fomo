@@ -3,6 +3,7 @@ package setup
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 )
@@ -11,6 +12,8 @@ import (
 type Options struct {
 	Target string
 	Trial  bool
+	// Caddy is the pages server's release; it is used only when the project has pages.
+	Caddy CaddyPin
 }
 
 // run is one set-up.
@@ -21,12 +24,15 @@ type run struct {
 	fetch Fetcher
 	nats  NatsPin
 	opt   Options
+	// daemon is the daemon's file for this box, "" when the box waits for the next set-up.
+	daemon string
 }
 
 // Run brings the box to this release's state. It stops at the first step that cannot be done; from the first program
 // swapped on, a failure puts back the service files this run wrote and the files of the put-back list.
 func Run(box *cibox.Box, h Host, fetch Fetcher, nats NatsPin, opt Options) error {
 	r := &run{box: box, l: layout{box}, h: h, fetch: fetch, nats: nats, opt: opt}
+	started := h.Now()
 	if err := r.addUsers(); err != nil {
 		return err
 	}
@@ -39,7 +45,11 @@ func Run(box *cibox.Box, h Host, fetch Fetcher, nats NatsPin, opt Options) error
 			return err
 		}
 	}
-	units := r.l.units(opt.Target, opt.Trial)
+	var err error
+	if r.daemon, err = r.daemonFile(); err != nil { // before anything changes
+		return err
+	}
+	units := r.l.units(opt.Target, opt.Trial, r.daemon != "")
 	before := make([][]byte, len(units))
 	found := make([]bool, len(units))
 	for i, u := range units {
@@ -54,6 +64,7 @@ func Run(box *cibox.Box, h Host, fetch Fetcher, nats NatsPin, opt Options) error
 		restore(h, files, was)
 		return err
 	}
+	r.installPages(started.Add(unitTimeout*time.Second - pagesMargin)) // after everything a landing needs: it says what fails and never fails the set-up
 	return nil
 }
 
@@ -141,12 +152,24 @@ func (r *run) apply(units []unitFile, changed []bool) error {
 	if err := r.ensureFiles(); err != nil {
 		return err
 	}
+	if r.daemon != "" {
+		if _, err := writeIfChanged(h, r.box.DaemonFile(), r.daemon, 0o644); err != nil {
+			return err
+		}
+	}
 	if err := r.own(); err != nil {
 		return err
 	}
-	jobsConfig, err := r.putJobConfig()
+	r.ensureWorkClone()
+	r.warmToolCache()
+	jobsConfig, err := r.putJobConfig() // before the daemon's check and its unit: the check reads the config the daemon will run with
 	if err != nil {
 		return err
+	}
+	if r.daemon != "" && !r.opt.Trial { // the daemon's own check, with its file, the programs and the key as the service will find them: before its unit is written
+		if err := r.checkDaemonFile(); err != nil {
+			return err
+		}
 	}
 	for i, u := range units {
 		if changed[i], err = writeIfChanged(h, u.path, u.text, 0o644); err != nil {
@@ -158,7 +181,7 @@ func (r *run) apply(units []unitFile, changed []bool) error {
 			return err
 		}
 	}
-	if err := sh(h, append([]string{"systemctl", "enable"}, r.l.bootUnits(r.opt.Trial, false)...)...); err != nil {
+	if err := sh(h, append([]string{"systemctl", "enable"}, r.l.bootUnits(r.opt.Trial, r.daemon != "")...)...); err != nil {
 		return err
 	}
 	s := r.box.Services
@@ -167,12 +190,18 @@ func (r *run) apply(units []unitFile, changed []bool) error {
 		force   bool
 	}{{s.Broker, natsNew}, {s.Pool, poolSwapped || limits}, {s.Cistore, cistore || store}, {s.Jobs, jobs}, {s.NeedsYou, needsYou || needsYouConfig}}
 	for _, x := range restarts {
-		if r.unitChanged(units, changed, x.service) || x.force {
+		if r.unitChanged(units, changed, r.l.unit(x.service)) || x.force {
 			if err := r.restart(x.service); err != nil {
 				return err
 			}
 		}
 	}
+	if r.unitChanged(units, changed, r.l.memoryTimerPath()) {
+		if err := r.restart(r.l.memoryTimerName()); err != nil {
+			return err
+		}
+	}
+	r.startMemoryTimer()
 	if _, out := h.Run([]string{"passwd", "-S", "root"}); !(len(strings.Fields(out)) > 1 && strings.Fields(out)[1] == "L") {
 		if err := sh(h, "passwd", "-l", "root"); err != nil {
 			return err
@@ -184,6 +213,14 @@ func (r *run) apply(units []unitFile, changed []bool) error {
 	return nil
 }
 
+// startMemoryTimer starts the timer: enabling alone waits for a reboot. It is evidence only, never a landing's need, so a timer that does not start is said and
+// the next run tries again.
+func (r *run) startMemoryTimer() {
+	if code, out := r.h.Run([]string{"systemctl", "start", r.l.memoryTimerName()}); code != 0 {
+		r.h.Say(fmt.Sprintf("provision: the memory timer did not start (%d: %s); the next run tries again", code, oneLine(out, 200)))
+	}
+}
+
 func anyTrue(b []bool) bool {
 	for _, x := range b {
 		if x {
@@ -193,9 +230,9 @@ func anyTrue(b []bool) bool {
 	return false
 }
 
-func (r *run) unitChanged(units []unitFile, changed []bool, service string) bool {
+func (r *run) unitChanged(units []unitFile, changed []bool, file string) bool {
 	for i, u := range units {
-		if u.path == r.l.unit(service) {
+		if u.path == file {
 			return changed[i]
 		}
 	}

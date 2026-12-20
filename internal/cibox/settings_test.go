@@ -23,6 +23,8 @@ func TestASettingsFileWithAnUnknownOrMissingKeyIsRefusedByName(t *testing.T) {
 		"windows path":       {`bin = "/srv/box/bin"`, `bin = 'C:\box\bin'`, "folders.bin"},
 		"not a host name":    {`name = "example-ci"`, `name = "Example CI"`, "droplet.name"},
 		"trial may be live":  {`name_prefix = "example-trial-"`, `name_prefix = "example-"`, "trial.name_prefix"},
+		"sweep job unknown":  {`job = "downloads-check"`, `job = "nope"`, `sweep.job "nope"`},
+		"daemon key missing": {"log_prefix = \".\"\n", "", "daemon.log_prefix is missing"},
 		"optional is fine":   {"caretaker", "caretaker", ""},
 	}
 	for name, c := range cases {

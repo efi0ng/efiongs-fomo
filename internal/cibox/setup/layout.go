@@ -111,3 +111,8 @@ func (l layout) files() []owned {
 		{l.startPath(), ci, ci, 0o755},
 	}
 }
+
+// caddyPath is the pinned pages server's program, in its versioned folder.
+func (l layout) caddyPath(version string) string {
+	return path.Join(l.Pages.ToolsDir, "caddy", version, "caddy")
+}

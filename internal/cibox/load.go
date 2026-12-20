@@ -88,7 +88,7 @@ func (s Settings) validate() error {
 		boxPaths[k] = v
 	}
 	if p := s.Pages; p != nil {
-		for k, v := range map[string]string{"pages.home": p.Home, "pages.root": p.Root, "pages.config_dir": p.ConfigDir, "pages.socket_dir": p.SocketDir} {
+		for k, v := range map[string]string{"pages.home": p.Home, "pages.root": p.Root, "pages.config_dir": p.ConfigDir, "pages.socket_dir": p.SocketDir, "pages.tools_dir": p.ToolsDir} {
 			boxPaths[k] = v
 		}
 	}
@@ -97,7 +97,7 @@ func (s Settings) validate() error {
 			return fmt.Errorf("%s %q must be a clean absolute path on the box", key, p)
 		}
 	}
-	for key, p := range map[string]string{"pool.template": s.Pool.Template, "services.provision_script": s.Services.ProvisionScript, "pc.cistore_config": s.PC.CistoreConfig, "pc.settings_file": s.PC.SettingsFile} {
+	for key, p := range map[string]string{"pool.template": s.Pool.Template, "services.provision_script": s.Services.ProvisionScript, "pc.cistore_config": s.PC.CistoreConfig, "pc.settings_file": s.PC.SettingsFile, "daemon.review_repos": s.Daemon.ReviewRepos} {
 		if !filepath.IsLocal(filepath.FromSlash(p)) {
 			return fmt.Errorf("%s %q must be a path inside the project (pc.settings_file: inside the local folder)", key, p)
 		}
@@ -183,6 +183,7 @@ func (b *Box) CistoreConfigPath() string {
 
 func (s Settings) validateJobs() error {
 	seen := map[string]bool{}
+	kinds := map[string]bool{}
 	for _, j := range s.Jobs {
 		switch j.Kind {
 		case JobTest, JobSuite, JobReview, JobDownloads:
@@ -192,7 +193,27 @@ func (s Settings) validateJobs() error {
 		if seen[j.Name] {
 			return fmt.Errorf("job.name %q is given twice", j.Name)
 		}
-		seen[j.Name] = true
+		seen[j.Name], kinds[j.Kind] = true, true
+	}
+	for _, kind := range []string{JobTest, JobReview} { // the daemon starts a project's tests and answers its reviews
+		if !kinds[kind] {
+			return fmt.Errorf("job: no job of kind %q", kind)
+		}
+	}
+	for _, sw := range s.Sweeps {
+		if !seen[sw.Job] {
+			return fmt.Errorf("sweep.job %q of %q is not a job.name", sw.Job, sw.Name)
+		}
 	}
 	return nil
+}
+
+// JobOfKind is the name of the first job of the kind: the daemon's own kind for a project's tests, or for its reviews.
+func (s Settings) JobOfKind(kind string) string {
+	for _, j := range s.Jobs {
+		if j.Kind == kind {
+			return j.Name
+		}
+	}
+	return ""
 }

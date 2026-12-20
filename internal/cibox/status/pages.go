@@ -3,14 +3,11 @@ package status
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"strings"
 
+	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
 )
-
-// reader is a Tailscale login: never a character the server's matcher or its quotes would read as more.
-var reader = regexp.MustCompile(`^[A-Za-z0-9._@+-]+$`)
 
 // pagesState is one call, names only.
 func (d Deps) pagesState() string {
@@ -47,7 +44,7 @@ func readerOf(line string) string {
 		return ""
 	}
 	for _, v := range values {
-		if reader.MatchString(v) {
+		if cibox.ValidReader(v) {
 			return v
 		}
 	}

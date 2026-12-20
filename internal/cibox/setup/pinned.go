@@ -92,6 +92,9 @@ func (p Pinned) Program(name string) ([]byte, error) {
 // Nats downloads the archive.
 func (p Pinned) Nats() ([]byte, error) { return p.Source.Fetch(p.NatsPin.URL) }
 
+// Caddy downloads the pages server's archive.
+func (p Pinned) Caddy() ([]byte, error) { return p.Source.Fetch(DefaultCaddy.URL) }
+
 // CacheRoot is the cache the set-up fills: the launcher's, with root's home when the environment has no HOME (a
 // service gives none).
 func CacheRoot(getenv func(string) string) (string, error) {

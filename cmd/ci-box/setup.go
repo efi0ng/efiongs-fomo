@@ -62,7 +62,7 @@ func setUpCommand(args []string, out io.Writer, d setUpDeps) error {
 	if err != nil {
 		return err
 	}
-	if err := setup.Run(box, d.Host(out), fetch, setup.DefaultNats, setup.Options{Target: *target, Trial: *trial}); err != nil {
+	if err := setup.Run(box, d.Host(out), fetch, setup.DefaultNats, setup.Options{Target: *target, Trial: *trial, Caddy: setup.DefaultCaddy}); err != nil {
 		fmt.Fprintf(out, "provision failed: %v\n", err)
 		return errReported
 	}

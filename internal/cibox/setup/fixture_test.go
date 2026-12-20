@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"testing"
 
@@ -70,12 +71,30 @@ func pinFor(t *testing.T) (setup.NatsPin, []byte, []byte) {
 	return setup.NatsPin{Version: "v0", SHA256: sum(archive.Bytes()), MemberPath: "nats/nats-server", MemberSHA256: sum(program)}, archive.Bytes(), program
 }
 
+// caddyFor is a pages server pin built for the archive made here, as pinFor is for nats-server.
+func caddyFor(t *testing.T) (setup.CaddyPin, []byte) {
+	t.Helper()
+	var archive bytes.Buffer
+	zw := gzip.NewWriter(&archive)
+	tw := tar.NewWriter(zw)
+	program := []byte("caddy program")
+	if err := tw.WriteHeader(&tar.Header{Name: "caddy", Mode: 0o755, Size: int64(len(program)), Typeflag: tar.TypeReg}); err != nil {
+		t.Fatal(err)
+	}
+	tw.Write(program)
+	tw.Close()
+	zw.Close()
+	sum := sha512.Sum512(archive.Bytes())
+	return setup.CaddyPin{Version: "1.2.3", SHA512: hex.EncodeToString(sum[:]), Member: "caddy"}, archive.Bytes()
+}
+
 // world is a project's box, a fake host and the programs a release pins.
 type world struct {
 	box   *cibox.Box
 	host  *settest.Host
 	fetch *settest.Fetch
 	nats  setup.NatsPin
+	caddy setup.CaddyPin
 }
 
 func newWorld(t *testing.T) *world {
@@ -84,11 +103,13 @@ func newWorld(t *testing.T) *world {
 	box.Landing.ScopeUser = "scope"
 	box.Landing.ScopeCommand = []string{"/usr/bin/scope", "--json"}
 	box.Landing.DeployKey = "/srv/box/.ssh/deploy"
+	box.Landing.BotLogin = "example-bot[bot]"
 	box.Landing.BotName = "example-bot[bot]"
 	box.Landing.BotEmail = "1+example-bot[bot]@users.noreply.example.test"
 	pin, archive, _ := pinFor(t)
-	w := &world{box: box, host: settest.New(), nats: pin, fetch: &settest.Fetch{
-		Archive: archive, Fails: map[string]error{},
+	caddy, caddyArchive := caddyFor(t)
+	w := &world{box: box, host: settest.New(), nats: pin, caddy: caddy, fetch: &settest.Fetch{
+		Archive: archive, CaddyArchive: caddyArchive, Fails: map[string]error{},
 		Programs: map[string][]byte{"pod-pool": []byte("pool v1"), "cistore": []byte("cistore v1"), "job-runner": []byte("jobs v1"), "needs-you": []byte("needs v1"), "landing": []byte("landing v1"), "review": []byte("review v1")},
 	}}
 	w.release(releasePool, releaseKeys)
@@ -109,6 +130,7 @@ func (w *world) inUse() {
 }
 
 func (w *world) run(opt setup.Options) error {
+	opt.Caddy = w.caddy
 	return setup.Run(w.box, w.host, w.fetch, w.nats, opt)
 }
 

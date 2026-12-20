@@ -94,9 +94,25 @@ type Pool struct {
 	Template string `toml:"template"`
 }
 
-// Daemon names the landing daemon's file, /etc/landing/daemons/<name>.toml.
+// Daemon is the landing daemon's file, /etc/landing/daemons/<name>.toml, and the facts the set-up writes into it. The daemon's folders, programs and
+// the project's job kinds come from the other tables; what the project itself says (target, markers, release lines) is in its factory.toml.
 type Daemon struct {
 	Name string `toml:"name"`
+	// Repo is the project as the host lands it (owner/name).
+	Repo string `toml:"repo"`
+	// LogPrefix is the project's place in the log store.
+	LogPrefix string `toml:"log_prefix"`
+	// ClientIDSecret names the secrets-file key that holds the GitHub App's client id; the App's key file is the daemon user's github-app.pem.
+	ClientIDSecret string `toml:"client_id_secret"`
+	// Tools are the pinned programs besides `landing` that the daemon user's cache must hold, which the daemon's update fetches.
+	Tools []string `toml:"tools"`
+	// Progress is the command that makes a plan's progress-log link, run by the review job with the plan's slug as its last word.
+	Progress []string `toml:"progress"`
+	// DevBot and DevEmail are the session bot's login and commit email, which the review desk's settings may name as marks.
+	DevBot   string `toml:"dev_bot"`
+	DevEmail string `toml:"dev_email"`
+	// ReviewRepos is the project's list of the repositories whose reviews the desk answers, a path in its release.
+	ReviewRepos string `toml:"review_repos"`
 }
 
 // PC is what this computer keeps of the box.
@@ -146,7 +162,10 @@ type Trial struct {
 type Sweep struct {
 	Name    string `toml:"name"`
 	Setting string `toml:"setting"`
-	Note    string `toml:"note" optional:"true"`
+	// Job is the [[job]] the daemon starts for it, and Task what the daemon does with the run ("suite", or "check:" and the name of the project's own check).
+	Job  string `toml:"job"`
+	Task string `toml:"task"`
+	Note string `toml:"note" optional:"true"`
 }
 
 // Pages is the agents' pages server: Caddy on a socket over a copy of the pages repository, which `tailscale serve` shows to one reader.
@@ -160,6 +179,8 @@ type Pages struct {
 	PullService   string `toml:"pull_service"`
 	ReaderSetting string `toml:"reader_setting"`
 	KeyFileSecret string `toml:"key_file_secret"`
+	// ToolsDir is root's folder, readable by the pages user, where the pinned Caddy is kept.
+	ToolsDir string `toml:"tools_dir"`
 }
 
 // Job kinds: what the job service runs for each, all the Factory's own commands.

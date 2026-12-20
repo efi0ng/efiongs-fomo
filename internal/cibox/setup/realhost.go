@@ -21,7 +21,10 @@ const runLimit = 15 * time.Minute
 type Root struct{ Out io.Writer }
 
 // Run runs argv with no shell.
-func (Root) Run(argv []string) (int, string) {
+func (r Root) Run(argv []string) (int, string) { return r.RunWithin(argv, runLimit) }
+
+// RunWithin runs argv with no shell; one that overruns the limit is killed and is 124.
+func (Root) RunWithin(argv []string, limit time.Duration) (int, string) {
 	cmd := exec.Command(argv[0], argv[1:]...)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
@@ -33,7 +36,7 @@ func (Root) Run(argv []string) (int, string) {
 	var err error
 	select {
 	case err = <-done:
-	case <-time.After(runLimit):
+	case <-time.After(limit):
 		_ = cmd.Process.Kill()
 		<-done
 		return 124, out.String()
@@ -118,3 +121,6 @@ func (r Root) Say(line string) { fmt.Fprintln(r.Out, line) }
 
 // Sleep waits.
 func (Root) Sleep(d time.Duration) { time.Sleep(d) }
+
+// Now is the clock.
+func (Root) Now() time.Time { return time.Now() }

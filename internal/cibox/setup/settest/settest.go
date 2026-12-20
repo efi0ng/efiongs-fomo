@@ -44,11 +44,17 @@ type Host struct {
 	FailAt   int
 	Counting bool
 	Counted  int
+	// Clock is the time Now gives; a test sets it, and a Run that takes long moves it by Elapse.
+	Clock time.Time
+	// Limits are the time limits RunWithin was given, in order.
+	Limits []time.Duration
+	// Elapse, when set, is how long each command takes on the clock.
+	Elapse time.Duration
 }
 
 // New is an empty box.
 func New() *Host {
-	return &Host{Files: map[string]*File{}, Users: map[string]bool{"root": true}, ReadFails: map[string]error{}, WriteFails: map[string]error{}}
+	return &Host{Clock: time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC), Files: map[string]*File{}, Users: map[string]bool{"root": true}, ReadFails: map[string]error{}, WriteFails: map[string]error{}}
 }
 
 var errInjected = errors.New("injected failure")
@@ -61,9 +67,23 @@ func (h *Host) fails() bool {
 	return h.FailAt == h.Counted
 }
 
+// RunWithin is Run, noting the limit; a command that takes more than its limit on the clock is a timeout (124).
+func (h *Host) RunWithin(argv []string, limit time.Duration) (int, string) {
+	h.Limits = append(h.Limits, limit)
+	code, out := h.Run(argv)
+	if h.Elapse > limit {
+		return 124, "timed out"
+	}
+	return code, out
+}
+
+// Now is the clock, moved by every command by Elapse.
+func (h *Host) Now() time.Time { return h.Clock }
+
 // Run answers a few commands the set-up relies on; any other succeeds with no output.
 func (h *Host) Run(argv []string) (int, string) {
 	h.Events = append(h.Events, Event{Kind: "run", Argv: append([]string{}, argv...)})
+	h.Clock = h.Clock.Add(h.Elapse)
 	if h.fails() {
 		return 1, errInjected.Error()
 	}
@@ -97,7 +117,7 @@ func (h *Host) Run(argv []string) (int, string) {
 		}
 	case "rm -f":
 		delete(h.Files, last)
-	case "test -e":
+	case "test -e", "test -f", "test -d":
 		if !h.exists(last) {
 			return 1, ""
 		}
@@ -222,10 +242,11 @@ func (h *Host) Snapshot(paths ...string) string {
 
 // Fetch is the pinned programs by name; one that is missing, or listed in Fails, cannot be had.
 type Fetch struct {
-	Programs map[string][]byte
-	Fails    map[string]error
-	Archive  []byte
-	Asked    []string
+	Programs     map[string][]byte
+	Fails        map[string]error
+	Archive      []byte
+	CaddyArchive []byte
+	Asked        []string
 }
 
 // Program is the program's bytes.
@@ -247,4 +268,12 @@ func (f *Fetch) Nats() ([]byte, error) {
 		return nil, errors.New("no archive")
 	}
 	return f.Archive, nil
+}
+
+// Caddy is the pages server's archive.
+func (f *Fetch) Caddy() ([]byte, error) {
+	if f.CaddyArchive == nil {
+		return nil, errors.New("no caddy archive")
+	}
+	return f.CaddyArchive, nil
 }

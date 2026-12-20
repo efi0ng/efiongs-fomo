@@ -26,6 +26,8 @@ type Spec struct {
 type Host interface {
 	// Run runs a command and returns its exit status and both output streams; a program that is not there is 127.
 	Run(argv []string) (code int, output string)
+	// RunWithin is Run with its own time limit: a command that overruns is killed and is 124.
+	RunWithin(argv []string, limit time.Duration) (code int, output string)
 	// Read is a file's content; an absent file is an error that is fs.ErrNotExist. Any other error means the file is
 	// there and cannot be read.
 	Read(path string) ([]byte, error)
@@ -35,6 +37,8 @@ type Host interface {
 	// Say prints one line of the set-up's own output, which never holds a value.
 	Say(line string)
 	Sleep(d time.Duration)
+	// Now is the clock the parts with a time limit keep.
+	Now() time.Time
 }
 
 // Fetcher is where the pinned programs come from.
@@ -44,4 +48,6 @@ type Fetcher interface {
 	Program(name string) ([]byte, error)
 	// Nats is the nats-server archive; the caller checks it.
 	Nats() ([]byte, error)
+	// Caddy is the pages server's archive; the caller checks it.
+	Caddy() ([]byte, error)
 }

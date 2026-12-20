@@ -15,11 +15,6 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
 )
 
-const (
-	scan        = 30 // the newest records read for a schedule
-	defaultDays = 1
-)
-
 // sweepLines are the lines for the daemon's schedules: when each last ran and when it is next due. The period is the
 // box's own setting, as the daemon runs it, so with no box settings read no line claims one.
 func (d Deps) sweepLines(ctx context.Context, ip string, say func(string, ...any)) {
@@ -37,7 +32,7 @@ func (d Deps) sweepLines(ctx context.Context, ip string, say func(string, ...any
 	}
 	var told, out []string
 	for _, sweep := range d.Box.Sweeps {
-		days, note := period(settings, sweep.Setting)
+		days, note := cibox.Period(settings, sweep.Setting)
 		if note != "" && !contains(told, note) {
 			told = append(told, note)
 		}
@@ -86,35 +81,6 @@ func (d Deps) runningPeriods(ctx context.Context, ip string) map[string]string {
 		out[sweep.Setting] = fmt.Sprint(days[sweep.Name])
 	}
 	return out
-}
-
-// period is a setting's period in whole days (0 is off). A value that is not a whole number from 0 is the default, with
-// a line saying so.
-func period(settings map[string]string, key string) (days int, note string) {
-	value, ok := settings[key]
-	if !ok { // the box's file holds only what was set
-		return defaultDays, ""
-	}
-	value = strings.TrimSpace(value)
-	if n, ok := wholeDays(value); ok {
-		return n, ""
-	}
-	return defaultDays, fmt.Sprintf("%s='%s' is not a whole number of days; using %d.", key, value, defaultDays)
-}
-
-// wholeDays is a number from ASCII digits only.
-func wholeDays(s string) (int, bool) {
-	if s == "" {
-		return 0, false
-	}
-	n := 0
-	for _, r := range s {
-		if r < '0' || r > '9' || n > 1<<20 {
-			return 0, false
-		}
-		n = n*10 + int(r-'0')
-	}
-	return n, true
 }
 
 func (d Deps) sweepLine(ctx context.Context, sweep cibox.Sweep, days int) string {

@@ -1,6 +1,9 @@
 package cibox
 
-import "path"
+import (
+	"path"
+	"regexp"
+)
 
 // The names of the files the Factory's own programs keep on the box and on this computer: never a project's.
 const (
@@ -47,3 +50,9 @@ func (s Settings) IssuerSeed() string { return path.Join(s.Pool.Dir, IssuerSeedN
 func (p Pages) Key() string       { return path.Join(p.Home, ".ssh", PagesKeyName) }
 func (p Pages) Caddyfile() string { return path.Join(p.ConfigDir, "Caddyfile") }
 func (p Pages) Socket() string    { return path.Join(p.SocketDir, CaddySocket) }
+
+// reader is a Tailscale login: never a character the pages server's matcher or its quotes would read as more.
+var reader = regexp.MustCompile(`^[A-Za-z0-9._@+-]+$`)
+
+// ValidReader is whether the text is a login the pages server may be given.
+func ValidReader(login string) bool { return reader.MatchString(login) }

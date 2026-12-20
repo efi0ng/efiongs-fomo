@@ -58,6 +58,14 @@ template = "tools/box/pod-pool.toml"
 
 [daemon]
 name = "example"
+repo = "acme/project"
+log_prefix = "."
+client_id_secret = "APP_CLIENT_ID"
+tools = ["cistore", "job-runner", "review"]
+progress = ["/srv/box/venv/bin/python", "-m", "tools.progress", "link"]
+dev_bot = "example-dev[bot]"
+dev_email = "2+example-dev[bot]@users.noreply.example.test"
+review_repos = "tools/review_repos.toml"
 
 [pc]
 folder = "example-ci"
@@ -110,11 +118,15 @@ time_limit_seconds = 600
 [[sweep]]
 name = "full-suite"
 setting = "SWEEP_SUITE_DAYS"
+job = "full-suite"
+task = "suite"
 note = "when main moves"
 
 [[sweep]]
 name = "downloads"
 setting = "SWEEP_CHECK_DAYS"
+job = "downloads-check"
+task = "check:downloads"
 
 [pages]
 user = "pages"
@@ -126,6 +138,7 @@ service = "example-pages"
 pull_service = "example-pages-pull"
 reader_setting = "PAGES_READER"
 key_file_secret = "PAGES_KEY_FILE"
+tools_dir = "/usr/local/lib/example-tools"
 `
 
 // Box is the settings of Text with no project folder.

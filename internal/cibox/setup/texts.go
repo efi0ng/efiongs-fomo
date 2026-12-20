@@ -152,19 +152,25 @@ const rootHome = "/root"
 type unitFile struct{ path, text string }
 
 // units are the files of every service the set-up writes, in the order it writes them.
-func (l layout) units(target string, trial bool) []unitFile {
+// The daemon's service is left out while its file waits: the service the box has stays.
+func (l layout) units(target string, trial, daemon bool) []unitFile {
 	s := l.Services
-	return []unitFile{
+	units := []unitFile{
 		{l.unit(s.Broker), l.brokerUnit()}, {l.unit(s.Pool), l.poolUnit(trial)}, {l.unit(s.Cistore), l.cistoreUnit(trial)},
 		{l.unit(s.Jobs), l.jobsUnit()}, {l.unit(s.NeedsYou), l.needsYouUnit()}, {l.unit(s.Provision), l.provisionUnit(target, trial)},
+		{l.unit(s.Memory), l.memoryUnit()}, {l.memoryTimerPath(), l.memoryTimer()},
 	}
+	if daemon {
+		units = append([]unitFile{{l.unit(s.Daemon), l.daemonUnit()}}, units...)
+	}
+	return units
 }
 
-// bootUnits are the services enabled at boot. A trial box never lands, so its daemon is never enabled; nor is the
+// bootUnits are the services and the memory timer enabled at boot. A trial box never lands, so its daemon is never enabled; nor is the
 // daemon of a box that has no daemon unit yet.
 func (l layout) bootUnits(trial, daemonUnit bool) []string {
 	s := l.Services
-	boot := []string{s.Broker, s.Pool, s.Cistore, s.Jobs, s.NeedsYou}
+	boot := []string{s.Broker, s.Pool, s.Cistore, s.Jobs, s.NeedsYou, l.memoryTimerName()}
 	if daemonUnit && !trial {
 		boot = append(boot, s.Daemon)
 	}
@@ -197,4 +203,22 @@ func (l layout) jobConfigText(url, target string) string {
 		fmt.Fprintf(&b, "\n[kinds.%s]\ncommand = %s\ndir = %s\ntime_limit_seconds = %d\n", j.Name, strs(l.jobCommand(j.Kind, target)), str(l.Folders.App), j.TimeLimitSeconds)
 	}
 	return b.String()
+}
+
+// memoryInterval is the seconds between two readings of the box's memory.
+const memoryInterval = 60
+
+func (l layout) memoryTimerName() string { return l.Services.Memory + ".timer" }
+func (l layout) memoryTimerPath() string {
+	return path.Join("/etc/systemd/system", l.memoryTimerName())
+}
+
+// memoryUnit is started by the timer only, so it has no [Install] and is never enabled. It reads /proc only, as the daemon user, and prints one line to the journal.
+func (l layout) memoryUnit() string {
+	return "[Unit]\n" + l.nameLine("box memory reading") + "\n[Service]\nType=oneshot\nUser=" + l.ci() + "\nGroup=" + l.ci() + "\nExecStart=" + quoted(l.launcherPath(), "ci-box", "memory") + "\n"
+}
+
+func (l layout) memoryTimer() string {
+	return "[Unit]\n" + l.nameLine(fmt.Sprintf("box memory reading, every %d s", memoryInterval)) +
+		fmt.Sprintf("\n[Timer]\nOnBootSec=%d\nOnUnitActiveSec=%d\nAccuracySec=5s\n\n[Install]\nWantedBy=timers.target\n", memoryInterval, memoryInterval)
 }
