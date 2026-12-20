@@ -23,8 +23,8 @@ npm = "@anthropic-ai/claude-code" # installed from npm at this exact version, in
 
 [[tool]]
 name = "opencode"
-version = "1.19.6"
-npm = "opencode-ai"
+version = "2.4.5"
+npm = "@opencode/cli"
 
 [[tool]]
 name = "rg"
