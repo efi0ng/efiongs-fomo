@@ -33,7 +33,10 @@ func Load(file, dir string) (*Box, error) {
 		return nil, err
 	}
 	var doc struct {
-		CIBox *struct {
+		// DevBot and DevBotID are the project's session bot, kept once in the factory.toml.
+		DevBot   string `toml:"dev_bot"`
+		DevBotID int64  `toml:"dev_bot_id"`
+		CIBox    *struct {
 			Settings string `toml:"settings"`
 		} `toml:"ci_box"`
 	}
@@ -56,11 +59,23 @@ func Load(file, dir string) (*Box, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.Daemon.fillDevBot(doc.DevBot, doc.DevBotID)
 	l, err := landing.Load(root)
 	if err != nil {
 		return nil, err
 	}
 	return &Box{Settings: s, Landing: l, Root: root}, nil
+}
+
+// fillDevBot gives the session bot's login and commit email, when the settings file leaves them out, from the factory.toml's own: the email is GitHub's
+// noreply form of the bot's id and login. Nothing is guessed: with no id the email stays empty, as the marks of a project that does not use them are.
+func (d *Daemon) fillDevBot(login string, id int64) {
+	if d.DevBot == "" {
+		d.DevBot = login
+	}
+	if d.DevEmail == "" && d.DevBot != "" && id > 0 {
+		d.DevEmail = fmt.Sprintf("%d+%s@users.noreply.github.com", id, d.DevBot)
+	}
 }
 
 // Parse reads the settings text, which source names in a refusal.

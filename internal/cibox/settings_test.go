@@ -170,3 +170,31 @@ func TestTheDevPodPartIsOptionalAndRefusedByItsKey(t *testing.T) {
 		}
 	}
 }
+
+// The session bot is named once, in the factory.toml: the settings file may leave its login and email out, and a value it gives wins.
+func TestTheDevBotComesFromTheFactoryTomlUnlessTheSettingsNameIt(t *testing.T) {
+	const factory = "dev_bot = \"project-dev[bot]\"\ndev_bot_id = 42\n\n[ci_box]\nsettings = \"tools/box.toml\"\n"
+	noBot := strings.NewReplacer("dev_bot = \"example-dev[bot]\"\n", "", "dev_email = \"2+example-dev[bot]@users.noreply.example.test\"\n", "").Replace(boxtest.Text)
+	if noBot == boxtest.Text {
+		t.Fatal("the fixture's bot lines are not there to remove")
+	}
+	for name, c := range map[string]struct{ settings, factory, bot, email string }{
+		"left out":       {noBot, factory, "project-dev[bot]", "42+project-dev[bot]@users.noreply.github.com"},
+		"settings win":   {boxtest.Text, factory, "example-dev[bot]", "2+example-dev[bot]@users.noreply.example.test"},
+		"neither names":  {noBot, "[ci_box]\nsettings = \"tools/box.toml\"\n", "", ""},
+		"login, no id":   {noBot, "dev_bot = \"project-dev[bot]\"\n\n[ci_box]\nsettings = \"tools/box.toml\"\n", "project-dev[bot]", ""},
+		"email only own": {strings.Replace(noBot, "[daemon]\n", "[daemon]\ndev_email = \"own@example.test\"\n", 1), factory, "project-dev[bot]", "own@example.test"},
+	} {
+		root := boxtest.ProjectWith(t, c.settings)
+		if err := os.WriteFile(filepath.Join(root, "factory.toml"), []byte(c.factory+boxtest.LandingTable), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		box, err := cibox.Load("", root)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if box.Daemon.DevBot != c.bot || box.Daemon.DevEmail != c.email {
+			t.Errorf("%s: the bot is %q, %q; want %q, %q", name, box.Daemon.DevBot, box.Daemon.DevEmail, c.bot, c.email)
+		}
+	}
+}

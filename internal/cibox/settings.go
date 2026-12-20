@@ -112,9 +112,10 @@ type Daemon struct {
 	Tools []string `toml:"tools"`
 	// Progress is the command that makes a plan's progress-log link, run by the review job with the plan's slug as its last word.
 	Progress []string `toml:"progress"`
-	// DevBot and DevEmail are the session bot's login and commit email, which the review desk's settings may name as marks.
-	DevBot   string `toml:"dev_bot"`
-	DevEmail string `toml:"dev_email"`
+	// DevBot and DevEmail are the session bot's login and commit email, which the review desk's settings may name as marks. Left out, `Load` takes them
+	// from the project's factory.toml (`dev_bot`, `dev_bot_id`), so the bot is named once; a value given here wins.
+	DevBot   string `toml:"dev_bot" optional:"true"`
+	DevEmail string `toml:"dev_email" optional:"true"`
 	// ReviewRepos is the project's list of the repositories whose reviews the desk answers, a path in its release.
 	ReviewRepos string `toml:"review_repos"`
 }
