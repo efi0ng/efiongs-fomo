@@ -122,6 +122,17 @@ opencode.json           {"skills": ["./.fomo/skills"], "plugins": ["./.fomo/open
 
 Download the suite's release asset `fomo-agents-<os>-<arch>` for the machine (`windows-amd64`, `linux-amd64` or `darwin-arm64`, the three the release builds) from `https://github.com/efi0ng/efiongs-fomo/releases`, check its SHA-256 against the entry for the tool and platform in the same release's `manifest.json`, and put it on the path. Where a project already has a `.fomo/`, its launcher (`.fomo-bin/fomo`, [cmd/fomo](../fomo/README.md)) runs the tool. A clone with none takes the package's joining guide's first-download line, which fetches `fomo` the same checked way and runs `fomo fomo-agents install`. `dev-pod up` does this on a pod, from its own suite's release.
 
+## Harness settings
+
+`settings --clone DIR [--clone DIR]... [--home DIR] [--temp DIR]` runs on the machine itself (a pod's set-up, an account's) and writes the user's Claude Code and OpenCode settings for **every** clone on the machine, the first clone first (a clone not given loses its folders and its trust). `--home` defaults to this user's home, `--temp` to the system's temp folder. PI gets nothing.
+
+* Claude Code: `~/.claude.json` (`hasCompletedOnboarding`, `theme` only when none, and for each clone `projects.<clone>` trusted) and `~/.claude/settings.json` (`permissions.additionalDirectories`, `env.DISABLE_AUTOUPDATER`).
+* OpenCode: `~/.config/opencode/opencode.json` (`autoupdate` off, `permission.question` denied, `permission.external_directory`, `instructions` the needs-you format of the first clone, and `model` from the first clone's `[agents.opencode] model` without its `:level`, when it names one).
+* The allowed folders are the same list in both: each clone's parent folder, `efiongs-fomo` in the temp folder and each clone's `[account] folders` for this system. The home folder, or a folder that holds it, is refused wherever it comes from (the home folder holds the logins). The Factory owns the whole list: a folder no clone names any more goes from both files. Every key not named above stays, whoever wrote it. No `apiKey` is ever written.
+* Each file is replaced whole through a staged file beside it, and not touched when it already says the same. Every file is read and every folder checked first: a file that is not a JSON object, or a refused folder, writes no file at all and leaves each file as it was.
+
+It prints one `changed PATH` line for each file written and then `settings: N of 3 files changed`, or `settings: nothing changed (0 of 3 files)`. Exit 0 done, 2 a wrong command line, 3 a refusal or a write failure.
+
 ## Answers for a launcher
 
 A launcher in sh cannot read TOML, so two commands answer it from the project's `factory.toml` (`--config`, else the nearest one upward) and write one line to stdout:

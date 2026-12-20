@@ -44,7 +44,7 @@ The project's `factory.toml` (`[account]` is a product's hooks and extra folders
 * Exit codes: 0 done (with warnings), 2 a wrong command line, 3 a bad `factory.toml`, a requirement no release meets, a write failure or a harness that cannot start; `run` otherwise returns the harness's status.
 
 ## Avoid
-* Writing to the work user's home folders or the project's tracked settings: the pointer settings are the project's, and `check` only names them.
+* `install` writing to the work user's home folders or the project's tracked settings (only `settings` writes there: the harnesses' user settings, never a login): the pointer settings are the project's, and `check` only names them.
 * Placing a branch, `main` or a partial version: only a `vX.Y.Z` release is placed.
 
 ## Removed
