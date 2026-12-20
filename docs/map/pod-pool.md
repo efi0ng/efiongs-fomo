@@ -27,7 +27,7 @@ The service that rents pods from GPU/CPU providers, leases each to one holder at
 `serve` on the CI box beside the nats-server that `broker-config` configures. `list` and `sweep` on any machine with the provider keys (`sweep` and `list --provider` need no SSH key).
 
 ## Used by
-`review` and `dev-pod` request and release leases through `internal/pool/client` and `internal/pool/rounds`. `pod-pool lease` asks for landing pods the same way. The broker connection (`client.ConnectConfig`), the lease's pool (`client.LeasePool`) and its clock (`client.RealClock`) are there for `pod-pool` and [landing](landing.md) alike. Monitors call `pods.list`. `internal/brokerconf` is imported by `cistore`, `dev-pod`, `job-runner` and `needs-you` for their logins.
+`review` and `dev-pod` request and release leases through `internal/pool/client` and `internal/pool/rounds`. `pod-pool lease` asks for landing pods the same way. The broker connection (`client.ConnectConfig`), the lease's pool (`client.LeasePool`) and its clock (`client.RealClock`) are there for `pod-pool` and [landing](landing.md) alike. Monitors call `pods.list`; [ci-box](ci-box.md)'s `start` runs `broker-config` once, and its `stop` runs the pinned `sweep`. `internal/brokerconf` is imported by `cistore`, `dev-pod`, `job-runner` and `needs-you` for their logins.
 
 ## Touches
 The providers' REST APIs (keys read from the variable each provider names in `key_env`, never from the file), the broker, each rented pod over SSH, and with `POD_POOL_RECORDS` set a folder that gets one record file for each gone pod, which may hold the pod's last usage message in `usage` ([cistore](cistore.md) stores them).

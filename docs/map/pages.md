@@ -18,7 +18,7 @@ The Factory's pages client, one Go program with no Python: `pages publish FILE -
 Windows, Mac and Linux. The check workflow's `platform` job runs its tests on Windows and Mac, and the Linux job with `-race`.
 
 ## Used by
-Every project's sessions, as `fomo pages`, and the package's pages skill.
+Every project's sessions, as `fomo pages`, and the package's pages skill. [ci-box](ci-box.md)'s set-up reads the settings file's `repository` from the release clone for the box's pages pull.
 
 ## Touches
 The project's pages repository (a shallow clone and a push, in a temporary folder). It writes no project file.
