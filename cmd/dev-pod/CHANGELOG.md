@@ -1,5 +1,9 @@
 # dev-pod changelog
 
+## 1.2.7
+
+A machine file's `[files]` names are added to the project file's; a name in both is still refused. Before, the machine file's table replaced the project's whole.
+
 ## 1.2.6
 
 No change in what it does: the caller's SSH key is now written by the shared private-file writer (`internal/privatefile`): staged with its final rights, then renamed, and never over a key that appeared since it was read.
