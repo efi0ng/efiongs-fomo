@@ -1,0 +1,208 @@
+// Package stop is `ci-box stop`: it ends the jobs, then the pool's service, then sweeps the pool's pods, then destroys the one Droplet it saw, for the
+// project's box or for a trial's. Every call outside goes through Deps, which a test fakes. A job, pool or broker that does not answer is said and
+// never keeps the Droplet alive.
+package stop
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/cibox"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/cloud"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/status"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
+)
+
+const (
+	// waitLimit is the longest a --wait stop waits for a landing; the Services Monitor gives `stop --wait` 90 minutes in all.
+	waitLimit = 60 * time.Minute
+	// endLimit is all the ending of a box may take before the Droplet goes (the Monitor gives `stop --force` 20 minutes); the Droplet's deletion has its own.
+	endLimit    = 12 * time.Minute
+	deleteLimit = 3 * time.Minute
+	sshLimit    = time.Minute
+)
+
+// ErrRefused is a stop that was refused or did not finish; the reason was said on the output.
+var ErrRefused = errors.New("refused")
+
+// Cloud is the part of DigitalOcean a stop uses.
+type Cloud interface {
+	Droplets(ctx context.Context, tag string) ([]cloud.Droplet, error)
+	DeleteDroplet(ctx context.Context, id int64) error
+	Firewalls(ctx context.Context, name string) ([]cloud.Firewall, error)
+	DeleteFirewall(ctx context.Context, id string) error
+	Size(ctx context.Context, slug string) (cloud.Size, error)
+}
+
+// Pool is this computer's login to a box's pool, which also removes the pool's pods.
+type Pool interface {
+	status.Pool
+	// Prefixes are the pod name prefixes the saved settings give: an error means they cannot be read.
+	Prefixes() (pod, landing string, err error)
+	// Sweep removes every pod with the saved settings' two prefixes through the providers, with this computer's keys, and says which went.
+	Sweep(ctx context.Context) (removed []string, err error)
+}
+
+// Deps is everything outside the decisions of a stop.
+type Deps struct {
+	Box     *cibox.Box
+	Cloud   Cloud
+	Tailnet tailnet.Reader
+	SSH     remote.Runner
+	// Pool is this computer's login in a credentials folder.
+	Pool func(folder string) Pool
+	// Folder is the credentials folder of the box being stopped, the live box's or a trial's own.
+	Folder string
+	// Template is the project's pool settings as text: the live box's pod prefixes are the ones it gives.
+	Template func() (string, error)
+	Sleep    func(ctx context.Context, d time.Duration) error
+	Now      func() time.Time
+	Out      io.Writer
+}
+
+// Options are the command line.
+type Options struct {
+	// Name is the box's own name: the project's Droplet, or a trial's.
+	Name        string
+	Wait, Force bool
+}
+
+type run struct {
+	d     Deps
+	o     Options
+	trial bool
+}
+
+func (r *run) say(format string, a ...any) { fmt.Fprintf(r.d.Out, format+"\n", a...) }
+
+// Run stops the box. It acts only on the Droplet it saw first: a newer box of the same name is never its to destroy. A refusal is said and returns
+// ErrRefused; a trial box has no landing to ask about.
+func Run(ctx context.Context, d Deps, o Options) error {
+	if o.Name == "" {
+		o.Name = d.Box.Droplet.Name
+	}
+	r := &run{d: d, o: o, trial: o.Name != d.Box.Droplet.Name}
+	if r.trial {
+		if why := d.Box.Trial.Refusal(o.Name); why != "" {
+			r.say("%s", why)
+			return ErrRefused
+		}
+	}
+	droplets, err := d.Cloud.Droplets(ctx, o.Name)
+	if err != nil {
+		return err
+	}
+	var seen *cloud.Droplet
+	var peer *tailnet.Box
+	if len(droplets) > 0 {
+		seen = &droplets[0]
+		if st, err := d.Tailnet.Status(ctx); err == nil { // a tailnet that cannot be read is a box that cannot be asked
+			if found, ok := st.Find(o.Name); ok {
+				peer = &found
+			}
+		}
+	}
+	state := landingIdle
+	if seen != nil && !r.trial {
+		state = landingUnknown
+		if peer != nil {
+			state = r.landingState(ctx, peer.IP)
+		}
+	}
+	action := decide(seen != nil, state, o.Wait, o.Force)
+	if peer != nil && !o.Force && !r.trial && (action == actDestroy || action == actWait) {
+		if err := r.stopFile(ctx, peer.IP, true); err != nil { // no new landing starts from here on
+			return err
+		}
+		if action == actDestroy {
+			if again := r.landingState(ctx, peer.IP); again != landingIdle { // one started since we asked, or this reading failed
+				action, state = decide(true, again, o.Wait, false), again
+			}
+		}
+	}
+	if action == actRefuse {
+		if peer != nil && !o.Force {
+			if err := r.stopFile(ctx, peer.IP, false); err != nil {
+				r.say("%v", err)
+			}
+		}
+		r.say("%s", refusal(state))
+		return ErrRefused
+	}
+	if action == actWait {
+		if done, err := r.waitForLanding(ctx, seen, peer); done || err != nil {
+			return err
+		}
+	}
+	return r.end(ctx, seen, peer)
+}
+
+type action int
+
+const (
+	actNothing action = iota
+	actDestroy
+	actWait
+	actRefuse
+)
+
+// decide is what stop does: a running landing is waited for (wait) or the stop refused; force destroys the box anyway; a box that could not be asked
+// is not destroyed without force either.
+func decide(boxExists bool, landing landing, wait, force bool) action {
+	switch {
+	case !boxExists:
+		return actNothing
+	case force || landing == landingIdle:
+		return actDestroy
+	case landing == landingRunning && wait:
+		return actWait
+	}
+	return actRefuse
+}
+
+func refusal(l landing) string {
+	if l == landingRunning {
+		return "A landing is running on the box. Use --wait to let it finish, or --force to destroy the box now."
+	}
+	return "The box could not be asked whether a landing is running. Use --force to destroy it anyway."
+}
+
+// waitForLanding waits for the box's running landing to finish. done is true when the stop is over (the box went away meanwhile, or the wait ran out
+// and nothing was destroyed); err is the error the stop ends with.
+func (r *run) waitForLanding(ctx context.Context, seen *cloud.Droplet, peer *tailnet.Box) (done bool, err error) {
+	r.say("a landing is running; waiting for it to finish")
+	deadline := r.d.Now().Add(waitLimit)
+	for {
+		found, err := r.d.Cloud.Droplets(ctx, r.o.Name)
+		if err != nil {
+			return true, err
+		}
+		if !hasID(found, seen.ID) {
+			r.say("Droplet %d is already gone; nothing to stop", seen.ID)
+			return true, nil
+		}
+		if r.landingState(ctx, peer.IP) == landingIdle {
+			return false, nil
+		}
+		if r.d.Now().After(deadline) {
+			r.say("the landing finishing did not happen within %d minutes; nothing was destroyed", int(waitLimit/time.Minute))
+			return true, ErrRefused
+		}
+		if err := r.d.Sleep(ctx, 15*time.Second); err != nil {
+			return true, err
+		}
+	}
+}
+
+func hasID(droplets []cloud.Droplet, id int64) bool {
+	for _, x := range droplets {
+		if x.ID == id {
+			return true
+		}
+	}
+	return false
+}

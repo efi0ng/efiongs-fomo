@@ -10,6 +10,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
 	"github.com/efi0ng/efiongs-fomo/internal/jobs"
 )
@@ -114,15 +115,9 @@ func absent(want []string, have map[string]bool) []string {
 
 // jobsLine is `jobs:` and the running jobs by id (and when each started), `none`, or `can't tell` when the service does not answer.
 func (d Deps) jobsLine(ctx context.Context, ip string) string {
-	b := d.Box
-	argv := []string{"runuser", "-u", b.Users.Daemon, "--", b.Program("job-runner"), "list", "--config", b.JobConfig(), "--credentials", b.JobCaller(), "--json", "--timeout", "10"}
-	quoted := make([]string, len(argv))
-	for i, a := range argv {
-		quoted[i] = remote.Quote(a)
-	}
-	res, err := d.SSH.Run(ctx, ip, strings.Join(quoted, " "), nil, callLimit)
+	res, err := d.SSH.Run(ctx, ip, JobsCommand(d.Box, "list"), nil, callLimit)
 	var reply jobs.Reply
-	if err != nil || !readReply(res.Output, &reply) || !reply.OK {
+	if err != nil || !ReadReply(res.Output, &reply) || !reply.OK {
 		return "jobs: can't tell (no answer from the job service)"
 	}
 	var running []string
@@ -137,8 +132,18 @@ func (d Deps) jobsLine(ctx context.Context, ip string) string {
 	return "jobs: " + strings.Join(running, ", ")
 }
 
-// readReply reads the service's reply, the last line of the call's output.
-func readReply(output string, reply *jobs.Reply) bool {
+// JobsCommand is what asks the job service on the box (`list` or `stop`), as the daemon's user with the caller's login.
+func JobsCommand(b *cibox.Box, verb string) string {
+	argv := []string{"runuser", "-u", b.Users.Daemon, "--", b.Program("job-runner"), verb, "--config", b.JobConfig(), "--credentials", b.JobCaller(), "--json", "--timeout", "10"}
+	quoted := make([]string, len(argv))
+	for i, a := range argv {
+		quoted[i] = remote.Quote(a)
+	}
+	return strings.Join(quoted, " ")
+}
+
+// ReadReply reads the service's reply, the last line of the call's output.
+func ReadReply(output string, reply *jobs.Reply) bool {
 	lines := strings.Split(strings.TrimSpace(output), "\n")
 	return json.Unmarshal([]byte(lines[len(lines)-1]), reply) == nil
 }

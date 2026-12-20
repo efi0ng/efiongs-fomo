@@ -26,6 +26,7 @@ import (
 )
 
 const usage = `usage: ci-box start [--region R] [--size S] [--ref REF] [--target BRANCH] [--name NAME [--program FILE]] [--config FILE]
+       ci-box stop [--wait | --force] [--name NAME] [--config FILE]
        ci-box status [--name NAME] [--config FILE]
        ci-box set-up [--target BRANCH] [--trial] [--config FILE]
        ci-box memory
@@ -65,6 +66,8 @@ func run(args []string, out, errs io.Writer) int {
 		return 0
 	case "start":
 		err = startCommand(args[1:], out)
+	case "stop":
+		err = stopCommand(args[1:], out)
 	case "status":
 		err = statusCommand(args[1:], out)
 	case "set-up":

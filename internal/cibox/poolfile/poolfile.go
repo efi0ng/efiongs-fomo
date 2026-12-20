@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/BurntSushi/toml"
+
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 )
 
@@ -90,4 +92,24 @@ func Fill(text string, names []string, values map[string]string) (string, error)
 		return "", fmt.Errorf("the pool settings still have %s without a value", left)
 	}
 	return text, nil
+}
+
+// Prefixes are the name prefixes a pool file gives its pods: the pool's own, the dev pods' and the landings'. A table the file does not have gives "".
+type Prefixes struct{ Pod, Dev, Landing string }
+
+// PrefixesOf reads the prefixes of a pool file's text, marks and all: a mark is only ever inside a string.
+func PrefixesOf(text string) (Prefixes, error) {
+	var c struct {
+		Prefix string `toml:"prefix"`
+		Dev    struct {
+			NamePrefix string `toml:"name_prefix"`
+		} `toml:"dev"`
+		Landing struct {
+			NamePrefix string `toml:"name_prefix"`
+		} `toml:"landing"`
+	}
+	if _, err := toml.Decode(text, &c); err != nil {
+		return Prefixes{}, fmt.Errorf("the pool settings cannot be read")
+	}
+	return Prefixes{Pod: c.Prefix, Dev: c.Dev.NamePrefix, Landing: c.Landing.NamePrefix}, nil
 }

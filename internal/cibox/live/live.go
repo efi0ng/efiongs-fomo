@@ -5,9 +5,11 @@ package live
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -23,8 +25,9 @@ import (
 )
 
 const (
-	listLimit = 30 * time.Second
-	dialLimit = 3 * time.Second
+	listLimit  = 30 * time.Second
+	dialLimit  = 3 * time.Second
+	sweepLimit = 3 * time.Minute
 )
 
 // TCP says whether something answers on ip:port within a few seconds.
@@ -43,7 +46,14 @@ func TCP(ctx context.Context, ip string, port int) bool {
 type PoolLogin struct {
 	Folder string
 	File   string
+	// Sweep's needs, unused by a status: the computer's value by name, the pinned pod-pool program and how it is run (Exec runs it when nil).
+	Values  func(name string) string
+	Program func() (string, error)
+	Exec    Exec
 }
+
+// Exec runs a program with extra environment entries; the exit code is -1 when it could not be started.
+type Exec func(ctx context.Context, program string, args, env []string) (output string, code int)
 
 // Login is the tailnet address of the box the settings belong to; ok is false when there is no settings file here. A
 // file that does not say a box has the address "".
@@ -146,4 +156,70 @@ func (l LazyStore) Sync(ctx context.Context, prefix, folder, only string) error 
 		return err
 	}
 	return s.Sync(ctx, prefix, folder, only)
+}
+
+// Prefixes are the pod and landing prefixes of the saved settings.
+func (p PoolLogin) Prefixes() (pod, landing string, err error) {
+	cfg, err := pool.LoadConfig(filepath.Join(p.Folder, p.File))
+	if err != nil {
+		return "", "", fmt.Errorf("the pool settings cannot be read")
+	}
+	if cfg.Landing != nil {
+		landing = cfg.Landing.NamePrefix
+	}
+	return cfg.Prefix, landing, nil
+}
+
+// Sweep removes every pod with the saved settings' pool prefix and landing prefix through the providers, by the pinned pod-pool program: the providers'
+// keys go in its environment, never its command line. The caller has checked that the prefixes are the box's own.
+func (p PoolLogin) Sweep(ctx context.Context) ([]string, error) {
+	file := filepath.Join(p.Folder, p.File)
+	cfg, err := pool.LoadConfig(file)
+	if err != nil || cfg.Rental == nil {
+		return nil, fmt.Errorf("the pool settings cannot be read")
+	}
+	var env []string
+	for _, e := range cfg.Rental.Providers {
+		if v := p.Values(e.KeyEnv); v != "" {
+			env = append(env, e.KeyEnv+"="+v)
+		}
+	}
+	program, err := p.Program()
+	if err != nil {
+		return nil, fmt.Errorf("the pod-pool program could not be had: %w", err)
+	}
+	run := p.Exec
+	if run == nil {
+		run = execProgram
+	}
+	ctx, cancel := context.WithTimeout(ctx, sweepLimit)
+	defer cancel()
+	output, code := run(ctx, program, []string{"sweep", "--config", file}, env)
+	var removed []string
+	for _, line := range strings.Split(output, "\n") {
+		if strings.HasPrefix(line, "removed ") {
+			removed = append(removed, strings.TrimPrefix(line, "removed "))
+		}
+	}
+	switch {
+	case code < 0:
+		return removed, fmt.Errorf("the pod-pool program could not be run")
+	case code != 0:
+		return removed, fmt.Errorf("exit %d", code)
+	}
+	return removed, nil
+}
+
+func execProgram(ctx context.Context, program string, args, env []string) (string, int) {
+	cmd := exec.CommandContext(ctx, program, args...)
+	cmd.Env = append(os.Environ(), env...)
+	out, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return string(out), 0
+	case errors.As(err, &exit):
+		return string(out), max(exit.ExitCode(), 1)
+	}
+	return "", -1
 }
