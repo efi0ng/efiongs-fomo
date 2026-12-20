@@ -37,7 +37,8 @@ const (
 // `fomo-agents install --project` in that clone as the work user (nothing is written in the work user's own settings or
 // the project's tracked ones; a session gets .fomo and the orchestrator model through `fomo-agents run`). A repository
 // without the table is left exactly as it was. Anything that keeps the package off the pod but not the work
-// going is a warning in the result; a failing install fails the stage.
+// going is a warning in the result; a failing install fails the stage, and so does a package that cannot be placed when a
+// setup hook has to run.
 func (b *bringing) agents(ctx context.Context) error {
 	var placing []agentsRepo
 	for _, repo := range b.c.Repos {

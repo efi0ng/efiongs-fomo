@@ -78,6 +78,15 @@ func (w *shWorld) env() []string {
 	return append(os.Environ(), "HOME="+w.home, "D="+filepath.ToSlash(w.d), "PATH="+filepath.ToSlash(w.d)+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
+// shPath is a folder as sh puts it on its colon-separated path: Git for Windows' sh reads "C:/x" as two entries, so on Windows
+// the drive becomes "/c/x".
+func shPath(p string) string {
+	if runtime.GOOS == "windows" && len(p) > 2 && p[1] == ':' {
+		return "/" + strings.ToLower(p[:1]) + p[2:]
+	}
+	return p
+}
+
 func (w *shWorld) read(name string) string {
 	data, _ := os.ReadFile(filepath.Join(w.d, name))
 	return strings.ReplaceAll(string(data), "\r", "")
@@ -289,8 +298,8 @@ func TestThePinnedFoldersComeBeforeEveryPathFirstFolderInTheLauncher(t *testing.
 	root := filepath.Dir(w.clone)
 	dirs := map[string]string{}
 	for _, name := range []string{"pinned-bin", "pinned-npm", "first-a", "first-b"} {
-		dirs[name] = filepath.ToSlash(filepath.Join(root, name))
-		if err := os.MkdirAll(dirs[name], 0o755); err != nil {
+		dirs[name] = shPath(filepath.ToSlash(filepath.Join(root, name)))
+		if err := os.MkdirAll(filepath.Join(root, name), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}

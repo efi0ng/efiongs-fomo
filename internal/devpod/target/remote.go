@@ -162,14 +162,15 @@ func (r Remote) ReceiverLine(program string, args ...string) string {
 // HostKeyChanged is whether err is the target showing a key other than the machine file's.
 func HostKeyChanged(err error) bool { return errors.Is(err, podssh.ErrHostKeyChanged) }
 
-// WindowsCommand is a PowerShell 7 script as one command line for any Windows ssh shell.
+// WindowsCommand is a PowerShell 7 script as one command line for any Windows ssh shell. -OutputFormat Text keeps an error on
+// stderr plain: with -EncodedCommand and a redirected stderr, PowerShell writes it as CLIXML markup.
 func WindowsCommand(script string) string {
 	words := utf16.Encode([]rune("$ErrorActionPreference = 'Stop'\n" + script))
 	raw := make([]byte, 0, 2*len(words))
 	for _, w := range words {
 		raw = append(raw, byte(w), byte(w>>8))
 	}
-	return "pwsh -NoProfile -NonInteractive -EncodedCommand " + base64.StdEncoding.EncodeToString(raw)
+	return "pwsh -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand " + base64.StdEncoding.EncodeToString(raw)
 }
 
 // uploadScript makes the file private to the user before a byte is written: its folder, an empty file, its access list cut to

@@ -131,7 +131,7 @@ func (w *world) releases() string {
 
 // script is a recorded command line as the target's shell ran it: a Windows command carries its PowerShell script encoded.
 func script(line string) string {
-	const prefix = "pwsh -NoProfile -NonInteractive -EncodedCommand "
+	const prefix = "pwsh -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand "
 	if !strings.HasPrefix(line, prefix) {
 		return line
 	}

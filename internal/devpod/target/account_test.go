@@ -226,7 +226,7 @@ func (a *account) archive(files map[string][]byte) []byte {
 // P\<name>.cmd) of a package called <name>-pkg, which prints its version when asked, as the real package's program does.
 func (a *account) fakeNpm() []byte {
 	if a.windows {
-		return []byte("@echo off\r\nfor /f \"tokens=1,2 delims=@\" %%a in (\"%~5\") do (set pkg=%%a& set ver=%%b)\r\nset prog=%pkg:-pkg=%\r\n>\"%~4\\%prog%.cmd\" echo @echo %ver% (Claude Code)\r\n")
+		return []byte("@echo off\r\nfor /f \"tokens=1,2 delims=@\" %%a in (\"%~5\") do (set pkg=%%a& set ver=%%b)\r\nset prog=%pkg:-pkg=%\r\nif not exist \"%~4\" mkdir \"%~4\"\r\n>\"%~4\\%prog%.cmd\" echo @echo %ver% (Claude Code)\r\n")
 	}
 	return []byte(`#!/bin/sh
 spec=$5; prefix=$4; pkg=${spec%@*}; ver=${spec##*@}; prog=${pkg%-pkg}
