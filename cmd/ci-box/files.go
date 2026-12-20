@@ -182,10 +182,10 @@ func globalGitSetting(name string) func() string {
 	return func() string {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		out, err := exec.CommandContext(ctx, "git", "config", "--global", name).Output()
+		out, err := exec.CommandContext(ctx, "git", "config", "--global", "--includes", name).Output()
 		if err != nil {
 			return ""
 		}
-		return strings.TrimSpace(string(out))
+		return strings.TrimSuffix(string(out), "\n")
 	}
 }

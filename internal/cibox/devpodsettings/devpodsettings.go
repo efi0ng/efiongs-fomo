@@ -114,6 +114,12 @@ func (c Computer) Text() (string, error) {
 			return "", err
 		}
 	}
+	if list := c.denylist(); list != "" { // after the project's names, so it moves the word list only
+		if m.Files == nil {
+			m.Files = map[string]string{}
+		}
+		m.Files[denylistEntry] = filepath.ToSlash(list)
+	}
 	var out bytes.Buffer
 	if err := toml.NewEncoder(&out).Encode(m); err != nil {
 		return "", err
@@ -151,12 +157,6 @@ func (c Computer) addProject(m *machine, p *cibox.DevPod) error {
 		if key := c.appKeyPath(p, m.Files); key != "" { // a path, not the key
 			m.Files[cibox.AppKeyEntry] = filepath.ToSlash(key)
 		}
-	}
-	if list := c.denylist(); list != "" {
-		if m.Files == nil {
-			m.Files = map[string]string{}
-		}
-		m.Files[denylistEntry] = filepath.ToSlash(list)
 	}
 	if p.PaidKey != "" {
 		m.PaidKeyFile, m.PaidKeyName = m.Files[p.PaidKeyFile], p.PaidKey

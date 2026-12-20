@@ -199,3 +199,14 @@ func TestADefaultMachineFileDoesNotBreakTodaysProjectFile(t *testing.T) {
 		t.Errorf("--machine: %v", err)
 	}
 }
+
+// A machine file's [files] adds its names to the project's: the project's other names stay.
+func TestAMachineFilesTableAddsToTheProjectsNames(t *testing.T) {
+	dir := isolateConfigFolder(t)
+	project := write(t, dir, "project.toml", withoutMachineFacts()+"[files]\nsettings = \"/example/settings.env\"\n")
+	machine := write(t, dir, "machine.toml", machineFacts+"[files]\ndenylist = \"/lists/words.txt\"\n")
+	got, err := config.Load(config.Source{Project: project, Machine: machine})
+	if err != nil || got.Files["settings"] != "/example/settings.env" || got.Files["denylist"] != "/lists/words.txt" {
+		t.Errorf("%v, files %v", err, got.Files)
+	}
+}

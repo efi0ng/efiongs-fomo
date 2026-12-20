@@ -59,6 +59,8 @@ type fakeBox struct {
 	failOn   map[string]int // a path whose write ends with this code, the old file kept
 	jobs     string         // the job service's reply to `list`
 	restart  int
+	inactive bool  // the pool's unit is stopped: is-active says so, a try-restart leaves it so
+	readErr  error // a read of the pool's keys file that fails
 	// beforeWrite runs once, as the first write begins: another command's whole run, meanwhile.
 	beforeWrite func()
 }
@@ -85,7 +87,19 @@ func (b *fakeBox) Run(_ context.Context, _, command string, stdin []byte, _ time
 	switch {
 	case strings.HasPrefix(command, "if [ -e "):
 		path := strings.Fields(command)[3]
-		return remote.Result{Output: b.files[path]}, nil
+		if b.readErr != nil && path == "/etc/pod-pool/pool.env" {
+			return remote.Result{}, b.readErr
+		}
+		text, ok := b.files[path]
+		if !ok {
+			return remote.Result{Code: 44}, nil // the read's own exit for a file that is not there
+		}
+		return remote.Result{Output: text}, nil
+	case strings.Contains(command, "is-active"):
+		if b.inactive {
+			return remote.Result{Code: 3}, nil
+		}
+		return remote.Result{}, nil
 	case strings.Contains(command, "job-runner"):
 		return remote.Result{Output: b.jobs}, nil
 	case strings.Contains(command, "try-restart"):
@@ -428,5 +442,43 @@ func TestAFailedPoolKeysWriteOrRestartSaysThePoolRunsOnTheOldKeys(t *testing.T) 
 	err = r.push(live)
 	if !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), "the pool still runs on the old keys") || !strings.Contains(r.said(), "`systemctl try-restart example-pool`") || strings.Contains(r.said(), "sentinel") {
 		t.Errorf("restart: %v, said %q", err, r.said())
+	}
+}
+
+// The pool's keys file holds only the keys the box's own list allows: a trial's list leaves out a provider key the live box alone has. A pool that is not
+// running is said so, not "restarted"; a missing keys file is made even when it holds nothing, so the service's EnvironmentFile is there; a read that fails
+// after the secrets were written does not say nothing was changed.
+func TestThePoolKeysFileIsMadeFromTheBoxsOwnKeysAndSaysWhatBecameOfThePool(t *testing.T) {
+	extra := poolTemplate + "\n[[rental.providers]]\nname = \"two\"\nkey_env = \"LOG_KEY\"\n"
+	for name, want := range map[string]string{live: "POOL_KEY=sentinel-pool\nLOG_KEY=sentinel-log\n", trial: "POOL_KEY=sentinel-pool\n"} {
+		r := pushRig(t)
+		if err := os.WriteFile(filepath.Join(r.cibox.Root, r.cibox.Pool.Template), []byte(extra), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		r.box.inactive = true
+		if err := r.push(name); err != nil {
+			t.Fatal(name, err)
+		}
+		if got := r.box.files["/etc/pod-pool/pool.env"]; got != want {
+			t.Errorf("%s: the pool's keys file holds %q, want %q", name, got, want)
+		}
+		if !strings.Contains(r.said(), "example-pool is not running, so it takes them when it starts") || strings.Contains(r.said(), "restarted") || countOf(r.box.commands, "try-restart") != 0 {
+			t.Errorf("%s: said %q", name, r.said())
+		}
+	}
+	r := pushRig(t)
+	if err := os.WriteFile(filepath.Join(r.cibox.Root, r.cibox.Pool.Template), []byte("prefix = \"example-pool-\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.push(live); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := r.box.files["/etc/pod-pool/pool.env"]; !ok || got != "" || !strings.Contains(r.said(), "rewritten (none)") {
+		t.Errorf("a missing keys file: holds %q (made %v), said %q", got, ok, r.said())
+	}
+	r = pushRig(t)
+	r.box.readErr = errors.New("connection reset")
+	if err := r.push(live); !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), "the pool still runs on the old keys") || strings.Contains(r.said(), "nothing was changed") || r.box.files[r.cibox.SecretsFile()] == "POOL_KEY=old\n" {
+		t.Errorf("%v, said %q", err, r.said())
 	}
 }

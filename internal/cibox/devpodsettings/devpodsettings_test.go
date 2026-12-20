@@ -251,3 +251,20 @@ func TestTheWordListIsTheGitSettingsFileElseTheProjectsEntry(t *testing.T) {
 		}
 	}
 }
+
+// The git setting's file moves the word list only: with no [dev_pod] table the file still names it, and where the project points its model credential at the
+// same alias that credential stays the project's own file.
+func TestTheGitWordListNeedsNoDevPodTableAndNeverMovesTheModelCredential(t *testing.T) {
+	p := newPC(t, "")
+	p.denylist = "/lists/words.txt"
+	text, err := p.computer().Text()
+	if err != nil || !strings.Contains(text, "/lists/words.txt") {
+		t.Errorf("without a [dev_pod] table: %v %q", err, text)
+	}
+	p = newPC(t, "\n[dev_pod]\npaid_key = \"PAID_KEY\"\npaid_key_file = \"denylist\"\n[dev_pod.files]\ndenylist = \"project.env\"\n")
+	p.denylist = "/lists/words.txt"
+	text, err = p.computer().Text()
+	if err != nil || !strings.Contains(text, `paid_key_file = "`+filepath.ToSlash(filepath.Join(p.local, "project.env"))+`"`) || !strings.Contains(text, "/lists/words.txt") {
+		t.Errorf("one alias for both: %v %q", err, text)
+	}
+}

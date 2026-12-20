@@ -56,4 +56,20 @@ func TestDevPodSettingsWritesTheFileOrSaysWhyNot(t *testing.T) {
 	if text, err := os.ReadFile(machine); err != nil || !strings.Contains(string(text), `url = "nats://100.64.0.7:4222"`) {
 		t.Errorf("the file: %v %q", err, text)
 	}
+	// The word list is the file the global git configuration names, also through an include, and the project need not have a [dev_pod] table.
+	included := filepath.Join(home, "included.gitconfig")
+	global := filepath.Join(home, "global.gitconfig")
+	if err := os.WriteFile(included, []byte("[aft]\n\tdenylist = /lists/words.txt\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(global, []byte("[include]\n\tpath = "+included+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	if code := run([]string{"dev-pod-settings", "--machine", machine, "--config", config}, &out, &errs); code != 0 {
+		t.Fatalf("with a git setting: exit %d, stderr %q", code, errs.String())
+	}
+	if text, err := os.ReadFile(machine); err != nil || !strings.Contains(string(text), "/lists/words.txt") {
+		t.Errorf("the word list from git: %v %q", err, text)
+	}
 }
