@@ -420,3 +420,21 @@ func TestAFailedServiceStartNamesTheUnitThatIsNotActive(t *testing.T) {
 		t.Errorf("left %v and %v", w.droplets, w.fws)
 	}
 }
+
+// A live box's daemon that does not become active is named with its state and journal, and the box is still taken back.
+func TestAFailedDaemonStartNamesTheUnitWithItsJournal(t *testing.T) {
+	w := newWorld(t)
+	w.failCommand["systemctl start example-daemon"] = remote.Result{Code: 1}
+	w.failCommand["systemctl show -p ActiveState -p Result -p ExecMainStatus example-daemon"] = remote.Result{Output: "ActiveState=failed\nResult=exit-code\nExecMainStatus=1\n"}
+	w.failCommand["journalctl -u example-daemon -n 15"] = remote.Result{Output: "daemon: no settings file\n"}
+	err := w.run(w.deps(), start.Options{})
+	if err == nil || !strings.Contains(err.Error(), "start the daemon failed on the box (exit 1)") {
+		t.Fatalf("error %v", err)
+	}
+	if !strings.Contains(w.said(), "example-daemon: failed/exit-code (exit 1)\nthe box said: daemon: no settings file") {
+		t.Errorf("said %q", w.said())
+	}
+	if len(w.droplets) != 0 || len(w.fws) != 0 {
+		t.Errorf("left %v and %v", w.droplets, w.fws)
+	}
+}

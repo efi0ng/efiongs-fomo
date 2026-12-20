@@ -178,8 +178,23 @@ func (r *run) putLiveFiles(ctx context.Context, p plan, settingsThere bool) erro
 			return err
 		}
 	}
-	_, err = r.run(ctx, "start the daemon", restartProvision(box)+" && systemctl start "+box.Services.Daemon, nil, provisionLimit) // the files just put there become the daemon user's first
-	return err
+	if err := r.setUpUnderService(ctx); err != nil { // the files just put there become the daemon user's first
+		return err
+	}
+	if _, err := r.run(ctx, "start the daemon", "systemctl start "+box.Services.Daemon, nil, scriptLimit); err != nil {
+		r.showUnits(ctx, []string{box.Services.Daemon})
+		return err
+	}
+	return nil
+}
+
+// setUpUnderService runs the set-up again under its service and, when it fails, says the end of that service's journal.
+func (r *run) setUpUnderService(ctx context.Context) error {
+	if _, err := r.run(ctx, "the set-up under its service", restartProvision(r.d.Box), nil, provisionLimit); err != nil {
+		r.showProvisionJournal(ctx)
+		return err
+	}
+	return nil
 }
 
 // putOptionalKey sends the key file the computer's setting names, only when it names one that exists; without it the part it serves is off. A pages

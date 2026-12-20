@@ -69,8 +69,7 @@ func (r *run) installPool(ctx context.Context, p plan) error {
 	if _, err := r.run(ctx, "place the job caller's login", "bash -s", []byte(placeCaller(box)), scriptLimit); err != nil {
 		return err
 	}
-	if _, err := r.run(ctx, "the set-up under its service", restartProvision(box), nil, provisionLimit); err != nil { // the files made as root become the daemon user's first
-		r.showProvisionJournal(ctx)
+	if err := r.setUpUnderService(ctx); err != nil { // the files made as root become the daemon user's first
 		return err
 	}
 	if _, err := r.run(ctx, "start the pool's services", "systemctl start "+strings.Join(poolUnits(box), " "), nil, scriptLimit); err != nil {
