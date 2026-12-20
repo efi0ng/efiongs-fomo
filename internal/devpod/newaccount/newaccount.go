@@ -92,7 +92,7 @@ func Run(ctx context.Context, r Request) error {
 	}
 	if facts["host_key"] == "" {
 		if r.DryRun {
-			_, err = fmt.Fprintln(r.Out, "The machine file's entry is printed by a real run: this machine has no ssh host key yet.")
+			_, err = fmt.Fprintln(r.Out, "The machine file's entry is printed by a real run: the dry run could not read the ssh server's host key.")
 			return err
 		}
 		return errors.New("the script made the account but found no ssh host key to put in the machine file's entry")
