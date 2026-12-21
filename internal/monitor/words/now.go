@@ -1,0 +1,233 @@
+package words
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/monitor/results"
+	"github.com/efi0ng/efiongs-fomo/internal/monitor/sources"
+)
+
+// subjects are what a command on a runner is called in a line: lower case in a sentence, capitalised at its start.
+var subjects = map[string]string{"droplet": "the Droplet"}
+
+// Run is one of the header's three counts of today's pod runs.
+type Run struct {
+	Kind  string `json:"kind"`
+	Label string `json:"label"`
+	Count string `json:"count"`
+}
+
+var spendKinds = [][2]string{{"merges", "Merges"}, {"tests", "Tests"}, {"soaks", "Soaks"}} // in the bar and the header, in this order
+
+// runsToday is the header's three counts: "…" until GitHub is asked, none (so the page hides them) when it cannot tell.
+func runsToday(r Reading[sources.SpendToday]) []Run {
+	if !r.Pending && !r.OK() {
+		return nil
+	}
+	runs := make([]Run, 0, len(spendKinds))
+	for _, k := range spendKinds {
+		count := "…"
+		if r.OK() {
+			count = fmt.Sprint(kindOf(r.V, k[0]).Runs)
+		}
+		runs = append(runs, Run{Kind: k[0], Label: k[1], Count: count})
+	}
+	return runs
+}
+
+func kindOf(s sources.SpendToday, kind string) results.Spend {
+	for _, k := range s.Kinds {
+		if k.Kind == kind {
+			return k
+		}
+	}
+	return results.Spend{}
+}
+
+// SpendPart is one kind's share of the bar.
+type SpendPart struct {
+	Kind    string  `json:"kind"`
+	Percent float64 `json:"percent"`
+}
+
+// SpendBar is today's pod-run spend against the $10 mark: the parts are the three kinds' shares of the bar (of the total once it
+// is past the mark); Near is true once the total has reached the mark (the bar goes red).
+type SpendBar struct {
+	Label   string      `json:"label"`
+	Figure  string      `json:"figure"`
+	Percent float64     `json:"percent"`
+	Near    bool        `json:"near"`
+	Parts   []SpendPart `json:"parts"`
+}
+
+func spendBar(r Reading[sources.SpendToday]) SpendBar {
+	const label = "Today's pod runs"
+	if !r.OK() {
+		return SpendBar{Label: label, Figure: unread(r), Parts: []SpendPart{}}
+	}
+	scale := max(r.V.Cap, r.V.Spent)
+	parts := make([]SpendPart, 0, len(spendKinds))
+	for _, k := range spendKinds {
+		parts = append(parts, SpendPart{k[0], roundEven(kindOf(r.V, k[0]).Cost/scale*1000) / 10})
+	}
+	return SpendBar{Label: label, Figure: Money(r.V.Spent) + " of " + Money(r.V.Cap),
+		Percent: roundEven(min(100, r.V.Spent/r.V.Cap*100)), Near: overCap(r), Parts: parts}
+}
+
+// mergingPR is the pull request the runner is merging, when it says which: its number and the plan of its branch (the number
+// alone when the open pull requests cannot be read or do not list it). The runner serves the box's project: that project's pull
+// request of the number is the one, else any listed project's.
+func mergingPR(in Inputs) (number int, plan string, named bool) {
+	if in.DropletMerge.OK() && in.DropletMerge.V.PullRequest != nil {
+		number = *in.DropletMerge.V.PullRequest
+	}
+	if number == 0 {
+		return 0, "", false
+	}
+	if !in.Pulls.OK() {
+		return number, "", false
+	}
+	found := ""
+	for _, q := range in.Pulls.V {
+		for _, pr := range q.Pulls {
+			if pr.Number == number && pr.Base.Ref == q.Target && (found == "" || q.Project == in.BoxProject) {
+				found, plan = q.Project, planOf(pr.Pull)
+			}
+		}
+	}
+	return number, plan, found != ""
+}
+
+func runnerRow(r runner, busy bool, level, phase, step string, tools *toolsWords) Row {
+	if !r.OK {
+		return Row{Dot: "unknown", Name: r.Label, Sub: unreadWords(r.Pending, r.Why)}
+	}
+	if phase == phaseStopping || phase == phaseBooting {
+		word := "Stopping"
+		if phase == phaseBooting {
+			word = "Starting"
+		}
+		return Row{Dot: "busy", Name: r.Label, Sub: word + " " + subjects[r.Source] + "…"}
+	}
+	sub, figure := r.Place+" · up "+DurationWords(r.UpSeconds), ""
+	if r.CostSoFar != nil {
+		figure = Money(*r.CostSoFar)
+	}
+	if phase != "" {
+		sub += " · " + readinessWords[phase]
+	}
+	if step != "" && busy {
+		sub += " · " + step
+	}
+	dot := map[string]string{Red: "bad", Amber: "busy"}[level]
+	if dot == "" {
+		dot = "up"
+		if busy || phase != "" || (tools != nil && tools.Amber) {
+			dot = "busy"
+		}
+	}
+	row := Row{Dot: dot, Name: r.Label, Sub: sub, Figure: figure}
+	if tools != nil {
+		row.Sub, row.Hover = sub+" · "+tools.Words, tools.Hover
+	}
+	return row
+}
+
+func unreadWords(pending bool, why string) string {
+	if pending {
+		return "checking…"
+	}
+	return CantTell(why)
+}
+
+// MergingView is the merge runners: a status word and a line for each runner that is up or could not be read, with the pull
+// request each is merging.
+type MergingView struct {
+	Status  string   `json:"status"`
+	Rows    []Row    `json:"rows"`
+	Actions []Action `json:"actions"` // the Merges tab's runner: Start and Stop; none on the Now tab
+	Note    string   `json:"note"`
+}
+
+// mergingGroup is the Droplet's line when it is up or could not be read, and (withPR) the pull request it is merging; when it is not up,
+// one line saying so. levels are the colours the warnings give the runner. The Droplet's line carries its tooling words on both tabs.
+func mergingGroup(in Inputs, withPR bool, levels map[string]string, ph runnerPhases, now time.Time) MergingView {
+	runners := runnersOf(in)
+	tools := toolsOf(in, now)
+	busy := in.merging()
+	step := in.mergeStep()
+	var rows []Row
+	for _, r := range runners {
+		phase := ph.by[r.Source]
+		if r.OK && !r.Up && phase != phaseBooting {
+			continue
+		}
+		stepHere := step
+		if withPR {
+			stepHere = ""
+		}
+		row := runnerRow(r, busy, levels[r.Source], phase, stepHere, tools)
+		if withPR && phase != phaseStopping && phase != phaseBooting {
+			row.Memory = memoryOf(in)
+		}
+		rows = append(rows, row)
+	}
+	if withPR {
+		number, plan, named := mergingPR(in)
+		switch {
+		case named:
+			rows = append(rows, Row{Dot: "none", Name: fmt.Sprintf("PR #%d", number), Sub: joinStep(plan, step)})
+		case number != 0: // the runner named it but the pull requests could not be read
+			rows = append(rows, Row{Dot: "none", Name: fmt.Sprintf("PR #%d", number), Sub: step})
+		case busy:
+			rows = append(rows, Row{Dot: "none", Name: "Merging", Sub: "can't tell which pull request"})
+		}
+	}
+	if len(rows) == 0 {
+		rows = append(rows, Row{Dot: "down", Name: "Merge runner", Sub: "down · approved pull requests wait"})
+	}
+	return MergingView{Status: mergingStatus(in, runners, ph), Rows: rows}
+}
+
+func joinStep(plan, step string) string {
+	if step == "" {
+		return plan
+	}
+	return plan + " · " + step
+}
+
+var phaseStatus = map[string]string{phaseStarting: "starting", phaseBooting: "starting", phaseStopping: "stopping", phaseSilent: "not answering"}
+
+func mergingStatus(in Inputs, runners []runner, ph runnerPhases) string {
+	status := "down"
+	switch {
+	case len(runners) > 0 && !runners[0].OK:
+		return "can't tell"
+	case in.merging():
+		return "busy"
+	case len(runners) > 0 && runners[0].Up:
+		status = "idle"
+	}
+	if ph.first != "" {
+		return phaseStatus[ph.first]
+	}
+	return status
+}
+
+func balanceWord[T any](r Reading[T], amount func(T) float64) string {
+	switch {
+	case r.OK():
+		return r.Label + " " + Money(amount(r.V))
+	case r.Pending:
+		return r.Label + " …"
+	}
+	return r.Label + " can't tell"
+}
+
+func providerName(provider string) string {
+	if provider == "runpod" {
+		return "RunPod"
+	}
+	return "Vast.ai"
+}
