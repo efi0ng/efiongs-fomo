@@ -17,7 +17,6 @@ var (
 	asMap        = jsonread.AsMap
 	asString     = jsonread.AsString
 	jsonObject   = jsonread.Object
-	number       = jsonread.Number
 	count        = jsonread.Count
 	recordedCost = jsonread.RecordedCost
 	atSeconds    = jsonread.AtSeconds
