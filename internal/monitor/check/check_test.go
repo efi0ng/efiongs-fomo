@@ -124,9 +124,11 @@ func run(t *testing.T, settingsText string) (code int, out, errs string) {
 
 // Claim 1: a settings file with one landing project and two without is accepted, and says what is read for each.
 func TestCheckAcceptsOneLandingProjectAndTwoWithout(t *testing.T) {
+	gamma := checkout(t, "gamma", false, false)
+	write(t, filepath.Join(gamma, "review.toml"), "[github]\nmarker = \"gamma-review\"\nlogins = [\"g-eva[bot]\", \"g-one[bot]\"]\n")
 	text := entry("alpha", checkout(t, "alpha", true, true), true) +
 		entry("beta", checkout(t, "beta", true, false), false) +
-		entry("gamma", checkout(t, "gamma", false, false), false)
+		entry("gamma", gamma, false)
 	code, out, errs := run(t, text)
 	if code != 0 || errs != "" {
 		t.Fatalf("code %d, stderr %q", code, errs)
@@ -137,7 +139,7 @@ func TestCheckAcceptsOneLandingProjectAndTwoWithout(t *testing.T) {
 		"reads: review pods begin alpha-review-", "reads: session pods begin alpha-dev-", "reads: landing pods begin alpha-ci-",
 		"reads: trial review pods begin alpha-trialpods-", "reads: trial session pods begin alpha-trialdev-", "reads: trial landing pods begin alpha-trialci-",
 		"project beta (example-org/beta)", "landing: no", "reads: bots sessions beta-eva[bot], landing beta-one[bot]", "reads: review marker none",
-		"project gamma (example-org/gamma)", "reads: no pods", "reads: target branch main",
+		"project gamma (example-org/gamma)", "reads: no pods", "reads: target branch main", "reads: review marker gamma-review",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the report lacks %q:\n%s", want, out)

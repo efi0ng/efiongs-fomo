@@ -5,7 +5,9 @@
 package project
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -18,6 +20,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/landing/release"
 	"github.com/efi0ng/efiongs-fomo/internal/planconf"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
+	"github.com/efi0ng/efiongs-fomo/internal/review/config"
 )
 
 // Pod is a pod kind and the beginning of the names of its machines.
@@ -81,6 +84,9 @@ func Read(root string, withLanding bool) (Facts, error) {
 			return Facts{}, err
 		}
 		f.Target, f.DraftMarker = plan.Base, plan.PR.DraftMarker
+		if err := readReviewSettings(root, &f); err != nil {
+			return Facts{}, err
+		}
 	}
 	if bots.CIBox != nil && bots.CIBox.Settings != "" {
 		pods, box, err := readPods(root, bots.CIBox.Settings)
@@ -90,6 +96,30 @@ func Read(root string, withLanding bool) (Facts, error) {
 		f.Pods, f.Box = pods, box
 	}
 	return f, nil
+}
+
+// readReviewSettings gives a project with no landing the review marker and the two logins of review.toml's [github] (session bot,
+// then landing bot), where factory.toml left a bot empty. No file or no [github] says nothing. Only [github] is read: the file holds
+// the review run's other tables.
+func readReviewSettings(root string, f *Facts) error {
+	file := filepath.Join(root, "review.toml")
+	var s struct {
+		GitHub config.GitHub `toml:"github"`
+	}
+	if _, err := toml.DecodeFile(file, &s); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("%s: %w", file, err)
+	}
+	f.ReviewMarker = s.GitHub.Marker
+	if f.DevBot == "" && len(s.GitHub.Logins) > 0 {
+		f.DevBot = s.GitHub.Logins[0]
+	}
+	if f.LandingBot == "" && len(s.GitHub.Logins) > 1 {
+		f.LandingBot = s.GitHub.Logins[1]
+	}
+	return nil
 }
 
 // readPods reads the box's settings file (its Droplet, its [trial] table and where the pool's file is) and the pool's file (its three
