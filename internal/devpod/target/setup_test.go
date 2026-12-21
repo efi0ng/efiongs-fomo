@@ -236,7 +236,7 @@ func (a *account) releaseWithAgents(text string) {
 	}
 	tools := map[string]any{"fomo-agents": map[string]any{"version": "1.0.0", "files": files}}
 	for name, t := range m.Tools {
-		if name == "needs-you" {
+		if name == "needs-you" || name == "model-use" {
 			needs := map[string]any{}
 			for p, f := range t.Files {
 				needs[p] = map[string]string{"name": f.Name, "sha256": f.SHA256}

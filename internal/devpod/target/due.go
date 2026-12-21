@@ -19,8 +19,8 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
 )
 
-// The Factory's own programs placed in tools/bin beside the pinned ones, and the needs-you client's file in the target's folder.
-var factoryTools = []string{"fomo-agents", "needs-you"}
+// The Factory's own programs (the reporter model-use too) placed in tools/bin beside the pinned ones, and the needs-you client's file in the target's folder.
+var factoryTools = []string{"fomo-agents", "needs-you", "model-use"}
 
 const needsYouFile = "needs-you.toml"
 

@@ -1,10 +1,15 @@
-# fomo-session.ps1 HARNESS -PromptFile FILE [-Products "NAME=DIR|NAME=DIR"] [-Cwd DIR] [-ProgressToken FILE]
+# fomo-session.ps1 HARNESS -PromptFile FILE [-Products "NAME=DIR|NAME=DIR"] [-Cwd DIR] [-ProgressToken FILE] [-Report]
 # One agent session on a Windows target, with each product's session hooks around it. Placed by dev-pod, run by PowerShell 7:
 #   pwsh -NoProfile -File fomo-session.ps1 claude -PromptFile F -Products "repo:.=C:\clone" -Cwd C:\clone
 #   -Products   the products' clones (NAME is repo:root, DIR the clone on this machine), in the order the hooks run; "|" cannot be
 #               in a Windows path, so it separates them
 #   -Cwd        where the harness starts (default: the first product's clone)
 #   -ProgressToken  a file the session's progress reporting reads: exported as FOMO_PROGRESS_TOKEN_FILE
+#   -Report     the Factory reports this session's model use: with a token file, `model-use report` runs from before session_before
+#               until after session_after, then the token file is deleted. Only this launcher holds the reporter's input (a pipe
+#               whose write end no child inherits), so the reporter ends when the launcher does, however; it then sends its last
+#               report within 60 seconds, which the launcher waits for (FOMO_REPORTER_WAIT seconds at most, 60 by default). It
+#               runs in a console of its own, so Ctrl-C and a closed tab do not reach it. No report folder: no reporter.
 # The hooks are the [account] table of each product's factory.toml, read through `fomo-agents hook`: each runs as a process of its
 # own in the product's clone with FOMO_PLACE=target, session_before in the products' order before the harness and session_after
 # in the reverse order when it exits, whatever its exit (a console window closed by hand ends the launcher with no chance to run it).
@@ -14,12 +19,14 @@ param(
     [Parameter(Mandatory)][string]$PromptFile,
     [string]$Products,
     [string]$Cwd,
-    [string]$ProgressToken
+    [string]$ProgressToken,
+    [switch]$Report
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandArgumentPassing = 'Standard'
 $modelFile = __MODEL_FILE__
 $tempFolder = __TEMP__
+$reportFolder = __REPORT_DIR__
 $env:FOMO_PLACE = 'target'
 
 function Write-Say([string]$Line) { [Console]::Error.WriteLine("fomo-session: $Line") }
@@ -95,12 +102,50 @@ function Invoke-Hook([string]$Name, $Product) {
     } catch { Write-Say "warning: the $Name hook$of did not run ($($_.Exception.GetType().Name)); the session goes on" }
 }
 
+# The reporter: model-use under cmd.exe (for its log file) with a console of its own (CreateNoWindow gives it a hidden one, which
+# it leaves), its input the one pipe this launcher holds the write end of. A failure to start is one line.
+$reporter = $null
+function Start-Reporter {
+    if (-not ($Report -and $ProgressToken -and $reportFolder)) { return }
+    try {
+        $program = Get-Command model-use -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $program) { Write-Say "warning: model-use is not on the PATH, so this session's model use is not reported"; return }
+        New-Item -ItemType Directory -Force -Path $reportFolder | Out-Null
+        $log = Join-Path $reportFolder 'reporter.log'
+        $cache = Join-Path $reportFolder 'account-use.json'
+        $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $env:SystemRoot 'System32\cmd.exe'))
+        $start.Arguments = '/d /s /c ""' + $program.Source + '" report --token-file "' + $ProgressToken + '" --cache "' + $cache + '" >> "' + $log + '" 2>&1"'
+        $start.UseShellExecute = $false
+        $start.CreateNoWindow = $true
+        $start.RedirectStandardInput = $true
+        $process = [Diagnostics.Process]::Start($start)
+        Start-Sleep -Seconds 1
+        if ($process.HasExited) { Write-Say "warning: the reporter did not start (see $log), so this session's model use is not reported"; return }
+        $script:reporter = $process
+    } catch { Write-Say "warning: the reporter did not start ($($_.Exception.GetType().Name)), so this session's model use is not reported" }
+}
+
+# The input closes, the reporter sends its last report, and is waited for at most FOMO_REPORTER_WAIT seconds, then ended.
+function Stop-Reporter {
+    if (-not $script:reporter) { return }
+    $process = $script:reporter
+    $script:reporter = $null
+    try {
+        $process.StandardInput.Close()
+        $wait = 60
+        if ($env:FOMO_REPORTER_WAIT) { $wait = [int]$env:FOMO_REPORTER_WAIT }
+        if (-not $process.WaitForExit($wait * 1000)) { $process.Kill($true) }
+        Remove-Item -LiteralPath $ProgressToken -Force -ErrorAction SilentlyContinue
+    } catch { Write-Say "warning: the reporter could not be ended cleanly ($($_.Exception.GetType().Name))" }
+}
+
 $fomoFolder = Join-Path $HOME '.fomo'
 try {
     New-Item -ItemType Directory -Force -Path $fomoFolder | Out-Null
     [IO.File]::WriteAllText((Join-Path $fomoFolder 'session-harness'), "$Harness`n")
 } catch { Write-Say 'warning: the harness file could not be written' }
 $status = 1
+Start-Reporter
 try {
     foreach ($product in $entries) { Invoke-Hook 'session_before' $product }
     Use-ModelFile
@@ -114,5 +159,6 @@ try {
 } finally {
     Clear-ModelFile
     foreach ($product in $reversed) { Invoke-Hook 'session_after' $product }
+    Stop-Reporter
 }
 exit $status
