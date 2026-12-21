@@ -410,3 +410,14 @@ func TestAPullRequestWhoseFailedRunCannotBeRecordedStaysOpenUntilItCan(t *testin
 		t.Fatalf("closed %q with no record of it", r.forge.closed)
 	}
 }
+
+func TestAnAuditScheduleOfNoDaysClosesAndFilesNothing(t *testing.T) {
+	r := newRig(t)
+	r.task.Days, r.task.NoOKDays = 0, 3
+	r.forge.pulls = []Pull{{Number: 7, Branch: "wip/audit-a", Head: "h7", Mergeable: ptr(false)}}
+	r.task.Look(context.Background(), day1)
+	r.task.Look(context.Background(), day1.AddDate(0, 0, 3))
+	if len(r.forge.closed) != 0 || len(r.tracker.created) != 0 {
+		t.Fatalf("closed %q, filed %v", r.forge.closed, r.tracker.titles())
+	}
+}

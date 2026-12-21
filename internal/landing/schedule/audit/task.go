@@ -95,6 +95,9 @@ func (t *Task) tell(text string) {
 
 // Look is called every pass: it reads what changed and acts on it. A line, or "".
 func (t *Task) Look(ctx context.Context, now time.Time) string {
+	if t.Days <= 0 { // a schedule of no days is off: it starts nothing, and closes and files nothing either
+		return ""
+	}
 	now = now.UTC()
 	changed := !t.loaded || t.dirty // a run began or ended: what its record says is acted on now, not at the next read
 	if changed || now.Sub(t.recordsAt) >= Recheck {
