@@ -25,6 +25,8 @@ const (
 	// MergedWindow is the most recently updated pull requests read: GitHub's largest page (about 5 days of them).
 	MergedWindow = 100
 	githubPage   = 100
+	// maxPages ends a list that never ends (an endpoint that ignores page answers a full page every time): 5,000 items, far past any real list.
+	maxPages = 50
 )
 
 // readPermissions are what the Monitor's token asks for: look at pull requests, their comments and events, statuses and a repository's tags.
@@ -177,14 +179,14 @@ func (g *GitHub) get(c *githubapp.Client, path string) ([]byte, error) {
 	return body, nil
 }
 
-// getAll is every item of a paged list.
+// getAll is every item of a paged list, for the endpoints that honour per_page and page; more than maxPages pages is "can't tell".
 func getAll[T any](g *GitHub, c *githubapp.Client, path string) ([]T, error) {
 	joiner := "?"
 	if strings.Contains(path, "?") {
 		joiner = "&"
 	}
 	var all []T
-	for page := 1; ; page++ {
+	for page := 1; page <= maxPages; page++ {
 		body, err := g.get(c, fmt.Sprintf("%s%sper_page=%d&page=%d", path, joiner, githubPage, page))
 		if err != nil {
 			return nil, err
@@ -198,6 +200,7 @@ func getAll[T any](g *GitHub, c *githubapp.Client, path string) ([]T, error) {
 			return all, nil
 		}
 	}
+	return nil, unavailable("GitHub's list of %s never ended", strings.SplitN(path, "?", 2)[0])
 }
 
 // OpenPull is an open pull request as GitHub gives it, with its reviews and its label and review-dismissal events, and what the queue's rules

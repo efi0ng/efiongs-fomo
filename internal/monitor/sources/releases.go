@@ -91,9 +91,14 @@ func newestTag(g *GitHub, c *githubapp.Client, line release.Line) (NewestRelease
 			Type string `json:"type"`
 		} `json:"object"`
 	}
-	refs, err := getAll[ref](g, c, "/repos/"+g.Repo.Repository+"/git/matching-refs/tags/"+url.PathEscape(line.Prefix))
+	// matching-refs ignores per_page and page and gives every match, so it is one conditional read (an unchanged list is a 304, free of the limit).
+	body, err := g.get(c, "/repos/"+g.Repo.Repository+"/git/matching-refs/tags/"+url.PathEscape(line.Prefix))
 	if err != nil {
 		return found, err
+	}
+	var refs []ref
+	if json.Unmarshal(body, &refs) != nil {
+		return found, unavailable("GitHub's answer wasn't understood")
 	}
 	pattern, newest := line.Pattern(), ref{}
 	for _, r := range refs {
@@ -105,7 +110,7 @@ func newestTag(g *GitHub, c *githubapp.Client, line release.Line) (NewestRelease
 	if newest.Object.Type != "tag" { // a lightweight tag has no time of its own
 		return found, nil
 	}
-	body, err := g.get(c, "/repos/"+g.Repo.Repository+"/git/tags/"+url.PathEscape(newest.Object.SHA))
+	body, err = g.get(c, "/repos/"+g.Repo.Repository+"/git/tags/"+url.PathEscape(newest.Object.SHA))
 	var annotated struct {
 		Tagger struct {
 			Date time.Time `json:"date"`

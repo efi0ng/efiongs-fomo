@@ -17,9 +17,9 @@ func TestTheNewestReleaseIsTheHighestVersionTagOfTheProjectsOwnPrefixAndReposito
 		return `{"ref": "refs/tags/` + name + `", "object": {"sha": "sha-` + name + `", "type": "` + kind + `"}}`
 	}
 	g, _ := githubFor(t, repo, map[string]recorded{
-		"GET " + api + "/git/matching-refs/tags/tools-v?per_page=100&page=1": okReply("[" + tag("tools-v1.9.0", "tag") + "," + tag("tools-v1.21.0", "tag") + "," + tag("tools-v1.21.0-rc1", "tag") + "," + tag("tools-v1.3.12", "commit") + "]"),
-		"GET " + api + "/git/tags/sha-tools-v1.21.0":                         okReply(`{"tagger": {"date": "2026-12-03T10:00:00Z"}}`),
-		"GET " + api + "/git/matching-refs/tags/app-v?per_page=100&page=1":   okReply("[]"),
+		"GET " + api + "/git/matching-refs/tags/tools-v": okReply("[" + tag("tools-v1.9.0", "tag") + "," + tag("tools-v1.21.0", "tag") + "," + tag("tools-v1.21.0-rc1", "tag") + "," + tag("tools-v1.3.12", "commit") + "]"),
+		"GET " + api + "/git/tags/sha-tools-v1.21.0":     okReply(`{"tagger": {"date": "2026-12-03T10:00:00Z"}}`),
+		"GET " + api + "/git/matching-refs/tags/app-v":   okReply("[]"),
 	})
 	got, err := ReadReleases(g)
 	if err != nil || got.Project != "app" || len(got.Lines) != 2 {
