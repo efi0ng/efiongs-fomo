@@ -9,6 +9,7 @@ The receiver on a target (a pod or an account machine) for the ChatGPT login a M
 
 * `pod-login`: reads one JSON object `{"harness","access"}` on standard input and writes both stores, whichever harness it names: PI's `~/.pi/agent/auth.json` (the `openai` entry as an API key; other entries kept; the file replaced whole, `pi.go`) and OpenCode's `credential` row for `openai` (`opencode.go`). It prints one line per store (`pi: written`, `opencode: created|updated|<reason>`), never a token.
 * `pod-login prepare-opencode`: runs `opencode models --standalone` once so OpenCode makes its database where the session did not need it; a later push then fills the row.
+* `pod-login has pi|opencode`: prints `present` or `missing` for the harness's `openai` login, read from the entry itself, never a value; a store that cannot be read is `missing`, and OpenCode's database is never made or written (`has.go`). `dev-pod target session` asks it before a tab opens.
 * `pod-login --version`.
 
 Exit 0 done; 1 refused or the payload's own harness's store failed (the other store's failure is one line); 2 input that is not one JSON object, or usage.
