@@ -27,6 +27,7 @@ The project's `docs/map/`, its audit settings file and session settings, `map-ch
 * When a settings check fails, the invariant edit is dropped first, then the split with its card edit, then the card's edit; a check that still fails with nothing left stops the audit.
 * A split's new card is checked for invariants even when the audited card is unchanged; a moved invariant may appear only as often as the old list held it; a split must change the index, by one added entry (a link added to an existing line is fine). The invariant edit is dropped when it leaves a card over the word limit.
 * A card the first pass did not finish has its edit undone, and a file the second pass changes never reaches the commit: `submit` restores the tree `invariant-prompt` judged.
+* The session settings' run command must keep OpenCode's data under `$REVIEW_PASS_DIR/data`, or the audit's spend is not read in full: `map-audit run` refuses one that does not name `REVIEW_PASS_DIR`.
 * One quote clears one rule line. An edited invariant list is refused even with a `corrected` line; only `map-check invariants apply` changes one.
 * `OpenCodeFinal` returns no final message when the last step ended on `tool-calls` or an `error` event follows. A card left out with nothing else to commit sets `Dropped`, so the daemon files its issue and skips it.
 * A git failure stops the audit; it is never read as an empty diff. A place a report cites must be inside the clone.
