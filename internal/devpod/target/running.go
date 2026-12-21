@@ -15,8 +15,8 @@ var sessionPrograms = []string{"claude", "opencode"}
 // Linux reads /proc: a process of this user whose name, or first two words of its command line, is the program (an npm shim runs
 // as `node .../claude`). Windows lists the processes with Get-Process and keeps those whose Path it can read: an ssh logon is a
 // standard user's, who may open only its own processes that far (tasklist and WMI are refused to it, and Get-Process has no owner
-// without administrator rights). An elevated logon reads every user's, and would also name another user's program, which only
-// refuses more. A listing that fails is an error, never "nothing running".
+// without administrator rights). An elevated logon reads every user's Path, so it keeps those whose owner (Get-Process
+// -IncludeUserName) is itself. A listing that fails is an error, never "nothing running".
 func RunningSessions(ctx context.Context, r Remote) ([]string, error) {
 	return runningNamed(ctx, r, sessionPrograms)
 }
@@ -52,10 +52,13 @@ true`
 // the processes cannot be listed.
 func windowsListing(l layout, names []string) string {
 	return `$ErrorActionPreference = 'Stop'
-try { $all = Get-Process } catch { Write-Output "the processes could not be listed: $($_.Exception.Message)"; exit 1 }
+$me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+$elevated = ([Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+try { $all = if ($elevated) { Get-Process -IncludeUserName } else { Get-Process } } catch { Write-Output "the processes could not be listed: $($_.Exception.Message)"; exit 1 }
 $names = @(` + l.quoteAll(names) + `)
 foreach ($p in $all) {
-    if ($names -contains $p.Name -and $p.Path) { "$($p.Name)` + "`t" + `$($p.Id)" }
+    $own = if ($elevated) { $p.UserName -eq $me } else { [bool]$p.Path }
+    if ($names -contains $p.Name -and $own) { "$($p.Name)` + "`t" + `$($p.Id)" }
 }
 exit 0`
 }
