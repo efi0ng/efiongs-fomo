@@ -1,5 +1,9 @@
 # cistore changelog
 
+## 0.7.4
+
+The pool's lease record can carry a list of issues a run met and a flag that its model spend was not known in full (both optional); nothing in this tool changes in what it does.
+
 ## 0.7.3
 
 `cistore report --token-file` and `cistore progress --token-file` send through `internal/jobtoken` now, which `model-use report` shares. The wait for the broker's reply is still 120 seconds after the connection; what differs is that the message's bytes go as they are in the file, not re-encoded (a message with extra spaces or another key order reaches the broker as written).

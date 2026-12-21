@@ -1,5 +1,9 @@
 # needs-you changelog
 
+## 0.3.15
+
+The pool's lease record can carry a list of issues a run met and a flag that its model spend was not known in full (both optional); nothing in this tool changes in what it does.
+
 ## 0.3.14
 
 `watch` waits for an answer it is typing into a session before it ends, so a replaced program no longer cuts a delivery short.

@@ -1,5 +1,9 @@
 # landing changelog
 
+## 0.4.5
+
+An internal package it imports moved (the release download shared by `dev-pod` and `review`). No change in what it does.
+
 ## 0.4.4
 
 The review package the landing runs knows the review file's new `harness` key and reads OpenCode's stream; a review file without the key behaves as before.
