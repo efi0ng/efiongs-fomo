@@ -6,6 +6,7 @@ paths:
   - internal/agentconf
   - internal/agentpkg
   - internal/agentproject
+  - internal/harnesssettings
   - internal/agentrender
   - internal/pkgcheck
 ---
@@ -18,7 +19,8 @@ Places the workflow package (skills and agents, `agentpkg.DefaultRepo`) into a p
 * `check [DIR]`: writes nothing; warns for each pointer setting the project should track and does not, for the old Claude plugin source in `.claude/settings*.json`, and for a project skill or agent named like one in `.fomo/` (`internal/agentproject/check.go`).
 * After placing, `install` puts the pinned suite's `fomo` for the machine at `.fomo-bin/fomo` (`fomo.exe` on Windows), checked against the pin's sha256 (`launcher.go`; [fomo](fomo.md)). `GIT_DIR`, `GIT_INDEX_FILE` and `GIT_WORK_TREE` are cleared at start, so a run from a git hook acts on the project it names.
 * `run claude|opencode|pi [-- ARGS]` (`run.go`): places `.fomo/` first only when it is missing, damaged, of an older layout, rendered from other `[agents]` choices or no longer meets `package`, then starts the harness with `.fomo/` loaded and the orchestrator model.
-* `model HARNESS` and `hook NAME` (`account.go`, `internal/accounthooks`): answer a launcher that cannot read TOML. `model` prints the orchestrator model of `[agents.<harness>]`; `hook session_before|session_after` prints the command of `[account.<NAME>]` for this system, and warns on stderr when it is declared for the other system only. Empty when none.
+* `model HARNESS` and `hook NAME` (`account.go`, `internal/accounthooks`): answer a launcher that cannot read TOML. `model` prints the orchestrator model of `[agents.<harness>]`; `hook setup|session_before|session_after` prints the command of `[account.<NAME>]` for this system, and warns on stderr when it is declared for the other system only. Empty when none.
+* `settings --clone DIR... [--home DIR] [--temp DIR]` (`settings.go`, `internal/harnesssettings`): writes Claude Code's and OpenCode's user settings on the machine for every clone given, the first first: trust, no self-update, one allowed-folder list for both (each clone's parent, the temp folder's `efiongs-fomo`, each product's `[account] folders`). The Factory owns that whole list; every other key stays. The home folder or one holding it is refused, no login is written, and PI gets nothing.
 * `check-package [DIR]` (`checkpackage.go`, `internal/pkgcheck`): checks a package folder against the format this tool reads and writes nothing. It prints one `error: <file>: <problem>` line for each problem; exit 1 on any, 2 a wrong command line, 3 no `package.json`. `agentpkg.Layout` (with `Extensions`) and `agentrender.Head` serve it.
 * Packages: `agentconf` reads the `[agents]` table (other tables ignored, an unknown key inside it refused); `agentpkg` lists release tags and clones one shallow and anonymous into the cache; `agentproject` builds and swaps the tree; `agentrender` renders each agent file with the harness's model; `agentcheck` asks the harness which models it takes.
 * The placed tree: `.fomo/skills` (every harness), `.fomo/agents` with `.claude-plugin` (Claude Code), `.fomo/pi/agents`, `.fomo/opencode/` (`agents.json` and a fixed plugin) and `placed.json` (release, commit, hash of every file).
@@ -27,10 +29,10 @@ Places the workflow package (skills and agents, `agentpkg.DefaultRepo`) into a p
 The work user on a dev pod, or any machine that wants the package; Linux, macOS and Windows (the `platform` job's Windows leg of `check.yml` tests the placing and fetching packages, which rename folders, hold an OS file lock and compare paths without case, and an install while a launcher runs).
 
 ## Used by
-`dev-pod up` downloads it from its own suite's release and runs `install` in each repository whose `factory.toml` has an `[agents]` table ([dev-pod](dev-pod.md)). The Factory's session launcher, on a pod and on a target, runs `model`, `hook` and `run`; a project's own launcher runs `run`.
+`dev-pod up` downloads it from its own suite's release and runs `install` in each repository whose `factory.toml` has an `[agents]` table ([dev-pod](dev-pod.md)). `dev-pod target setup` and a pod's hook set-up run `hook setup` and `settings` ([dev-pod](dev-pod.md)). The Factory's session launcher, on a pod and on a target, runs `model`, `hook` and `run`; a project's own launcher runs `run`.
 
 ## Touches
-The project's `factory.toml` (`[account]` is a product's hooks and extra folders and is ignored by `install`, `check` and `run`), the package repository and the cache folder. In the project it writes only `.fomo/`, `.fomo.lock`, `.fomo-bin/fomo` and lines in the clone's git exclude file; never the project's own `.claude`, `.opencode`, `.pi` or tracked settings. `opencode models` and `pi --list-models` for the model check.
+The project's `factory.toml` (`[account]` is a product's hooks and extra folders and is ignored by `install`, `check` and `run`), the package repository and the cache folder. In the project it writes only `.fomo/`, `.fomo.lock`, `.fomo-bin/fomo` and lines in the clone's git exclude file; never the project's own `.claude`, `.opencode`, `.pi` or tracked settings; `settings` alone writes the user's own `~/.claude.json`, `~/.claude/settings.json` and `~/.config/opencode/opencode.json`. `opencode models` and `pi --list-models` for the model check.
 
 ## Gotchas
 * The swap (`.fomo.new` to `.fomo/`, the old one to `.fomo.old`) runs under an OS lock on `.fomo.lock`; a swap killed between its renames is put right by the next run.
@@ -38,6 +40,7 @@ The project's `factory.toml` (`[account]` is a product's hooks and extra folders
 * `run` never swaps in a newer release: that is `install`'s job, so sessions already running in the checkout keep their tree.
 * PI names a ChatGPT login `openai-codex`: the table's `openai/<id>` is written as `openai-codex/<id>` only when `pi --list-models` lists `openai-codex` models and no `openai` ones. A `.fomo/` placed before the login changed keeps the old names until `install` runs.
 * The model check only warns; a model the harness does not take falls back to the harness's default. Claude Code cannot list models, so its models are checked against its aliases and the `claude-...` form.
+* OpenCode 2's `models` starts a managed service on one machine-wide port unless run with `--standalone`; the model check waited and failed without it.
 * Only OpenCode's read-only agents get a bash allowlist; Claude Code and PI get their limits from the package's own agent text.
 * The launcher lives in `.fomo-bin/`, never inside `.fomo/`: on Windows a folder holding a running program cannot be renamed, and the swap renames `.fomo/`. A running launcher is renamed aside (`fomo.exe.old-<pid>`), and a later install removes the leftover once it has ended.
 * A package whose pin has no `fomo` is installed with a note and no launcher; a launcher download whose sha256 is not the pin's fails the install (exit 3) after `.fomo/` is placed.
