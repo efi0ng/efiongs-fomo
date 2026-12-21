@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -18,6 +19,9 @@ import (
 // worktree with git, as the real one does, and refuses a plan named "refused") and a fake fomo-agents. Claims 1, 5 and 8 against
 // a real `git worktree list`, and the token file's mode.
 func TestARealCloneGivesItsWorktreeOnceAndRefusesWhatGitStillListsAfterItsFolderIsGone(t *testing.T) {
+	if runtime.GOOS != "linux" { // a Linux target's folders are POSIX paths, which a Windows or Mac temp folder is not
+		t.Skip("the Linux target's scripts are run by sh on a Linux machine")
+	}
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("bash is not installed here")
