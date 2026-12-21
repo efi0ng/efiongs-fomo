@@ -65,7 +65,7 @@ author_email = "a@example.test"
 setup = "true"
 install = "true"
 check = "true"
-run = "true"
+run = 'XDG_DATA_HOME="$REVIEW_PASS_DIR/data" true'
 after = "map-audit submit --card @CARD@"
 second_prompt = "map-audit invariant-prompt --card @CARD@"
 
@@ -225,6 +225,9 @@ func TestAMissingKeyOrAnOpenProtectedListIsRefusedBeforeAPodIsLeased(t *testing.
 		"card not in commands": {func(r *rig) {
 			r.files["tools/session.toml"] = strings.Replace(sessionSettings, "submit --card @CARD@", "submit", 1)
 		}, "do not name the card"},
+		"run outside the pass folder": {func(r *rig) {
+			r.files["tools/session.toml"] = strings.Replace(sessionSettings, `XDG_DATA_HOME="$REVIEW_PASS_DIR/data" `, "", 1)
+		}, "run command does not keep OpenCode's data under $REVIEW_PASS_DIR/data"},
 		"cannot publish": {func(r *rig) {
 			r.files["tools/session.toml"] = strings.Replace(sessionSettings, "MAP_AUDIT_CLIENT_ID", "OTHER_ID", 1)
 		}, "the pod could not publish"},

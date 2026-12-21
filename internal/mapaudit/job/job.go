@@ -277,6 +277,8 @@ func (r *runner) load(clone string) (mapaudit.Settings, config.Config, string) {
 		return settings, cfg, fmt.Sprintf("the session settings upload no [[secret_files]] for %s and %s: the pod could not publish", AppKeyEnv, ClientIDEnv)
 	case !strings.Contains(cfg.Commands.After, CardMark) || !strings.Contains(cfg.Commands.SecondPrompt, CardMark):
 		return settings, cfg, "the session settings' after and second_prompt commands do not name the card (" + CardMark + "), and the audit is two passes: both are needed"
+	case !strings.Contains(cfg.Commands.Run, "REVIEW_PASS_DIR"):
+		return settings, cfg, "the session settings' run command does not keep OpenCode's data under $REVIEW_PASS_DIR/data, so the audit's spend could not be read in full"
 	case cfg.Model == "":
 		return settings, cfg, "the session settings name no model: the audit runs the model the project approved"
 	case cfg.HarnessName() != harness.OpenCode:

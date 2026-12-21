@@ -106,7 +106,7 @@ second_prompt = 'map-audit invariant-prompt --settings tools/audit.toml --card @
 after = 'map-audit submit --settings tools/audit.toml --card @CARD@ --client-id "$(cat /work/review/keys/client_id)" --key-file /work/review/keys/app.pem'
 ```
 
-The prompt and after commands are the project's own text; the pod needs `map-audit` and `map-check` from `setup` or `install`. The review gives only the after command an argument, so the job writes the card's file name (held to a plain `*.md` name) in place of `@CARD@` in both commands, and refuses settings whose commands lack the mark. `record_dir`, `pod_cap_usd` and `model_cap_usd` are replaced by the job.
+The prompt and after commands are the project's own text; the pod needs `map-audit` and `map-check` from `setup` or `install`. The review gives only the after command an argument, so the job writes the card's file name (held to a plain `*.md` name) in place of `@CARD@` in both commands, and refuses settings whose commands lack the mark. The `run` command keeps OpenCode's data under `$REVIEW_PASS_DIR/data` (as the repository's own `review.toml` `run` does, `XDG_DATA_HOME="$REVIEW_PASS_DIR/data"`), or the audit's spend reads as not known in full; the job refuses one that does not. `record_dir`, `pod_cap_usd` and `model_cap_usd` are replaced by the job.
 
 ### A project's set-up
 

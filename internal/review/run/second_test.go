@@ -182,3 +182,34 @@ func TestASessionWithoutASecondPromptKeepsTodaysCommands(t *testing.T) {
 		}
 	}
 }
+
+// The owner's test (2026-12-21): the cap holds the sum of both passes as the pod's usage reader reads it (the reading
+// lines and the last reading after each pass), not the printed steps. The first pass's reading is under the cap, the
+// second pass's takes the sum over it: `second` is stopped, the after command still runs, told "cap", and each pass's
+// reading is kept under its own name.
+func TestASecondPassReadingThatTakesTheSumOverTheCapStopsItAndBothReadingsAreKept(t *testing.T) {
+	r := secondRig(t)
+	r.job.UsageTool = []byte("a model-use build")
+	// the cap is $2: the first pass reads $1.2, the second $1.0; no step prints a cost, so only the readings can cut
+	r.pod.on["writer"] = writes(textStep("first answer", 0, 10), reading(1.2))
+	r.pod.on["second"] = stoppedPass(r, reading(1.0))
+	lasts := []float64{1.2, 1.0}
+	r.pod.on["lastread"] = func(_ context.Context, out io.Writer) (int, error) {
+		usd := lasts[0]
+		lasts = lasts[1:]
+		_, err := io.WriteString(out, reading(usd))
+		return 0, err
+	}
+	code, res := r.run()
+	if code != run.ExitRan || !res.Ran || res.ModelSpend.Cut != "second" || !res.ModelSpend.Stopped || res.Session.SecondEnd != "cap" ||
+		r.pod.count("kill") != 1 || r.pod.count("after") != 1 || !r.toldEnd("cap") {
+		t.Fatalf("exit %d, ran %v, spend %+v, session %+v, kills %d, after %d: %s", code, res.Ran, res.ModelSpend, res.Session, r.pod.count("kill"), r.pod.count("after"), r.output())
+	}
+	first, second := res.ModelSpend.Reads["session"], res.ModelSpend.Reads["second"]
+	if first.Usd == nil || *first.Usd != 1.2 || second.Usd == nil || *second.Usd != 1.0 || len(res.ModelSpend.Reads) != 2 {
+		t.Errorf("each pass's reading under its own name: %+v", res.ModelSpend.Reads)
+	}
+	if math.Abs(res.ModelSpend.Spent-2.2) > 0.001 {
+		t.Errorf("spent %v, want the sum 2.2", res.ModelSpend.Spent)
+	}
+}
