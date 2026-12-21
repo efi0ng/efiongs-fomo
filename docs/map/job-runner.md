@@ -26,6 +26,7 @@ The pool's broker and its `jobs` bucket (logins from `pod-pool broker-config`, s
 * An id the service already knows returns its record and starts nothing, so a retried start is safe. The start is held under one lock so an id never starts twice.
 * On open the service closes the records of jobs whose process is gone and keeps watching any still running (adopts them).
 * A stop or the time limit interrupts the job's process tree, then kills it after `grace_seconds`.
+* `internal/jobs`' process code is shared with the Monitor: `StartHidden` starts a tree with no console window (the Monitor's buttons), and on Windows the job object lets a member that asks leave it (`JOB_OBJECT_LIMIT_BREAKAWAY_OK`), which only the Monitor's update does, so the window it starts outlives the update. A job of the service never asks, so it still ends with its tree.
 * Only the job-service login may write the bucket. The broker gives the job caller login `jobs.start|get|list|stop` and nothing else; agents and the monitor get no jobs.
 * Exit codes: 0 done, 1 the call failed, was refused or got no answer, 2 usage or config, 3 `get` or `stop` named an id the service has no record of.
 
