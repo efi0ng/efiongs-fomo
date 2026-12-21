@@ -34,6 +34,57 @@ jobs:
       - name: Test the placing and fetching packages, the release tool, the package check, the pin judge, the launcher, the plan tools, the Monitor and the no-Python gate
         run: go test ${{ matrix.race }} ./internal/agentproject ./internal/agentpkg ./internal/agentconf ./cmd/fomo-agents ./internal/nopython ./internal/githubapp ./internal/planconf ./internal/planworktree ./internal/plansubmit ./internal/cardtext ./cmd/plan ./cmd/fomo ./cmd/release ./internal/pin ./internal/pkgcheck ./internal/launcher ./internal/startproc ./internal/linear ./cmd/linear ./internal/pages ./cmd/pages ./internal/quality/... ./cmd/quality/... ./cmd/model-use/... ./cmd/pod-login/... ./internal/devpod/callerkey ./internal/privatefile ./internal/cibox/... ./cmd/ci-box ./internal/devpod/session ./internal/devpod/target ./internal/lease ./cmd/pod-pool ./internal/pool/client ./internal/landing ./internal/landing/queue ./internal/landing/daemon ./internal/landing/release ./internal/landing/selfupdate ./cmd/landing ./internal/needsyou/local ./internal/pmcheck/... ./cmd/pm-check/... ./internal/harnesssettings ./internal/devpod/newaccount ./cmd/monitor ./internal/monitor/...
 
+  # A trial of the release build: the Mac Monitor from a Mac runner, everything else from Linux, and the manifest over all of them.
+  # It has no token and publishes nothing; release.yml runs the same build jobs for a tag.
+  mac-window:
+    uses: ./.github/workflows/mac-build.yml
+    with:
+      ref: ${{ github.sha }}
+
+  release-trial:
+    needs: mac-window
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Build the files that need no Mac
+        run: go run ./cmd/release build --dist "$RUNNER_TEMP/dist"
+
+      - name: Without the Mac Monitor there is no manifest
+        run: |
+          if go run ./cmd/release manifest --suite v0.0.0-trial --dist "$RUNNER_TEMP/dist" > "$RUNNER_TEMP/none.json"; then
+            echo "::error::a manifest was written without the Mac Monitor"
+            exit 1
+          fi
+          test ! -s "$RUNNER_TEMP/none.json"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac-monitor
+          path: ${{ runner.temp }}/dist
+
+      - name: The manifest names every file of all three systems
+        run: |
+          go run ./cmd/release manifest --suite v0.0.0-trial --dist "$RUNNER_TEMP/dist" > "$RUNNER_TEMP/manifest.json"
+          ls -l "$RUNNER_TEMP/dist"
+          jq -e '.tools.monitor.files | keys == ["darwin-arm64","linux-amd64","windows-amd64"]' "$RUNNER_TEMP/manifest.json"
+
+      - name: The Windows Monitor is built as a window program
+        run: |
+          # The PE header's subsystem: 2 is a window program, 3 a console one (the other tools).
+          subsystem() {
+            offset=$(od -An -tu4 -j60 -N4 "$1" | tr -d ' ')
+            od -An -tu2 -j$((offset + 92)) -N2 "$1" | tr -d ' '
+          }
+          test "$(subsystem "$RUNNER_TEMP/dist/monitor-windows-amd64.exe")" = 2
+          test "$(subsystem "$RUNNER_TEMP/dist/map-check-windows-amd64.exe")" = 3
+
   check:
     runs-on: ubuntu-latest
     env:

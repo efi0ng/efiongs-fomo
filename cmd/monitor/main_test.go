@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"strings"
 	"testing"
 
@@ -56,9 +57,28 @@ func TestTheHiddenCommandsRunWithoutTheWindowAndAreNotInTheUsage(t *testing.T) {
 	if !strings.Contains(usage, "usage: monitor") {
 		t.Fatalf("no usage: %q", usage)
 	}
-	for _, name := range []string{"detached", "stop-start", "remove"} {
+	for _, name := range []string{"detached", "stop-start", "remove", "update"} {
 		if strings.Contains(usage, name) {
 			t.Errorf("the usage names the hidden command %q", name)
 		}
+	}
+}
+
+func TestInstallAndTheUpdateRunWithoutTheWindowAndInstallTakesNoArguments(t *testing.T) {
+	wasInstall, wasUpdate := install, updateRun
+	t.Cleanup(func() { install, updateRun = wasInstall, wasUpdate })
+	var installed int
+	var updated []string
+	install = func(io.Writer) int { installed++; return 0 }
+	updateRun = func(args []string, _ io.Writer, _ settings.Env) int { updated = args; return 0 }
+	var o, e bytes.Buffer
+	if code := run([]string{"install"}, &o, &e, settings.Env{}, nil); code != 0 || installed != 1 {
+		t.Errorf("install: %d, ran %d times", code, installed)
+	}
+	if code := run([]string{"install", "now"}, &o, &e, settings.Env{}, nil); code != 2 || installed != 1 {
+		t.Errorf("install with an argument: %d, ran %d times", code, installed)
+	}
+	if code := run([]string{"update", "--mode", "auto"}, &o, &e, settings.Env{}, nil); code != 0 || strings.Join(updated, " ") != "--mode auto" {
+		t.Errorf("update: %d, got %v", code, updated)
 	}
 }

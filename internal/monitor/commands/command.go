@@ -24,6 +24,8 @@ const (
 	DetachedCommand  = "detached"
 	StopStartCommand = "stop-start"
 	RemoveCommand    = "remove"
+	// UpdateCommand is the Monitor's update; it is run by `monitor`'s main, not by Hidden (it needs the program's own release).
+	UpdateCommand = "update"
 )
 
 // Command is what one button runs: a program with its arguments, from a folder, with the longest it may take.
@@ -57,6 +59,8 @@ var limits = map[string]time.Duration{
 	"stop_start:droplet": 20 * time.Minute,
 	// remove: a few provider REST calls, each with a 60 s timeout.
 	"remove": 10 * time.Minute,
+	// update: the package placed in each project (20 minutes each at most), the dev pod settings, the download and a minute for the new window.
+	"update": 3 * time.Hour,
 	// dev-pod drop (both kinds): the Factory tool's own look and removal waits, then Herdr's machine is forgotten: 40 minutes.
 	"drop": 40 * time.Minute, "drop_force": 40 * time.Minute,
 }
@@ -81,6 +85,8 @@ var machineID = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 // Resolver turns a button's id into its command. The Monitor's own program and its settings file are what the hidden commands are given.
 type Resolver struct {
 	Exe        string            // the Monitor's own program (os.Executable)
+	State      string            // the Monitor's state folder, which the update works in
+	Window     int               // the window's process id, which an update swaps for the new program
 	Settings   string            // the settings file it was started with
 	Logs       string            // the command logs folder
 	Checkouts  map[string]string // each listed project's checkout, by the project's name
@@ -133,6 +139,13 @@ func (r Resolver) Command(id string) (Command, error) {
 			return Command{}, fmt.Errorf("%q runs no command", id)
 		}
 		return Command{Program: r.Exe, Args: []string{RemoveCommand, "--settings", r.Settings, provider, machine}, Dir: r.Logs, Limit: limit}, nil
+	}
+	if kind == "update" {
+		if rest != "auto" && rest != "install" && rest != "back" {
+			return Command{}, fmt.Errorf("%q runs no command", id)
+		}
+		return Command{Program: r.Exe, Dir: r.Logs, Limit: limit, Args: []string{UpdateCommand, "--settings", r.Settings, "--state", r.State,
+			"--window", strconv.Itoa(r.Window), "--mode", rest}}, nil
 	}
 	project, err := r.owner(id)
 	if err != nil {

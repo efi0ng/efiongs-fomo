@@ -3,23 +3,39 @@
 package window
 
 import (
-	"unsafe"
+	"os"
 
 	"golang.org/x/sys/windows"
 )
 
-var (
-	kernel32Console     = windows.NewLazySystemDLL("kernel32.dll")
-	getConsoleProcesses = kernel32Console.NewProc("GetConsoleProcessList")
-	freeConsole         = kernel32Console.NewProc("FreeConsole")
-)
+var attachConsole = windows.NewLazySystemDLL("kernel32.dll").NewProc("AttachConsole")
 
-// HideConsole lets go of the console the program was given when nothing else shares it: a double click or a Start menu entry opens one
-// for a console program, and it would stay open beside the window. Started from a terminal, the shell shares the console and it stays.
-func HideConsole() {
-	list := make([]uint32, 2)
-	count, _, _ := getConsoleProcesses.Call(uintptr(unsafe.Pointer(&list[0])), uintptr(len(list)))
-	if count == 1 {
-		_, _, _ = freeConsole.Call()
+// attachParent is ATTACH_PARENT_PROCESS: the console of the process that started this one.
+const attachParent = ^uint32(0)
+
+// JoinConsole gives a program built for the window (no console of its own) the console of the terminal that started it, for the commands that
+// print: `check`, `install`, `--version`. A stream that was redirected (a pipe, a file) is left as it is, so `monitor check > out.txt` and the
+// buttons' logs still work. Started by a double click there is no parent console: nothing is attached and the commands print nowhere.
+func JoinConsole() {
+	missing := func(handle uint32) bool {
+		h, err := windows.GetStdHandle(handle)
+		return err != nil || h == 0 || h == windows.InvalidHandle
+	}
+	noOut, noErr := missing(windows.STD_OUTPUT_HANDLE), missing(windows.STD_ERROR_HANDLE)
+	if !noOut && !noErr {
+		return
+	}
+	if ok, _, _ := attachConsole.Call(uintptr(attachParent)); ok == 0 {
+		return
+	}
+	console, err := os.OpenFile("CONOUT$", os.O_RDWR, 0)
+	if err != nil {
+		return
+	}
+	if noOut {
+		os.Stdout = console
+	}
+	if noErr {
+		os.Stderr = console
 	}
 }

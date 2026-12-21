@@ -40,6 +40,8 @@ func busyFor(id string) string {
 		return "Removing…"
 	case dropKind, dropForceKind:
 		return "Dropping…"
+	case updateKind:
+		return "Updating…"
 	case signInKind:
 		return "Signing in…"
 	}
@@ -172,6 +174,7 @@ func (v View) Offers() map[string]Action {
 		}
 	}
 	add(v.Merges.Runner.Actions...)
+	add(v.Merges.Factory.Actions...)
 	return found
 }
 

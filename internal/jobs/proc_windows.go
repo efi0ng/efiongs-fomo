@@ -38,13 +38,15 @@ func startTree(cmd *exec.Cmd, hide bool) (tree, error) {
 	return &jobObject{handle: handle, pid: uint32(cmd.Process.Pid)}, nil
 }
 
+// The object lets a member ask to leave it (CREATE_BREAKAWAY_FROM_JOB): the Monitor's update starts its new window that way, so the window does not
+// end with the command that started it. A process that does not ask stays in.
 func newJobObject(pid uint32) (windows.Handle, error) {
 	handle, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return 0, err
 	}
 	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{
-		BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{LimitFlags: windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE},
+		BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{LimitFlags: windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK},
 	}
 	if _, err := windows.SetInformationJobObject(handle, windows.JobObjectExtendedLimitInformation,
 		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {

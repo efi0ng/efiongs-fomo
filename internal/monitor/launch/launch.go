@@ -18,6 +18,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/podfeed"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/settings"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/sources"
+	"github.com/efi0ng/efiongs-fomo/internal/monitor/update"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/window"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/words"
 )
@@ -29,7 +30,8 @@ const stopWait = 2 * time.Second
 type Config struct {
 	SettingsPath string
 	Env          settings.Env
-	Version      string
+	Version      string // the Monitor's own version, "v1.2.3"
+	Suite        string // the release it was built in (efiongs-fomo's tag), "(devel)" or a pseudo-version for a build that is not a release
 }
 
 // Window shows the window until it is closed and returns the exit code: 0, or 1 when the window could not open.
@@ -44,7 +46,6 @@ func Window(c Config) int {
 		return 0
 	}
 	defer release()
-	window.HideConsole()
 
 	m := newMonitor(c, dir)
 	if err := window.Run(m.options()); err != nil {
@@ -67,6 +68,8 @@ type monitor struct {
 	saveErr   string
 	started   string // why the start was not clean, in words
 	scheduler *sources.Scheduler
+	view      *update.View
+	gate      update.Gate
 }
 
 func newMonitor(c Config, dir string) *monitor {
@@ -98,6 +101,7 @@ func newMonitor(c Config, dir string) *monitor {
 		m.app.Logins = m.logins.Readings
 	}
 	m.controls = m.newControls(exe)
+	m.newUpdates(c, m.w.updates)
 	return m
 }
 
@@ -112,6 +116,7 @@ func (m *monitor) options() window.Options {
 		SetUsePaidKey: func(on bool) any { return m.commit(func(s *model.Switches) { s.UsePaidKey = on }) },
 		OpenLink:      m.openLink,
 		OpenLog:       m.openLog,
+		OnReady:       func(string) { update.MarkReady(m.dir) },
 		Press:         m.press,
 		Start:         m.start,
 	}
@@ -139,6 +144,9 @@ func (m *monitor) commit(change func(*model.Switches)) model.Page {
 // press is a button: a sign-in runs inside the Monitor, any other button is a command (commands.Controls decides again from the latest
 // readings and runs nothing that is not offered).
 func (m *monitor) press(id string) string {
+	if strings.HasPrefix(id, "update:") {
+		return m.pressUpdate(id)
+	}
 	login, ok := words.SignInLogin(id)
 	if !ok {
 		return m.controls.Run(id)
@@ -173,6 +181,7 @@ func (m *monitor) start(push func()) (stop func()) {
 	m.setScheduler(scheduler)
 	scheduler.Start()
 	ended := make(chan struct{})
+	go m.updateLoop(ended, push)
 	if m.logins != nil {
 		m.logins.Changed = push
 		go m.logins.Run(ended)

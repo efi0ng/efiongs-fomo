@@ -2,5 +2,5 @@
 
 package window
 
-// HideConsole has no console to let go of off Windows.
-func HideConsole() {}
+// JoinConsole has nothing to do off Windows: a program there always has its terminal's output.
+func JoinConsole() {}

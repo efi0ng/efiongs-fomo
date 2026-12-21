@@ -35,11 +35,30 @@ func (c *Controls) Run(id string) string {
 	if !offered {
 		return c.Refusal(id)
 	}
+	return c.start(action.ID, action.Title())
+}
+
+// Automatic starts the command of an id no button offers (the unattended update), logged like a button's. It reads the command logs again first and
+// starts only if allowed still says so, so it never starts beside another command.
+func (c *Controls) Automatic(id, title string, allowed func() bool) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.Reread != nil {
+		c.Reread()
+	}
+	if !allowed() {
+		return "not allowed now"
+	}
+	return c.start(id, title)
+}
+
+// start runs the command of id in a new log; the caller holds mu.
+func (c *Controls) start(id, title string) string {
 	command, err := c.Command(id)
 	if err != nil {
 		return "That isn't available now"
 	}
-	log, err := NewLog(c.Logs, action.ID, action.Title(), c.Now())
+	log, err := NewLog(c.Logs, id, title, c.Now())
 	if err != nil {
 		return "Couldn't start that. Try again."
 	}

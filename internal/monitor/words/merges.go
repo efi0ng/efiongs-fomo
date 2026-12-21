@@ -15,7 +15,8 @@ type MergesView struct {
 
 // FactoryView is the lines of the Factory on this PC: the Monitor and the package, each with its version.
 type FactoryView struct {
-	Rows []Row `json:"rows"`
+	Rows    []Row    `json:"rows"`
+	Actions []Action `json:"actions"`
 }
 
 func mergesTab(in Inputs, levels map[string]string, ph runnerPhases, now time.Time) MergesView {
@@ -25,7 +26,7 @@ func mergesTab(in Inputs, levels map[string]string, ph runnerPhases, now time.Ti
 	}
 	return MergesView{Spend: spendBar(in.Spend), Pulls: pullsGroup(in.Pulls, states),
 		Runner:  withControls(mergingGroup(in, false, levels, ph, now), in),
-		Factory: FactoryView{Rows: factoryRows(in.Factory)}}
+		Factory: FactoryView{Rows: factoryRows(in.Factory), Actions: factoryActions(in.Factory)}}
 }
 
 // withControls puts the runner buttons and their note on the runner group.

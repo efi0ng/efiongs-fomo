@@ -165,3 +165,28 @@ func TestAPlainDropRunsNoForceAndForceRunsOnlyWhenItsOwnButtonIsOffered(t *testi
 		t.Errorf("force: %q %v", got, *started)
 	}
 }
+
+// Claim 1: the unattended update starts only while it is still allowed after the command logs were read again, and then through the same
+// wrapper and log as a button; the update buttons' command lines carry the window to swap and no secret.
+func TestTheUnattendedUpdateStartsOnlyWhileAllowedAndRunsTheMonitorsOwnUpdate(t *testing.T) {
+	c, started, _ := fake(t, nil)
+	rereads := 0
+	c.Reread = func() { rereads++ }
+	c.Command = func(id string) (Command, error) {
+		r := sample("linux")
+		r.State, r.Window = "/state", 4242
+		return r.Command(id)
+	}
+	if got := c.Automatic("update:auto", "Update the Factory", func() bool { return false }); got == "" || len(*started) != 0 || rereads != 1 {
+		t.Fatalf("started while not allowed: %q %v (rereads %d)", got, *started, rereads)
+	}
+	if got := c.Automatic("update:auto", "Update the Factory", func() bool { return true }); got != "" || len(*started) != 1 {
+		t.Fatalf("not started: %q %v", got, *started)
+	}
+	r := (*started)[0]
+	args := strings.Join(r.args, " ")
+	want := "detached --timeout 10800 -- " + sample("linux").Exe + " update --settings " + sample("linux").Settings + " --state /state --window 4242 --mode auto"
+	if args != want {
+		t.Errorf("command line\n got %q\nwant %q", args, want)
+	}
+}

@@ -1,0 +1,304 @@
+package update
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/launcher"
+	"github.com/efi0ng/efiongs-fomo/internal/manifest"
+)
+
+const (
+	oldTag = "v0.20261201.0"
+	midTag = "v0.20261210.0"
+	newTag = "v0.20261220.2"
+)
+
+// rig is one updater run on fakes: a state folder, a running program, releases that a fake download serves, and a record of what was run.
+type rig struct {
+	t        *testing.T
+	u        Update
+	calls    []string // "<project> <tool args>"
+	swapped  []string // the programs swapped to
+	swapErr  error
+	toolErr  map[string]error
+	pinned   string            // the release the first project's package names
+	monitors map[string]string // the Monitor source hash of each release
+}
+
+func release(suite, monitorHash string, program []byte) (manifest.Manifest, []byte) {
+	sum := sha256.Sum256(program)
+	file := manifest.File{Name: "monitor-linux-amd64", SHA256: hex.EncodeToString(sum[:])}
+	return manifest.Manifest{Suite: suite, Tools: map[string]manifest.Tool{"monitor": {Version: "1.0.0", SourceSHA256: monitorHash,
+		Files: map[string]manifest.File{"linux-amd64": file}}}}, program
+}
+
+func newRig(t *testing.T, running string, projects ...Project) *rig {
+	t.Helper()
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "running")
+	if err := os.WriteFile(exe, []byte("running program"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := &rig{t: t, toolErr: map[string]error{}, pinned: newTag, monitors: map[string]string{oldTag: "same", midTag: "same", newTag: "other"}}
+	serve := func(url string) ([]byte, error) {
+		for suite, hash := range r.monitors {
+			m, program := release(suite, hash, []byte("program of "+suite))
+			switch url {
+			case "https://example.test/download/" + suite + "/manifest.json":
+				return json.Marshal(m)
+			case "https://example.test/download/" + suite + "/monitor-linux-amd64":
+				return program, nil
+			}
+		}
+		return nil, errors.New("not found: " + url)
+	}
+	r.u = Update{Projects: projects, Store: Store{Dir: dir, GOOS: "linux"}, State: dir, Running: running, Exe: exe, Cache: filepath.Join(dir, "cache"), Key: "linux-amd64",
+		Source: launcher.Source{Releases: "https://example.test", Fetch: serve}, Say: func(string) {},
+		Tool: func(p Project, args ...string) error {
+			call := p.Name + " " + strings.Join(args, " ")
+			r.calls = append(r.calls, call)
+			return r.toolErr[call]
+		},
+		Pin: func(Project) (*manifest.Manifest, error) {
+			m, _ := release(r.pinned, r.monitors[r.pinned], []byte("program of "+r.pinned))
+			return &m, nil
+		},
+		Swap:    func(exe string) error { r.swapped = append(r.swapped, exe); return r.swapErr },
+		Repoint: func(string) error { return nil }}
+	return r
+}
+
+var (
+	both    = Project{Name: "alpha", Checkout: "/a", Agents: true, Box: true}
+	agents  = Project{Name: "beta", Checkout: "/b", Agents: true}
+	nothing = Project{Name: "gamma", Checkout: "/g"}
+)
+
+// Claims 2 and a project without an [agents] table: the parts run in order, a project without the table is left alone, and a failure
+// stops the run there with its reason.
+func TestThePartsRunInOrderAProjectWithoutAgentsIsLeftAloneAndAFailureStopsThere(t *testing.T) {
+	r := newRig(t, oldTag, nothing, both, agents)
+	r.monitors[newTag] = "same" // nothing to swap: only the order is looked at
+	if err := r.u.Auto(); err != nil {
+		t.Fatal(err)
+	}
+	want := "alpha fomo-agents install|beta fomo-agents install|alpha ci-box dev-pod-settings"
+	if got := strings.Join(r.calls, "|"); got != want {
+		t.Errorf("ran %q, want %q (gamma has no [agents] table and no [ci_box]: never touched)", got, want)
+	}
+
+	r = newRig(t, oldTag, both, agents)
+	r.toolErr["alpha fomo-agents install"] = errors.New("exit status 1")
+	err := r.u.Auto()
+	if err == nil || !strings.Contains(err.Error(), "not placed in alpha") || len(r.calls) != 1 || len(r.swapped) != 0 {
+		t.Errorf("a failed part: err %v, calls %v, swapped %v", err, r.calls, r.swapped)
+	}
+	if got := LoadState(r.u.State).Failure; !strings.Contains(got, "exit status 1") {
+		t.Errorf("the reason is not kept for the lines: %q", got)
+	}
+}
+
+// Claim: a release with the same Monitor does not restart the window; a different one downloads, checks and swaps, and the running
+// program is kept for Go back.
+func TestOnlyADifferentMonitorSwapsAndTheRunningOneIsKept(t *testing.T) {
+	r := newRig(t, oldTag, agents)
+	r.pinned = midTag
+	if err := r.u.Auto(); err != nil || len(r.swapped) != 0 {
+		t.Fatalf("a release with the same Monitor: err %v, swapped %v", err, r.swapped)
+	}
+	r.pinned = newTag
+	if err := r.u.Auto(); err != nil || len(r.swapped) != 1 || r.swapped[0] != r.u.Store.File(newTag) {
+		t.Fatalf("a different Monitor: err %v, swapped %v", err, r.swapped)
+	}
+	if got := r.u.Store.Tags(); strings.Join(got, " ") != oldTag+" "+newTag {
+		t.Errorf("releases kept %v", got)
+	}
+	if _, err := os.Stat(r.u.Store.File(newTag)); err != nil {
+		t.Error(err)
+	}
+}
+
+// Claim: a program whose sha256 is not the release's is never placed or run.
+func TestADownloadWithAnotherSha256IsNeverPlaced(t *testing.T) {
+	r := newRig(t, oldTag, agents)
+	good := r.u.Source.Fetch
+	r.u.Source.Fetch = func(url string) ([]byte, error) {
+		if strings.HasSuffix(url, "/monitor-linux-amd64") {
+			return []byte("tampered"), nil
+		}
+		return good(url)
+	}
+	if err := r.u.Auto(); err == nil || len(r.swapped) != 0 {
+		t.Errorf("err %v, swapped %v", err, r.swapped)
+	}
+	if _, err := os.Stat(r.u.Store.File(newTag)); !os.IsNotExist(err) {
+		t.Errorf("a program with the wrong sha256 was placed: %v", err)
+	}
+}
+
+// Claim 3: an update that does not start ends with the reason kept, the release held back and Install offered; it is not tried again by
+// itself.
+func TestAnUpdateThatDoesNotStartIsHeldBackAndInstallStaysOffered(t *testing.T) {
+	r := newRig(t, oldTag, agents)
+	r.swapErr = errors.New("the new Monitor did not say its window was up within 60 seconds; the old Monitor was started again")
+	if err := r.u.Auto(); err == nil {
+		t.Fatal("no error")
+	}
+	state := LoadState(r.u.State)
+	if !state.Holds(newTag) || !strings.Contains(state.Failure, "within 60 seconds") {
+		t.Fatalf("state %+v", state)
+	}
+	r.swapErr = nil
+	r.swapped = nil
+	if err := r.u.Auto(); err != nil || len(r.swapped) != 0 {
+		t.Errorf("tried again by itself: err %v, swapped %v", err, r.swapped)
+	}
+	view := View{Store: r.u.Store, State: r.u.State, Running: oldTag, pinned: newTag}
+	if got := view.Factory(); got.Install != newTag || got.Failure != "" {
+		t.Errorf("Install %q, failure %q (the last run went through without trying)", got.Install, got.Failure)
+	}
+	if err := r.u.Install(agents); err != nil || len(r.swapped) != 1 || LoadState(r.u.State).Holds(newTag) {
+		t.Errorf("Install: err %v, swapped %v, state %+v", err, r.swapped, LoadState(r.u.State))
+	}
+}
+
+// Claim 4: Go back starts the release before the running one, and the release left is not installed again by itself.
+func TestGoBackStartsTheReleaseBeforeAndTheOneLeftIsNotInstalledAgain(t *testing.T) {
+	r := newRig(t, newTag, agents)
+	for _, tag := range []string{oldTag, midTag} {
+		if err := os.MkdirAll(filepath.Dir(r.u.Store.File(tag)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(r.u.Store.File(tag), []byte("p"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.u.Back(); err != nil || len(r.swapped) != 1 || r.swapped[0] != r.u.Store.File(midTag) {
+		t.Fatalf("err %v, swapped %v", err, r.swapped)
+	}
+	if !LoadState(r.u.State).Holds(newTag) {
+		t.Fatal("the release left is not held")
+	}
+	r.u.Running, r.swapped = midTag, nil // the window that went back is now running, and the package still names the newest
+	if err := r.u.Auto(); err != nil || len(r.swapped) != 0 {
+		t.Errorf("installed again by itself: err %v, swapped %v", err, r.swapped)
+	}
+	r = newRig(t, oldTag, agents)
+	if err := r.u.Back(); err == nil {
+		t.Error("went back with no earlier release")
+	}
+}
+
+func TestTheNewestThreeReleasesAreKept(t *testing.T) {
+	s := Store{Dir: t.TempDir(), GOOS: "linux"}
+	tags := []string{"v0.20261101.0", "v0.20261102.0", "v0.20261102.1", "v0.20261103.0", "v0.20261110.0"}
+	for _, tag := range tags {
+		_ = os.MkdirAll(filepath.Dir(s.File(tag)), 0o755)
+		_ = os.WriteFile(s.File(tag), []byte("p"), 0o755)
+	}
+	s.Trim("v0.20261101.0") // the running one stays whatever its age
+	if got := strings.Join(s.Tags(), " "); got != "v0.20261101.0 v0.20261102.1 v0.20261103.0 v0.20261110.0" {
+		t.Errorf("kept %s", got)
+	}
+	if got := s.Previous("v0.20261103.0"); got != "v0.20261102.1" {
+		t.Errorf("before 03 (a later number of a day sorts as a number): %s", got)
+	}
+}
+
+// Claim 3 (the swap itself): no window up in time ends the new program and starts the old one again; a window that is up leaves the old one
+// ended; a window that cannot be ended changes nothing.
+func TestASwapThatDoesNotComeUpStartsTheOldProgramAgain(t *testing.T) {
+	now := time.Unix(0, 0)
+	var started, ended []string
+	alive := true
+	swap := Swap{State: t.TempDir(), Window: 7, OldExe: "old",
+		Start: func(p string) (int, error) { started = append(started, p); return 100 + len(started), nil },
+		End:   func(pid int) bool { ended = append(ended, string(rune('a'+pid%26))); return true },
+		Alive: func(int) bool { return alive }, Now: func() time.Time { return now }, Sleep: func(d time.Duration) { now = now.Add(d) }}
+
+	err := swap.To("new")
+	if err == nil || !strings.Contains(err.Error(), "within 60 seconds") || !strings.Contains(err.Error(), "old Monitor was started again") ||
+		strings.Join(started, " ") != "new old" || len(ended) != 2 {
+		t.Fatalf("not up in time: %v; started %v; ended %v", err, started, ended)
+	}
+
+	started, ended = nil, nil
+	alive = false
+	if err := swap.To("new"); err == nil || !strings.Contains(err.Error(), "ended before its window was up") || strings.Join(started, " ") != "new old" {
+		t.Errorf("a program that ends at once: %v, started %v", err, started)
+	}
+
+	started, ended, alive = nil, nil, true
+	if err := os.WriteFile(readyPath(swap.State, 101), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := swap.To("new"); err != nil || strings.Join(started, " ") != "new" {
+		t.Errorf("a window that is up: %v, started %v", err, started)
+	}
+
+	started = nil
+	swap.End = func(int) bool { return false }
+	if err := swap.To("new"); err == nil || len(started) != 0 {
+		t.Errorf("a window that cannot be ended: %v, started %v", err, started)
+	}
+}
+
+// Claim 5: a second install changes nothing: nothing is copied, no way in is made again and nothing starts again.
+func TestASecondInstallChangesNothing(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "monitor-download")
+	if err := os.WriteFile(exe, []byte("the program"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	made, started := 0, 0
+	entry := Entry{Path: func() (string, bool) { return filepath.Join(dir, "entry"), true },
+		Make: func(path, exe string) error { made++; return os.WriteFile(path, []byte(exe), 0o644) }}
+	in := Installer{Store: Store{Dir: filepath.Join(dir, "state"), GOOS: "linux"}, Entry: entry, Exe: exe, Tag: newTag,
+		Start: func(string) error { started++; return nil }}
+	first, err := in.Install()
+	if err != nil || made != 1 || started != 1 || !strings.HasPrefix(first, "Installed") {
+		t.Fatalf("first: %q %v, made %d, started %d", first, err, made, started)
+	}
+	if data, _ := os.ReadFile(in.Store.File(newTag)); string(data) != "the program" {
+		t.Errorf("the placed program: %q", data)
+	}
+	second, err := in.Install()
+	if err != nil || made != 1 || started != 1 || !strings.Contains(second, "already installed") {
+		t.Errorf("second: %q %v, made %d, started %d", second, err, made, started)
+	}
+	in.Tag = "(devel)"
+	if _, err := in.Install(); err == nil {
+		t.Error("a program that is not a release was installed")
+	}
+}
+
+// Claim 1 (the switch): a job runs only with the switch on and nothing running. (Brought over from the tooling's own switch test.)
+func TestAJobRunsOnlyWithTheSwitchOnAndNothingRunning(t *testing.T) {
+	on, busy, ran := false, "", 0
+	gate := Gate{On: func() bool { return on }, Busy: func() string { return busy }}
+	job := func() { ran++ }
+
+	if gate.Run(job) || ran != 0 {
+		t.Fatal("a job ran with the switch off")
+	}
+	if (Gate{}).Run(job) || ran != 0 {
+		t.Fatal("a job ran with no switch at all")
+	}
+	on = true
+	busy = "a merge run is going"
+	if gate.Run(job) || ran != 0 {
+		t.Fatal("a job ran during a merge run")
+	}
+	busy = ""
+	if !gate.Run(job) || ran != 1 {
+		t.Fatalf("with the switch on and nothing running the job ran %d times", ran)
+	}
+}

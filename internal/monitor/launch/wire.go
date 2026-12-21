@@ -14,6 +14,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/project"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/settings"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/sources"
+	"github.com/efi0ng/efiongs-fomo/internal/monitor/update"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/words"
 )
 
@@ -27,6 +28,7 @@ type wiring struct {
 	setup    words.Setup
 	commands commands.Resolver // what each button runs
 	problems []string          // each project or part of the settings the Monitor could not use, in words
+	updates  []update.Project  // the listed projects as the update needs them
 }
 
 // wire reads each listed project's own settings from its checkout and makes the real readings. A project whose checkout cannot be read is
@@ -34,7 +36,7 @@ type wiring struct {
 // buttons' command logs; exe is the Monitor's own program and path its settings file, which the hidden commands are given.
 func wire(s settings.Settings, c Config, exe, logs, state string) wiring {
 	var w wiring
-	w.commands = commands.Resolver{Exe: exe, Settings: c.SettingsPath, Logs: logs, Checkouts: map[string]string{}, GOOS: runtime.GOOS,
+	w.commands = commands.Resolver{Exe: exe, Settings: c.SettingsPath, Logs: logs, State: state, Window: os.Getpid(), Checkouts: map[string]string{}, GOOS: runtime.GOOS,
 		NeedLauncher: runtime.GOOS != "windows", Exists: fileExists}
 	deps := sources.Deps{
 		Droplet: s.Droplet, Secrets: sources.SecretsFrom(s.SecretsFiles), HTTP: &http.Client{Timeout: httpTimeout},
@@ -55,6 +57,11 @@ func wire(s settings.Settings, c Config, exe, logs, state string) wiring {
 		deps.Projects = append(deps.Projects, sources.Project{Project: p, Facts: f})
 		facts[p.Name] = f
 		w.commands.Checkouts[p.Name] = p.Checkout
+		agents, box, err := update.Tables(p.Checkout)
+		if err != nil {
+			w.problems = append(w.problems, fmt.Sprintf("project %s: %v", p.Name, err))
+		}
+		w.updates = append(w.updates, update.Project{Name: p.Name, Checkout: p.Checkout, Agents: agents, Box: box})
 		w.setup.Projects = append(w.setup.Projects, p.Name)
 		if b := f.Box; b != nil && b.Name == s.Droplet && w.setup.BoxProject == "" {
 			w.setup.BoxProject = p.Name

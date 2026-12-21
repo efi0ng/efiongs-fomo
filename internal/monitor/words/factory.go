@@ -12,6 +12,9 @@ import (
 type Factory struct {
 	Monitor  Release
 	Packages []PackageRelease
+	Failure  string // why the last update stopped, in words
+	Back     string // the release Go back starts; empty when there is none
+	Install  string // the release Install starts (one that was not tried again by itself); empty when none
 }
 
 // Release is a release the computer has and the newest one that is out.
@@ -78,6 +81,9 @@ func factoryRows(f Factory) []Row {
 			rows = append(rows, releaseRow(fmt.Sprintf("Factory package · %s", p.Project), p.Release))
 		}
 	}
+	if f.Failure != "" {
+		rows = append(rows, Row{Dot: "down", Name: "Last update", Sub: f.Failure})
+	}
 	return rows
 }
 
@@ -98,4 +104,44 @@ func VersionWords(tag string) string {
 		return "monitor version: can't tell"
 	}
 	return "monitor " + tag
+}
+
+// The update buttons' ids. They run the Monitor's own update command, not a project's tool.
+const updateKind = "update"
+
+const (
+	UpdateBackID    = "update:back"
+	UpdateInstallID = "update:install"
+	UpdateAutoID    = "update:auto" // the unattended update: no button, but its log is named like one
+)
+
+// factoryActions are Go back and Install, when the Factory view has a release for them.
+func factoryActions(f Factory) []Action {
+	actions := []Action{}
+	if f.Install != "" {
+		actions = append(actions, button(UpdateInstallID, "Install "+f.Install, toneGo, nil))
+	}
+	if f.Back != "" {
+		actions = append(actions, button(UpdateBackID, "Go back to "+f.Back, tonePlain, &Ask{Question: "Go back to " + f.Back + "?",
+			Detail: "The Monitor restarts as that release. The release you leave is not installed again by itself.", Confirm: "Go back", Keep: "Stay"}))
+	}
+	return actions
+}
+
+// BusyWhy is why an update must wait, in words, or "" when nothing is running: a command, or a merge run on the Droplet. A reading that
+// cannot tell counts as running, so an update never starts on a guess.
+func BusyWhy(results []sources.Result, setup Setup) string {
+	in := InputsOf(results, setup)
+	switch {
+	case !in.Activity.OK():
+		return "it is not known whether a command is running"
+	case len(in.running()) > 0:
+		return "a command is running"
+	case in.DropletMerge.Pending || in.DropletMerge.CantTell:
+		return "it is not known whether a merge run is going"
+	}
+	if _, merging := mergingOf(in); merging {
+		return "a merge run is going"
+	}
+	return ""
 }

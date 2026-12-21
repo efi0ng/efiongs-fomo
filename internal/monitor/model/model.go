@@ -75,6 +75,7 @@ type App struct {
 	StartError string                    // why the start failed, in words
 	Clock      func() time.Time          // time.Now unless a test sets it
 	Logins     func() []words.LoginState // the model logins' states; nil where the Monitor keeps none
+	Factory    func() words.Factory      // the Factory on this computer now; nil: Setup.Factory as it is
 	Origin     time.Time                 // when the window came up: how long it has been up is told from it
 	mu         sync.Mutex
 	switches   Switches // the switches as they are saved (SetSwitches)
@@ -144,8 +145,12 @@ func (a *App) Offers() map[string]words.Action {
 
 // decide is the words of the latest readings; the caller holds mu.
 func (a *App) decide(now time.Time) words.View {
-	view := words.Decide(a.results, now, now.Sub(a.Origin).Seconds(), a.Setup)
-	view.History = words.HistoryFor(a.results, a.filter, now, a.Setup)
+	setup := a.Setup
+	if a.Factory != nil {
+		setup.Factory = a.Factory()
+	}
+	view := words.Decide(a.results, now, now.Sub(a.Origin).Seconds(), setup)
+	view.History = words.HistoryFor(a.results, a.filter, now, setup)
 	if a.Logins != nil {
 		// Onto a list, never nil: no login warning and no other would be null, which the page cannot draw.
 		logins := words.LoginWarnings(words.WithPodRefusals(a.Logins(), a.results, a.Setup, now), now)
@@ -203,4 +208,11 @@ func (p Page) Links() map[string]bool {
 		add(r.URL)
 	}
 	return found
+}
+
+// Busy is why an update must wait ("" when nothing is running), from the latest readings.
+func (a *App) Busy() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return words.BusyWhy(a.results, a.Setup)
 }

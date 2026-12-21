@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -141,5 +142,52 @@ func TestOnlyMarkdownFilesDirectlyUnderChangesToolAreChangeFiles(t *testing.T) {
 	}
 	if changes, err := readChanges(t.TempDir()); err != nil || len(changes) != 0 {
 		t.Errorf("no changes folder: %+v, %v", changes, err)
+	}
+}
+
+// Claim 6: a build run without a Mac makes everything but the Mac Monitor, the Mac run makes only that (with cgo), the Windows Monitor is a
+// window program, and no manifest is written while the Mac Monitor is missing.
+func TestAReleaseWithoutTheMacMonitorWritesNoManifest(t *testing.T) {
+	tools := []string{"alpha", "monitor"}
+	var plain, mac []string
+	for _, s := range steps(tools, false) {
+		plain = append(plain, s.asset())
+	}
+	for _, s := range steps(tools, true) {
+		mac = append(mac, s.asset())
+	}
+	if got := strings.Join(plain, " "); strings.Contains(got, "monitor-darwin") || len(plain) != 5 {
+		t.Errorf("the build without a Mac makes %s", got)
+	}
+	if strings.Join(mac, " ") != "monitor-darwin-arm64" {
+		t.Errorf("the Mac build makes %v", mac)
+	}
+	args, env := step{"monitor", "windows-amd64"}.command("out.exe")
+	if !strings.Contains(strings.Join(args, " "), "-ldflags=-H=windowsgui") || !strings.Contains(strings.Join(env, " "), "CGO_ENABLED=0") {
+		t.Errorf("Windows Monitor: %v %v", args, env)
+	}
+	if args, _ := (step{"alpha", "windows-amd64"}).command("out.exe"); strings.Contains(strings.Join(args, " "), "windowsgui") {
+		t.Errorf("another tool is a window program: %v", args)
+	}
+	if _, env := (step{"monitor", "darwin-arm64"}).command("out"); !strings.Contains(strings.Join(env, " "), "CGO_ENABLED=1") {
+		t.Errorf("the Mac Monitor is not built with cgo: %v", env)
+	}
+
+	root, dist := "../..", t.TempDir()
+	all, err := readTools(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name := range all {
+		for _, s := range steps([]string{name}, false) {
+			write(t, filepath.Join(dist, s.asset()), name)
+		}
+	}
+	var out bytes.Buffer
+	if err := writeManifest(root, "v0.20261128.0", dist, &out); err == nil || !strings.Contains(err.Error(), "monitor-darwin-arm64 is missing") || out.Len() != 0 {
+		t.Errorf("manifest without the Mac Monitor: %v, wrote %d bytes", err, out.Len())
+	}
+	if err := build(root, dist, true); runtime.GOOS != "darwin" && err == nil {
+		t.Error("the Mac build ran off a Mac")
 	}
 }
