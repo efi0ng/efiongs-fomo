@@ -1,0 +1,1 @@
+{"t": 1796000000, "mem_total_mb": 1938, "mem_available_mb": 625, "swap_total_mb": 2048, "swap_free_mb": 1931, "load1": 0.52, "cpus": 2, "psi_some_avg10": 1.25, "psi_some_avg60": 0.50, "top": [{"name": "pytest", "user": "agent", "mb": 921}, {"name": "nats-server", "user": "ci", "mb": 50}, {"name": "job-runner", "user": "ci", "mb": 10}]}

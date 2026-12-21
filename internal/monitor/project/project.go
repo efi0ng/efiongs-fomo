@@ -7,12 +7,15 @@ package project
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 
 	"github.com/BurntSushi/toml"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
+	"github.com/efi0ng/efiongs-fomo/internal/landing"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/queue"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/release"
 	"github.com/efi0ng/efiongs-fomo/internal/planconf"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 )
@@ -23,13 +26,29 @@ type Pod struct {
 	Begin string
 }
 
+// Box is what a project's box settings say of its Droplet: its name and the places on it the Monitor reads. Paths are the box's own (Linux).
+type Box struct {
+	Name       string // the Droplet's name: its tailnet host name and its DigitalOcean tag
+	LandedNote string // the daemon's note of the landing it runs (landing.json)
+	ToolsFile  string // the daemon's note of the tooling it runs (tools.json)
+	MemoryUnit string // the systemd unit whose journal holds the box's memory readings
+	// CistoreConfig is the project's log store key names, a path in the project; the store's records (sweeps, pods) are read through it.
+	CistoreConfig string
+}
+
 // Facts are what a project's checkout says. Empty where the project says nothing.
 type Facts struct {
-	Target       string // the branch it lands on
-	DevBot       string // the login sessions work as
-	LandingBot   string // the login the landing and the daemon work as
-	ReviewMarker string // the name in `<!-- name: {...} -->` of a review run's cost comment; with a landing only
-	Pods         []Pod  // in the order review, session, landing, then a trial box's
+	Target       string         // the branch it lands on
+	DraftMarker  string         // in the body of a draft submit's pull request
+	DevBot       string         // the login sessions work as
+	LandingBot   string         // the login the landing and the daemon work as
+	ReviewMarker string         // the name in `<!-- name: {...} -->` of a review run's cost comment; with a landing only
+	ResultMarker string         // the name of the landing's result comment marker; with a landing only
+	SoakMarker   string         // the name of a soak run's cost marker; with a landing only
+	Owner        string         // the login whose approval counts; with a landing only
+	Releases     []release.Line // the project's release lines ([[daemon.release]]); with a landing only
+	Box          *Box           // the Droplet the project's `[ci_box]` describes; nil with none
+	Pods         []Pod          // in the order review, session, landing, then a trial box's
 }
 
 // Read reads the facts of the project whose checkout is root. withLanding is whether the project lands through the Factory: only then
@@ -53,43 +72,45 @@ func Read(root string, withLanding bool) (Facts, error) {
 		if err != nil {
 			return Facts{}, err
 		}
-		f.Target, f.ReviewMarker = facts.Target, facts.Markers.Review
+		f.Target, f.DraftMarker, f.ReviewMarker = facts.Target, facts.DraftMarker, facts.Markers.Review
+		f.ResultMarker, f.SoakMarker, f.Owner, f.Releases = facts.Markers.Result, facts.Markers.Soak, facts.Owner, facts.Releases
 		f.DevBot, f.LandingBot = facts.Markers.SessionBot, facts.Markers.LandingBot
 	} else {
 		plan, err := planconf.Load(root)
 		if err != nil {
 			return Facts{}, err
 		}
-		f.Target = plan.Base
+		f.Target, f.DraftMarker = plan.Base, plan.PR.DraftMarker
 	}
 	if bots.CIBox != nil && bots.CIBox.Settings != "" {
-		pods, err := readPods(root, bots.CIBox.Settings)
+		pods, box, err := readPods(root, bots.CIBox.Settings)
 		if err != nil {
 			return Facts{}, err
 		}
-		f.Pods = pods
+		f.Pods, f.Box = pods, box
 	}
 	return f, nil
 }
 
-// readPods reads the box's settings file (its [trial] table and where the pool's file is) and the pool's file (its three beginnings).
-func readPods(root, settings string) ([]Pod, error) {
+// readPods reads the box's settings file (its Droplet, its [trial] table and where the pool's file is) and the pool's file (its three
+// beginnings).
+func readPods(root, settings string) ([]Pod, *Box, error) {
 	if !filepath.IsLocal(filepath.FromSlash(settings)) {
-		return nil, fmt.Errorf("%s: ci_box.settings is a path inside the project", filepath.Join(root, "factory.toml"))
+		return nil, nil, fmt.Errorf("%s: ci_box.settings is a path inside the project", filepath.Join(root, "factory.toml"))
 	}
 	file := filepath.Join(root, filepath.FromSlash(settings))
 	text, err := os.ReadFile(file)
 	if err != nil {
-		return nil, fmt.Errorf("the settings file %s cannot be read", file)
+		return nil, nil, fmt.Errorf("the settings file %s cannot be read", file)
 	}
 	box, err := cibox.Parse(string(text), file)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	poolFile := filepath.Join(root, filepath.FromSlash(box.Pool.Template))
 	p, err := pool.LoadConfig(poolFile)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	pods := []Pod{{"review", p.Prefix}}
 	if p.Dev != nil {
@@ -98,5 +119,6 @@ func readPods(root, settings string) ([]Pod, error) {
 	if p.Landing != nil {
 		pods = append(pods, Pod{"landing", p.Landing.NamePrefix})
 	}
-	return append(pods, Pod{"trial review", box.Trial.PodPrefix}, Pod{"trial session", box.Trial.DevPrefix}, Pod{"trial landing", box.Trial.LandingPrefix}), nil
+	pods = append(pods, Pod{"trial review", box.Trial.PodPrefix}, Pod{"trial session", box.Trial.DevPrefix}, Pod{"trial landing", box.Trial.LandingPrefix})
+	return pods, &Box{Name: box.Droplet.Name, LandedNote: path.Join(box.Folders.Home, landing.RequestName), ToolsFile: box.ToolsFile(), MemoryUnit: box.Services.Memory, CistoreConfig: box.PC.CistoreConfig}, nil
 }

@@ -1,0 +1,5 @@
+# {"action": "stop:droplet", "title": "Stop"}
+# pid 4242
+Stopping the box...
+The Droplet is stopped.
+# exit 0
