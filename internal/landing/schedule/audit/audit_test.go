@@ -1,10 +1,12 @@
 package audit
 
 import (
+	"context"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule/suite"
 	"github.com/efi0ng/efiongs-fomo/internal/mapaudit"
 )
@@ -226,5 +228,38 @@ func TestACardLeftOutFilesOneIssueWithTheOldTitle(t *testing.T) {
 	}
 	if got := r.store.records()[0]["dropped_issues"]; !reflect.DeepEqual(got, map[string]any{"docs/map/a.md": "FOMO-A"}) {
 		t.Errorf("the record names %v", got)
+	}
+}
+
+// A pull request is recorded only by a finished ok record that names its branch and number; any run still going defers it.
+func TestAPullRequestIsRecordedOnlyByAFinishedOKRecordThatNamesItsBranchAndNumber(t *testing.T) {
+	r := newRig(t)
+	ask := func(branch string, number int) (daemon.AuditRecord, daemon.Standing) {
+		rec, standing, err := r.task.Recorded(context.Background(), r.now, branch, number)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rec, standing
+	}
+	r.at(1, 3, 0)
+	r.tick()
+	if _, standing := ask("wip/audit-20261219", 41); standing != daemon.AuditRunning {
+		t.Fatalf("a run is going: standing %v", standing)
+	}
+	r.finish(1, &Answer{Card: "a.md", CostUSD: ptr(0.75), Result: pass(41)})
+	if rec, standing := ask("wip/audit-20261219", 41); standing != daemon.AuditRecordedOK || rec.Head != "abc123" || rec.Card != "a.md" {
+		t.Errorf("the ok record: %+v %v", rec, standing)
+	}
+	for name, c := range map[string]struct {
+		branch string
+		number int
+	}{"another branch": {"wip/audit-20261220", 41}, "another number": {"wip/audit-20261219", 42}} {
+		if _, standing := ask(c.branch, c.number); standing != daemon.NotRecorded {
+			t.Errorf("%s: standing %v", name, standing)
+		}
+	}
+	r.run(2, failedAnswer("a check fails"))
+	if _, standing := ask("wip/audit-20261219", 41); standing != daemon.AuditRecordedOK {
+		t.Errorf("a later failure undid the record: %v", standing)
 	}
 }
