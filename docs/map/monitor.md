@@ -1,0 +1,51 @@
+---
+paths:
+  - cmd/monitor
+  - internal/monitor
+---
+# Monitor
+
+## What it is
+The Factory Monitor: one window per machine that shows what the Factory costs and is doing across every project listed in its settings file, and runs the buttons for it. One program, `cmd/monitor`, with the code in `internal/monitor/`.
+
+* `monitor` (no command): the window (`window/`: WebView2 on Windows, cgo on a Mac, none on Linux). `words/` decides every word and button from the readings, so the window holds none.
+* `monitor check`: reads the settings and each project's own `factory.toml`, box settings and pool file, names every mistake, writes nothing (`check/`, `settings/`, `project/`).
+* `monitor install`: copies a released build into the Monitor's own folder, makes the Start menu entry or the Mac app and starts it. With "Install updates automatically" on, it moves to the release the package names and "Go back" returns to the one before (`update/`).
+* Readings (`sources/`): GitHub through the Factory's App, the pool, the CI box, the Droplet, the providers' machine lists, the model accounts and the project checkouts; each failed reading says "can't tell" and leaves the rest shown.
+* Buttons (`launch/`, `commands/`): each runs the Factory's own command through the launcher of the project's checkout, apart from the window, with a log in the state folder's `logs`.
+* Logins (`logins/`, `chatgpttoken/`, `broker/`, `podfeed/`): renews the ChatGPT login, signs in to ChatGPT and Claude, and feeds pods a fresh token.
+
+## Runs on
+Windows and Mac with a window; Linux runs `check`, `install` and `--version` only. No Python.
+
+## Used by
+The owner at the machine; the Factory's other tools only through the commands its buttons run ([ci-box](ci-box.md), [dev-pod](dev-pod.md), [pod-pool](pod-pool.md)) and the login receiver [pod-login](pod-login.md). Releases of the Monitor go out with the suite ([release](release.md)).
+
+## Touches
+The settings file `monitor.toml` and the state folder (`switches.json`, the window's place, `logs/`, the update state and kept releases); projects' checkouts and their `factory.toml`; GitHub, the pool's broker, the providers' APIs; the model login files. `internal/jobs` starts hidden command trees ([job-runner](job-runner.md)).
+
+## Gotchas
+* A project with no landing reads its review marker and bot logins from `review.toml` `[github]` at its checkout root; `factory.toml`'s bots win.
+* GitHub's matching-refs endpoint ignores paging and returns every tag. The Factory release reading is one conditional (ETag) GET of it: an unchanged answer is a 304 and costs none of the App installation's 5,000 an hour [off-repo]. A paging loop over it never ended and used the whole limit within the hour.
+* Paged readings stop with "can't tell" after 50 pages; a provider machine list (RunPod cursor, Vast.ai `next_token`) stops with an error on a repeated cursor or after 50 pages.
+* A command log whose name is taken moves a millisecond on (create-exclusive), so no log overwrites another and names still sort by start.
+* Today's spend sums only the newest UTC day among projects; a daily limit of 0 shows the figure with no bar and never warns.
+* A repository that cannot be read puts "can't tell" in the Pull requests note and leaves the others' rows shown, with no count.
+* Go back checks the kept program's sha256 against its release's manifest in that run before it swaps, and refuses otherwise.
+* No Remove button for a machine whose removal runs.
+* Matching today's window by design: Stop while the Droplet starts still runs the forced stop when the start could not be ended, and says so; the Pods count counts every row, a pod only the pool lists included.
+* A build with no release tag never updates, and only a released build installs.
+
+## Avoid
+* Paging the matching-refs endpoint, or any GitHub read that is not conditional on a list that rarely changes.
+* A request loop with no page bound: every paged read has the 50-page stop.
+* A secret, token or login value in a log, an error or a command line.
+* Writing to a project's checkout or a provider from a reading; only a pressed button acts.
+
+## Removed
+None known.
+
+## Quality
+* **What matters most:** reliability first (a reading that fails says "can't tell" and never shows a wrong figure; no request loop), then compatibility (Windows, Mac and Linux), maintainability, performance.
+* Tests hold the number of GitHub requests of each reading, cold and warm (`internal/monitor/sources`).
+* Only the owner can check the window's look on the machine and the real release install.
