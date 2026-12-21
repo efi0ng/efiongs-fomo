@@ -269,39 +269,46 @@ func (q SetupRequest) cloneAndPlace(ctx context.Context, l layout, p Product, ad
 }
 
 func (q SetupRequest) placePackage(ctx context.Context, l layout, p Product, dir string, change func(string)) error {
+	_, err := placeAgents(ctx, l, dir, p.Repo, change, q.Say)
+	return err
+}
+
+// placeAgents runs `fomo-agents install` in dir when its factory.toml has an [agents] table, and says whether it has one. A line the
+// install reports as placed goes to change, a warning to say, each naming label.
+func placeAgents(ctx context.Context, l layout, dir, label string, change, say func(string)) (bool, error) {
 	file := l.join(dir, "factory.toml")
 	read := "[ ! -f " + podssh.Quote(file) + " ] || cat " + podssh.Quote(file)
 	if l.win() {
 		read = "if (Test-Path -LiteralPath " + psQuote(file) + ") { Get-Content -Raw -Encoding utf8 -LiteralPath " + psQuote(file) + " }"
 	}
-	text, err := q.Remote.Run(ctx, read, nil)
+	text, err := l.r.Run(ctx, read, nil)
 	if err != nil {
-		return fmt.Errorf("%s could not be read (%v)", file, err)
+		return false, fmt.Errorf("%s could not be read (%v)", file, err)
 	}
 	has, err := devpod.HasAgentsTable(text)
 	if err != nil {
-		return fmt.Errorf("%s is not valid TOML (%v)", file, err)
+		return false, fmt.Errorf("%s is not valid TOML (%v)", file, err)
 	}
 	if !has {
-		return nil
+		return false, nil
 	}
 	script := l.pathLines() + "\nfomo-agents install --config " + l.quote(file) + " " + l.quote(dir)
 	if l.win() {
 		script += "\nexit $LASTEXITCODE"
 	}
-	out, err := q.Remote.Run(ctx, script, nil)
+	out, err := l.r.Run(ctx, script, nil)
 	if err != nil {
-		return fmt.Errorf("the workflow package could not be placed (%v)", err)
+		return true, fmt.Errorf("the workflow package could not be placed (%v)", err)
 	}
 	for _, line := range strings.Split(strings.ReplaceAll(out, "\r", ""), "\n") {
 		switch line = strings.TrimSpace(line); {
 		case strings.HasPrefix(line, "placed "):
-			change("package: " + p.Repo + ": " + line)
+			change("package: " + label + ": " + line)
 		case strings.HasPrefix(line, "warning: "):
-			q.Say(p.Repo + ": " + line)
+			say(label + ": " + line)
 		}
 	}
-	return nil
+	return true, nil
 }
 
 // entryClones are the clone folders of every product of the entry, in the fixed order.

@@ -61,3 +61,6 @@ func (t Task) Prompt(note string) string {
 	}
 	return p
 }
+
+// IsPlan is whether the task is orchestrating a plan (a quick fix is not: it has no plan worktree).
+func (t Task) IsPlan() bool { return t.key == "" }

@@ -78,8 +78,8 @@ func (o *targetOptions) define(f *flag.FlagSet) {
 		f.StringVar(&o.quickFix, "quick-fix", "", "an issue key such as ABC-123: the session makes its quick fix (needs --words; in place of --plan)")
 		f.StringVar(&o.words, "words", "", "the owner's words for --quick-fix, quoted in the first prompt")
 		f.Var(&o.products, "product", "a product repo[:root] whose session hooks run, in the order given (repeatable; default: the plan's product); only the root . is taken")
-		f.StringVar(&o.cwd, "cwd", "", "the folder on the target the harness starts in (default: the plan's product's clone)")
-		f.StringVar(&o.token, "progress-token", "", "a file on the target the launcher exports as FOMO_PROGRESS_TOKEN_FILE")
+		f.StringVar(&o.cwd, "cwd", "", "the folder on the target the harness starts in (default: the plan's worktree in the plan's product's clone, made when missing; a quick fix's, the clone)")
+		f.StringVar(&o.token, "progress-token", "", "a file on the target the launcher exports as FOMO_PROGRESS_TOKEN_FILE (default: the Factory makes a token and reports the session's model use); with it the caller does its own reporting")
 	}
 }
 
@@ -222,8 +222,12 @@ func targetSession(source *config.Source, name, harness, plan, quickFix, words, 
 	if err != nil {
 		return err
 	}
-	return target.Start(ctx, target.SessionRequest{Config: cfg, Target: t, Task: task, Harness: harness, Remote: remote, Products: listed, Plan: planProduct,
-		Cwd: cwd, ProgressToken: token, Local: session.System{}, CallerWindows: runtime.GOOS == "windows", Say: func(s string) { fmt.Fprintln(out, s) }})
+	req := target.SessionRequest{Config: cfg, Target: t, Task: task, Harness: harness, Remote: remote, Products: listed, Plan: planProduct,
+		Cwd: cwd, ProgressToken: token, Local: session.System{}, CallerWindows: runtime.GOOS == "windows", Say: func(s string) { fmt.Fprintln(out, s) }}
+	if cfg.Report != nil {
+		req.Tokens = cistoreTokens{*cfg.Report}
+	}
+	return target.Start(ctx, req)
 }
 
 // cloneToken makes a read-only token for one repository from the App's settings of this checkout; with none the clone is anonymous,
