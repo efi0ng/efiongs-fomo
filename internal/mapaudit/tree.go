@@ -133,8 +133,8 @@ func Head(root string) (string, error) {
 	return strings.TrimSpace(out), err
 }
 
-// indexEditWhy is why a diff of the index is more than one added entry, "" when it is not: at most one line more, and
-// every line it removes is still in a line it adds (an entry added to a line).
+// indexEditWhy is why a diff of the index is more than one added entry, "" when it is not: one added line, which
+// either stands alone or is a removed line with an entry added to it.
 func indexEditWhy(diff string) string {
 	var added, removed []string
 	for _, line := range strings.Split(diff, "\n") {
@@ -146,7 +146,7 @@ func indexEditWhy(diff string) string {
 			removed = append(removed, line[1:])
 		}
 	}
-	if len(added)-len(removed) != 1 && !(len(added) == len(removed) && len(added) > 0) {
+	if len(added) != 1 || len(removed) > 1 {
 		return fmt.Sprintf("changed by %d added and %d removed lines: a split adds one entry for its new card", len(added), len(removed))
 	}
 	for _, r := range removed {

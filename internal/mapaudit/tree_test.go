@@ -212,3 +212,10 @@ func TestASplitsIndexEditIsOneAddedEntry(t *testing.T) {
 		}
 	}
 }
+
+func TestASplitsIndexEditCannotAlterTwoExistingEntries(t *testing.T) {
+	diff := "-[a](a.md)\n-[b](b.md)\n+[a](a.md) - changed\n+[b](b.md) - changed\n"
+	if indexEditWhy(diff) == "" {
+		t.Fatal("two existing index entries were edited along with the split")
+	}
+}

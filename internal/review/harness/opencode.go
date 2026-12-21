@@ -126,8 +126,8 @@ func OpenCodeFinal(out string) (string, bool) {
 				texts = append(texts, e.Part.Text)
 			}
 		case "step_finish":
-			// a step that ended on a tool call has more to come: its text is commentary
-			finished = e.Part == nil || e.Part.Reason != "tool-calls"
+			// a step that ended on a tool call has more to come (its text is commentary); one cut at its length limit is unfinished
+			finished = e.Part == nil || (e.Part.Reason != "tool-calls" && e.Part.Reason != "length")
 		case "error":
 			texts, finished = nil, false
 		}

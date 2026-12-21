@@ -379,3 +379,21 @@ func TestAnInvariantEditThatLeavesTheCardOverTheWordLimitIsDropped(t *testing.T)
 		t.Fatalf("the invariant edit stayed: %+v", got)
 	}
 }
+
+func TestSecondPassDecisionsAreDiscardedWithTheEditsTheyWereTakenOn(t *testing.T) {
+	a := newAudit(t)
+	a.opts.Trial = true
+	a.write("docs/map/a.md", cardEdit)
+	pass, err := JudgeFirst(a.proj.Main, a.opts.Settings, "a.md", reviewed)
+	if err != nil || !pass.Reviewed() {
+		t.Fatalf("first pass: %+v, %v", pass, err)
+	}
+	if err := SaveState(a.opts.StateFile, pass); err != nil {
+		t.Fatal(err)
+	}
+	a.write("docs/map/a.md", strings.Replace(cardEdit, "lags", "sleeps", 1))
+	got := a.submit()
+	if got.Status != StatusTrial || len(got.Judged) != 0 || strings.Contains(a.trailers(), "Card-invariants-judged") {
+		t.Fatalf("decisions on discarded edits were applied: %+v\n%s", got, a.trailers())
+	}
+}

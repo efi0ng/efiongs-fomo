@@ -211,3 +211,13 @@ func TestASplitsNewCardNeverHoldsAnInvariantTheCardLackedOrHeldOnce(t *testing.T
 		t.Error("two copies of one invariant were accepted as a move")
 	}
 }
+
+func TestARuleNestedUnderABoldAvoidItemNeedsAReport(t *testing.T) {
+	before := "# Card\n\n## Notes\n\n* **Avoid:**\n  * Do uploads after consent.\n  * Queue exports after sign-off.\n* Other item.\n"
+	if got := Check(Edit{Card: card, Old: before, New: strings.Replace(before, "  * Queue exports after sign-off.\n", "", 1)}); len(got) == 0 {
+		t.Fatal("a rule under a bold Avoid item was removed without a report")
+	}
+	if got := Check(Edit{Card: card, Old: before, New: strings.Replace(before, "* Other item.", "* Another item.", 1)}); len(got) != 0 {
+		t.Fatalf("an item after the Avoid list is not a rule: %v", got)
+	}
+}

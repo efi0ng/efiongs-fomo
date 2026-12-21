@@ -76,7 +76,7 @@ func Submit(ctx context.Context, o Options) (Result, error) {
 		return end(StatusFailed, CauseJudge, err.Error())
 	}
 	before := f.first
-	if err := f.applyInvariants(o, cardPath); err != nil {
+	if err := f.applyInvariants(o, cardPath, len(touched) > 0); err != nil {
 		return end(StatusFailed, CauseJudge, err.Error())
 	}
 	if err := f.keepWithinWords(o, before); err != nil {
@@ -108,8 +108,10 @@ func (f *prFacts) readTexts(root string) error {
 
 // applyInvariants applies the second pass's decisions to the card. A list is marked judged only when every line was
 // decided and every decision held; a line whose decision fails stays as it was.
-func (f *prFacts) applyInvariants(o Options, cardPath string) error {
+func (f *prFacts) applyInvariants(o Options, cardPath string, discarded bool) error {
 	switch {
+	case discarded && o.SecondEnd == "ended":
+		f.invWhy = "the second pass changed files, which were discarded: its decisions were taken on that text"
 	case o.SecondEnd == "" || o.SecondEnd == "skipped":
 		return nil
 	case o.SecondEnd != "ended":

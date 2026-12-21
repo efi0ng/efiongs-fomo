@@ -276,9 +276,10 @@ func TestTheFinalMessageIsTheTextOfTheLastFinishedStep(t *testing.T) {
 	}
 	cut := `{"type":"step_start"}` + "\n" + `{"type":"text","part":{"text":"half"}}`
 	onTool := `{"type":"step_start"}` + "\n" + `{"type":"text","part":{"text":"next I check"}}` + "\n" + `{"type":"step_finish","part":{"reason":"tool-calls"}}`
+	length := `{"type":"step_start"}` + "\n" + `{"type":"text","part":{"text":"unfinished"}}` + "\n" + `{"type":"step_finish","part":{"reason":"length"}}`
 	failed := onTool + "\n" + `{"type":"error","error":{"type":"provider.error","message":"request failed"}}`
 	for name, out := range map[string]string{"cut": cut, "no text": `{"type":"step_start"}` + "\n" + stepFinish(0, goodTokens), "empty": "",
-		"ended on a tool call": onTool, "ended on an error": failed} {
+		"ended on a tool call": onTool, "cut at the length limit": length, "ended on an error": failed} {
 		if got, ok := harness.OpenCodeFinal(out); ok {
 			t.Errorf("%s: %q", name, got)
 		}

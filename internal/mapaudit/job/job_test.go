@@ -228,6 +228,9 @@ func TestAMissingKeyOrAnOpenProtectedListIsRefusedBeforeAPodIsLeased(t *testing.
 		"run outside the pass folder": {func(r *rig) {
 			r.files["tools/session.toml"] = strings.Replace(sessionSettings, `XDG_DATA_HOME="$REVIEW_PASS_DIR/data" `, "", 1)
 		}, "run command does not keep OpenCode's data under $REVIEW_PASS_DIR/data"},
+		"no work user": {func(r *rig) {
+			r.files["tools/session.toml"] = strings.Replace(sessionSettings, `work_user = "agent"`, "", 1)
+		}, "name no work_user"},
 		"cannot publish": {func(r *rig) {
 			r.files["tools/session.toml"] = strings.Replace(sessionSettings, "MAP_AUDIT_CLIENT_ID", "OTHER_ID", 1)
 		}, "the pod could not publish"},

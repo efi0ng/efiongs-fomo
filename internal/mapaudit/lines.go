@@ -18,12 +18,21 @@ var (
 // (Invariants, Avoid, Quality), or with the word never, only or must.
 func protectedLines(text string) map[string]bool {
 	found, heading := map[string]bool{}, ""
+	holder := -1 // indent of a bold Avoid-style item: the lines nested under it are rules too
 	for _, line := range strings.Split(text, "\n") {
 		if strings.HasPrefix(line, "#") {
-			heading = strings.ToLower(strings.TrimSpace(strings.TrimLeft(line, "#")))
+			heading, holder = strings.ToLower(strings.TrimSpace(strings.TrimLeft(line, "#"))), -1
 		} else if strings.TrimSpace(line) != "" {
 			label := boldLabel.FindStringSubmatch(line)
-			if protectedHeadings[heading] || (label != nil && protectedHeadings[strings.ToLower(label[1])]) || protectedWords.MatchString(line) {
+			indent := len(line) - len(strings.TrimLeft(line, " \t"))
+			if holder >= 0 && indent <= holder {
+				holder = -1
+			}
+			held := label != nil && protectedHeadings[strings.ToLower(label[1])]
+			if held {
+				holder = indent
+			}
+			if protectedHeadings[heading] || held || holder >= 0 || protectedWords.MatchString(line) {
 				found[line] = true
 			}
 		}
