@@ -194,6 +194,28 @@
    "home": "empty",
    "command": "sessions",
    "since": 0
+  },
+  {
+   "name": "opencode-totals",
+   "home": "opencode-totals",
+   "command": "status"
+  },
+  {
+   "name": "sessions-opencode-totals",
+   "home": "opencode-totals",
+   "command": "sessions",
+   "since": 0
+  },
+  {
+   "name": "opencode-notokens",
+   "home": "opencode-notokens",
+   "command": "status"
+  },
+  {
+   "name": "sessions-opencode-notokens",
+   "home": "opencode-notokens",
+   "command": "sessions",
+   "since": 0
   }
  ]
 }

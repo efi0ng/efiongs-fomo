@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
+	"github.com/efi0ng/efiongs-fomo/internal/passreading"
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
 	"github.com/efi0ng/efiongs-fomo/internal/review/config"
 	"github.com/efi0ng/efiongs-fomo/internal/review/harness"
@@ -53,6 +54,7 @@ type session struct {
 	limited    bool   // the last pass on the subscription ended on the plan's limit
 	secondEnd  string // how the second pass ended (a second* constant); empty with no commands.second_prompt
 	finalNote  string // the passes whose stream had no final message
+	usageBin   string // model-use on the pod, when it was placed
 }
 
 // How the second pass ended, as the after command reads it in $REVIEW_SECOND_END.
@@ -61,7 +63,7 @@ const (
 	secondSkipped = "skipped" // the prompt command printed nothing
 	secondFailed  = "failed"  // the prompt command, or the pass, exited nonzero
 	secondTimeout = "timeout" // the pass ran past limits.second_seconds
-	secondCap     = "cap"     // the pass crossed the model cap, or its spend could not be counted
+	secondCap     = "cap"     // the pass crossed the model cap
 	secondLimit   = "limit"   // the ChatGPT plan's limit
 )
 
@@ -254,7 +256,11 @@ func (s *session) prepare(ctx context.Context, files map[string]string) string {
 	if _, _, why := s.run(ctx, "harness install", cfg.Limits.InstallS, "cd "+podssh.Quote(s.repo())+"; "+limited(cfg.Limits.InstallS, install)+" 2>&1 | tee "+podssh.Quote(s.out(result.InstallOut))); why != "" {
 		return why
 	}
-	return s.handOverSecrets(ctx)
+	if why := s.handOverSecrets(ctx); why != "" {
+		return why
+	}
+	s.placeUsage(ctx)
+	return ""
 }
 
 // handOverSecrets gives the work user each secret file; their folders are the project's (setup makes them reachable).
@@ -282,10 +288,7 @@ func (s *session) sessionStages(ctx context.Context) string {
 	if s.limited {
 		return s.limitStop("session")
 	}
-	if why := s.noCapStop("session"); why != "" {
-		return why
-	}
-	if s.meter.State().Cut == "session" {
+	if s.meter.State().Cut == "session" || s.meter.Exceeded() {
 		return fmt.Sprintf("the model spend cap ($%.2f) was reached by the session pass; the after command did not run", cfg.ModelCapUSD)
 	}
 	if s.harnessRC != 0 {
@@ -345,7 +348,7 @@ func (s *session) secondPass(ctx context.Context) string {
 	switch {
 	case s.limited:
 		s.secondEnd = secondLimit
-	case s.meter.State().Cut == "second" || s.meter.State().NoCapPass == "second":
+	case s.meter.State().Cut == "second":
 		s.secondEnd = secondCap
 	case s.lastRC == 124:
 		s.secondEnd = secondTimeout
@@ -379,9 +382,6 @@ func (s *session) reviewStages(ctx context.Context) string {
 	s.harnessRC = s.lastRC
 	if s.limited {
 		return s.limitStop("writer")
-	}
-	if why := s.noCapStop("writer"); why != "" {
-		return why
 	}
 	_, _, _ = s.runWork(ctx, "report", 60, "cd "+podssh.Quote(s.repo())+"; ("+cfg.Commands.Report+") 2>&1 | tee "+podssh.Quote(s.out(result.ReportFile)))
 	s.prog.enter(stageTests)
@@ -429,8 +429,6 @@ func (s *session) triage(ctx context.Context, failing []string) string {
 	}
 	if s.limited {
 		s.triageNote = "the triage pass was stopped: the ChatGPT plan's limit was reached; the run does not move to the paid key"
-	} else if why := s.noCapStop("triage"); why != "" {
-		s.triageNote = why
 	} else if s.lastRC != 0 {
 		s.triageNote = fmt.Sprintf("the triage pass failed (exit %d)", s.lastRC)
 	}
@@ -447,6 +445,7 @@ func (s *session) triage(ctx context.Context, failing []string) string {
 
 // pass runs one harness pass with the file as its stdin, under the model cap: a pass that crosses the cap has its
 // process group stopped (what it had done stays). It leaves the pass's output in s.last and its exit status in s.lastRC.
+// An OpenCode pass gets a private folder for its data (REVIEW_PASS_DIR) that goes when the pass has been read for the last time.
 func (s *session) pass(ctx context.Context, name string, seconds int, input, outFile, before string) string {
 	cfg := s.j.Config
 	if (name == "writer" || name == "session" || name == "second") && !s.meter.Start(name) {
@@ -455,12 +454,24 @@ func (s *session) pass(ctx context.Context, name string, seconds int, input, out
 	if why := s.freshLogin(ctx, name); why != "" {
 		return why
 	}
+	s.meter.Begin(name)
 	pid := s.out(name + ".pid")
 	inner := "echo $$ > " + podssh.Quote(pid) + "; exec " + limited(seconds, cfg.Commands.Run)
 	script := "cd " + podssh.Quote(s.repo()) + "; " + orTrue(before) + "; $(command -v setsid) bash -c " + podssh.Quote(inner) + " < " + podssh.Quote(input) + " 2>&1 | tee " + podssh.Quote(s.out(outFile))
+	folder := ""
+	if s.opencode() {
+		folder = s.dir("keys/pass-" + name)
+		script = s.withLiveReading(folder, seconds, script)
+	}
 	var killers sync.WaitGroup
 	lines := &harness.Lines{F: func(line string) {
-		if s.meter.Line(name, line) {
+		var stop bool
+		if r, ok := passreading.Parse(line); ok {
+			stop = s.meter.Note(name, r, false)
+		} else {
+			stop = s.meter.Line(name, line)
+		}
+		if stop {
 			s.say(s.stopWords(name))
 			killers.Add(1)
 			go func() {
@@ -478,18 +489,95 @@ func (s *session) pass(ctx context.Context, name string, seconds int, input, out
 	case <-killed:
 	case <-ctx.Done(): // a stopped job does not wait for a kill command that may never return: the lease is released first
 	}
-	s.last, s.lastRC = lines.String(), rc
+	s.last, s.lastRC = withoutReadings(lines.String()), rc
 	s.limited = s.route.Kind == modellogin.Subscription && s.reader().Limit(s.last)
-	if lost == "" { // a lost connection says nothing of the pass: its stop reason stays the lost connection
-		s.meter.EndPass(name, rc, s.limited)
-	}
 	if s.meter.State().Cut == name {
 		s.lastRC = 0 // what the pass had done stays
 	}
 	if lost != "" {
 		return lost
 	}
+	if folder != "" && ctx.Err() == nil { // a job stopped from outside does not use the pod again
+		s.readLast(ctx, name, folder)
+	}
 	return ""
+}
+
+func (s *session) opencode() bool { return s.j.Config.HarnessName() == harness.OpenCode }
+
+// withLiveReading makes the pass's private folder, names it to the run command in REVIEW_PASS_DIR and, with model-use
+// on the pod, runs its reader beside the pass on the same output: it prints the pass's whole spend, on a line of its own,
+// whenever it has changed. The reader is stopped with the pass, so it never makes the pass wait; its limit is the pass's
+// own and a minute.
+func (s *session) withLiveReading(folder string, seconds int, script string) string {
+	prelude := "export REVIEW_PASS_DIR=" + podssh.Quote(folder) + "; mkdir -p -m 700 \"$REVIEW_PASS_DIR\"; "
+	if s.usageBin == "" {
+		return prelude + script
+	}
+	reader := fmt.Sprintf("timeout %d %s pass --data \"$REVIEW_PASS_DIR/data/opencode\" --watch 2>/dev/null & reader=$!; ", seconds+60, podssh.Quote(s.usageBin))
+	return prelude + reader + script + "; rc=$?; kill $reader 2>/dev/null; exit $rc"
+}
+
+// readLast reads the pass's folder one more time, now that the pass has ended, and then deletes it. Its figure is the
+// pass's final reading; no figure (a folder with no database, a failed command) leaves the pass with none, never a $0.
+func (s *session) readLast(ctx context.Context, name, folder string) {
+	script := "rm -rf " + podssh.Quote(folder)
+	if s.usageBin != "" {
+		script = "timeout 60 " + podssh.Quote(s.usageBin) + " pass --data " + podssh.Quote(folder+"/data/opencode") + "; rc=$?; " + script + "; exit $rc"
+	}
+	var buf bytes.Buffer
+	rc, lost := s.exec(ctx, s.workShell(script), nil, &buf)
+	if lost != "" || rc != 0 || s.usageBin == "" {
+		return
+	}
+	if r, ok := passreading.Last(buf.String()); ok {
+		s.meter.Note(name, r, true)
+	}
+}
+
+// withoutReadings is a pass's output without the lines its reader printed. The reader starts its line with a line
+// break, so a reading that follows a line with text came in the middle of the harness's own line: the two halves are
+// joined again.
+func withoutReadings(out string) string {
+	lines := strings.Split(out, "\n")
+	kept := make([]string, 0, len(lines))
+	rejoin := false
+	for i, l := range lines {
+		if _, ok := passreading.Parse(l); ok {
+			rejoin = rejoin || (i > 0 && lines[i-1] != "")
+			continue
+		}
+		if rejoin && len(kept) > 0 {
+			kept[len(kept)-1] += l
+		} else {
+			kept = append(kept, l)
+		}
+		rejoin = false
+	}
+	return strings.Join(kept, "\n")
+}
+
+// placeUsage puts the model-use the run was given on the pod, for an OpenCode pass on a linux-amd64 pod: anywhere
+// else, or on any failure, the pass has no reading and the review goes on.
+func (s *session) placeUsage(ctx context.Context) {
+	if len(s.j.UsageTool) == 0 || !s.opencode() {
+		return
+	}
+	if _, _, why := s.run(ctx, "machine type", 60, `[ "$(uname -m)" = x86_64 ]`); why != "" {
+		s.say("review: model-use is not placed (the pod is not linux-amd64): the passes' spend is not read from the pod")
+		return
+	}
+	bin := s.dir("bin") + "/model-use"
+	if err := s.pod.Upload(ctx, bin, s.j.UsageTool); err != nil {
+		s.say("review: model-use could not be put on the pod: the passes' spend is not read from the pod")
+		return
+	}
+	// root's upload: the work user runs it from a folder it can enter
+	if _, _, why := s.run(ctx, "make model-use runnable", 60, "chmod 755 "+podssh.Quote(s.dir("bin"))+" "+podssh.Quote(bin)); why != "" {
+		s.say("review: model-use could not be made runnable: the passes' spend is not read from the pod")
+		return
+	}
+	s.usageBin = bin
 }
 
 func killCommand(pidFile string) string {
@@ -581,18 +669,7 @@ func copyCatchDirs(cfg config.Config) string {
 	return strings.Join(copies, " && ")
 }
 
-// stopWords is what the run says when a pass is stopped by the meter: the cap, or a spend it could not count.
+// stopWords is what the run says when a pass is stopped by the meter: the cap.
 func (s *session) stopWords(pass string) string {
-	if st := s.meter.State(); st.NoCapPass == pass {
-		return fmt.Sprintf("review: %s; the %s pass is stopped", st.NoCap, pass)
-	}
 	return fmt.Sprintf("review: the model spend passed the $%.2f cap; the %s pass is stopped", s.j.Config.ModelCapUSD, pass)
-}
-
-// noCapStop is why the pass was stopped for a spend nobody counted, else "".
-func (s *session) noCapStop(pass string) string {
-	if st := s.meter.State(); st.NoCapPass == pass {
-		return fmt.Sprintf("%s; the %s pass was stopped", st.NoCap, pass)
-	}
-	return ""
 }

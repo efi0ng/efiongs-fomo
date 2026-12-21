@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -49,59 +50,86 @@ func TestTheCapStopsAnOpenCodePassWithOrWithoutACost(t *testing.T) {
 			r := opencodeRig(t)
 			r.pod.on["writer"] = stoppedPass(r, line)
 			_, res := r.run()
-			if res.ModelSpend.Cut != "writer" || math.Abs(res.ModelSpend.Spent-3) > 0.001 || r.pod.count("kill") != 1 || res.ModelSpend.NoCap != "" {
+			if res.ModelSpend.Cut != "writer" || math.Abs(res.ModelSpend.Spent-3) > 0.001 || r.pod.count("kill") != 1 {
 				t.Fatalf("spend %+v, kills %d: %s", res.ModelSpend, r.pod.count("kill"), r.output())
 			}
 		})
 	}
 }
 
-// Claims 2 and 3: a pass whose spend cannot be counted is stopped with the reason, the review pass as the run's not-run
-// reason (and the comment's headline) and the triage pass as a note, even after a review pass that had steps.
-func TestAnOpenCodePassWithNoCountableSpendStopsAndTheReasonReachesTheComment(t *testing.T) {
-	const prefix = "the model spend cap could not be applied"
-	for _, c := range []struct {
-		name, model, cause string
-		pass               func(r *rig) func(context.Context, io.Writer) (int, error)
+// Claim 1 and the done-when (decisions 2 and 5): spend that only the database holds (a subagent's) stops a pass at the
+// cap, the printed steps still hold the cap after the live reader has said its one line, and the passes add up: a triage
+// pass is stopped by the sum of its own reading and the writer's.
+func TestSpendOnlyInTheDatabaseOrAfterADeadReaderOrInAnEarlierPassStopsAtTheCap(t *testing.T) {
+	for name, c := range map[string]struct {
+		lines []string
+		cut   string
 	}{
-		{"no step", "gpt-6.2-sol", "no step was read", func(*rig) func(context.Context, io.Writer) (int, error) {
-			return exits(0, `{"type":"step_start"}`+"\n")
-		}},
-		{"an unreadable step", "gpt-6.2-sol", "a step's tokens could not be read", func(r *rig) func(context.Context, io.Writer) (int, error) {
-			return stoppedPass(r, ocStep(0, 100), `{"type":"step_finish","part":{"cost":0}}`+"\n")
-		}},
-		{"no price", "gpt-9-unlisted", "the model has no price", func(r *rig) func(context.Context, io.Writer) (int, error) {
-			return stoppedPass(r, ocStep(0, 100))
-		}},
+		"a reading with no printed step":                            {[]string{reading(3)}, "writer"},
+		"a reader that died after one line, then the printed steps": {[]string{reading(1), ocStep(1.2, 10), ocStep(1.2, 10)}, "writer"},
 	} {
-		t.Run("review: "+c.name, func(t *testing.T) {
-			r := opencodeRig(t)
-			r.job.Config.Model = c.model
-			r.pod.on["writer"] = c.pass(r)
+		t.Run(name, func(t *testing.T) {
+			r := usageRig(t)
+			r.pod.on["writer"] = stoppedPass(r, c.lines...)
 			code, res := r.run()
-			want := prefix + " (" + c.cause + "); the writer pass was stopped"
-			if code != run.ExitNotRun || res.Ran || res.NotRun != want || r.pod.count("tests") != 0 {
-				t.Fatalf("exit %d, ran %v, not run %q, want %q", code, res.Ran, res.NotRun, want)
-			}
-			if headline := strings.SplitN(opencodeMarker.Comment(res), "\n", 2)[0]; headline != "**Review: not run: "+prefix+" ("+c.cause+")**" {
-				t.Errorf("the comment says %q", headline)
+			if code != run.ExitRan || res.ModelSpend.Cut != c.cut || res.ModelSpend.Spent < 2.3 || r.pod.count("kill") != 1 {
+				t.Fatalf("exit %d, spend %+v, kills %d: %s", code, res.ModelSpend, r.pod.count("kill"), r.output())
 			}
 		})
 	}
-	t.Run("triage after a review pass that had steps", func(t *testing.T) {
-		r := opencodeRig(t)
-		r.pod.on["writer"] = exits(0, ocStep(0, 100))
+	t.Run("the writer's reading and the triage's add up", func(t *testing.T) {
+		r := usageRig(t)
+		r.pod.on["writer"] = exits(0, reading(1.5)+ocStep(0, 100))
 		r.pod.on["tests"] = exits(1, "=== short test summary info ===\nFAILED t::bug - assert\n=== 1 failed, 1 passed in 1.00s ===\n")
-		r.pod.on["triage"] = exits(0, `{"type":"step_start"}`+"\n")
-		code, res := r.run()
-		want := prefix + " (no step was read); the triage pass was stopped"
-		if code != run.ExitRan || !res.Ran || res.Triage.Note != want || res.ModelSpend.NoCapPass != "triage" {
-			t.Fatalf("exit %d, ran %v, note %q, spend %+v", code, res.Ran, res.Triage.Note, res.ModelSpend)
-		}
-		if c := opencodeMarker.Comment(res); !strings.Contains(c, "\n- Cut short: "+prefix+" (no step was read): the triage pass was stopped") {
-			t.Errorf("no note in the comment: %s", c)
+		r.pod.on["triage"] = stoppedPass(r, reading(1))
+		r.pod.on["lastread"] = exits(0, reading(1.5))
+		_, res := r.run()
+		if res.ModelSpend.Cut != "triage" || res.ModelSpend.Spent < 2.9 || r.pod.count("kill") != 1 {
+			t.Fatalf("spend %+v, kills %d: %s", res.ModelSpend, r.pod.count("kill"), r.output())
 		}
 	})
+}
+
+// Claims 2 and 3 (decision 6): a pass whose spend cannot be read, priced or counted in full is never stopped for it: the
+// run goes on to its end, and the result, the pull request's comment and the lease say the same state, in the same words.
+func TestASpendThatCannotBeReadInFullLetsTheRunGoOnAndTheResultTheCommentAndTheLeaseSayIt(t *testing.T) {
+	const part = "The model's spend is not known in full: only the main session was counted"
+	const noLast = "The model's spend is not known in full: the last reading is missing"
+	const nothing = "The model's spend is not known: only the time limits applied"
+	noDB := exits(1, "no OpenCode database\n")
+	for _, c := range []struct {
+		name, model, known, words string
+		writer, last              func(context.Context, io.Writer) (int, error)
+	}{
+		{"whole", "gpt-6.2-sol", "", "", exits(0, reading(0.5)+ocStep(0, 100)), exits(0, reading(0.6))},
+		{"steps only", "gpt-6.2-sol", "part", part, exits(0, ocStep(0, 100)), noDB},
+		{"an unreadable step among the steps", "gpt-6.2-sol", "part", part, exits(0, ocStep(0, 100)+`{"type":"step_finish","part":{"cost":0}}`+"\n"), noDB},
+		{"no last reading", "gpt-6.2-sol", "no_last", noLast, exits(0, reading(0.5)+ocStep(0, 100)), noDB},
+		{"no step", "gpt-6.2-sol", "unknown", nothing, exits(0, `{"type":"step_start"}`+"\n"), noDB},
+		{"no price", "gpt-9-unlisted", "unknown", nothing, exits(0, ocStep(0, 100)), noDB},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := usageRig(t)
+			r.job.Config.Model = c.model
+			r.pod.on["writer"], r.pod.on["lastread"] = c.writer, c.last
+			r.pod.on["tests"] = exits(1, "=== short test summary info ===\nFAILED t::bug - assert\n=== 1 failed, 1 passed in 1.00s ===\n")
+			r.pod.on["triage"] = c.writer // the triage pass reads like the writer
+			code, res := r.run()
+			if code != run.ExitRan || !res.Ran || r.pod.count("tests") == 0 || r.pod.count("triage") == 0 || res.ModelSpend.Known != c.known || res.ModelSpend.Cut != "" {
+				t.Fatalf("exit %d, ran %v, spend %+v: %s", code, res.Ran, res.ModelSpend, r.output())
+			}
+			comment, ran := opencodeMarker.Comment(res), r.pool.released.Ran
+			if c.words == "" {
+				if strings.Contains(comment, "not known") || ran.SpendNotKnown || strings.Contains(strings.Join(ran.Issues, "|"), "not known") {
+					t.Errorf("a whole spend was said to be not known: %s %+v", comment, ran)
+				}
+				return
+			}
+			if !strings.Contains(comment, "\n- "+c.words+"\n") || !ran.SpendNotKnown || !slices.Contains(ran.Issues, c.words) || strings.Contains(comment, "was stopped") {
+				t.Errorf("the comment %s and the lease %+v do not say %q", comment, ran, c.words)
+			}
+		})
+	}
 }
 
 // Claim 4 and 5: the plan's limit ends an OpenCode run on the subscription from an error event only, never from a tool's
@@ -153,8 +181,8 @@ func TestALostConnectionDuringAnOpenCodePassIsNotNamedAsNoStep(t *testing.T) {
 	r := opencodeRig(t)
 	r.pod.on["writer"] = func(context.Context, io.Writer) (int, error) { return 0, errors.New("connection reset") }
 	_, res := r.run()
-	if res.NotRun != "the pod could not be used (connection reset)" || res.ModelSpend.NoCap != "" {
-		t.Fatalf("not run %q, spend %+v", res.NotRun, res.ModelSpend)
+	if res.NotRun != "the pod could not be used (connection reset)" {
+		t.Fatalf("not run %q", res.NotRun)
 	}
 }
 

@@ -1,0 +1,3 @@
+MINOR
+
+New command `model-use pass --data DIR [--watch] [--prices F]`: one JSON line with the whole spend of an OpenCode data folder, its subagents' sessions included: `usd`, `input`, `output`, `cache_read`, `cache_written` and the models with no price (`unpriced`). Cache writes the price list has no price for count at the input price, as `review` counts them. `usd` is `null` when a model has no price. A folder with no database, or one that cannot be read in full, prints nothing and exits 1: it is never a line of zeros. With `--watch` it reads again every two seconds and prints, on a line of its own, only when the figure has changed, until it is stopped; it waits for a database not made yet. A relative `--data` folder works as well as an absolute one.

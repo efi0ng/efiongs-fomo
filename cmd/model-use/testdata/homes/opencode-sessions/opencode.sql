@@ -1,11 +1,11 @@
 pragma journal_mode=wal;
 create table session_message (id text, session_id text, type text, seq integer, time_created integer, time_updated integer, data text);
-create table session_v2 (id text, project_id text, parent_id text, directory text, time_created integer, time_updated integer);
+create table session_v2 (id text, project_id text, parent_id text, fork_session_id text, directory text, model text, cost real, tokens_input integer, tokens_output integer, tokens_reasoning integer, tokens_cache_read integer, tokens_cache_write integer, time_created integer, time_updated integer);
 create table session_part (message_id text, session_id text, ordinal integer, type text, call_id text, time_created integer, time_updated integer, data text);
-insert into session_v2 values ('fresh', 'prj', null, 'C:\Users\example\worktrees\plan', 1796126405000, 1796126405000);
-insert into session_v2 values ('stale', 'prj', null, 'C:\Users\example\worktrees\plan', 1796125400000, 1796125400000);
-insert into session_v2 values ('parent', 'prj', null, 'C:\Users\example\worktrees\plan', 1796126400000, 1796126400000);
-insert into session_v2 values ('kid', 'prj', 'parent', 'C:\Users\example\worktrees\plan', 1796126402000, 1796126402000);
+insert into session_v2 (id, project_id, parent_id, fork_session_id, directory, model, cost, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write, time_created, time_updated) values ('fresh', 'prj', null, null, 'C:\Users\example\worktrees\plan', '{"id": "gpt-6.2-sol"}', 1.0, 0, 0, 0, 0, 0, 1796126405000, 1796126405000);
+insert into session_v2 (id, project_id, parent_id, fork_session_id, directory, model, cost, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write, time_created, time_updated) values ('stale', 'prj', null, null, 'C:\Users\example\worktrees\plan', '{"id": "gpt-6.2-sol"}', 1.0, 0, 0, 0, 0, 0, 1796125400000, 1796125400000);
+insert into session_v2 (id, project_id, parent_id, fork_session_id, directory, model, cost, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write, time_created, time_updated) values ('parent', 'prj', null, null, 'C:\Users\example\worktrees\plan', '{"id": "gpt-6.2-sol"}', 1.0, 0, 0, 0, 0, 0, 1796126400000, 1796126400000);
+insert into session_v2 (id, project_id, parent_id, fork_session_id, directory, model, cost, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write, time_created, time_updated) values ('kid', 'prj', 'parent', null, 'C:\Users\example\worktrees\plan', '{"id": "gpt-6.2-sol"}', 0.25, 0, 0, 0, 0, 0, 1796126402000, 1796126402000);
 insert into session_message values ('m1', 'fresh', 'assistant', 1, 1796126500000, 1796126500000, '{"model": {"id": "gpt-6.2-sol"}, "cost": 1.0}');
 insert into session_message values ('m2', 'stale', 'assistant', 2, 1796125500000, 1796125500000, '{"model": {"id": "gpt-6.2-sol"}, "cost": 1.0}');
 insert into session_message values ('m3', 'parent', 'assistant', 3, 1796126401000, 1796126401000, '{"model": {"id": "gpt-6.2-sol"}, "cost": 1.0}');

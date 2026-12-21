@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/efi0ng/efiongs-fomo/internal/prices"
+	"github.com/efi0ng/efiongs-fomo/internal/sessionusage"
 
 	"sort"
 )
@@ -108,4 +109,14 @@ func entryOf(read sessionRead, o options, paid bool) sessionEntry {
 		entry.Models, entry.ModelDays = totals.Models, totals.Days
 	}
 	return entry
+}
+
+// sessionReads are the sessions a reader of internal/sessionusage found, as this command lists them.
+func sessionReads(harness string, found []sessionusage.Session) []sessionRead {
+	reads := make([]sessionRead, 0, len(found))
+	for _, s := range found {
+		id := s.ID
+		reads = append(reads, sessionRead{harness: harness, id: &id, folder: s.Folder, first: s.First, last: s.Last, usages: s.Usages, readable: s.Readable, claimed: s.Claimed})
+	}
+	return reads
 }
