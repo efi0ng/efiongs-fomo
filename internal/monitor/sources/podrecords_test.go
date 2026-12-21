@@ -13,16 +13,6 @@ func podRecordText(pod, why, ended string) string {
  "uses":[{"plan":"plan-9-x","run":"20261201-000100-review-1","origin":{"by":"daemon","for":"PR #9"},"granted":"2026-12-01T00:01:00Z","cost_usd":0.1}]}`, pod, ended, why)
 }
 
-func podStore(month string, names ...string) (*fakeGit, string) {
-	f := &fakeGit{answers: map[string]string{}}
-	var list []string
-	for _, n := range names {
-		list = append(list, "ci-logs/pods/"+month+"/"+n+".json\t300")
-	}
-	f.answers["list ci-logs/pods/"+month+"/"] = strings.Join(list, "\n")
-	return f, month
-}
-
 // Claim: the newest 100 records are read, across a month's boundary and each once; a record that is not a record or whose rental
 // failed is left out, one folder that cannot be listed is "can't tell", and the vast pool name is the monitor's.
 func TestTheNewest100PodRecordsAreReadAcrossTheMonthsBoundaryEachOnce(t *testing.T) {

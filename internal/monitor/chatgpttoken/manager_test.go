@@ -296,7 +296,7 @@ func TestReusedRefreshTokenAsksForSignInAndLeavesTheFile(t *testing.T) {
 		before, _ := os.ReadFile(m.path())
 		_, _, err := m.AccessToken(45 * time.Minute)
 		var again *SignInAgainError
-		if !errors.As(err, &again) || !strings.Contains(err.Error(), code) || strings.Contains(err.Error(), "vrl-token") {
+		if !errors.As(err, &again) || !strings.Contains(err.Error(), code) || strings.Contains(err.Error(), refresh0) {
 			t.Fatalf("%s: error %v is not the sign-in-again one", code, err)
 		}
 		if strings.Contains(err.Error(), "MARKER") {

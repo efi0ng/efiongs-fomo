@@ -114,7 +114,9 @@ func failure(err error) error {
 	case errors.As(err, &api) && api.Malformed:
 		return unavailableBecause(err.Error(), "GitHub's answer wasn't understood")
 	case errors.As(err, &api) && api.Status != 0:
-		return unavailableBecause(err.Error(), "GitHub refused the question (%d)", api.Status)
+		// The log keeps the call and its status; GitHub's reply text stays out, so nothing a reply might echo reaches a log.
+		words := strings.Fields(err.Error())
+		return unavailableBecause(strings.Join(words[:min(3, len(words))], " "), "GitHub refused the question (%d)", api.Status)
 	case errors.As(err, &api):
 		return unavailableBecause(err.Error(), "GitHub could not be reached")
 	}
