@@ -13,7 +13,6 @@ import (
 
 // The review of the branch found these (VRL-1285); each held a bug this branch fixed.
 
-
 type transportFunc func(*http.Request) (*http.Response, error)
 
 func (f transportFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }

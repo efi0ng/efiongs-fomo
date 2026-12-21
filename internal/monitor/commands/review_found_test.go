@@ -11,7 +11,6 @@ import (
 
 // The review of the branch found these (VRL-1285); each held a bug this branch fixed.
 
-
 func TestCommandLogsDoNotOverwriteAtTheSameMillisecond(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now()

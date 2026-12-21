@@ -13,7 +13,6 @@ import (
 
 // The review of the branch found these (VRL-1285); each held a bug this branch fixed.
 
-
 func TestRunningRemovalIsNotOfferedAgain(t *testing.T) {
 	const id = "remove:runpod:abc"
 	readings := []sources.Result{
