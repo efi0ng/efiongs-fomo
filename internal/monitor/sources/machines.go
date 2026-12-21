@@ -3,6 +3,7 @@ package sources
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -119,6 +120,7 @@ func seconds(from, now time.Time) *float64 {
 func runpodMachines(c providerClient) ([]Machine, error) {
 	var found []Machine
 	cursor := ""
+	seen := pages{list: "RunPod's list of pods"}
 	for {
 		path := "/pods?limit=100"
 		if cursor != "" {
@@ -161,6 +163,9 @@ func runpodMachines(c providerClient) ([]Machine, error) {
 		if !page.Pagination.HasNext {
 			return found, nil
 		}
+		if err := seen.next(page.Pagination.NextCursor); err != nil {
+			return nil, err
+		}
 		cursor = page.Pagination.NextCursor
 	}
 }
@@ -171,6 +176,7 @@ var vastStopped = []string{"exited", "stopped", "offline"}
 func vastMachines(c providerClient) ([]Machine, error) {
 	var found []Machine
 	path := "/v1/instances/"
+	seen := pages{list: "Vast.ai's list of instances"}
 	for {
 		var page struct {
 			Instances []struct {
@@ -207,6 +213,9 @@ func vastMachines(c providerClient) ([]Machine, error) {
 		}
 		if page.NextToken == "" {
 			return found, nil
+		}
+		if err := seen.next(page.NextToken); err != nil {
+			return nil, err
 		}
 		path = "/v1/instances/?after_token=" + url.QueryEscape(page.NextToken)
 	}
@@ -344,4 +353,22 @@ func ReadBalance(d ProviderDeps, provider string) (Balance, error) {
 // BalanceSource asks one provider every 10 minutes.
 func BalanceSource(d ProviderDeps, provider string) Source {
 	return Named{N: "balance_" + provider, L: providers[provider].label, Do: func() (any, error) { return ReadBalance(d, provider) }}
+}
+
+// maxProviderPages bounds a provider's list: a provider gives 25 to 100 machines a page.
+const maxProviderPages = 50
+
+// pages ends a paged list that never ends: a cursor given before, or more pages than maxProviderPages, is an error, never a
+// reading that asks forever.
+type pages struct {
+	list string
+	seen []string
+}
+
+func (p *pages) next(cursor string) error {
+	if slices.Contains(p.seen, cursor) || len(p.seen) >= maxProviderPages {
+		return fmt.Errorf("%s never ended", p.list)
+	}
+	p.seen = append(p.seen, cursor)
+	return nil
 }

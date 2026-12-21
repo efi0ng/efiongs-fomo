@@ -173,17 +173,27 @@ type PullsView struct {
 	Note  string    `json:"note"`
 }
 
+// pullsGroup shows every repository that could be read: one that cannot says so in the note and leaves the others shown, with no count.
 func pullsGroup(r Reading[[]sources.PullRequests], states []prState) PullsView {
-	if !r.OK() {
+	if !someRead(r) {
 		return PullsView{Rows: []PullRow{}, Note: unread(r)}
 	}
 	count := len(states)
-	view := PullsView{Count: &count, Rows: make([]PullRow, 0, count)}
+	view := PullsView{Rows: make([]PullRow, 0, count)}
 	for _, s := range states {
 		view.Rows = append(view.Rows, pullRow(s))
 	}
-	if count == 0 {
+	switch {
+	case !r.OK():
+		view.Note = unread(r)
+	case count == 0:
 		view.Note = "No open pull requests"
+	}
+	if r.OK() {
+		view.Count = &count
 	}
 	return view
 }
+
+// someRead is whether a reading of several repositories has any read: all of them, or some while another cannot be read.
+func someRead(r Reading[[]sources.PullRequests]) bool { return r.OK() || (r.CantTell && len(r.V) > 0) }

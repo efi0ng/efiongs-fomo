@@ -26,13 +26,21 @@ type PackageRelease struct {
 	Release
 }
 
-// oneSpend is one total of every project's day: the sums of each kind, under the limits the projects share.
+// oneSpend is one total of every project's day (the newest day read): the sums of each kind, under the limits the projects share.
 func oneSpend(r Reading[[]sources.SpendToday]) Reading[sources.SpendToday] {
 	out := Reading[sources.SpendToday]{Label: r.Label, Pending: r.Pending, CantTell: r.CantTell, Absent: r.Absent, Why: r.Why}
 	if !r.OK() {
 		return out
 	}
+	// Only the newest UTC day counts: a project last read before midnight has spent nothing of today yet.
+	newest := ""
 	for _, s := range r.V {
+		newest = max(newest, s.Day)
+	}
+	for _, s := range r.V {
+		if s.Day != newest {
+			continue
+		}
 		out.V.Day, out.V.Cap, out.V.ModelCap = s.Day, s.Cap, s.ModelCap
 		out.V.Spent += s.Spent
 		for _, k := range s.Kinds {

@@ -62,8 +62,8 @@ func machinesWord(n int) string {
 	return fmt.Sprintf("%d GPU machines", n)
 }
 
-// machineWarnings is one red warning for the landing machines doing nothing.
-func machineWarnings(verdicts []verdict) []Warning {
+// machineWarnings is one red warning for the landing machines doing nothing; a machine whose removal runs has no Remove button.
+func machineWarnings(verdicts []verdict, running []string) []Warning {
 	var unused []verdict
 	for _, v := range verdicts {
 		if v.Level == Red {
@@ -78,7 +78,13 @@ func machineWarnings(verdicts []verdict) []Warning {
 	for i, v := range unused {
 		parts[i], machines[i] = v.Machine.Card+": "+v.Detail+".", v.Machine
 	}
-	return []Warning{{Level: Red, Title: machinesWord(len(unused)) + " doing nothing.", Detail: strings.Join(parts, " "), Actions: removeActions(machines)}}
+	actions := []Action{}
+	for _, a := range removeActions(machines) {
+		if !contains(running, a.ID) {
+			actions = append(actions, a)
+		}
+	}
+	return []Warning{{Level: Red, Title: machinesWord(len(unused)) + " doing nothing.", Detail: strings.Join(parts, " "), Actions: actions}}
 }
 
 // dropletWarning is amber at 24 hours idle and red at 48, counted only over the time both History inputs and the Droplet's
@@ -121,8 +127,10 @@ func dropletWarning(in Inputs) []Warning {
 		Detail: "It costs money while it is up; stop it when no merge is coming.", Source: "droplet"}}
 }
 
-// overCap: today's pod-run spend has reached the daily mark (DAILY_CAP_USD, a setting; owner, 2026-11-30). Nothing stops: runs go on.
-func overCap(r Reading[sources.SpendToday]) bool { return r.OK() && r.V.Spent >= r.V.Cap-1e-9 }
+// overCap: today's pod-run spend has reached the daily mark, when one is set (DAILY_CAP_USD, a setting; owner, 2026-11-30). Nothing stops: runs go on.
+func overCap(r Reading[sources.SpendToday]) bool {
+	return r.OK() && r.V.Cap > 0 && r.V.Spent >= r.V.Cap-1e-9
+}
 
 func spendWarning(r Reading[sources.SpendToday]) []Warning {
 	if !overCap(r) {
@@ -179,7 +187,7 @@ func assess(in Inputs) ([]pod, []Warning) {
 		verdicts[i] = judge(m, run)
 	}
 	pods := podsOf(in, verdicts)
-	found := machineWarnings(verdicts)
+	found := machineWarnings(verdicts, in.running())
 	for _, more := range [][]Warning{podWarnings(pods), dropletWarning(in), spendWarning(in.Spend), poolWarnings(in.Pool), boxMemoryWarning(in)} {
 		found = append(found, more...)
 	}

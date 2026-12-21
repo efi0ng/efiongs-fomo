@@ -147,13 +147,17 @@ func (u Update) moveTo(m *manifest.Manifest) error {
 	return nil
 }
 
-// Back is the Go back button: the release before the running one starts, and the one left is not installed again by itself.
+// Back is the Go back button: the release before the running one starts, once its sha256 is checked against its release, and the one left is not installed again by itself.
 func (u Update) Back() error {
 	prev := u.Store.Previous(u.Running)
 	if prev == "" {
 		return fmt.Errorf("there is no earlier release to go back to")
 	}
 	u.Say("Going back to Monitor " + prev)
+	if err := u.verified(prev); err != nil {
+		u.finish(err)
+		return err
+	}
 	if err := u.Swap(u.Store.File(prev)); err != nil {
 		u.finish(err)
 		return err
@@ -162,6 +166,25 @@ func (u Update) Back() error {
 	s := LoadState(u.State).with(u.Running)
 	s.Failure = ""
 	return s.Save(u.State)
+}
+
+// verified checks the kept program of a release against the sha256 its release's manifest names, in this run, before it runs.
+func (u Update) verified(tag string) error {
+	if u.Source.Fetch == nil {
+		return fmt.Errorf("the release %s could not be checked: no way to read its manifest", tag)
+	}
+	m, _, err := u.Source.Manifest(tag)
+	if err != nil {
+		return fmt.Errorf("the release %s could not be checked: %w", tag, err)
+	}
+	file, err := launcher.File(m, "monitor", u.Key)
+	if err != nil {
+		return err
+	}
+	if !launcher.HasSHA256(u.Store.File(tag), file.SHA256) {
+		return fmt.Errorf("the kept program of %s is not the one its release names", tag)
+	}
+	return nil
 }
 
 // finish saves why the run stopped, or clears it.

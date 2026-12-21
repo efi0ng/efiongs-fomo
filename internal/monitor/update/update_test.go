@@ -170,16 +170,25 @@ func TestAnUpdateThatDoesNotStartIsHeldBackAndInstallStaysOffered(t *testing.T) 
 	}
 }
 
-// Claim 4: Go back starts the release before the running one, and the release left is not installed again by itself.
+// Claim 4: Go back starts the release before the running one (never a kept program its release does not name), and the release left is not installed again by itself.
 func TestGoBackStartsTheReleaseBeforeAndTheOneLeftIsNotInstalledAgain(t *testing.T) {
 	r := newRig(t, newTag, agents)
 	for _, tag := range []string{oldTag, midTag} {
 		if err := os.MkdirAll(filepath.Dir(r.u.Store.File(tag)), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(r.u.Store.File(tag), []byte("p"), 0o755); err != nil {
+		if err := os.WriteFile(r.u.Store.File(tag), []byte("program of "+tag), 0o755); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := os.WriteFile(r.u.Store.File(midTag), []byte("changed since"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.u.Back(); err == nil || len(r.swapped) != 0 {
+		t.Fatalf("went back to a program its release does not name: err %v, swapped %v", err, r.swapped)
+	}
+	if err := os.WriteFile(r.u.Store.File(midTag), []byte("program of "+midTag), 0o755); err != nil {
+		t.Fatal(err)
 	}
 	if err := r.u.Back(); err != nil || len(r.swapped) != 1 || r.swapped[0] != r.u.Store.File(midTag) {
 		t.Fatalf("err %v, swapped %v", err, r.swapped)

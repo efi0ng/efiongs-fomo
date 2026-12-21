@@ -66,8 +66,14 @@ func spendBar(r Reading[sources.SpendToday]) SpendBar {
 	if !r.OK() {
 		return SpendBar{Label: label, Figure: unread(r), Parts: []SpendPart{}}
 	}
-	scale := max(r.V.Cap, r.V.Spent)
 	parts := make([]SpendPart, 0, len(spendKinds))
+	if r.V.Cap <= 0 { // no daily mark set: the figure alone, no bar
+		for _, k := range spendKinds {
+			parts = append(parts, SpendPart{k[0], 0})
+		}
+		return SpendBar{Label: label, Figure: Money(r.V.Spent), Parts: parts}
+	}
+	scale := max(r.V.Cap, r.V.Spent)
 	for _, k := range spendKinds {
 		parts = append(parts, SpendPart{k[0], roundEven(kindOf(r.V, k[0]).Cost/scale*1000) / 10})
 	}

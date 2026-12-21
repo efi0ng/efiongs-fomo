@@ -3,6 +3,8 @@ package commands
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -33,8 +35,22 @@ func NewLog(dir, action, title string, now time.Time) (string, error) {
 		_ = os.Remove(old[0])
 		old = old[1:]
 	}
-	at := now.Local()
-	path := filepath.Join(dir, at.Format("20060102-150405")+"-"+at.Format(".000")[1:]+".log")
 	head := "# {\"action\": " + quoted(action) + ", \"title\": " + quoted(title) + "}\n"
-	return path, os.WriteFile(path, []byte(head), 0o600)
+	// A name already taken (two commands in one millisecond) moves this one a millisecond on, so no log overwrites another and the
+	// names still sort by start.
+	for at := now.Local(); ; at = at.Add(time.Millisecond) {
+		path := filepath.Join(dir, at.Format("20060102-150405")+"-"+at.Format(".000")[1:]+".log")
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return path, err
+		}
+		_, err = f.WriteString(head)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		return path, err
+	}
 }
