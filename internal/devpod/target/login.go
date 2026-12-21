@@ -12,6 +12,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/secretfiles"
 	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
 	"github.com/efi0ng/efiongs-fomo/internal/review/scrub"
+	"github.com/efi0ng/efiongs-fomo/internal/toolrelease"
 )
 
 // Where the Factory's files are under a target's folder.
@@ -225,7 +226,7 @@ func (l *loginRun) place(ctx context.Context, program string) error {
 		if platform == "windows-amd64" {
 			file += ".exe"
 		}
-		data, sha, found, err := devpod.LocalTool(q.ToolsDir, file)
+		data, sha, found, err := toolrelease.LocalTool(q.ToolsDir, file)
 		if err != nil {
 			return err
 		}
@@ -233,15 +234,15 @@ func (l *loginRun) place(ctx context.Context, program string) error {
 			if platform == "linux-arm64" {
 				return fmt.Errorf("%s in --pod-tools is a linux-amd64 build and the target is linux-arm64", loginTool)
 			}
-			l.warn("%s", devpod.NoteLocalTool(loginTool, q.ToolsDir, sha))
+			l.warn("%s", toolrelease.NoteLocalTool(loginTool, q.ToolsDir, sha))
 			return l.put(ctx, program, data)
 		}
 	}
 	base := q.ReleasesURL
 	if base == "" {
-		base = devpod.DefaultReleases
+		base = toolrelease.DefaultReleases
 	}
-	data, err := devpod.DownloadTool(ctx, http.DefaultClient, base, q.Suite, platform, loginTool)
+	data, err := toolrelease.DownloadTool(ctx, http.DefaultClient, base, q.Suite, platform, loginTool)
 	if err != nil {
 		return fmt.Errorf("%s could not be placed: %v", loginTool, err)
 	}
