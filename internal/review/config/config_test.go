@@ -134,3 +134,20 @@ func TestRefuseIfFullIsOptionalAndOffByDefault(t *testing.T) {
 		t.Fatalf("older %v (%v), set %v (%v)", older.RefuseIfFull, err, on.RefuseIfFull, err2)
 	}
 }
+
+// Claim: a file with no `harness` key is PI; "pi" and "opencode" are the harnesses; any other value is refused naming both.
+func TestTheHarnessKeyIsPIByDefaultAndRefusesAnythingButTheTwo(t *testing.T) {
+	for _, c := range []struct{ line, name string }{{"", "pi"}, {`harness = "pi"`, "pi"}, {`harness = "opencode"`, "opencode"}} {
+		cfg, err := load(t, "catch_dir = \"test/catch\"\n"+c.line, `test = "pytest x"`)
+		if err != nil || cfg.HarnessName() != c.name {
+			t.Errorf("%q: %q, %v", c.line, cfg.HarnessName(), err)
+		}
+	}
+	if _, err := load(t, "catch_dir = \"test/catch\"\nharness = \"\"", `test = "pytest x"`); err == nil || !strings.Contains(err.Error(), "pi or opencode") {
+		t.Errorf("an empty harness: %v", err)
+	}
+	if _, err := load(t, `catch_dir = "test/catch"
+harness = "claude"`, `test = "pytest x"`); err == nil || !strings.Contains(err.Error(), "pi or opencode") {
+		t.Errorf("an unknown harness: %v", err)
+	}
+}

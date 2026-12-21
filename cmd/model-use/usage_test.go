@@ -1,6 +1,8 @@
 package main
 
 import (
+	"github.com/efi0ng/efiongs-fomo/internal/prices"
+
 	"encoding/json"
 	"fmt"
 	"math"
@@ -11,13 +13,13 @@ import (
 	"time"
 )
 
-func builtin(t *testing.T) priceList {
+func builtin(t *testing.T) prices.List {
 	t.Helper()
-	prices, err := parsePrices(builtinPrices)
+	list, err := prices.Parse(prices.Builtin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return prices
+	return list
 }
 
 func at(v float64) *float64 { return &v }
@@ -30,14 +32,14 @@ const (
 // Claims 1 and 2: each model's dollars, by hand, add up to the usd of the same messages (a recorded cost, a long
 // prompt, both cache-write kinds); a message with no time counts in models only.
 func TestModelUseAddsUpAndATimelessMessageCountsInModelsOnly(t *testing.T) {
-	prices := builtin(t)
-	usages := []message{
-		{Model: "claude-opus-5-5", At: at(day10 + 43200), Tokens: [kinds]int64{kindInput: 1e6, kindOutput: 1e6, kindCacheRead: 1e6, kindCacheWrite5m: 1e6, kindCacheWrite1h: 1e6}}, // 4+20+0.2+5+8
-		{Model: "claude-opus-5-5", At: at(day11 + 100), Recorded: 0.5, Tokens: [kinds]int64{kindOutput: 1000}},
-		{Model: "claude-opus-5-5", Tokens: [kinds]int64{kindOutput: 1e6}},                         // 20, no time
-		{Model: "claude-haiku-5-5", At: at(day11 + 200), Tokens: [kinds]int64{kindInput: 200000}}, // long prompt: 0.5 per million
+	list := builtin(t)
+	usages := []prices.Message{
+		{Model: "claude-opus-5-5", At: at(day10 + 43200), Tokens: [prices.Kinds]int64{prices.KindInput: 1e6, prices.KindOutput: 1e6, prices.KindCacheRead: 1e6, prices.KindCacheWrite5m: 1e6, prices.KindCacheWrite1h: 1e6}}, // 4+20+0.2+5+8
+		{Model: "claude-opus-5-5", At: at(day11 + 100), Recorded: 0.5, Tokens: [prices.Kinds]int64{prices.KindOutput: 1000}},
+		{Model: "claude-opus-5-5", Tokens: [prices.Kinds]int64{prices.KindOutput: 1e6}},                         // 20, no time
+		{Model: "claude-haiku-5-5", At: at(day11 + 200), Tokens: [prices.Kinds]int64{prices.KindInput: 200000}}, // long prompt: 0.5 per million
 	}
-	totals := modelUse(usages, prices)
+	totals := modelUse(usages, list)
 	opus := totals.Models["claude-opus-5-5"]
 	if opus.Input != 1e6 || opus.Output != 2001000 || opus.CacheRead != 1e6 || opus.CacheWritten != 2e6 || math.Abs(float64(*opus.Usd)-57.7) > 1e-9 {
 		t.Errorf("opus %+v", opus)
@@ -49,7 +51,7 @@ func TestModelUseAddsUpAndATimelessMessageCountsInModelsOnly(t *testing.T) {
 	for _, m := range totals.Models {
 		sum += float64(*m.Usd)
 	}
-	if want := modelCost(usages, prices, testNow(t), false, true).Usd; math.Abs(sum-want) > 1e-3 {
+	if want := modelCost(usages, list, testNow(t), false, true).Usd; math.Abs(sum-want) > 1e-3 {
 		t.Errorf("models add up to %v, status prices %v", sum, want)
 	}
 	if len(totals.Days) != 2 || totals.Days["2026-12-10"]["claude-opus-5-5"].Output != 1e6 || totals.Days["2026-12-11"]["claude-opus-5-5"].Output != 1000 {
@@ -62,14 +64,14 @@ func TestModelUseAddsUpAndATimelessMessageCountsInModelsOnly(t *testing.T) {
 
 // Claim 3: a model's usd is null exactly when the model is in unpriced, never a false 0; its counts stay.
 func TestAModelWithAnUnpricedMessageHasNullUsdAndItsCounts(t *testing.T) {
-	prices := builtin(t)
-	usages := []message{
-		{Model: "gpt-6.2-sol", At: at(day10 + 1), Tokens: [kinds]int64{kindInput: 1e6}},
-		{Model: "gpt-6.2-sol", At: at(day10 + 2), Tokens: [kinds]int64{kindCacheWrite5m: 7}}, // a kind with no price
-		{Model: "claude-new-9", At: at(day10 + 3), Tokens: [kinds]int64{kindOutput: 5}},
-		{Model: "claude-opus-5-5", At: at(day10 + 4), Tokens: [kinds]int64{kindOutput: 1e6}},
+	list := builtin(t)
+	usages := []prices.Message{
+		{Model: "gpt-6.2-sol", At: at(day10 + 1), Tokens: [prices.Kinds]int64{prices.KindInput: 1e6}},
+		{Model: "gpt-6.2-sol", At: at(day10 + 2), Tokens: [prices.Kinds]int64{prices.KindCacheWrite5m: 7}}, // a kind with no price
+		{Model: "claude-new-9", At: at(day10 + 3), Tokens: [prices.Kinds]int64{prices.KindOutput: 5}},
+		{Model: "claude-opus-5-5", At: at(day10 + 4), Tokens: [prices.Kinds]int64{prices.KindOutput: 1e6}},
 	}
-	totals := modelUse(usages, prices)
+	totals := modelUse(usages, list)
 	for model, wantIn := range map[string]int64{"gpt-6.2-sol": 1e6, "claude-new-9": 0} {
 		if got := totals.Models[model]; got.Usd != nil || got.Input != wantIn {
 			t.Errorf("%s: %+v", model, got)
@@ -84,7 +86,7 @@ func TestAModelWithAnUnpricedMessageHasNullUsdAndItsCounts(t *testing.T) {
 	if opus := totals.Models["claude-opus-5-5"]; opus.Usd == nil || *opus.Usd != 20 {
 		t.Errorf("a priced model keeps its dollars: %+v", opus)
 	}
-	listed := modelCost(usages, prices, testNow(t), false, true).Unpriced
+	listed := modelCost(usages, list, testNow(t), false, true).Unpriced
 	if len(listed) != 2 || listed[0] != "claude-new-9" || listed[1] != "gpt-6.2-sol" {
 		t.Errorf("unpriced %v", listed)
 	}

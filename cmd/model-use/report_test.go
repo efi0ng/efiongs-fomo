@@ -1,6 +1,8 @@
 package main
 
 import (
+	"github.com/efi0ng/efiongs-fomo/internal/prices"
+
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -185,9 +187,9 @@ func TestTwoReportersOnOneCacheLoseNoSession(t *testing.T) {
 // sessions are left out and the report says so.
 func TestReportsHaveTheReadersFieldsAndStayWithinTheLimit(t *testing.T) {
 	home := buildHome(t, "account")
-	prices, _ := loadPrices("")
+	list, _ := prices.Load("")
 	now := time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC) // the fixture's sessions are of 1 December
-	read, err := readSessions(options{home: home, prices: prices, now: now}, sessionsInput{})
+	read, err := readSessions(options{home: home, prices: list, now: now}, sessionsInput{})
 	if err != nil || len(read.Sessions) == 0 {
 		t.Fatalf("fixture read: %v, %d sessions", err, len(read.Sessions))
 	}

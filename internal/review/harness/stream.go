@@ -5,12 +5,15 @@ package harness
 import (
 	"encoding/json"
 	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/internal/prices"
 )
 
 // Usage is one finished assistant message's tokens and the harness's own price for them.
 type Usage struct {
 	Input, Output int
 	Cost          float64
+	Tokens        [prices.Kinds]int64 // by kind, for a harness whose cost is priced here
 }
 
 type event struct {
@@ -70,10 +73,15 @@ func FailureLine(out string) string {
 	if pick == "" {
 		pick = "no output"
 	}
-	if len(pick) > 300 {
-		pick = pick[:300]
+	return short(pick)
+}
+
+// short is a line cut to 300 bytes.
+func short(s string) string {
+	if len(s) > 300 {
+		return s[:300]
 	}
-	return pick
+	return s
 }
 
 // ErrorCodeIn is whether a line of the stream is an error event (`error` or `response.failed`) that carries code, as

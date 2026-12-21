@@ -1,6 +1,8 @@
 package main
 
 import (
+	"github.com/efi0ng/efiongs-fomo/internal/prices"
+
 	"database/sql"
 	"encoding/json"
 	"net/url"
@@ -74,7 +76,7 @@ func opencodeStatus(home string) (*reading, error) {
 		}
 	}
 	read.readable = opencodeUnused(path)
-	read.usages = []message{}
+	read.usages = []prices.Message{}
 	return read, nil
 }
 
@@ -95,12 +97,12 @@ func opencodeUnused(path string) bool {
 	return db.QueryRow("select count(*) from session_message").Scan(&rows) == nil && rows == 0
 }
 
-func opencodeUsage(data map[string]any, created any) (message, error) {
+func opencodeUsage(data map[string]any, created any) (prices.Message, error) {
 	tokens := asMap(data["tokens"])
 	cache := asMap(tokens["cache"])
-	m := message{Recorded: recordedCost(data["cost"]), At: atSeconds(created), Model: asString(asMap(data["model"])["id"])}
+	m := prices.Message{Recorded: recordedCost(data["cost"]), At: atSeconds(created), Model: asString(asMap(data["model"])["id"])}
 	var err error
-	if m.Tokens[kindInput], err = count(tokens["input"]); err != nil {
+	if m.Tokens[prices.KindInput], err = count(tokens["input"]); err != nil {
 		return m, err
 	}
 	output, err := number(tokens["output"])
@@ -111,11 +113,11 @@ func opencodeUsage(data map[string]any, created any) (message, error) {
 	if err != nil {
 		return m, err
 	}
-	m.Tokens[kindOutput] = int64(output + reasoning)
-	if m.Tokens[kindCacheRead], err = count(cache["read"]); err != nil {
+	m.Tokens[prices.KindOutput] = int64(output + reasoning)
+	if m.Tokens[prices.KindCacheRead], err = count(cache["read"]); err != nil {
 		return m, err
 	}
-	m.Tokens[kindCacheWrite5m], err = count(cache["write"])
+	m.Tokens[prices.KindCacheWrite5m], err = count(cache["write"])
 	return m, err
 }
 
@@ -128,7 +130,7 @@ func opencodeCurrent(db *sql.DB) (*reading, error) {
 		return nil, err
 	}
 	read := &reading{readable: true}
-	usages := []message{}
+	usages := []prices.Message{}
 	for rows.Next() {
 		var text, created any
 		if err := rows.Scan(&text, &created); err != nil {
@@ -350,8 +352,8 @@ func opencodeTop(rows map[string]opencodeRow, key string) string {
 }
 
 // opencodeUsages are the usages of the assistant messages of the sessions; readable is false when a message cannot be read.
-func opencodeUsages(db *sql.DB, members []string) (usages []message, readable bool, err error) {
-	usages = []message{}
+func opencodeUsages(db *sql.DB, members []string) (usages []prices.Message, readable bool, err error) {
+	usages = []prices.Message{}
 	for _, key := range members {
 		rows, err := db.Query("select data, time_created from session_message where type='assistant' and session_id=?", key)
 		if err != nil {

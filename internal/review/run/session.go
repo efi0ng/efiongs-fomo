@@ -53,13 +53,19 @@ type session struct {
 	limited    bool // the last pass on the subscription ended on the plan's limit
 }
 
+// reader is how the run's harness prints its stream; the config was checked before the run.
+func (s *session) reader() harness.Reader {
+	r, _ := harness.For(s.j.Config.HarnessName())
+	return r
+}
+
 func (s *session) dir(name string) string { return s.root + "/" + name }
 func (s *session) repo() string           { return s.dir("repo") }
 func (s *session) out(name string) string { return s.dir("out") + "/" + name }
 
 func (s *session) facts() result.Facts {
 	cfg := s.j.Config
-	f := result.Facts{Plan: s.j.Plan, Branch: s.j.Branch, Head: s.j.Head, RunID: s.runID, Model: cfg.Model, ModelRoute: s.route.Kind, Trial: s.j.Trial,
+	f := result.Facts{Plan: s.j.Plan, Branch: s.j.Branch, Head: s.j.Head, RunID: s.runID, Model: cfg.Model, Harness: cfg.HarnessName(), ModelRoute: s.route.Kind, Trial: s.j.Trial,
 		Record: cfg.RecordPath(s.runID), NotRun: s.notRun, Tests: s.tests, HarnessOut: s.harnessOut,
 		Report: string(s.record[result.ReportFile]), Findings: string(s.record[result.FindingsFile]),
 		Verdicts: string(s.record[result.VerdictsFile]), TriageNote: s.triageNote, HarnessRC: s.harnessRC,
@@ -123,7 +129,7 @@ func (s *session) failed(what string, seconds, rc int, out string) string {
 	if rc == 124 {
 		return fmt.Sprintf("the %s ran past %d s", what, seconds)
 	}
-	return fmt.Sprintf("the %s failed (exit %d): %s", what, rc, harness.FailureLine(out))
+	return fmt.Sprintf("the %s failed (exit %d): %s", what, rc, s.reader().Failure(out))
 }
 
 // exec runs one command, keeping what it prints; a lost connection is a reason to stop.
@@ -157,7 +163,7 @@ func (s *session) runIn(ctx context.Context, command, what string, seconds int) 
 	return buf.String(), 0, ""
 }
 
-// work runs every stage and then fetches the record; what stops it is in s.notRun.
+// work runs every stage and then removes the keys and fetches the record; what stops it is in s.notRun.
 func (s *session) work(ctx context.Context) {
 	if s.notRun = s.stages(ctx); s.notRun != "" {
 		s.say("review: " + s.notRun)
@@ -165,6 +171,8 @@ func (s *session) work(ctx context.Context) {
 	if ctx.Err() != nil {
 		return // stopped from outside: the pod is not to be used any more
 	}
+	// the model login must not outlast the run; best effort, and never a reason the run did not happen
+	_, _, _ = s.run(ctx, "remove the keys", 60, "rm -rf "+podssh.Quote(s.dir("keys")))
 	record, err := s.fetch(ctx)
 	if err != nil && s.notRun == "" {
 		s.notRun = "the record could not be read (" + err.Error() + ")"
@@ -252,6 +260,9 @@ func (s *session) sessionStages(ctx context.Context) string {
 	if s.limited {
 		return s.limitStop("session")
 	}
+	if why := s.noCapStop("session"); why != "" {
+		return why
+	}
 	if s.meter.State().Cut == "session" {
 		return fmt.Sprintf("the model spend cap ($%.2f) was reached by the session pass; the after command did not run", cfg.ModelCapUSD)
 	}
@@ -288,6 +299,9 @@ func (s *session) reviewStages(ctx context.Context) string {
 	s.harnessRC = s.lastRC
 	if s.limited {
 		return s.limitStop("writer")
+	}
+	if why := s.noCapStop("writer"); why != "" {
+		return why
 	}
 	_, _, _ = s.runWork(ctx, "report", 60, "cd "+podssh.Quote(s.repo())+"; ("+cfg.Commands.Report+") 2>&1 | tee "+podssh.Quote(s.out(result.ReportFile)))
 	s.prog.enter(stageTests)
@@ -335,6 +349,8 @@ func (s *session) triage(ctx context.Context, failing []string) string {
 	}
 	if s.limited {
 		s.triageNote = "the triage pass was stopped: the ChatGPT plan's limit was reached; the run does not move to the paid key"
+	} else if why := s.noCapStop("triage"); why != "" {
+		s.triageNote = why
 	} else if s.lastRC != 0 {
 		s.triageNote = fmt.Sprintf("the triage pass failed (exit %d)", s.lastRC)
 	}
@@ -365,7 +381,7 @@ func (s *session) pass(ctx context.Context, name string, seconds int, input, out
 	var killers sync.WaitGroup
 	lines := &harness.Lines{F: func(line string) {
 		if s.meter.Line(name, line) {
-			s.say(fmt.Sprintf("review: the model spend passed the $%.2f cap; the %s pass is stopped", cfg.ModelCapUSD, name))
+			s.say(s.stopWords(name))
 			killers.Add(1)
 			go func() {
 				defer killers.Done()
@@ -383,7 +399,10 @@ func (s *session) pass(ctx context.Context, name string, seconds int, input, out
 	case <-ctx.Done(): // a stopped job does not wait for a kill command that may never return: the lease is released first
 	}
 	s.last, s.lastRC = lines.String(), rc
-	s.limited = s.route.Kind == modellogin.Subscription && harness.ErrorCodeIn(s.last, modellogin.LimitCode)
+	s.limited = s.route.Kind == modellogin.Subscription && s.reader().Limit(s.last)
+	if lost == "" { // a lost connection says nothing of the pass: its stop reason stays the lost connection
+		s.meter.EndPass(name, rc, s.limited)
+	}
 	if s.meter.State().Cut == name {
 		s.lastRC = 0 // what the pass had done stays
 	}
@@ -480,4 +499,20 @@ func copyCatchDirs(cfg config.Config) string {
 		copies = append(copies, "mkdir -p "+podssh.Quote(dst)+" && { [ ! -d "+podssh.Quote("repo/"+e.Dir)+" ] || cp -r "+podssh.Quote("repo/"+e.Dir)+"/. "+podssh.Quote(dst)+"/; }")
 	}
 	return strings.Join(copies, " && ")
+}
+
+// stopWords is what the run says when a pass is stopped by the meter: the cap, or a spend it could not count.
+func (s *session) stopWords(pass string) string {
+	if st := s.meter.State(); st.NoCapPass == pass {
+		return fmt.Sprintf("review: %s; the %s pass is stopped", st.NoCap, pass)
+	}
+	return fmt.Sprintf("review: the model spend passed the $%.2f cap; the %s pass is stopped", s.j.Config.ModelCapUSD, pass)
+}
+
+// noCapStop is why the pass was stopped for a spend nobody counted, else "".
+func (s *session) noCapStop(pass string) string {
+	if st := s.meter.State(); st.NoCapPass == pass {
+		return fmt.Sprintf("%s; the %s pass was stopped", st.NoCap, pass)
+	}
+	return ""
 }

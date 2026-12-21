@@ -1,6 +1,8 @@
 package main
 
 import (
+	"github.com/efi0ng/efiongs-fomo/internal/prices"
+
 	"sort"
 )
 
@@ -9,7 +11,7 @@ type sessionRead struct {
 	harness     string
 	id, folder  *string
 	first, last *float64
-	usages      []message
+	usages      []prices.Message
 	readable    bool
 	claimed     []string // a Claude session's counted message ids; nil for the others
 }
