@@ -1,5 +1,9 @@
 # needs-you changelog
 
+## 0.3.14
+
+`watch` waits for an answer it is typing into a session before it ends, so a replaced program no longer cuts a delivery short.
+
 ## 0.3.13
 
 * A leased pod refused as busy is reported with its whole reading: host CPUs, load, free CPUs, workers and slowdown.

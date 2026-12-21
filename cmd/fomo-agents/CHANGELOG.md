@@ -1,5 +1,11 @@
 # fomo-agents changelog
 
+## 1.6.0
+
+`hook setup` prints the product's `[account.setup]` command for this system. `[account]` takes `folders = { linux = [...], windows = [...] }`, the product's extra allowed folders (absolute plain paths, refused by name otherwise).
+`settings --clone DIR... [--home DIR] [--temp DIR]` writes Claude Code's and OpenCode's user settings on the machine itself: the same allowed folders in both (each clone's parent, `efiongs-fomo` in the temp folder, each product's `[account] folders`), the home folder refused. Keys it does not own stay.
+The OpenCode model check runs `opencode models --standalone`: without it OpenCode 2 starts its managed service on a fixed port and the listing fails where another OpenCode runs.
+
 ## 1.5.0
 
 New `fomo-agents model HARNESS` and `fomo-agents hook session_before|session_after`, which answer a launcher that cannot read TOML: the first prints `[agents.<harness>] model` as written, the second the command of `[account.<hook>]` in the project's `factory.toml` for the operating system (`linux`, or `windows` on Windows), one line each, empty when none. `[account]` is the product's table of hooks for the Factory's session launcher (`session_before`, `session_after`, and `setup`, which only the account's set-up reads); `install`, `check` and `run` ignore it as they ignore every table but `[agents]`.
