@@ -1,5 +1,9 @@
 # model-use changelog
 
+## 0.2.0
+
+New command `model-use report --token-file F --cache C [--home DIR] [--paid-env-file F --paid-key NAME] [--prices F] [--every D] [--exit-within D]`: it reads an account's model use while a session runs and sends it to the broker with the session's report-only token file, with no `cistore` and no tailnet join. Every minute it reads the sessions changed since the last read, merges them into the account's one cache file (`C`, under `C.lock`, replaced atomically, so reporters of several sessions never lose or double a session), and sends two messages: the state (kind `account`, `working`) and the usage (kind `usage`), each within 8000 bytes (the oldest sessions are left out and `partial` says when one with use today was). When its standard input closes it sends one last pair, `idle` and `"final":true`, and exits within 60 seconds (`--exit-within`), from the cache as it stands when the read, the lock or the broker does not answer in time. It ignores interrupts, hang-ups and a closed console (on Windows it leaves its console), so only its launcher ends it. A failed read or send is one line on standard error at the first failure and one when it works again, never holding the token or the broker's words.
+
 ## 0.1.0
 
 New tool `model-use`: reads the sessions Claude Code, PI and OpenCode keep under a home folder and reports their model use. `model-use status` prints one JSON line (the turn, whether a process runs, why the turn stopped, and the dollars by provider and day); `model-use sessions --since S` lists each top-level session changed after S for an account reader. The price list is built in; `--prices FILE` replaces it. The harness file, the file that names the paid key, the paid key's name and the process behind `tests` are flags; a flag left out means "not known". OpenCode's SQLite database is read-only through the pure-Go driver `modernc.org/sqlite`.

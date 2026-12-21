@@ -1,5 +1,13 @@
 # dev-pod changelog
 
+## 1.4.0
+
+Rebuilt with `internal/jobtoken`, which gained the direct send of a message with a token file and the token's claims; `dev-pod` itself is unchanged.
+
+`dev-pod target setup` also installs `model-use` (from the release or `--pod-tools`). The target launcher takes `--report` (`-Report` on Windows): with a progress token file it starts `model-use report` before `session_before`, closes its input after `session_after`, waits at most 60 seconds for the last report, and deletes the token file; a killed launcher leaves the reporter to send it, except on a Windows target when the ssh connection ends (closed tab, dropped ssh): Windows ends the reporter too and no last report is sent. `model-use` missing or failing to start is one line and the session goes on. A pod's launcher never reports.
+
+`dev-pod target session` prepares the session itself, each refusal before the tab opens: a harness with no login on the target is refused by name (run `target login`); a plan's worktree is the one git lists in the product's clone for `wip/<plan>` (a listed one whose folder is gone is refused, naming `git worktree prune`), else the clone's own `fomo plan new` makes it (refusals in its words); the workflow package is placed where `.fomo` is missing; and a progress token of the settings' `[report] kind` is put under `<folder>/tokens` (mode 600 on Linux, the user alone on Windows) and the launcher reports the session's model use with it. Each launch that makes a token also deletes the `factory-*.json` files in that folder older than 12 hours (a launcher killed before it deleted its own), best effort. No token made is one line, and the session starts. A quick fix makes no worktree. `--cwd` and `--progress-token` stay: with `--progress-token` the caller does its own reporting, and no login is checked. A product hook that starts its own reporter must stop doing so before the command is used without `--progress-token`.
+
 ## 1.3.0
 
 `clone_from = { "repo" = "owner/name" }` in a `[[targets]]` entry and in the project's file names where a missing clone comes from. A target's products have one fixed order, by name. `[commands] setup` is optional: left out, `up` runs no set-up command. The product's `[account]` table also takes `folders`.
