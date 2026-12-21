@@ -67,6 +67,12 @@ function Get-SshPort {
 if (-not $DryRun -and -not $IsAdmin) { throw 'Run this in an elevated PowerShell window (Run as administrator), or add --dry-run to see what it would do.' }
 Write-Host "Account set-up: user $UserName, work folder $WorkRoot, owner $Owner$(if ($DryRun) { ' (dry run: nothing changes)' })"
 
+# 0. The account is a standard user: an existing one that is an administrator is refused before anything changes.
+$existing = Get-AccountSid
+if ($existing -and (Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction Stop | Where-Object { $_.SID.Value -eq $existing })) {
+    throw "$UserName is a member of the Administrators group; agent sessions run as a standard user. Use another account name, or take it out of the group yourself."
+}
+
 # 1. The ssh server.
 Write-Host '1. OpenSSH server'
 $sshd = Get-Service sshd -ErrorAction SilentlyContinue
@@ -120,7 +126,7 @@ $hidden = [bool](Get-ItemProperty -Path $hideKey -Name $UserName -ErrorAction Si
 if ($hidden) { Write-Host '  ok: hidden from the sign-in screen' }
 else {
     Invoke-Change 'hide it from the sign-in screen' {
-        New-Item -Path $hideKey -Force | Out-Null
+        if (-not (Test-Path -LiteralPath $hideKey)) { New-Item -Path $hideKey | Out-Null }  # -Force on a key that exists would empty it of the other accounts' values
         New-ItemProperty -Path $hideKey -Name $UserName -PropertyType DWord -Value 0 -Force | Out-Null
     }
 }
@@ -144,8 +150,8 @@ $script:password = $null
 Write-Host '4. authorized_keys'
 if (-not $profilePath) { Write-Host '  would: put the key in .ssh\authorized_keys once the profile exists' }
 else {
-    $sshDir = Join-Path $profilePath '.ssh'
-    $authorized = Join-Path $sshDir 'authorized_keys'
+    $userSsh = Join-Path $profilePath '.ssh'
+    $authorized = Join-Path $userSsh 'authorized_keys'
     $publicKey = if (Test-Path -LiteralPath "$KeyFile.pub") { (Get-Content -LiteralPath "$KeyFile.pub" -Raw).Trim() } else { $null }
     $present = $null  # $null: the file cannot be read without admin rights (a dry run)
     try { $present = $publicKey -and (Test-Path -LiteralPath $authorized) -and ((Get-Content -LiteralPath $authorized -ErrorAction Stop) -contains $publicKey) }
@@ -155,12 +161,12 @@ else {
     else {
         Invoke-Change "put the key's public half in $authorized (rights for the account, SYSTEM and Administrators only, on what it makes)" {
             $publicKey = (Get-Content -LiteralPath "$KeyFile.pub" -Raw).Trim()
-            $newDir = -not (Test-Path -LiteralPath $sshDir)
+            $newDir = -not (Test-Path -LiteralPath $userSsh)
             $newFile = -not (Test-Path -LiteralPath $authorized)
-            if ($newDir) { New-Item -ItemType Directory -Force -Path $sshDir | Out-Null }
+            if ($newDir) { New-Item -ItemType Directory -Force -Path $userSsh | Out-Null }
             if ($newFile) { Set-Content -LiteralPath $authorized -Value $publicKey -Encoding ascii }
             else { Add-Content -LiteralPath $authorized -Value $publicKey -Encoding ascii }  # an older key stays; its rights are not touched
-            foreach ($p in @(@($sshDir, $newDir), @($authorized, $newFile))) {
+            foreach ($p in @(@($userSsh, $newDir), @($authorized, $newFile))) {
                 if (-not $p[1]) { continue }
                 Invoke-IcaclsCommand @($p[0], '/inheritance:r', '/grant:r', "${UserName}:F", '*S-1-5-18:F', '*S-1-5-32-544:F')
                 Invoke-IcaclsCommand @($p[0], '/setowner', $UserName)

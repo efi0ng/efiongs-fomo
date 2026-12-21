@@ -99,8 +99,9 @@ func Parse(text string) (Hooks, error) {
 
 var (
 	linuxFolder = regexp.MustCompile(`^/[^\x00-\x1f]*[^/\x00-\x1f]$`)
-	// A drive, then names: none of the characters a command line or a file name cannot hold, and no trailing slash.
-	windowsFolder = regexp.MustCompile(`^[A-Za-z]:[\\/][^"%<>|*?\r\n]*[^"%<>|*?\r\n\\/]$`)
+	// A drive, then names: none of the characters a command line or a file name cannot hold (a colon after the drive names a
+	// stream), and no trailing slash.
+	windowsFolder = regexp.MustCompile(`^[A-Za-z]:[\\/][^"%<>|*?:\r\n]*[^"%<>|*?:\r\n\\/]$`)
 	dotDot        = regexp.MustCompile(`(^|[\\/])\.\.([\\/]|$)`)
 )
 

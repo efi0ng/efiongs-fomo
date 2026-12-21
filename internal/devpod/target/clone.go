@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
@@ -82,7 +83,11 @@ func (q CloneRequest) clone(ctx context.Context) (string, bool, error) {
 	if ok, err := q.exists(ctx); err != nil {
 		return "", false, err
 	} else if !ok {
-		if _, err := q.git(ctx, "", "clone", "--quiet", url, q.Dir); err != nil {
+		args := []string{"clone", "--quiet", url, q.Dir}
+		if q.Token == "" {
+			args = append([]string{"-c", "credential.helper="}, args...) // an anonymous clone never asks the machine's helper (Git Credential Manager fails in an ssh session)
+		}
+		if _, err := q.git(ctx, "", args...); err != nil {
 			return "", false, fmt.Errorf("%s could not be cloned (%v)", q.Repo, err)
 		}
 		return fmt.Sprintf("clone: %s cloned to %s", q.Repo, q.Dir), true, nil
@@ -105,6 +110,16 @@ func (q CloneRequest) clone(ctx context.Context) (string, bool, error) {
 	if branch != def {
 		return left(fmt.Sprintf("it is on %s, the default branch is %s", branch, def))
 	}
+	if q.Token != "" {
+		// The token is the caller's, for this repository only: an origin elsewhere is never sent it.
+		origin, err := q.git(ctx, dir, "remote", "get-url", "origin")
+		if err != nil {
+			return "", false, fmt.Errorf("%s: its origin could not be read (%v)", q.Repo, err)
+		}
+		if !q.isOrigin(origin) {
+			return left(fmt.Sprintf("its origin is %s, not %s", origin, q.Repo))
+		}
+	}
 	before, err := q.git(ctx, dir, "rev-parse", "HEAD")
 	if err != nil {
 		return "", false, err
@@ -112,8 +127,11 @@ func (q CloneRequest) clone(ctx context.Context) (string, bool, error) {
 	if _, err := q.git(ctx, dir, "fetch", "--quiet", "origin"); err != nil {
 		return "", false, fmt.Errorf("%s could not be fetched (%v)", q.Repo, err)
 	}
-	if _, err := q.git(ctx, dir, "merge", "--quiet", "--ff-only", "origin/"+def); err != nil {
-		return left("it has commits origin does not")
+	if _, mergeErr := q.git(ctx, dir, "merge", "--quiet", "--ff-only", "origin/"+def); mergeErr != nil {
+		if ahead, err := q.git(ctx, dir, "rev-list", "--count", "origin/"+def+"..HEAD"); err == nil && ahead != "" && ahead != "0" {
+			return left("it has commits origin does not")
+		}
+		return "", false, fmt.Errorf("%s could not be moved forward (%v)", q.Repo, mergeErr)
 	}
 	after, err := q.git(ctx, dir, "rev-parse", "HEAD")
 	if err != nil {
@@ -123,6 +141,38 @@ func (q CloneRequest) clone(ctx context.Context) (string, bool, error) {
 		return fmt.Sprintf("clone: %s is up to date", q.Repo), false, nil
 	}
 	return fmt.Sprintf("clone: %s moved forward %s..%s", q.Repo, short7(before), short7(after)), true, nil
+}
+
+// isOrigin is whether origin, an https, ssh or scp-style address, names this request's repository on its host. A web address is
+// compared with the host's port, an ssh one by host name only.
+func (q CloneRequest) isOrigin(origin string) bool {
+	base := q.BaseURL
+	if base == "" {
+		base = GitHub
+	}
+	bu, err := url.Parse(base)
+	if err != nil {
+		return false
+	}
+	var host, path string
+	switch {
+	case strings.Contains(origin, "://"):
+		u, err := url.Parse(origin)
+		if err != nil {
+			return false
+		}
+		host, path = u.Hostname(), u.Path
+		if u.Scheme == "http" || u.Scheme == "https" {
+			host = u.Host
+		}
+	default: // git@github.com:owner/name.git
+		host, path, _ = strings.Cut(origin[strings.LastIndex(origin, "@")+1:], ":")
+	}
+	want := bu.Hostname()
+	if strings.HasPrefix(origin, "http") {
+		want = bu.Host
+	}
+	return strings.EqualFold(host, want) && strings.EqualFold(strings.TrimSuffix(strings.Trim(path, "/"), ".git"), q.Repo)
 }
 
 func short7(rev string) string {
@@ -161,6 +211,7 @@ func (q CloneRequest) exists(ctx context.Context) (bool, error) {
 
 // git runs one git command, in dir when given, and returns what it printed with the end of the line cut. The token, when there is
 // one, is the script's input and is read into the environment of that one command; its helper replaces every configured one.
+// Without one, git uses the account's own helper.
 func (q CloneRequest) git(ctx context.Context, dir string, args ...string) (string, error) {
 	if dir != "" {
 		args = append([]string{"-C", dir}, args...)
@@ -169,8 +220,6 @@ func (q CloneRequest) git(ctx context.Context, dir string, args ...string) (stri
 	if q.Token != "" {
 		args = append([]string{"-c", "credential.helper=", "-c", "credential.helper=" + helper}, args...)
 		stdin = []byte(q.Token + "\n")
-	} else {
-		args = append([]string{"-c", "credential.helper="}, args...) // an anonymous clone never asks the machine's helper (Git Credential Manager fails in an ssh session)
 	}
 	out, err := q.Run.Run(ctx, gitScript(q.Windows, q.Token != "", args), stdin)
 	return strings.TrimSpace(out), err

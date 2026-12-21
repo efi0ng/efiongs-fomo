@@ -225,7 +225,7 @@ func TestTheHomeFolderIsRefusedInEachWayItCanEnter(t *testing.T) {
 }
 
 func TestOneUnusableFileMeansNoFileIsWritten(t *testing.T) {
-	for name, bad := range map[string]string{"not JSON": "{oops", "an array": "[1]", "text after the object": "{} {}"} {
+	for name, bad := range map[string]string{"not JSON": "{oops", "an array": "[1]", "text after the object": "{} {}", "null": "null", "a closing bracket after the object": "{}]"} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t)
 			c := r.clone("a", "")
@@ -283,4 +283,17 @@ func stamps(t *testing.T, r rig) map[string]string {
 		out[f] = info.ModTime().String() + string(mustRead(t, f))
 	}
 	return out
+}
+
+func TestAScalarOpenCodePermissionStaysAsTheWildcardRule(t *testing.T) {
+	r := newRig(t)
+	c := r.clone("a", "")
+	r.put(r.file(".config", "opencode", "opencode.json"), `{"permission":"deny"}`)
+	if _, err := Write(r.in(c)); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := r.read(".config", "opencode", "opencode.json")["permission"].(map[string]any)
+	if p["*"] != "deny" || p["question"] != "deny" || p["external_directory"] == nil {
+		t.Fatalf("permission = %v, want the owner's deny as * beside the Factory's rules", p)
+	}
 }

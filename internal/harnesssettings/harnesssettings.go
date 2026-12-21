@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -183,7 +184,8 @@ func prepare(path string, apply func(object)) (planned, error) {
 	if exists {
 		dec := json.NewDecoder(bytes.NewReader(data))
 		dec.UseNumber() // a number a harness wrote comes back as it was
-		if err := dec.Decode(&current); err != nil || dec.More() {
+		var extra json.RawMessage // data after the object (`{}]`) is not one JSON object either
+		if err := dec.Decode(&current); err != nil || current == nil || dec.Decode(&extra) != io.EOF {
 			return planned{}, fmt.Errorf("%s: not a JSON object; left as it is", path)
 		}
 	}
@@ -259,6 +261,9 @@ func applyOpenCode(o object, folders []string, model, first string) {
 		o["model"] = model
 	}
 	o["instructions"] = []any{filepath.ToSlash(filepath.Join(first, NeedsYouFormat))}
+	if scalar, ok := o["permission"].(string); ok {
+		o["permission"] = object{"*": scalar} // the owner's blanket rule stays, as the wildcard beside the Factory's
+	}
 	permission := sub(o, "permission")
 	permission["question"] = "deny" // nobody is there to answer: a question ends the message in the needs-you format
 	allowed := object{}

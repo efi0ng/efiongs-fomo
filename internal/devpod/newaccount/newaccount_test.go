@@ -163,3 +163,24 @@ func TestTheDryRunSkipsAHostKeyItCannotRead(t *testing.T) {
 		t.Errorf("the skip line is missing or a host key was printed:\n%s", out.String())
 	}
 }
+
+// An existing account in the Administrators group is refused by name before anything changes, the dry run included.
+func TestAnExistingAdministratorAccountIsRefusedBeforeAnythingChanges(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("the script is Windows'")
+	}
+	if _, err := exec.LookPath("pwsh"); err != nil {
+		t.Skip("no PowerShell 7")
+	}
+	members, err := exec.Command("net", "localgroup", "Administrators").Output()
+	user := os.Getenv("USERNAME")
+	if err != nil || user == "" || !strings.Contains("\n"+strings.ReplaceAll(string(members), "\r", "")+"\n", "\n"+user+"\n") {
+		t.Skip("the runner's user is not a direct member of Administrators")
+	}
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	var out bytes.Buffer
+	err = newaccount.Run(context.Background(), newaccount.Request{User: user, Folder: filepath.Join(t.TempDir(), "work"), DryRun: true, Out: &out})
+	if err == nil || !strings.Contains(out.String()+err.Error(), "Administrators") || strings.Contains(out.String(), "1. OpenSSH server") {
+		t.Fatalf("not refused first: %v\n%s", err, out.String())
+	}
+}

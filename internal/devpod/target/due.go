@@ -1,6 +1,8 @@
 package target
 
 import (
+	"bytes"
+	"encoding/json"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -182,7 +184,20 @@ func NeedsYouSource(t config.Target) string { return "pc." + t.Name }
 
 // NeedsYouFile is the text of the needs-you client's file on a target: a source label and a state folder, and no broker.
 func NeedsYouFile(r Remote, source string) string {
-	return fmt.Sprintf("source = %q\nstate_dir = '%s'\n", source, r.Join("needs-you"))
+	return fmt.Sprintf("source = %q\nstate_dir = %s\n", source, tomlString(r.Join("needs-you")))
+}
+
+// tomlString is s as a TOML string: a literal one (a Windows path keeps its backslashes) unless s holds an apostrophe or a line
+// break, then a basic one, whose JSON escapes TOML reads the same.
+func tomlString(s string) string {
+	if !strings.ContainsAny(s, "'\r\n") {
+		return "'" + s + "'"
+	}
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(s) // a string always encodes
+	return strings.TrimSpace(b.String())
 }
 
 // probe asks the target what it holds: each pinned program's `--version` and the sha256 of the Factory's programs and file.
