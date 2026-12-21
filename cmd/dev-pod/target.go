@@ -158,7 +158,7 @@ func targetSetup(source *config.Source, name, podTools string, products repeated
 		listed = append(listed, p)
 	}
 	if podTools != "" {
-		if err := devpod.CheckToolsDir(podTools, "pod-login", "pod-login.exe"); err != nil {
+		if err := devpod.CheckToolsDir(podTools, target.ToolFiles()...); err != nil {
 			return usageError(err.Error())
 		}
 	}

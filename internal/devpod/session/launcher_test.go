@@ -24,7 +24,7 @@ const stubAgents = `#!/bin/sh
 # hook NAME: the command text in $D/hook-NAME; model HARNESS: $D/model; run HARNESS -- ARGS: logs them, then does what $D/harness says.
 case $1 in
   # A product's own hook file beside its factory.toml, else the shared one.
-  hook) own=$(dirname "$4")/hook-$2; if [ -f "$own" ]; then cat "$own"; elif [ -f "$D/hook-$2" ]; then cat "$D/hook-$2"; fi; exit 0 ;;
+  hook) { true >&4; } 2>/dev/null && echo "hook lookup holds fd 4" >> "$D/fd4"; own=$(dirname "$4")/hook-$2; if [ -f "$own" ]; then cat "$own"; elif [ -f "$D/hook-$2" ]; then cat "$D/hook-$2"; fi; exit 0 ;;
   model) cat "$D/model"; exit 0 ;;
   run)
     echo run >> "$D/log"

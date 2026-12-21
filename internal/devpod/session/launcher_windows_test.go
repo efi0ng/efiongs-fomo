@@ -335,3 +335,23 @@ func TestTheWindowsReporterOutlivesAKilledLauncherAndSendsItsLastReport(t *testi
 		t.Errorf("a killed launcher deleted the token file: %v", err)
 	}
 }
+
+// With -Report and no reporter that could start (no model-use here), a normal end still deletes the Factory's token file; a
+// caller's own token (no -Report) stays.
+func TestTheWindowsLauncherDeletesTheFactorysTokenWhenNoReporterStarted(t *testing.T) {
+	w := newPSWorld(t)
+	w.write(w.script, session.WindowsLauncherScript(session.WindowsSettings{ModelFile: filepath.Join(w.root, "model.env"), Temp: filepath.Join(w.root, "tmp"),
+		ReportDir: filepath.Join(w.root, "reporter"), PathFirst: []string{w.d}}))
+	for _, report := range []bool{false, true} {
+		w.write(w.progress, "token-secret")
+		extra := []string{"-ProgressToken", w.progress}
+		if report {
+			extra = append(extra, "-Report")
+		}
+		code, errs := w.run("claude", extra...)
+		_, err := os.Stat(w.progress)
+		if code != 0 || strings.Contains(errs, "model use is not reported") != report || (err == nil) == report {
+			t.Errorf("-Report %v: exit %d, %q, token file left: %v", report, code, errs, err == nil)
+		}
+	}
+}

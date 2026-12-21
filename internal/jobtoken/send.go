@@ -16,6 +16,9 @@ import (
 // ConnectLimit is the longest Send waits for the broker to take its connection.
 const ConnectLimit = 60 * time.Second
 
+// ReplyLimit is the longest Send waits for the broker's reply once connected (the connection's own wait is not counted).
+const ReplyLimit = 120 * time.Second
+
 var idPattern = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
 
 // ValidID is the only form of job id: it ends up in subjects and in a folder name, so no `.`, `*`, `>` or `/`.
@@ -72,6 +75,8 @@ func Send(ctx context.Context, tokenFile, what string, msg []byte) error {
 		return errors.New("the broker refused or did not answer the connection")
 	}
 	defer nc.Close()
+	ctx, cancel := context.WithTimeout(ctx, ReplyLimit)
+	defer cancel()
 	answer, err := nc.RequestWithContext(ctx, "cistore.job."+c.Job+"."+what, msg)
 	if err != nil {
 		return errors.New("the broker did not answer the " + what + " request in time")

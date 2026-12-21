@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/efi0ng/efiongs-fomo/internal/devpod/target"
 )
 
 const projectText = `
@@ -100,6 +102,25 @@ func TestATargetSessionRefusesARootOtherThanTheRepositoryRootFirst(t *testing.T)
 		code := runMain([]string{"target", "session", "--target", "acct", "--harness", "claude", "--plan", "p1", "--product", product, "--config", filepath.Join(t.TempDir(), "absent.toml")}, &out, &errs)
 		if code != exitUsage || !strings.Contains(errs.String(), want) || strings.Contains(errs.String(), "absent.toml") {
 			t.Errorf("%q: exit %d, %q", product, code, errs.String())
+		}
+	}
+}
+
+// A --pod-tools folder is enough for `target setup` when it holds any program the install layer places, not only pod-login; one
+// with none is refused before any machine is asked.
+func TestTargetSetupAcceptsAToolsFolderHoldingAnyToolItPlaces(t *testing.T) {
+	absent := filepath.Join(t.TempDir(), "absent.toml")
+	for _, file := range append([]string{""}, target.ToolFiles()...) {
+		tools := t.TempDir()
+		if file != "" {
+			if err := os.WriteFile(filepath.Join(tools, file), []byte("x"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var out, errs bytes.Buffer
+		code := runMain([]string{"target", "setup", "--target", "acct", "--pod-tools", tools, "--config", absent}, &out, &errs)
+		if refused := strings.Contains(errs.String(), "holds none of the tools"); refused != (file == "") || (file == "" && code != exitUsage) {
+			t.Errorf("tools folder holding %q: exit %d, %q", file, code, errs.String())
 		}
 	}
 }

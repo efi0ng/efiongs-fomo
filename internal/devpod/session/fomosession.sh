@@ -6,7 +6,7 @@
 #   --cwd        where the harness starts (default: the first product's clone)
 #   --progress-token  a file the session's progress reporting reads: exported as FOMO_PROGRESS_TOKEN_FILE
 #   --report          the Factory reports this session's model use: with a token file, `model-use report` runs from before
-#                     session_before until after session_after, then the token file is deleted. Only this launcher holds the
+#                     session_before until after session_after, then the token file is deleted, reporter or not. Only this launcher holds the
 #                     reporter's input (a fifo's one write end, closed in every child), so the reporter ends when the
 #                     launcher does, however; it then sends its last report within 60 seconds, which the launcher waits for
 #                     (FOMO_REPORTER_WAIT seconds at most, 60 by default). A pod's launcher (no report folder) never reports.
@@ -91,7 +91,7 @@ run_harness() {
 hook() {
   of=; [ -z "$3" ] || of=" of $3"
   [ -d "$2" ] || { say "warning: the clone $2 does not exist, so the $1 hook$of did not run"; return 0; }
-  cmd=$(cd "$2" && fomo-agents hook "$1" --config "$2/factory.toml") || { say "warning: the $1 hook$of could not be read; the session goes on"; return 0; }
+  cmd=$(cd "$2" && fomo-agents hook "$1" --config "$2/factory.toml" 4>&-) || { say "warning: the $1 hook$of could not be read; the session goes on"; return 0; }
   [ -n "$cmd" ] || return 0
   (cd "$2" && FOMO_PLACE=$place; export FOMO_PLACE; exec sh -c "$cmd") </dev/null 4>&-
   rc=$?
@@ -126,7 +126,7 @@ start_reporter() {
   model-use report --token-file "$token" --cache "$report_dir/account-use.json" <&5 >>"$report_dir/reporter.log" 2>&1 4>&- 5>&- &
   reporter=$!
   exec 5<&-
-  sleep 1 # a reporter that cannot start is gone by now
+  sleep 1 4>&- # a reporter that cannot start is gone by now
   if ! kill -0 "$reporter" 2>/dev/null; then
     say "warning: the reporter did not start (see $report_dir/reporter.log), so this session's model use is not reported"
     reporter=; exec 4>&-
@@ -135,14 +135,17 @@ start_reporter() {
 
 # The input closes, the reporter sends its last report, and is waited for at most FOMO_REPORTER_WAIT seconds, then ended.
 stop_reporter() {
-  [ -n "$reporter" ] || return 0
-  rp=$reporter; reporter=
-  exec 4>&-
-  (sleep "${FOMO_REPORTER_WAIT:-60}"; kill -9 "$rp") >/dev/null 2>&1 &
-  wd=$!
-  wait "$rp" 2>/dev/null
-  kill "$wd" 2>/dev/null
-  rm -f "$token"
+  if [ -n "$reporter" ]; then
+    rp=$reporter; reporter=
+    exec 4>&-
+    (sleep "${FOMO_REPORTER_WAIT:-60}"; kill -9 "$rp") >/dev/null 2>&1 &
+    wd=$!
+    wait "$rp" 2>/dev/null
+    kill "$wd" 2>/dev/null
+  fi
+  # The Factory's token file goes with the session whether or not a reporter ran; a caller's own token (no --report) stays.
+  [ -n "$report" ] && [ -n "$token" ] && [ -n "$report_dir" ] && rm -f "$token"
+  return 0
 }
 
 ended=

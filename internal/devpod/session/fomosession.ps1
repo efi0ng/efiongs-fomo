@@ -6,10 +6,11 @@
 #   -Cwd        where the harness starts (default: the first product's clone)
 #   -ProgressToken  a file the session's progress reporting reads: exported as FOMO_PROGRESS_TOKEN_FILE
 #   -Report     the Factory reports this session's model use: with a token file, `model-use report` runs from before session_before
-#               until after session_after, then the token file is deleted. Only this launcher holds the reporter's input (a pipe
-#               whose write end no child inherits), so the reporter ends when the launcher does, however; it then sends its last
-#               report within 60 seconds, which the launcher waits for (FOMO_REPORTER_WAIT seconds at most, 60 by default). It
-#               runs in a console of its own, so Ctrl-C and a closed tab do not reach it. No report folder: no reporter.
+#               until after session_after, then the token file is deleted, reporter or not. Only this launcher holds the reporter's
+#               input (a pipe whose write end no child inherits), so the reporter ends when the launcher does, however it ends but
+#               a closed ssh connection (Windows ends the reporter with it: no last report); it then sends its last report within
+#               60 seconds, which the launcher waits for (FOMO_REPORTER_WAIT seconds at most, 60 by default). It runs in a console
+#               of its own, so Ctrl-C and a closed tab do not reach it. No report folder: no reporter.
 # The hooks are the [account] table of each product's factory.toml, read through `fomo-agents hook`: each runs as a process of its
 # own in the product's clone with FOMO_PLACE=target, session_before in the products' order before the harness and session_after
 # in the reverse order when it exits, whatever its exit (a console window closed by hand ends the launcher with no chance to run it).
@@ -127,16 +128,18 @@ function Start-Reporter {
 
 # The input closes, the reporter sends its last report, and is waited for at most FOMO_REPORTER_WAIT seconds, then ended.
 function Stop-Reporter {
-    if (-not $script:reporter) { return }
     $process = $script:reporter
     $script:reporter = $null
-    try {
-        $process.StandardInput.Close()
-        $wait = 60
-        if ($env:FOMO_REPORTER_WAIT) { $wait = [int]$env:FOMO_REPORTER_WAIT }
-        if (-not $process.WaitForExit($wait * 1000)) { $process.Kill($true) }
-        Remove-Item -LiteralPath $ProgressToken -Force -ErrorAction SilentlyContinue
-    } catch { Write-Say "warning: the reporter could not be ended cleanly ($($_.Exception.GetType().Name))" }
+    if ($process) {
+        try {
+            $process.StandardInput.Close()
+            $wait = 60
+            if ($env:FOMO_REPORTER_WAIT) { $wait = [int]$env:FOMO_REPORTER_WAIT }
+            if (-not $process.WaitForExit($wait * 1000)) { $process.Kill($true) }
+        } catch { Write-Say "warning: the reporter could not be ended cleanly ($($_.Exception.GetType().Name))" }
+    }
+    # The Factory's token file goes with the session whether or not a reporter ran; a caller's own token (no -Report) stays.
+    if ($Report -and $ProgressToken -and $reportFolder) { Remove-Item -LiteralPath $ProgressToken -Force -ErrorAction SilentlyContinue }
 }
 
 $fomoFolder = Join-Path $HOME '.fomo'

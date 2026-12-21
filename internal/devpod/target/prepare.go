@@ -21,6 +21,9 @@ import (
 // planNewLimit is how long the clone's `plan new` may take: it fetches and copies files.
 const planNewLimit = 15 * time.Minute
 
+// cleanupLimit bounds a best-effort cleanup run (it outlives a cancelled launch, so a stalled ssh must not hold the tab).
+const cleanupLimit = 20 * time.Second
+
 // jobPrefix and the job id's room: `factory-<name>-<hex time>` within the broker's 64 characters.
 const (
 	jobPrefix = "factory-"
@@ -218,7 +221,7 @@ func (q SessionRequest) pruneTokens(ctx context.Context) {
 		script = "Get-ChildItem -LiteralPath " + psQuote(dir) + " -Filter " + psQuote(jobPrefix+"*.json") + " -File -ErrorAction SilentlyContinue | " +
 			"Where-Object { $_.LastWriteTimeUtc -lt [DateTime]::UtcNow.AddHours(-" + strconv.Itoa(int(tokenLife.Hours())) + ") } | Remove-Item -Force -ErrorAction SilentlyContinue"
 	}
-	_, _ = q.Remote.Run(context.WithoutCancel(ctx), script, nil)
+	q.cleanup(ctx, script)
 }
 
 // tokenSecrets are the texts of a token file that no message may hold: the whole file and each value of it.
@@ -237,7 +240,7 @@ func (q SessionRequest) removeFile(ctx context.Context, file string) {
 	if q.Target.Windows() {
 		script = "Remove-Item -LiteralPath " + psQuote(file) + " -Force -ErrorAction SilentlyContinue"
 	}
-	_, _ = q.Remote.Run(context.WithoutCancel(ctx), script, nil)
+	q.cleanup(ctx, script)
 }
 
 // jobID is `factory-<name>-<hex time>`, a broker job id (jobtoken.ValidID): a name too long for it is cut, and the time (to the
@@ -259,4 +262,11 @@ func (q SessionRequest) toolLayout() (layout, error) {
 		return layout{}, err
 	}
 	return layout{q.Remote, tools}, nil
+}
+
+// cleanup runs a best-effort script, past a cancelled ctx but for cleanupLimit at most; its failure is silent.
+func (q SessionRequest) cleanup(ctx context.Context, script string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupLimit)
+	defer cancel()
+	_, _ = q.Remote.Run(ctx, script, nil)
 }

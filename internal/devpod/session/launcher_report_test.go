@@ -102,6 +102,9 @@ func TestTheReporterRunsAroundTheSessionAndTheLastReportComesAfterSessionAfter(t
 		if _, err := os.Stat(filepath.Join(w.d, "rep", "reporter.log")); err != nil {
 			t.Errorf("no log file for the reporter's lines: %v", err)
 		}
+		if w.has("fd4") {
+			t.Errorf("a child of the launcher held the reporter's input: %s", w.read("fd4"))
+		}
 	}
 }
 
@@ -194,6 +197,9 @@ func TestAReporterThatCannotStartIsOneLineAndTheSessionGoesOn(t *testing.T) {
 			code, errs := w.runWith([]string{"PATH=" + w.d + ":/usr/bin:/bin"}, "--progress-token", w.token(), "--report")
 			if code != 0 || strings.Count(errs, "\n") != 1 || !strings.Contains(errs, "this session's model use is not reported") || w.read("log") != "session_before\nplace=target\nrun\nsession_after\nplace=target\n" {
 				t.Errorf("exit %d, stderr %q, log %q", code, errs, w.read("log"))
+			}
+			if w.has("token.json") {
+				t.Error("the Factory's token file was left")
 			}
 		})
 	}
