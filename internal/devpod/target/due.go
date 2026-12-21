@@ -19,8 +19,17 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
 )
 
-// The Factory's own programs placed in tools/bin beside the pinned ones, and the needs-you client's file in the target's folder.
-var factoryTools = []string{"fomo-agents", "needs-you"}
+// The Factory's own programs (the reporter model-use too) placed in tools/bin beside the pinned ones, and the needs-you client's file in the target's folder.
+var factoryTools = []string{"fomo-agents", "needs-you", "model-use"}
+
+// ToolFiles are the files of a --pod-tools folder that `target setup` can place (either platform's): pod-login and the Factory's programs.
+func ToolFiles() []string {
+	var files []string
+	for _, name := range append([]string{loginTool}, factoryTools...) {
+		files = append(files, name, name+".exe")
+	}
+	return files
+}
 
 const needsYouFile = "needs-you.toml"
 

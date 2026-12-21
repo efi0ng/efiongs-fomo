@@ -39,11 +39,12 @@ var windowsPathScript string
 
 // LauncherSettings are what the launcher is given: the clone it starts in when it is given no product (a pod's), the model
 // file (a path on the machine; "" when the project has none) and the pinned harnesses' folder. Place is PlacePod when empty;
-// PathFirst are folders put first on the path after ToolsDir's bin, and ToolsFirst (an account's own tools folders, the first
+// ReportDir is the folder the model-use reporter keeps its log and the account's cache in (a target's folder); "" (a pod's) means
+// the launcher never starts a reporter. PathFirst are folders put first on the path after ToolsDir's bin, and ToolsFirst (an account's own tools folders, the first
 // listed first) before every one of them.
 type LauncherSettings struct {
-	Clone, ModelFile, ToolsDir, Place string
-	PathFirst, ToolsFirst             []string
+	Clone, ModelFile, ToolsDir, Place, ReportDir string
+	PathFirst, ToolsFirst                        []string
 }
 
 // LauncherScript is the sh launcher with its settings in place, quoted for sh.
@@ -54,7 +55,7 @@ func LauncherScript(s LauncherSettings) string {
 	}
 	text := strings.Replace(launcherScript, "__PATH_SETUP__", pathScript, 1)
 	return strings.NewReplacer("__CLONE__", podssh.Quote(s.Clone), "__MODEL_FILE__", podssh.Quote(s.ModelFile), "__TOOLS_DIR__", podssh.Quote(s.ToolsDir),
-		"__PLACE__", podssh.Quote(place), "__PATH_FIRST__", podssh.Quote(strings.Join(s.PathFirst, "\n")),
+		"__PLACE__", podssh.Quote(place), "__REPORT_DIR__", podssh.Quote(s.ReportDir), "__PATH_FIRST__", podssh.Quote(strings.Join(s.PathFirst, "\n")),
 		"__TOOLS_FIRST__", podssh.Quote(strings.Join(s.ToolsFirst, "\n"))).Replace(text)
 }
 
@@ -65,17 +66,18 @@ func PathLines(s LauncherSettings) string {
 		"__TOOLS_FIRST__", podssh.Quote(strings.Join(s.ToolsFirst, "\n"))).Replace(pathScript)
 }
 
-// WindowsSettings are what the PowerShell launcher is given: the model file, the folder TEMP and TMP point at, and the folders
+// WindowsSettings are what the PowerShell launcher is given: the model file, the folder TEMP and TMP point at, the reporter's
+// folder (as in LauncherSettings), and the folders
 // put first on the path (the target's pinned harnesses): ToolsFirst before PathFirst, each list's first folder first.
 type WindowsSettings struct {
-	ModelFile, Temp       string
-	PathFirst, ToolsFirst []string
+	ModelFile, Temp, ReportDir string
+	PathFirst, ToolsFirst      []string
 }
 
 // WindowsLauncherScript is the PowerShell launcher with its settings in place, each a single-quoted PowerShell string.
 func WindowsLauncherScript(s WindowsSettings) string {
 	text := strings.Replace(windowsLauncherScript, "__PATH_SETUP__", windowsPathScript, 1)
-	return strings.NewReplacer("__MODEL_FILE__", psQuote(s.ModelFile), "__TEMP__", psQuote(s.Temp), "__PATH_FIRST__", psList(s.PathFirst),
+	return strings.NewReplacer("__MODEL_FILE__", psQuote(s.ModelFile), "__TEMP__", psQuote(s.Temp), "__REPORT_DIR__", psQuote(s.ReportDir), "__PATH_FIRST__", psList(s.PathFirst),
 		"__TOOLS_FIRST__", psList(s.ToolsFirst)).Replace(text)
 }
 

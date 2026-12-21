@@ -5,11 +5,13 @@ paths:
 # model-use
 
 ## What it is
-Reports what the model harnesses on a machine (Claude Code, PI, OpenCode) have used, read from the files each keeps under a home folder. One program, `cmd/model-use`, three commands:
+Reports what the model harnesses on a machine (Claude Code, PI, OpenCode) have used, read from the files each keeps under a home folder. One program, `cmd/model-use`, four commands:
 
 * `status`: one short JSON line for a pod guard's report (`status.go`).
 * `sessions`: each top-level session for an account reader, with `models` and `model_days` (`sessions.go`).
 * `usage`: one JSON line `{"v":1,"kind":"usage","models","days","unreadable"}`: input, output, cache-read and cache-written counts and `usd`, by model and by UTC day (`usage.go`).
+
+* `report --token-file F --cache C`: the account reporter a target session's launcher starts (`report.go`, `account.go`). Every 60 s it reads the harnesses in-process, merges into one account cache under a file lock with atomic replace (two sessions lose and double-count nothing), and sends state (kind `account`) then usage (kind `usage`) through the broker with `jobtoken.Send`. When its input closes it sends idle, then usage with `final:true`, within 60 s, and stops. It detaches from the terminal, so Ctrl-C does not stop it first.
 
 Flags name the project's files (`--harness-file`, `--paid-env-file` with `--paid-key`, `--process`, `--known`, `--held`, `--home`); a flag left out means "not known". `--known` and `--held` read files: a missing file is empty, an unparsable one exits 1. The price list is built in (`prices.json`); `--prices` replaces it.
 
@@ -17,7 +19,7 @@ Flags name the project's files (`--harness-file`, `--paid-env-file` with `--paid
 A pod (Linux; `up` places it at `/usr/local/bin/model-use`) and an account machine. Pure Go, no cgo: OpenCode's database is read through `modernc.org/sqlite`. `processRuns` reads `/proc` and is false off Linux.
 
 ## Used by
-The pod guard's `[report] usage` and `status` commands ([dev-pod](dev-pod.md)); its `usage` line is kept and stored by [cistore](cistore.md).
+The pod guard's `[report] usage` and `status` commands, and a target session's launcher (`report`) ([dev-pod](dev-pod.md)); its `usage` line is kept and stored by [cistore](cistore.md).
 
 ## Touches
 The harnesses' session files and OpenCode's database, read only.
@@ -27,6 +29,7 @@ The harnesses' session files and OpenCode's database, read only.
 * `-race` needs cgo, so the race run is in CI only; the `platform` job runs this package ([quality-profile](quality-profile.md)).
 * An unreadable `--prices` gives an empty list: every model is unpriced, never a false 0.
 * The `usage` line is capped at 8000 bytes (the guard drops past 8192): past it `days` is emptied with `"days_dropped":true`, then `models` with `"models_dropped":true`.
+
 
 ## Avoid
 * A price of 0 for a model with no price: it is `null` and listed in `unpriced`.

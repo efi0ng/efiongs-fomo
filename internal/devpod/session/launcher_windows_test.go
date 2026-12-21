@@ -1,12 +1,14 @@
 package session_test
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/session"
 )
@@ -17,7 +19,26 @@ func TestMain(m *testing.M) {
 	if strings.EqualFold(filepath.Base(os.Args[0]), "fomo-agents.exe") {
 		os.Exit(agentsStub(os.Args[1:]))
 	}
+	if strings.EqualFold(filepath.Base(os.Args[0]), "model-use.exe") {
+		os.Exit(reporterStub())
+	}
 	os.Exit(m.Run())
+}
+
+// reporterStub is model-use report: it logs its start, reads its input to the end, takes two seconds over its last report and
+// logs it.
+func reporterStub() int {
+	dir := os.Getenv("D")
+	say := func(line string) {
+		log, _ := os.OpenFile(filepath.Join(dir, "log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		log.WriteString(line + "\n")
+		log.Close()
+	}
+	say("reporter-start")
+	io.Copy(io.Discard, os.Stdin)
+	time.Sleep(2 * time.Second)
+	say("reporter-final")
+	return 0
 }
 
 // agentsStub: `hook NAME --config F` prints the NAME= line of F (and a warning for an other_NAME= line, as the real tool does
@@ -52,6 +73,12 @@ func agentsStub(args []string) int {
 		log, _ := os.OpenFile(filepath.Join(dir, "log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 		log.WriteString("run\n")
 		log.Close()
+		for i := 0; i < 600; i++ { // a held harness runs until the test removes its file
+			if _, err := os.Stat(filepath.Join(dir, "harness-hold")); err != nil {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
 		code, _ := os.ReadFile(filepath.Join(dir, "harness-exit"))
 		n, _ := strconv.Atoi(strings.TrimSpace(string(code)))
 		return n
@@ -261,5 +288,70 @@ func TestThePinnedFoldersComeBeforeEveryPathFirstFolderInTheWindowsLauncher(t *t
 	}
 	if got := w.read("run-fd"); !strings.EqualFold(strings.TrimSpace(got), filepath.Join(dirs["first-a"], "fd.exe")) {
 		t.Errorf("fd runs from %q: the order of path_first changed", got)
+	}
+}
+
+// Claim 1 on Windows, and only this: the reporter is not ended with the launcher. pwsh is killed while the harness (a process of
+// its own) still runs; the reporter's input closes with pwsh, so it sends its slow last report and goes. Ctrl-C, a closed tab and
+// an ended ssh session are tried on the real account.
+func TestTheWindowsReporterOutlivesAKilledLauncherAndSendsItsLastReport(t *testing.T) {
+	w := newPSWorld(t)
+	self, _ := os.Executable()
+	data, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.write(filepath.Join(w.d, "model-use.exe"), string(data))
+	w.write(filepath.Join(w.d, "harness-hold"), "")
+	w.write(w.progress, "token-secret")
+	w.write(w.script, session.WindowsLauncherScript(session.WindowsSettings{ModelFile: filepath.Join(w.root, "model.env"), Temp: filepath.Join(w.root, "tmp"),
+		ReportDir: filepath.Join(w.root, "reporter"), PathFirst: []string{w.d}}))
+	args := []string{"-NoProfile", "-File", w.script, "claude", "-PromptFile", w.prompt, "-Products", "a:.=" + w.cloneA, "-ProgressToken", w.progress, "-Report"}
+	cmd := exec.Command(w.pwsh, args...)
+	cmd.Env = append(os.Environ(), "D="+w.d, "HOME="+filepath.Join(w.root, "home"), "USERPROFILE="+filepath.Join(w.root, "home"))
+	cmd.Dir = w.root
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	wait := func(what string, ok func() bool) {
+		t.Helper()
+		for i := 0; i < 300; i++ {
+			if ok() {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Fatalf("gave up waiting for %s; log %q", what, w.read("log"))
+	}
+	wait("the harness", func() bool { return strings.Contains(w.read("log"), "run\n") })
+	cmd.Process.Kill()
+	cmd.Wait()
+	wait("the last report", func() bool { return strings.Contains(w.read("log"), "reporter-final") })
+	os.Remove(filepath.Join(w.d, "harness-hold"))
+	if log := w.read("log"); !strings.HasPrefix(log, "reporter-start\nbefore a target ") || strings.Contains(log, "after a") {
+		t.Errorf("log %q", log)
+	}
+	if _, err := os.Stat(w.progress); err != nil {
+		t.Errorf("a killed launcher deleted the token file: %v", err)
+	}
+}
+
+// With -Report and no reporter that could start (no model-use here), a normal end still deletes the Factory's token file; a
+// caller's own token (no -Report) stays.
+func TestTheWindowsLauncherDeletesTheFactorysTokenWhenNoReporterStarted(t *testing.T) {
+	w := newPSWorld(t)
+	w.write(w.script, session.WindowsLauncherScript(session.WindowsSettings{ModelFile: filepath.Join(w.root, "model.env"), Temp: filepath.Join(w.root, "tmp"),
+		ReportDir: filepath.Join(w.root, "reporter"), PathFirst: []string{w.d}}))
+	for _, report := range []bool{false, true} {
+		w.write(w.progress, "token-secret")
+		extra := []string{"-ProgressToken", w.progress}
+		if report {
+			extra = append(extra, "-Report")
+		}
+		code, errs := w.run("claude", extra...)
+		_, err := os.Stat(w.progress)
+		if code != 0 || strings.Contains(errs, "model use is not reported") != report || (err == nil) == report {
+			t.Errorf("-Report %v: exit %d, %q, token file left: %v", report, code, errs, err == nil)
+		}
 	}
 }

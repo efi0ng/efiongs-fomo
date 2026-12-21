@@ -2,12 +2,11 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"os"
 
-	"github.com/nats-io/nats.go"
+	"github.com/efi0ng/efiongs-fomo/internal/jobtoken"
 )
 
 // exitRefused is the exit status of `progress` or `report` when the message was refused for good (not an entry or a
@@ -69,26 +68,15 @@ func readEntry(path string) ([]byte, error) {
 	return data, nil
 }
 
-// sendDirect sends one message (a progress entry or a report) as cistore.job.<id>.<what> on a connection of its own to
-// the broker the token file names, with no tailnet join. The token is never printed.
+// sendDirect sends one message (a progress entry or a report) straight to the broker the token file names (see
+// jobtoken.Send); a refusal keeps its kind, so the caller can tell it from a message that did not get through.
 func sendDirect(tokenFile, what string, msg []byte) error {
-	raw, err := os.ReadFile(tokenFile)
-	var jf jobFile
-	if err != nil || json.Unmarshal(raw, &jf) != nil || jf.Token == "" || jf.Broker == "" {
-		return errors.New("the token file cannot be used")
-	}
-	job, _, _, err := jobOf(jf.Token)
-	if err != nil {
-		return err
-	}
-	nc, err := nats.Connect(jf.Broker, nats.Token(jf.Token), nats.CustomInboxPrefix("_INBOX_"+job), nats.Name("cistore-job"), nats.Timeout(connectLimit))
-	if err != nil {
-		return errors.New("the broker refused or did not answer the connection")
-	}
-	defer nc.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), callLimit)
+	ctx, cancel := context.WithTimeout(context.Background(), jobtoken.ConnectLimit+callLimit)
 	defer cancel()
-	s := &session{job: job, nc: nc}
-	_, err = s.brokerCall(ctx, what, json.RawMessage(msg))
+	err := jobtoken.Send(ctx, tokenFile, what, msg)
+	var refused jobtoken.Refused
+	if errors.As(err, &refused) {
+		return refusedError{refused.Why}
+	}
 	return err
 }

@@ -1,7 +1,8 @@
 // pod-login is the receiver on a target machine for a ChatGPT login a Monitor pushes: it reads one JSON payload,
 // {"harness": "pi"|"opencode", "access": TOKEN}, on standard input and writes the token where both harnesses read it, PI's
 // auth.json and OpenCode's credential row. `pod-login prepare-opencode` makes OpenCode's database where the session did
-// not need it, so a later push can fill its row. It prints which store was written, never a token.
+// not need it, so a later push can fill its row. `pod-login has pi|opencode` prints `present` or `missing` for the harness's
+// "openai" login. It prints which store was written, never a token.
 package main
 
 import (
@@ -31,6 +32,7 @@ func versionLine() string {
 
 const usage = `usage: pod-login                  (one JSON payload {"harness","access"} on standard input)
        pod-login prepare-opencode
+       pod-login has pi|opencode          (prints present or missing: the harness's "openai" login is there or not)
        pod-login --version`
 
 const (
@@ -57,6 +59,8 @@ func run(args []string, in io.Reader, out io.Writer, e env) int {
 	case len(args) == 1 && args[0] == "--version":
 		fmt.Fprintln(out, versionLine())
 		return 0
+	case len(args) == 2 && args[0] == "has":
+		return has(args[1], out, e)
 	case len(args) == 1 && args[0] == "prepare-opencode":
 		if err := prepareOpenCode(e); err != nil {
 			fmt.Fprintf(out, "pod-login: %v\n", err)

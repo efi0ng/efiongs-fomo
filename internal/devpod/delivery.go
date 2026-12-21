@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	claudeTokenVar = "CLAUDE_CODE_OAUTH_TOKEN"
+	ClaudeTokenVar = "CLAUDE_CODE_OAUTH_TOKEN"
 	paidKeyVar     = "OPENAI_API_KEY"
 )
 
@@ -112,7 +112,7 @@ func (b *bringing) modelFile(ctx context.Context) error {
 func ModelFileText(l logins.Logins) string {
 	var lines []string
 	if l.Claude != "" {
-		lines = append(lines, claudeTokenVar+"="+l.Claude)
+		lines = append(lines, ClaudeTokenVar+"="+l.Claude)
 	}
 	if l.PaidKey != "" {
 		lines = append(lines, paidKeyVar+"="+l.PaidKey)
