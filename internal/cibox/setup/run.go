@@ -134,6 +134,11 @@ func (r *run) apply(units []unitFile, changed []bool) error {
 	if err != nil {
 		return err
 	}
+	if r.box.JobOfKind(cibox.JobMapAudit) != "" { // the job file names the program; a box with no audit job has none
+		if _, err := r.swapOptional(programMapAudit, "the map audit job"); err != nil {
+			return err
+		}
+	}
 	needsYouConfig, err := r.putNeedsYouConfig()
 	if err != nil {
 		return err

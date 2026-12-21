@@ -16,6 +16,7 @@ const (
 	programNeedsYou = "needs-you"
 	programLanding  = "landing"
 	programReview   = "review"
+	programMapAudit = "map-audit"
 
 	poolEnvName    = "pool.env"
 	poolKeyName    = "ssh_key"
