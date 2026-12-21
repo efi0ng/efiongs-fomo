@@ -70,13 +70,19 @@ func cardName(value string) (string, bool) {
 // reviews maps each card name to the newest `Card-reviewed:` commit in HEAD's history. A line for a file that is
 // no card is kept here and ignored by whoever looks cards up.
 func reviews(root string) (map[string]Review, error) {
+	return newestTrailer(root, "Card-reviewed")
+}
+
+// newestTrailer maps each card name to the newest commit in HEAD's history whose message has a `<key>: docs/map/<card>.md`
+// line.
+func newestTrailer(root, key string) (map[string]Review, error) {
 	log, err := commitLog(root, "HEAD")
 	if err != nil {
 		return nil, err
 	}
 	found := map[string]Review{}
 	for _, c := range log {
-		for _, value := range trailerValues(c.message, "Card-reviewed") {
+		for _, value := range trailerValues(c.message, key) {
 			if name, ok := cardName(value); ok && c.date.After(found[name].Date) {
 				found[name] = Review{c.hash, c.date}
 			}

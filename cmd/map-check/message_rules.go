@@ -43,11 +43,11 @@ func rulesFor(merge, agent bool) []rule {
 	return []rule{cardLines, cardCheckedFiles, issueLine, closingWord, coAuthor, cardReviewedBranch}
 }
 
-// (a) A `Card-checked:` or `Card-reviewed:` line names exactly one existing card. Read raw: the tool's own
+// (a) A `Card-checked:`, `Card-reviewed:` or `Card-invariants-judged:` line names exactly one existing card. Read raw: the tool's own
 // readers skip a line of several words as prose, which would let the line through to fail at submit.
 func cardLines(s subject, _ commitRules) []finding {
 	found := []finding{}
-	for _, key := range []string{"Card-checked", "Card-reviewed"} {
+	for _, key := range append([]string{"Card-checked"}, auditKeys...) {
 		for _, value := range trailerLines(s.message, key) {
 			name, ok := cardName(value)
 			if len(strings.Fields(value)) != 1 || !ok || !s.cards[name] {
@@ -115,14 +115,19 @@ func coAuthor(s subject, _ commitRules) []finding {
 	return found
 }
 
-// (f) `Card-reviewed:` only on an audit branch.
+// auditKeys are the trailers only the map audit's branch carries.
+var auditKeys = []string{"Card-reviewed", "Card-invariants-judged"}
+
+// (f) `Card-reviewed:` and `Card-invariants-judged:` only on an audit branch.
 func cardReviewedBranch(s subject, r commitRules) []finding {
 	if strings.HasPrefix(s.branch, r.auditPrefix) {
 		return nil
 	}
 	found := []finding{}
-	for _, value := range trailerLines(s.message, "Card-reviewed") {
-		found = append(found, finding{ruleCardReviewed, strings.TrimSpace("Card-reviewed: " + value), "delete the line: only the map audit's branch " + r.auditPrefix + "* carries it"})
+	for _, key := range auditKeys {
+		for _, value := range trailerLines(s.message, key) {
+			found = append(found, finding{ruleCardReviewed, strings.TrimSpace(key + ": " + value), "delete the line: only the map audit's branch " + r.auditPrefix + "* carries it"})
+		}
 	}
 	return found
 }

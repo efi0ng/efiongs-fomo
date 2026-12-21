@@ -27,7 +27,7 @@ func versionLine() string {
 	return fmt.Sprintf("map-check v%s (efiongs-fomo %s)", Version, suiteVersion(info, ok))
 }
 
-const usage = "usage: map-check check | coupling --base REF | cards --json [--ref REF] | queue [--count N] [--json] | lookup [--root DIR] PATH... | message --rules FILE (--file MSG | --commits REV... --branch B) | --version   (each takes --root DIR)"
+const usage = "usage: map-check check | coupling --base REF | cards --json [--ref REF] | queue [--count N] [--json] | lookup [--root DIR] PATH... | message --rules FILE (--file MSG | --commits REV... --branch B) | invariants verify|apply --card CARD --decisions FILE --principles CARD | invariants pending CARD | --version   (each takes --root DIR)"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -41,6 +41,14 @@ func run(args []string, out, errs io.Writer) int {
 	if args[0] == "--version" {
 		fmt.Fprintln(out, versionLine())
 		return 0
+	}
+	if args[0] == "invariants" {
+		code, err := invariants(args[1:], out)
+		if err != nil {
+			fmt.Fprintf(errs, "map-check: %v\n", err)
+			return 2
+		}
+		return code
 	}
 	if args[0] == "message" {
 		code, err := message(args[1:], out)
