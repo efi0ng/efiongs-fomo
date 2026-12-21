@@ -139,6 +139,7 @@ func TestAScheduleTaskIsOptionalAndOnlyTheSuiteTaskIsKnownOncePerProject(t *test
 	for name, c := range map[string]struct{ text, want string }{
 		"unknown task":  {scheduleToml("nightly", "w-nightly", "1") + "task = \"mystery\"\n", `task "mystery"`},
 		"suite twice":   {scheduleToml("a", "w-a", "1") + "task = \"suite\"\n" + scheduleToml("b", "w-b", "1") + "task = \"suite\"\n", "the suite task is used twice"},
+		"audit twice":   {scheduleToml("a", "w-a", "1") + "task = \"map-audit\"\n" + scheduleToml("b", "w-b", "1") + "task = \"map-audit\"\n", "the map-audit task is used twice"},
 		"check twice":   {scheduleToml("a", "w-a", "1") + "task = \"check:watch\"\n" + scheduleToml("b", "w-b", "1") + "task = \"check:watch\"\n", "the task check:watch is used twice"},
 		"check no name": {scheduleToml("a", "w-a", "1") + "task = \"check:Bad Name\"\n", `task "check:Bad Name"`},
 	} {
@@ -149,9 +150,9 @@ func TestAScheduleTaskIsOptionalAndOnlyTheSuiteTaskIsKnownOncePerProject(t *test
 		}
 	}
 	path := filepath.Join(t.TempDir(), "d.toml")
-	write(t, path, "dir = \"/srv/d\"\n"+goodJobs+logStore+project+scheduleToml("full", "w-full", "1")+"task = \"suite\"\n"+scheduleToml("plain", "w-plain", "1")+scheduleToml("dl", "w-dl", "1")+"task = \"check:watch\"\n")
+	write(t, path, "dir = \"/srv/d\"\n"+goodJobs+logStore+project+scheduleToml("full", "w-full", "1")+"task = \"suite\"\n"+scheduleToml("plain", "w-plain", "1")+scheduleToml("dl", "w-dl", "1")+"task = \"check:watch\"\n"+scheduleToml("map", "w-map", "1")+"task = \"map-audit\"\n")
 	f, err := LoadFile(path)
-	if err != nil || f.Host.Projects[0].Schedule[0].Task != TaskSuite || f.Host.Projects[0].Schedule[1].Task != "" || f.Host.Projects[0].Schedule[2].Task != "check:watch" {
+	if err != nil || f.Host.Projects[0].Schedule[0].Task != TaskSuite || f.Host.Projects[0].Schedule[1].Task != "" || f.Host.Projects[0].Schedule[2].Task != "check:watch" || f.Host.Projects[0].Schedule[3].Task != TaskAudit {
 		t.Fatalf("a sound file: %+v, %v", f, err)
 	}
 }

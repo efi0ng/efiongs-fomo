@@ -180,7 +180,7 @@ func projectBuilder(service daemon.JobService, every time.Duration, up *selfupda
 			store := landing.Cistore{Program: host.LogStore.Program, Config: host.LogStore.Config, Secrets: host.LogStore.Secrets, Run: landing.ExecRunner}
 			records := filepath.Join(e.Dir, daemon.SweepRecords)
 			sched := schedule.New(e.Schedule, e.LogPrefix, records, store, service)
-			tasks, err := scheduleTasks(e, facts, store, records, func(line string) { loop.Say(line) })
+			tasks, err := scheduleTasks(e, facts, store, records, githubClients{read: gh, write: pusher}, func(line string) { loop.Say(line) })
 			if err != nil {
 				return daemon.Wiring{}, err
 			}

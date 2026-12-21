@@ -121,6 +121,11 @@ func (c *Client) Pull(ctx context.Context, number int) (Pull, error) {
 	return pr, err
 }
 
+// ClosePull closes the pull request with its branch left alone.
+func (c *Client) ClosePull(ctx context.Context, number int) error {
+	return c.call(ctx, "PATCH", fmt.Sprintf("/repos/%s/pulls/%d", c.Repo, number), map[string]string{"state": "closed"}, nil)
+}
+
 // Mergeable says whether GitHub can merge the pull request; nil when it has still not worked it out after tries looks,
 // pause apart (it works it out on the first ask).
 func (c *Client) Mergeable(ctx context.Context, number, tries int, pause func(time.Duration)) (*bool, error) {

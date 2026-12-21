@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -136,6 +137,19 @@ func TestPostStatusCutsTheDescriptionAtOneHundredFortyCharacters(t *testing.T) {
 	}
 	if _, has := second["target_url"]; has || second["description"] != "short" {
 		t.Errorf("a status with no address has a target: %v", second)
+	}
+}
+
+func TestClosePullClosesTheNumberedPullRequestAndNothingElse(t *testing.T) {
+	s := newStub(t)
+	s.json("PATCH /repos/o/r/pulls/12", 200, map[string]any{})
+	if err := s.client(t, StatusWrite).ClosePull(ctx, 12); err != nil {
+		t.Fatal(err)
+	}
+	reqs := s.requests()
+	last := reqs[len(reqs)-1]
+	if last.Method != "PATCH" || last.Target != "/repos/o/r/pulls/12" || !reflect.DeepEqual(last.Body, map[string]any{"state": "closed"}) {
+		t.Errorf("the request was %+v", last)
 	}
 }
 

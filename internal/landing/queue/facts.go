@@ -39,6 +39,8 @@ type Daemon struct {
 	Suite *Suite `toml:"suite"`
 	// Check are the project's own scheduled checks: [[daemon.check]], none is allowed.
 	Check []Check `toml:"check"`
+	// Audit is how the scheduled map audit files its issues; absent for a project that schedules none.
+	Audit *Audit `toml:"audit"`
 }
 
 // Suite is the [daemon.suite] table: the UTC hour from which the day's run may start, the labels and the priority of the
@@ -89,6 +91,9 @@ func LoadDaemon(folder string) (Daemon, error) {
 	if err := checkChecks(file, doc.Daemon.Check); err != nil {
 		return Daemon{}, err
 	}
+	if err := checkAudit(file, md, doc.Daemon.Audit); err != nil {
+		return Daemon{}, err
+	}
 	return *doc.Daemon, nil
 }
 
@@ -104,6 +109,7 @@ type Facts struct {
 	Releases    []release.Line
 	Suite       *Suite
 	Checks      []Check
+	Audit       *Audit
 }
 
 // LoadFacts reads the project's facts from the factory.toml of folder.
@@ -122,7 +128,7 @@ func LoadFacts(folder string) (Facts, error) {
 	}
 	return Facts{Target: plan.Base, DraftMarker: plan.PR.DraftMarker, Owner: daemon.Owner, AcceptLabel: daemon.AcceptLabel,
 		Markers: Markers{Result: daemon.ResultMarker, Soak: daemon.SoakMarker, Review: daemon.ReviewMarker, HeadResult: daemon.HeadResultMarker,
-			LandingBot: settings.BotLogin, SessionBot: daemon.SessionBot}, Releases: daemon.Release, Suite: daemon.Suite, Checks: daemon.Check}, nil
+			LandingBot: settings.BotLogin, SessionBot: daemon.SessionBot}, Releases: daemon.Release, Suite: daemon.Suite, Checks: daemon.Check, Audit: daemon.Audit}, nil
 }
 
 // checkSuite refuses a [daemon.suite] table with its hour or priority left out or out of range: the daemon would

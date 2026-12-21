@@ -17,15 +17,24 @@ import (
 )
 
 // scheduleTasks are the tasks of a project's schedules that ask for one, by schedule name: the scheduled full suite,
-// whose settings are the project's [daemon.suite] and whose clone, settings and team are the project's own, and a
-// project's own check (task "check:NAME"), whose settings are its [[daemon.check]].
-func scheduleTasks(e daemon.Entry, facts queue.Facts, store schedule.Store, folder string, say func(string)) (map[string]schedule.Task, error) {
+// whose settings are the project's [daemon.suite] and whose clone, settings and team are the project's own, the map audit
+// (task "map-audit", whose settings are [daemon.audit]), and a project's own check (task "check:NAME"), whose settings are
+// its [[daemon.check]].
+func scheduleTasks(e daemon.Entry, facts queue.Facts, store schedule.Store, folder string, clients githubClients, say func(string)) (map[string]schedule.Task, error) {
 	tasks := map[string]schedule.Task{}
 	for _, sc := range e.Schedule {
 		if name, ok := daemon.CheckName(sc.Task); ok {
 			task, err := checkTask(e, facts, name, say)
 			if err != nil {
 				return nil, fmt.Errorf("schedule %s: %w", sc.Name, err)
+			}
+			tasks[sc.Name] = task
+			continue
+		}
+		if sc.Task == daemon.TaskAudit {
+			task, err := auditTask(e, facts, sc, store, folder, clients, say)
+			if err != nil {
+				return nil, err
 			}
 			tasks[sc.Name] = task
 			continue

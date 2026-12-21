@@ -192,6 +192,27 @@ func TestTheSuiteTableIsOptionalTakesNoLabelAndIsRefusedByName(t *testing.T) {
 	}
 }
 
+func TestTheAuditTableIsOptionalAndARefusedOneIsNamed(t *testing.T) {
+	facts, err := LoadFacts(project(t, projectTOML+daemonTOML+"\n[daemon.audit]\nsettings = \"docs/map/audit.toml\"\nlabels = [\"map\"]\npriority = \"low\"\ndays_without_ok = 5\n"))
+	if err != nil || facts.Audit == nil || !reflect.DeepEqual(*facts.Audit, Audit{Settings: "docs/map/audit.toml", Labels: []string{"map"}, Priority: "low", DaysWithoutOK: 5}) {
+		t.Fatalf("an audit table: %+v, %v", facts.Audit, err)
+	}
+	if facts, err = LoadFacts(project(t, projectTOML+daemonTOML)); err != nil || facts.Audit != nil {
+		t.Fatalf("no table: %+v, %v", facts.Audit, err)
+	}
+	for name, c := range map[string]struct{ table, want string }{
+		"no settings": {"priority = \"low\"\n", "[daemon.audit] settings is missing"},
+		"no priority": {"settings = \"a.toml\"\n", "[daemon.audit] priority is missing"},
+		"a bad level": {"settings = \"a.toml\"\npriority = \"loud\"\n", `priority "loud"`},
+		"few days":    {"settings = \"a.toml\"\npriority = \"low\"\ndays_without_ok = -1\n", "days_without_ok is -1"},
+		"unknown key": {"settings = \"a.toml\"\npriority = \"low\"\nowner = \"x\"\n", "unknown key daemon.audit.owner"},
+	} {
+		if _, err := LoadDaemon(project(t, projectTOML+daemonTOML+"\n[daemon.audit]\n"+c.table)); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want it to say %q", name, err, c.want)
+		}
+	}
+}
+
 func TestTheChecksOfTheDaemonTableAreReadAndABadOneIsRefusedByName(t *testing.T) {
 	check := func(extra string) string {
 		return projectTOML + daemonTOML + "\n[[daemon.check]]\nname = \"watch\"\ncommand = [\"prog\", \"--json\"]\nlabels = [\"Bug\"]\npriority = \"high\"\n" + extra
