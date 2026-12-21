@@ -46,10 +46,10 @@ func runJob(argv []string, out, errs io.Writer) int {
 		return 2
 	}
 	o.RunID, o.Card = flags.Arg(0), flags.Arg(1)
-	for name, v := range map[string]string{"--dir": o.Dir, "--target": o.Target, "--repo": o.Repo, "--settings": o.Settings, "--session": o.Session,
-		"--secrets": o.SecretsFile, "--client-id-secret": o.Names.ClientID, "--key-file-secret": o.Names.KeyFile, "--review": o.Review, "--pool-login": o.PoolLogin} {
-		if v == "" {
-			fmt.Fprintf(errs, "map-audit run needs %s\n", name)
+	for _, f := range []struct{ name, v string }{{"--dir", o.Dir}, {"--target", o.Target}, {"--repo", o.Repo}, {"--settings", o.Settings}, {"--session", o.Session},
+		{"--secrets", o.SecretsFile}, {"--client-id-secret", o.Names.ClientID}, {"--key-file-secret", o.Names.KeyFile}, {"--review", o.Review}, {"--pool-login", o.PoolLogin}} {
+		if f.v == "" {
+			fmt.Fprintf(errs, "map-audit run needs %s\n", f.name)
 			return 2
 		}
 	}
