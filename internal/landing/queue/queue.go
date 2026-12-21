@@ -26,6 +26,7 @@ const (
 	ActionSkip   = "skip"   // nothing to do for this pull request
 	ActionTest   = "test"   // start a test
 	ActionUpdate = "update" // bring the branch up to date with the target
+	ActionMerge  = "merge"  // merge a recorded audit's pull request: only that kind ever gets it
 )
 
 var planRef = regexp.MustCompile(`^wip/([a-z0-9][a-z0-9-]*)$`)
@@ -98,12 +99,19 @@ func WaitsForSubmit(pr githubapp.Pull, draftMarker string) bool {
 // Candidate is a pull request with what the queue knows of it: the landing bot's statuses of its head (newest first),
 // the owner's approval time (zero for none), whether it is behind the target and when the owner last put the
 // accept-flaky label on (zero for never).
+//
+// An Audit is a pull request the daemon's own map audit recorded, whose limits the loop checked: Broken is the limit it
+// breaks ("" for none), ChangesRequested says the owner asked for changes, and its approval counts for nothing.
 type Candidate struct {
-	PR       githubapp.Pull
-	Statuses []githubapp.Status
-	Approval time.Time
-	Behind   bool
-	LabelAt  time.Time
+	PR               githubapp.Pull
+	Statuses         []githubapp.Status
+	Approval         time.Time
+	Behind           bool
+	LabelAt          time.Time
+	Audit            bool
+	Base             string // the target's current commit, read for an audit
+	Broken           string
+	ChangesRequested bool
 }
 
 // Tries is how many tests this head has had started: the landing bot's pending statuses.
@@ -172,6 +180,9 @@ func retryUpdate(c Candidate) (string, string) {
 
 // ActionFor is what to do with one candidate, and the reason it waits when it is held back, to be said once.
 func ActionFor(c Candidate, now time.Time) (action, message string) {
+	if c.Audit {
+		return auditFor(c)
+	}
 	history := c.Statuses
 	state := ""
 	if len(history) > 0 {
@@ -223,16 +234,21 @@ func mergeWait(approval, passed, now time.Time) (string, string) {
 }
 
 // Ordered is the candidates in the order the queue takes them: the approved by approval time then number (the oldest
-// approval first), then the unapproved by creation time then number.
+// approval first), then the audits by number (a tested audit is not left behind unapproved work's speculative tests, and
+// holds nothing up: it waits only for the approved), then the unapproved by creation time then number.
 func Ordered(candidates []Candidate) []Candidate {
-	var approved, unapproved []Candidate
+	var approved, unapproved, audits []Candidate
 	for _, c := range candidates {
-		if c.approved() {
+		switch {
+		case c.Audit:
+			audits = append(audits, c)
+		case c.approved():
 			approved = append(approved, c)
-		} else {
+		default:
 			unapproved = append(unapproved, c)
 		}
 	}
+	sort.SliceStable(audits, func(i, j int) bool { return audits[i].PR.Number < audits[j].PR.Number })
 	sort.SliceStable(approved, func(i, j int) bool {
 		a, b := approved[i], approved[j]
 		return a.Approval.Before(b.Approval) || (a.Approval.Equal(b.Approval) && a.PR.Number < b.PR.Number)
@@ -241,7 +257,7 @@ func Ordered(candidates []Candidate) []Candidate {
 		a, b := unapproved[i], unapproved[j]
 		return a.PR.CreatedAt.Before(b.PR.CreatedAt) || (a.PR.CreatedAt.Equal(b.PR.CreatedAt) && a.PR.Number < b.PR.Number)
 	})
-	return append(approved, unapproved...)
+	return append(append(approved, audits...), unapproved...)
 }
 
 // Choice is what the queue does next: an action, the candidate it is for (nil for a wait with nothing chosen), and the

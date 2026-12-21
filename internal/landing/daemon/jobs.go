@@ -43,7 +43,8 @@ type Job struct {
 
 // JobService is the daemon's one seam to the job service: start, read and list jobs.
 type JobService interface {
-	Start(ctx context.Context, id, kind string) (Job, error)
+	// Start starts the kind's job; args are the arguments the kind lists, and only those pass.
+	Start(ctx context.Context, id, kind string, args ...string) (Job, error)
 	Get(ctx context.Context, id string) (Job, error)
 	// Running is the jobs the service says are running.
 	Running(ctx context.Context) ([]Job, error)
@@ -86,8 +87,8 @@ func (r JobRunner) Unavailable() string {
 	return ""
 }
 
-func (r JobRunner) Start(ctx context.Context, id, kind string) (Job, error) {
-	return r.job(ctx, "start", id, kind)
+func (r JobRunner) Start(ctx context.Context, id, kind string, args ...string) (Job, error) {
+	return r.job(ctx, "start", append([]string{id, kind}, args...)...)
 }
 
 func (r JobRunner) Get(ctx context.Context, id string) (Job, error) { return r.job(ctx, "get", id) }

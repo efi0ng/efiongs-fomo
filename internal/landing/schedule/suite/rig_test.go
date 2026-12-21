@@ -128,7 +128,7 @@ type fakeJobs struct {
 	started []string
 }
 
-func (f *fakeJobs) Start(_ context.Context, id, kind string) (daemon.Job, error) {
+func (f *fakeJobs) Start(_ context.Context, id, kind string, args ...string) (daemon.Job, error) {
 	if j, ok := f.jobs[id]; ok {
 		return j, nil
 	}

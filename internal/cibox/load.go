@@ -14,6 +14,7 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/tomlstrict"
 )
 
@@ -65,6 +66,9 @@ func Load(file, dir string) (*Box, error) {
 	l, err := landing.Load(root)
 	if err != nil {
 		return nil, err
+	}
+	if err := s.checkAuditBound(root); err != nil {
+		return nil, fmt.Errorf("%s: %w", settingsFile, err)
 	}
 	return &Box{Settings: s, Landing: l, Root: root}, nil
 }
@@ -227,9 +231,9 @@ func (s Settings) validateJobs() error {
 	kinds := map[string]bool{}
 	for _, j := range s.Jobs {
 		switch j.Kind {
-		case JobTest, JobSuite, JobReview, JobDownloads:
+		case JobTest, JobSuite, JobReview, JobDownloads, JobMapAudit:
 		default:
-			return fmt.Errorf("job.kind %q of %q is not one of test, suite, review, downloads-check", j.Kind, j.Name)
+			return fmt.Errorf("job.kind %q of %q is not one of test, suite, review, downloads-check, map-audit", j.Kind, j.Name)
 		}
 		if seen[j.Name] {
 			return fmt.Errorf("job.name %q is given twice", j.Name)
@@ -245,8 +249,11 @@ func (s Settings) validateJobs() error {
 		if !seen[sw.Job] {
 			return fmt.Errorf("sweep.job %q of %q is not a job.name", sw.Job, sw.Name)
 		}
+		if (sw.Task == daemon.TaskAudit) != s.isKind(sw.Job, JobMapAudit) {
+			return fmt.Errorf("sweep %q: task %q and a job of kind %s go together (job %q)", sw.Name, sw.Task, JobMapAudit, sw.Job)
+		}
 	}
-	return nil
+	return s.validateMapAudit(kinds[JobMapAudit])
 }
 
 // JobOfKind is the name of the first job of the kind: the daemon's own kind for a project's tests, or for its reviews.

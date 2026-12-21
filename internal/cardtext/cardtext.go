@@ -97,12 +97,30 @@ var (
 	headingRe    = regexp.MustCompile(`^#{1,6} `)
 )
 
+// Item is one invariant: its text as Invariants gives it, and the lines of the card it sits on (First to Last, 0-based
+// and inclusive, the bullet line and its wrapped continuations).
+type Item struct {
+	Text        string
+	First, Last int
+}
+
 // Invariants are the sub-bullets under the `* **Invariants:**` bullet of the card's Quality section, each as written
 // with a wrapped bullet's lines joined by one space. The list ends at the next unindented line.
 func Invariants(text string) []string {
-	found := []string{}
+	_, items := InvariantList(text)
+	found := make([]string, len(items))
+	for i, item := range items {
+		found[i] = item.Text
+	}
+	return found
+}
+
+// InvariantList is the line of the `* **Invariants:**` bullet (-1 when the card has none) and its items, which
+// Invariants reads the texts of.
+func InvariantList(text string) (header int, items []Item) {
+	header = -1
 	inQuality, listing := false, false
-	for _, line := range strings.Split(text, "\n") {
+	for n, line := range strings.Split(text, "\n") {
 		line = strings.TrimRight(line, " \t")
 		if headingRe.MatchString(line) {
 			inQuality, listing = line == "## Quality", false
@@ -113,17 +131,22 @@ func Invariants(text string) []string {
 		}
 		if invariantsRe.MatchString(line) {
 			listing = true
+			if header < 0 {
+				header = n
+			}
 			continue
 		}
 		switch {
 		case !listing || line == "":
 		case bulletRe.MatchString(line):
-			found = append(found, bulletRe.FindStringSubmatch(line)[1])
-		case indentedRe.MatchString(line) && len(found) > 0:
-			found[len(found)-1] += " " + indentedRe.FindStringSubmatch(line)[1]
+			items = append(items, Item{bulletRe.FindStringSubmatch(line)[1], n, n})
+		case indentedRe.MatchString(line) && len(items) > 0:
+			last := &items[len(items)-1]
+			last.Text += " " + indentedRe.FindStringSubmatch(line)[1]
+			last.Last = n
 		default:
 			listing = false
 		}
 	}
-	return found
+	return header, items
 }

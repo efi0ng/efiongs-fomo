@@ -110,6 +110,8 @@ type Session struct {
 	AfterExit   int    `json:"after_exit"`
 	AfterOutput string `json:"after_output"`
 	AfterNote   string `json:"after_note,omitempty"`
+	SecondEnd   string `json:"second_end,omitempty"` // with commands.second_prompt: how the second pass ended (ended, skipped, failed, timeout, cap, limit)
+	FinalNote   string `json:"final_note,omitempty"` // with commands.second_prompt: the passes whose stream had no final message
 }
 
 // SessionFacts is what a session found out.
@@ -119,6 +121,8 @@ type SessionFacts struct {
 	AfterRC     int
 	AfterOut    string
 	AfterLimitS int // the after command's limit, for the note of a timeout
+	SecondEnd   string
+	FinalNote   string
 }
 
 // Facts is what a run found out. Strings are the record's files' text; NotRun is why the job stopped early, if it did.
@@ -248,7 +252,7 @@ func (r Result) Summary() string {
 // was stopped (a cap, a limit, a failure) has the reason in NotRun and no after command.
 func sessionOf(r Result, f Facts) Result {
 	sf := f.Session
-	r.Session = &Session{PassExit: sf.PassRC, AfterRan: sf.AfterRan, AfterExit: sf.AfterRC, AfterOutput: tail(sf.AfterOut, AfterOutputLimit)}
+	r.Session = &Session{PassExit: sf.PassRC, AfterRan: sf.AfterRan, AfterExit: sf.AfterRC, AfterOutput: tail(sf.AfterOut, AfterOutputLimit), SecondEnd: sf.SecondEnd, FinalNote: strings.TrimSuffix(sf.FinalNote, "; ")}
 	switch {
 	case f.NotRun != "":
 		r.NotRun = f.NotRun

@@ -326,6 +326,18 @@ file needs `commands.after` and `limits.after_seconds` and does not need `comman
 `catch_dir`, `commands.test`) or the test and triage limits; `inactive_minutes` must also be longer than
 `after_seconds`. A file for `run` may carry the same keys; `run` ignores them.
 
+Second pass (OpenCode only; `second_prompt` with another harness is refused at load). With `commands.second_prompt` and
+`limits.second_seconds`, after a first pass that ended on its own with exit 0 the prompt command runs in the clone (as the
+work user, under `after_seconds`); its standard output is the prompt of a second `commands.run` pass, and no output skips
+that pass. Both passes spend from the one `model_cap_usd`, each has its own time limit, and `pod_cap_usd` covers the run.
+A second pass that fails, runs past its limit, crosses the cap or meets the plan's limit does not lose the first: the after
+command still runs. Each pass's final message (the text of the last finished step of its stream) is written beside its
+output, as `session.final.md` and `second.final.md` in the record's out folder; a stream with none writes no file and says
+so on the run's output and in `session.final_note`. The prompt and after commands read, as variables, `REVIEW_FIRST_FINAL`
+and `REVIEW_SECOND_FINAL` (those files' paths) and `REVIEW_SECOND_END`: `ended`, `skipped` (no prompt), `failed`, `timeout`,
+`cap` (the model cap) or `limit`; the result's `session.second_end` has it too. Without
+`commands.second_prompt` none of this exists.
+
 Further keys: each `[[secret_files]]` entry names a variable on the caller (`env`) and an absolute path on the pod
 (`file`). The tool uploads the variable's text there as it does the model key (mode 600, never on a command line, scrubbed
 from the record, the result and what it says), and, with a `work_user`, hands the file to that user once `install` has

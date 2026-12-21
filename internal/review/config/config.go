@@ -111,6 +111,9 @@ type Commands struct {
 	Report  string `toml:"report"`  // prints the harness version on its first line, then what else to record
 	Test    string `toml:"test"`    // runs the catching tests of the one entry given by catch_dir; its output is read as pytest's (-rfE)
 	After   string `toml:"after"`   // `review session` only: runs as the work user in the clone the pass left
+	// SecondPrompt is optional, OpenCode and `review session` only: run in the clone after the first pass ended well; what
+	// it prints is the prompt of a second pass, and no output skips that pass.
+	SecondPrompt string `toml:"second_prompt"`
 }
 
 // Limits are seconds a command may run before the pod stops it.
@@ -120,7 +123,8 @@ type Limits struct {
 	HarnessS int `toml:"harness_seconds"`
 	TestS    int `toml:"test_seconds"`
 	TriageS  int `toml:"triage_seconds"`
-	AfterS   int `toml:"after_seconds"` // `review session` only
+	AfterS   int `toml:"after_seconds"`  // `review session` only; also holds the second_prompt command
+	SecondS  int `toml:"second_seconds"` // the second pass; needed with commands.second_prompt
 }
 
 var (
@@ -199,6 +203,9 @@ func (c Config) validate(session bool) error {
 	if _, ok := harness.For(c.Harness); !ok {
 		return fmt.Errorf("harness %q is not one the review knows: %s", c.Harness, strings.Join(harness.Names, " or "))
 	}
+	if err := c.validateSecond(); err != nil {
+		return err
+	}
 	if c.ModelCapUSD <= 0 || c.PodCapUSD <= 0 {
 		return errors.New("model_cap_usd and pod_cap_usd are needed and must be above 0")
 	}
@@ -252,6 +259,21 @@ func (c Config) validateSecretFiles() error {
 	return nil
 }
 
+// validateSecond holds a second pass to OpenCode, the one harness whose final message the review reads, and to a time limit.
+func (c Config) validateSecond() error {
+	switch {
+	case c.Commands.SecondPrompt == "" && c.Limits.SecondS == 0:
+		return nil
+	case c.Commands.SecondPrompt == "":
+		return errors.New("limits.second_seconds is for commands.second_prompt")
+	case c.HarnessName() != harness.OpenCode:
+		return fmt.Errorf("commands.second_prompt is for the %s harness only", harness.OpenCode)
+	case c.Limits.SecondS <= 0:
+		return errors.New("limits.second_seconds is needed and must be above 0 with commands.second_prompt")
+	}
+	return nil
+}
+
 // validateInactive holds the inactivity window to be longer than every stage's own limit, so a silent stage always ends
 // by its own limit first.
 func (c Config) validateInactive() error {
@@ -260,7 +282,7 @@ func (c Config) validateInactive() error {
 	}
 	l := c.Limits
 	for name, seconds := range map[string]int{"setup_seconds": l.SetupS, "install_seconds": l.InstallS, "harness_seconds": l.HarnessS,
-		"test_seconds": l.TestS, "triage_seconds": l.TriageS, "after_seconds": l.AfterS} {
+		"test_seconds": l.TestS, "triage_seconds": l.TriageS, "after_seconds": l.AfterS, "second_seconds": l.SecondS} {
 		if c.InactiveMinutes > 0 && c.Inactive() <= time.Duration(seconds)*time.Second {
 			return fmt.Errorf("inactive_minutes (%d) must be longer than limits.%s (%d)", c.InactiveMinutes, name, seconds)
 		}

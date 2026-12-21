@@ -63,6 +63,11 @@ func (b LandedBranch) After(ctx context.Context, pr githubapp.Pull) string {
 	return fmt.Sprintf("PR #%d has landed but its branch %s could not be deleted: %s", pr.Number, pr.Head.Ref, reason)
 }
 
+// Delete removes the branch of a pull request that was closed unmerged, only while it is at head.
+func (b LandedBranch) Delete(ctx context.Context, branch, head string) error {
+	return b.delete(ctx, branch, head)
+}
+
 // delete removes the branch only while it is at head: a push made since the landing is left.
 func (b LandedBranch) delete(ctx context.Context, branch, head string) error {
 	if _, err := os.Stat(filepath.Join(b.Work, ".git")); err != nil {

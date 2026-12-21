@@ -55,9 +55,9 @@ type startSpy struct {
 	order *[]string
 }
 
-func (s startSpy) Start(ctx context.Context, id, kind string) (daemon.Job, error) {
+func (s startSpy) Start(ctx context.Context, id, kind string, args ...string) (daemon.Job, error) {
 	*s.order = append(*s.order, "start")
-	return s.fakeJobs.Start(ctx, id, kind)
+	return s.fakeJobs.Start(ctx, id, kind, args...)
 }
 
 func TestNothingStartsWhenTheClaimOrTheRecordCannotBeWritten(t *testing.T) {

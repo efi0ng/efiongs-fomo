@@ -231,7 +231,7 @@ type fakeJobs struct {
 	other    []daemon.Job // jobs running that are not reviews
 }
 
-func (f *fakeJobs) Start(_ context.Context, id, kind string) (daemon.Job, error) {
+func (f *fakeJobs) Start(_ context.Context, id, kind string, args ...string) (daemon.Job, error) {
 	f.w.step("jobs.Start")
 	if !f.w.guard.held {
 		f.w.t.Errorf("job %s started without the update's guard", id)
