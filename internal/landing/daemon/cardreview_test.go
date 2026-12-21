@@ -32,6 +32,10 @@ func TestOnlyACardReviewedLineTurnsAPullRequestBackOnceAndProseAboutOneDoesNot(t
 	if err != nil || held == nil || held.Status != "turned_back" || held.Message != CardTurnedBack {
 		t.Fatalf("held %+v err %v", held, err)
 	}
+	judged := &CardReview{Commits: (&commits{messages: []string{"Cards\n\nCard-invariants-judged: docs/map/a.md"}}).read}
+	if held, _ := judged.Prepare(context.Background(), pr(9, sha('d'))); held == nil || held.Status != "turned_back" {
+		t.Errorf("a Card-invariants-judged line is the audit's too: %+v", held)
+	}
 	if again, _ := review.Prepare(context.Background(), pr(5, sha('a'))); again == nil || again.Status != "turned_back" || c.asked != 1 {
 		t.Errorf("the commits are read once for a head: asked %d", c.asked)
 	}

@@ -91,7 +91,7 @@ func LoadDaemon(folder string) (Daemon, error) {
 	if err := checkChecks(file, doc.Daemon.Check); err != nil {
 		return Daemon{}, err
 	}
-	if err := checkAudit(file, md, doc.Daemon.Audit); err != nil {
+	if err := checkAudit(file, folder, md, doc.Daemon.Audit); err != nil {
 		return Daemon{}, err
 	}
 	return *doc.Daemon, nil

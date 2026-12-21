@@ -213,6 +213,35 @@ func TestTheAuditTableIsOptionalAndARefusedOneIsNamed(t *testing.T) {
 	}
 }
 
+// The landing without approval needs an author and an audit settings file with protected cards: with neither it is refused at load.
+func TestTheAuditLandsWithNoApprovalOnlyWithAnAuthorAndAProtectedList(t *testing.T) {
+	table := "\n[daemon.audit]\nsettings = \"audit.toml\"\npriority = \"low\"\nland = true\n"
+	audit := func(protected string) string {
+		return "protected = " + protected + "\nbranch_prefix = \"wip/map-audit-\"\ncard_dir = \"docs/map\"\nprinciples_card = \"principles.md\"\n" +
+			"map_prompt = \"a\"\ninvariant_prompt = \"b\"\nword_limit_command = \"c\"\n[[checks]]\nname = \"map\"\ncommand = \"d\"\n"
+	}
+	for name, c := range map[string]struct{ toml, protected, want string }{
+		"no author":    {table, `["q.md"]`, "land needs an author"},
+		"no protected": {table + "author = \"audit[bot]\"\n", `[]`, "has no protected cards"},
+		"no file":      {table + "author = \"audit[bot]\"\n", "", "land needs the map audit settings"},
+		"turned on":    {table + "author = \"audit[bot]\"\n", `["q.md"]`, ""},
+	} {
+		folder := project(t, projectTOML+daemonTOML+c.toml)
+		if c.protected != "" {
+			if err := os.WriteFile(filepath.Join(folder, "audit.toml"), []byte(audit(c.protected)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		facts, err := LoadFacts(folder)
+		switch {
+		case c.want == "" && (err != nil || !facts.Audit.Land || facts.Audit.Author != "audit[bot]"):
+			t.Errorf("%s: %+v, %v", name, facts.Audit, err)
+		case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
+			t.Errorf("%s: error %v, want it to say %q", name, err, c.want)
+		}
+	}
+}
+
 func TestTheChecksOfTheDaemonTableAreReadAndABadOneIsRefusedByName(t *testing.T) {
 	check := func(extra string) string {
 		return projectTOML + daemonTOML + "\n[[daemon.check]]\nname = \"watch\"\ncommand = [\"prog\", \"--json\"]\nlabels = [\"Bug\"]\npriority = \"high\"\n" + extra

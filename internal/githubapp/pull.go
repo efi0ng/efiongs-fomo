@@ -38,6 +38,9 @@ type Pull struct {
 	Labels []struct {
 		Name string `json:"name"`
 	} `json:"labels"`
+	User struct {
+		Login string `json:"login"`
+	} `json:"user"`
 
 	Reviews []Review `json:"-"`
 	Events  []Event  `json:"-"`

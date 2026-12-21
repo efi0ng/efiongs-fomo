@@ -311,3 +311,38 @@ func TestSSHRemotesAreRewrittenToHTTPSAndOthersKept(t *testing.T) {
 		}
 	}
 }
+
+// The audit's limits ask for a pull request's commits with parents and tree, its files with their status, whether a commit is
+// on the target, and the merge names the head it checked.
+func TestTheAuditsReadsAndItsMergeAskGitHubTheRightQuestions(t *testing.T) {
+	s := newStub(t)
+	s.json("GET /repos/o/r/pulls/7/commits", 200, []map[string]any{{"sha": "m1", "parents": []map[string]any{{"sha": "p1"}, {"sha": "p2"}},
+		"commit": map[string]any{"message": "update", "tree": map[string]any{"sha": "t1"}}}})
+	s.json("GET /repos/o/r/pulls/7/files", 200, []map[string]any{{"filename": "a.md", "status": "modified"},
+		{"filename": "n.md", "status": "renamed", "previous_filename": "o.md"}})
+	s.json("GET /repos/o/r/compare/on...main", 200, map[string]any{"status": "ahead"})
+	s.json("GET /repos/o/r/compare/off...main", 200, map[string]any{"status": "diverged"})
+	s.json("PUT /repos/o/r/pulls/7/merge", 200, map[string]any{"merged": true})
+	c := s.client(t, ContentsWrite)
+	commits, err := c.PullCommits(ctx, 7)
+	if want := []Commit{{SHA: "m1", Parents: []string{"p1", "p2"}, Tree: "t1", Message: "update"}}; err != nil || !reflect.DeepEqual(commits, want) {
+		t.Fatalf("commits %+v, %v", commits, err)
+	}
+	files, err := c.PullFiles(ctx, 7)
+	if want := []PullFile{{Name: "a.md", Status: "modified"}, {Name: "n.md", Status: "renamed", Previous: "o.md"}}; err != nil || !reflect.DeepEqual(files, want) {
+		t.Fatalf("files %+v, %v", files, err)
+	}
+	if on, err := c.OnBranch(ctx, "on", "main"); err != nil || !on {
+		t.Errorf("a commit behind the target: %v, %v", on, err)
+	}
+	if on, err := c.OnBranch(ctx, "off", "main"); err != nil || on {
+		t.Errorf("a diverged commit: %v, %v", on, err)
+	}
+	if err := c.MergePull(ctx, 7, "h1", "Land x"); err != nil {
+		t.Fatal(err)
+	}
+	last := s.requests()[len(s.requests())-1]
+	if last.Method != "PUT" || last.Body["sha"] != "h1" || last.Body["merge_method"] != "merge" || last.Body["commit_title"] != "Land x" {
+		t.Errorf("merge request %+v", last)
+	}
+}
