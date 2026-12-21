@@ -44,7 +44,11 @@ func (o *OpenCode) DB() *sql.DB { return o.db }
 
 // openReadOnly opens the database file read-only; extra is more URI query (`immutable=1`).
 func openReadOnly(path, extra string) (*sql.DB, error) {
-	p := filepath.ToSlash(path)
+	abs, err := filepath.Abs(path) // a relative path would read as a wrong absolute one in the URI
+	if err != nil {
+		return nil, err
+	}
+	p := filepath.ToSlash(abs)
 	if !strings.HasPrefix(p, "/") {
 		p = "/" + p // a Windows drive: file:///C:/...
 	}
