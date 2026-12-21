@@ -14,7 +14,7 @@ import (
 func TestTheTimelineMixesMergesAndRunsThatDidNotLandNewestFirstWithARedLineForEachFailure(t *testing.T) {
 	merged := func(n int, plan, at string, cost *float64) sources.MergedPullRequest {
 		when, _ := time.Parse(time.RFC3339, at)
-		return sources.MergedPullRequest{Number: n, Plan: plan, URL: fmt.Sprintf("u%d", n), MergedAt: when, Cost: cost}
+		return sources.MergedPullRequest{Number: n, Plan: plan, URL: fmt.Sprintf("u%d", n), MergedAt: when, Cost: cost, Landed: cost != nil}
 	}
 	run := func(n int, plan, url, at, outcome, cause string, cost *float64) sources.NotLanded {
 		return sources.NotLanded{Number: n, Plan: plan, URL: url, At: at, Outcome: outcome, Cause: cause, Cost: cost}
@@ -79,10 +79,13 @@ func TestAMergeWithNoLandingRunHasEmptyRunCellsAndAnUnknownFigureStillReadsQuest
 	if r := row(sources.MergedPullRequest{}); r.Time != blank || r.PodCost != blank {
 		t.Errorf("no landing run: %+v %+v", r.Time, r.PodCost)
 	}
-	if r := row(sources.MergedPullRequest{Seconds: &seconds}); r.Time.Text != "00:07" || r.PodCost.Text != "?" {
+	if r := row(sources.MergedPullRequest{Landed: true}); r.Time.Text != "?" || r.PodCost.Text != "?" {
+		t.Errorf("a landing result whose cost and time cannot be read: %+v %+v", r.Time, r.PodCost)
+	}
+	if r := row(sources.MergedPullRequest{Landed: true, Seconds: &seconds}); r.Time.Text != "00:07" || r.PodCost.Text != "?" {
 		t.Errorf("a run of unknown cost: %+v %+v", r.Time, r.PodCost)
 	}
-	if r := row(sources.MergedPullRequest{Cost: fp(0)}); r.Time.Text != "?" || r.PodCost.Text != "$0.00" {
+	if r := row(sources.MergedPullRequest{Landed: true, Cost: fp(0)}); r.Time.Text != "?" || r.PodCost.Text != "$0.00" {
 		t.Errorf("a run that cost nothing and whose time is not known: %+v %+v", r.Time, r.PodCost)
 	}
 }
@@ -94,7 +97,7 @@ func TestHistoryAndTheMergesTabCoverEveryListedProject(t *testing.T) {
 	two.Projects = []string{"app", "lib"}
 	merged := func(project string, n int, at time.Time) sources.Result {
 		return sources.Result{Name: sources.SourceName("merged", project), Label: "m", Value: sources.MergedPullRequests{Project: project,
-			PRs: []sources.MergedPullRequest{{Number: n, Plan: "plan-" + project, MergedAt: at, Cost: fp(0.1)}}}}
+			PRs: []sources.MergedPullRequest{{Number: n, Plan: "plan-" + project, MergedAt: at, Cost: fp(0.1), Landed: true}}}}
 	}
 	var open githubapp.Pull
 	open.Number, open.Head.Ref, open.Base.Ref = 7, "wip/plan-lib", "trunk"

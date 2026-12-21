@@ -94,9 +94,9 @@ func TestARunningLostOrRefusedSweepIsAPlainRowNotRedAndARefusedOneSaysWhy(t *tes
 func TestEachRowReadsWhenRunningTimeRoundedUpAndCostAndANotLandedRunOrRefusedSweepKeepsItsWordsOnTheHeadingLine(t *testing.T) {
 	seconds := func(s float64) *float64 { return &s }
 	merged := mergedAt(9, "2026-11-25T11:00:00Z")
-	merged.Seconds, merged.Cost = seconds(845), fp(0.31)
+	merged.Seconds, merged.Cost, merged.Landed = seconds(845), fp(0.31), true
 	unknown := mergedAt(8, "2026-11-25T10:00:00Z")
-	unknown.Cost = fp(0.2)
+	unknown.Cost, unknown.Landed = fp(0.2), true
 	run := sources.NotLanded{Number: 7, Plan: "p", URL: "u", At: "2026-11-25T09:00:00Z", Outcome: "suite_red", Cause: "test_x", Cost: fp(0.18), Seconds: seconds(3900)}
 	green := sweep("full-suite", "2026-11-25T03:00:00+00:00", "green", fp(0.42))
 	green.Ended = "2026-11-25T03:20:07+00:00"

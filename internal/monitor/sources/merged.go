@@ -29,6 +29,9 @@ type MergedPullRequest struct {
 	MergedAt time.Time
 	Cost     *float64
 	Seconds  *float64
+	// Landed is whether a landing result was found for it. Without one the merge has no run to tell of; with one, a nil Cost or Seconds is
+	// a figure that could not be read.
+	Landed bool
 }
 
 // NotLanded is a merge run that did not land: the landing's outcome word and cause from its comment. Plan is empty when the pull request is
@@ -290,6 +293,7 @@ func mergedAndNotLanded(repo string, page, merged []githubapp.Pull, found []resu
 		if !ok {
 			r, ok = passed[pr.Number]
 		}
+		row.Landed = ok
 		if ok { // the running time comes from the result whose cost the row shows
 			row.Cost, row.Seconds = r.CostUSD, RunSeconds(r)
 		}

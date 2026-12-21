@@ -160,7 +160,7 @@ func TestARowsRunningTimeIsFromTheSameResultAsItsCostFromItsRunIDsStartToItsComm
 func TestAMergeWithNoLandingResultIsStillAMergeWithItsNameAndTimeAndNoCostOrTime(t *testing.T) {
 	page := []githubapp.Pull{mergedPull(7, "2026-12-11T15:00:00Z", "wip/plan-7-by-hand", "h7")}
 	prs, runs := mergedAndNotLanded("acme/app", page, page, nil, "2026-12-11T00:00:00Z")
-	if len(prs) != 1 || prs[0].Plan != "plan-7-by-hand" || !prs[0].MergedAt.Equal(time.Date(2026, 12, 11, 15, 0, 0, 0, time.UTC)) || prs[0].Cost != nil || prs[0].Seconds != nil || len(runs) != 0 {
+	if len(prs) != 1 || prs[0].Plan != "plan-7-by-hand" || !prs[0].MergedAt.Equal(time.Date(2026, 12, 11, 15, 0, 0, 0, time.UTC)) || prs[0].Cost != nil || prs[0].Seconds != nil || prs[0].Landed || len(runs) != 0 {
 		t.Errorf("merges %+v, runs %+v", prs, runs)
 	}
 }
@@ -177,7 +177,10 @@ func TestOnlyTheLandingBotsResultOnTheCurrentHeadGivesAMergeItsCost(t *testing.T
 	if prs[0].Cost != nil {
 		t.Errorf("a pass of an older head is no cost of the merge: %+v", prs[0])
 	}
-	if prs, _ = mergedAndNotLanded("acme/app", page, page, []results.LandingResult{result("tested", "head-now")}, "2026-12-11T00:00:00Z"); prs[0].Cost == nil || *prs[0].Cost != 0.25 {
+	if prs[0].Landed {
+		t.Errorf("a result of an older head is no landing result of the merge: %+v", prs[0])
+	}
+	if prs, _ = mergedAndNotLanded("acme/app", page, page, []results.LandingResult{result("tested", "head-now")}, "2026-12-11T00:00:00Z"); !prs[0].Landed || prs[0].Cost == nil || *prs[0].Cost != 0.25 {
 		t.Errorf("a pass of the current head is the merge's cost: %+v", prs[0])
 	}
 	person := results.Comment{Body: `<!-- acme-result: {"run_id":"20261211-130000-x","cost_usd":9,"approved_head":"head-now"} -->`, CreatedAt: "2026-12-11T13:05:00Z", IssueURL: "x/issues/2"}

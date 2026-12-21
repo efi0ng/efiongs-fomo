@@ -98,7 +98,7 @@ func mergeEntries(in Inputs, m sources.MergedPullRequests, now time.Time) []time
 	for _, pr := range m.PRs {
 		at := pr.MergedAt.UTC().Format(time.RFC3339)
 		row := runRow(HistoryRow{Name: historyName(pr.Number, pr.Plan), URL: pr.URL}, at, pr.Seconds, pr.Cost, now)
-		if pr.Seconds == nil && pr.Cost == nil { // no landing run of its own to tell of: the cells are empty, not unknown
+		if !pr.Landed { // no landing result of its own to tell of: the cells are empty, not unknown
 			row.Time, row.PodCost = blank, blank
 		}
 		timeline = append(timeline, timelineEntry{at, inProject(in, row, m.Project), kindMerge})
