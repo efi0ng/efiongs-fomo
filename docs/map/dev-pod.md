@@ -53,9 +53,10 @@ The pool's broker (a lease for one pod) and, with `[model_login]`, the Monitor's
 * A server with several host keys (a Windows OpenSSH service) shows the one the client prefers, so `podssh` asks for the pinned key's algorithm; a port-22 target is pinned by its bare name.
 * Herdr's machines and records for dev pods that are gone are forgotten by `up` and `list` only when the pool answers and the record is over 10 minutes old: the pool lags a new rental.
 * `--pod-tools DIR` is for a build not yet released; a missing or empty folder is refused before renting.
-* `target setup` makes the clone's read-only token from the GitHub App settings of the folder it runs in; with none, every clone is anonymous (said once) and a private repository fails. A clone is also fetched with that token on a rerun, because the account's own sign-in answers only once the product's hook has written its settings.
+* `target setup` makes the clone's read-only token from the GitHub App settings of the folder it runs in; with none, a new clone is anonymous (said once, the machine's credential helpers reset) and a private repository fails, while an existing clone keeps the account's own helper. With a token, an existing clone is fetched on a rerun only when its origin is the requested repository on the requested host, because the account's own sign-in answers only once the product's hook has written its settings; any other clone is left as it is. A failed merge counts as local work only when the clone has commits of its own; otherwise the product fails.
 * Over ssh a standard Windows user is refused `tasklist` and WMI; the running-session check lists with `Get-Process`, and a listing that fails refuses the install.
 * `new-account`'s dry run without administrator cannot read the ssh host key file and skips it; only the real run prints the entry.
+* `new-account` refuses a name that is already an Administrators member before any change, and makes the sign-in screen's `UserList` key only when it is missing: creating it over the existing key wiped other accounts' hiding values.
 * Removing a Windows account: its profile cannot go while `HKEY_USERS\<SID>` is loaded, which after an ssh logon often lasts until a restart.
 
 ## Avoid
