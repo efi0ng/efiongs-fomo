@@ -1,6 +1,7 @@
 ---
 paths:
   - cmd/model-use
+  - internal/prices
 ---
 # model-use
 
@@ -13,13 +14,13 @@ Reports what the model harnesses on a machine (Claude Code, PI, OpenCode) have u
 
 * `report --token-file F --cache C`: the account reporter a target session's launcher starts (`report.go`, `account.go`). Every 60 s it reads the harnesses in-process, merges into one account cache under a file lock with atomic replace (two sessions lose and double-count nothing), and sends state (kind `account`) then usage (kind `usage`) through the broker with `jobtoken.Send`. When its input closes it sends idle, then usage with `final:true`, within 60 s, and stops. It detaches from the terminal, so Ctrl-C does not stop it first.
 
-Flags name the project's files (`--harness-file`, `--paid-env-file` with `--paid-key`, `--process`, `--known`, `--held`, `--home`); a flag left out means "not known". `--known` and `--held` read files: a missing file is empty, an unparsable one exits 1. The price list is built in (`prices.json`); `--prices` replaces it.
+Flags name the project's files (`--harness-file`, `--paid-env-file` with `--paid-key`, `--process`, `--known`, `--held`, `--home`); a flag left out means "not known". `--known` and `--held` read files: a missing file is empty, an unparsable one exits 1. The price list is built in (`internal/prices`, `prices.json`); `--prices` replaces it.
 
 ## Runs on
 A pod (Linux; `up` places it at `/usr/local/bin/model-use`) and an account machine. Pure Go, no cgo: OpenCode's database is read through `modernc.org/sqlite`. `processRuns` reads `/proc` and is false off Linux.
 
 ## Used by
-The pod guard's `[report] usage` and `status` commands, and a target session's launcher (`report`) ([dev-pod](dev-pod.md)); its `usage` line is kept and stored by [cistore](cistore.md).
+`review` uses the price list and its arithmetic (`internal/prices`) to price OpenCode's steps ([review](review.md)). The pod guard's `[report] usage` and `status` commands, and a target session's launcher (`report`) ([dev-pod](dev-pod.md)); its `usage` line is kept and stored by [cistore](cistore.md).
 
 ## Touches
 The harnesses' session files and OpenCode's database, read only.
