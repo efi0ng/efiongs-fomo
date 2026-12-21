@@ -1,5 +1,9 @@
 # landing changelog
 
+## 0.4.4
+
+The review package the landing runs knows the review file's new `harness` key and reads OpenCode's stream; a review file without the key behaves as before.
+
 ## 0.4.3
 
 No change in what it does: the schedule's record reading (`ReadRecords`, `StartedDay`, `Counts` and the result names) is exported, so the CI box's `status` reads the sweeps' records the same way.
