@@ -10,7 +10,7 @@ The job service: it runs a project's long jobs as child processes and keeps each
 
 * `serve`: answers `jobs.start`, `jobs.get`, `jobs.list` and `jobs.stop` (`internal/jobs/service.go`, subjects in `protocol.go`). It is the only writer of the bucket.
 * `start ID KIND [ARG...]`, `get ID`, `list`, `stop [ID]` (no ID: every running job): the callers, each with `--json` and `--timeout`.
-* A kind fixes the command, its working folder, its time limit and the only arguments a start may add, each exactly as written in the file. A start names a kind and an id; it never carries a command.
+* A kind fixes the command, its working folder, its time limit and the only arguments a start may add: each exactly as written in the file, or (`args_match`) matching one of the kind's patterns whole (anchored; a pattern that does not compile is refused at load). A start names a kind and an id; it never carries a command.
 * A job's states: `running`, `ended` (with its exit code), `killed` (at its time limit), `stopped` (by `jobs.stop` or because the service ended) and `unknown` (recorded as running and its process gone when the service opened). Each job's output is `<log_dir>/<id>.log`.
 
 ## Runs on

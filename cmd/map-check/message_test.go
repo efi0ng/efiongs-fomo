@@ -198,8 +198,12 @@ func TestRuleFCardReviewedOnlyOnAnAuditBranch(t *testing.T) {
 	w := newWorkspace(t, "wip/prj-7-x", agentEmail)
 	code, out := w.file("Audit\n\nCard-reviewed: docs/map/alpha.md" + goodTail)
 	refuses(t, code, out, ruleCardReviewed, "Card-reviewed: docs/map/alpha.md")
+	code, out = w.file("Audit\n\nCard-invariants-judged: docs/map/alpha.md" + goodTail)
+	refuses(t, code, out, ruleCardReviewed, "Card-invariants-judged: docs/map/alpha.md")
+	code, out = w.file("Audit\n\nCard-invariants-judged: alpha" + goodTail)
+	refuses(t, code, out, ruleCardLine, "Card-invariants-judged: alpha")
 	git(t, w.root, "checkout", "-q", "-b", "wip/audit-2026-12-09")
-	code, out = w.file("Audit\n\nCard-reviewed: docs/map/alpha.md\nCard-reviewed: docs/map/beta.md\n")
+	code, out = w.file("Audit\n\nCard-reviewed: docs/map/alpha.md\nCard-reviewed: docs/map/beta.md\nCard-invariants-judged: docs/map/alpha.md\n")
 	passes(t, code, out)
 }
 

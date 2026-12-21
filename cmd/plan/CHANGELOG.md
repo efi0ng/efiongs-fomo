@@ -1,5 +1,9 @@
 # plan changelog
 
+## 0.1.9
+
+No change of behaviour: the shared card reader now also reports the lines each invariant sits on, for `map-check`.
+
 ## 0.1.8
 
 A comment read from GitHub carries its id, and a file can be read on a repository's default branch. Nothing a plan command does changes.

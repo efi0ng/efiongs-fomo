@@ -1,5 +1,9 @@
 # needs-you changelog
 
+## 0.3.16
+
+No change in what it does: it shares the job service and schedule packages, whose start now carries optional arguments.
+
 ## 0.3.15
 
 The pool's lease record can carry a list of issues a run met and a flag that its model spend was not known in full (both optional); nothing in this tool changes in what it does.

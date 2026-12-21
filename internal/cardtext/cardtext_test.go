@@ -67,3 +67,17 @@ func TestAMissingMapFolderIsNoCardsOnDiskAsAtARef(t *testing.T) {
 		}
 	}
 }
+
+func TestInvariantListGivesTheLinesEachItemSitsOn(t *testing.T) {
+	header, items := InvariantList(card)
+	if header != 12 {
+		t.Errorf("header line %d", header)
+	}
+	want := []Item{{"One line.", 13, 13}, {"A wrapped one that goes on to a second line and a third.", 14, 16}, {"A dashed bullet after a blank line.", 18, 18}}
+	if !reflect.DeepEqual(items, want) {
+		t.Errorf("got %+v", items)
+	}
+	if header, items := InvariantList("# x\n\n## Quality\nNone known\n"); header != -1 || len(items) != 0 {
+		t.Errorf("no list: %d %v", header, items)
+	}
+}

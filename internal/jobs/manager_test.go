@@ -63,6 +63,33 @@ func TestAnUnknownKindAndADisallowedArgumentAreRefusedWithNothingStarted(t *test
 	}
 }
 
+// Claim: an argument reaches the command only when a pattern of the kind matches all of it; a pattern that does not
+// compile is refused at load.
+func TestAPatternedArgumentPassesOnlyWhenItMatchesInWhole(t *testing.T) {
+	k := kind(60, []string{"--dry-run"}, "echo")
+	k.ArgsMatch = []string{`card-[a-z]+`, `20[0-9]{2}`}
+	r := newRig(t, 1, map[string]jobs.Kind{"echo": k})
+	for name, reply := range map[string]jobs.Reply{
+		"a suffix":          r.start("p1", "echo", "card-a; rm"),
+		"a prefix":          r.start("p2", "echo", "x card-a"),
+		"one of two":        r.start("p3", "echo", "card-a", "card-1"),
+		"a longer number":   r.start("p4", "echo", "20260"),
+		"an alternative":    r.start("p5", "echo", "2026|x"),
+		"a line break tail": r.start("p6", "echo", "card-a\n"),
+	} {
+		if reply.OK {
+			t.Errorf("%s was started: %+v", name, reply)
+		}
+	}
+	if reply := r.start("p7", "echo", "card-abc", "2026", "--dry-run"); !reply.OK {
+		t.Fatalf("whole matches and a listed argument: %+v", reply)
+	}
+	bad := jobs.Config{GraceSeconds: 1, LogDir: "logs", Kinds: map[string]jobs.Kind{"echo": {Command: []string{"x"}, Dir: ".", TimeLimitSeconds: 1, ArgsMatch: []string{"("}}}}
+	if err := bad.Validate(); err == nil {
+		t.Error("a pattern that does not compile was accepted")
+	}
+}
+
 // Claim: a second start of an id returns the job and starts nothing, even for another kind, and even once it has ended.
 func TestASecondStartOfAnIDStartsNothing(t *testing.T) {
 	marks := filepath.Join(t.TempDir(), "marks")

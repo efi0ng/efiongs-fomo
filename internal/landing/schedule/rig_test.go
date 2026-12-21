@@ -126,6 +126,7 @@ type fakeJobs struct {
 	jobs        map[string]daemon.Job
 	started     []string
 	startErr    error
+	startedArgs [][]string
 	startPanic  bool
 	getErr      error
 	unavailable string
@@ -133,7 +134,7 @@ type fakeJobs struct {
 
 func newJobs() *fakeJobs { return &fakeJobs{jobs: map[string]daemon.Job{}} }
 
-func (f *fakeJobs) Start(_ context.Context, id, kind string) (daemon.Job, error) {
+func (f *fakeJobs) Start(_ context.Context, id, kind string, args ...string) (daemon.Job, error) {
 	if f.startPanic {
 		panic("the start crashed")
 	}
@@ -144,6 +145,7 @@ func (f *fakeJobs) Start(_ context.Context, id, kind string) (daemon.Job, error)
 		return j, nil
 	}
 	f.started = append(f.started, id)
+	f.startedArgs = append(f.startedArgs, args)
 	f.jobs[id] = daemon.Job{ID: id, Kind: kind, State: "running"}
 	return f.jobs[id], nil
 }

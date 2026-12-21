@@ -194,6 +194,10 @@ func kindOf(cmd string) string {
 		return "install"
 	case strings.Contains(cmd, "AFTER-CMD"):
 		return "after"
+	case strings.Contains(cmd, "SECOND-PROMPT-CMD"):
+		return "second-prompt"
+	case strings.Contains(cmd, "HARNESS-CMD") && strings.Contains(cmd, "second-prompt.md"):
+		return "second"
 	case strings.Contains(cmd, "REPORT-CMD"):
 		return "report"
 	case strings.Contains(cmd, "TEST-CMD"):

@@ -35,6 +35,9 @@ type Entry struct {
 // TaskSuite is the task of the scheduled full suite.
 const TaskSuite = "suite"
 
+// TaskAudit is the task of the scheduled map audit.
+const TaskAudit = "map-audit"
+
 // TaskCheck is the start of the task of a project's own scheduled check: "check:" and the name of its [[daemon.check]].
 const TaskCheck = "check:"
 
@@ -47,7 +50,7 @@ const SweepRecords = "sweep-records"
 // Reserved are the names the daemon's own job folder already uses (a check may not take one): the suite's answer, the
 // job clones (a check's folder is cleared when it starts), the settling receipts, the synced records and the request's file. A check named x also keeps x-filed.json there.
 func Reserved() []string {
-	return []string{landing.SuiteFolder, landing.SuiteCloneName, landing.CloneName, SettlingName, SweepRecords, strings.TrimSuffix(landing.RequestName, ".json")}
+	return []string{landing.SuiteFolder, landing.AuditFolder, landing.SuiteCloneName, landing.CloneName, SettlingName, SweepRecords, strings.TrimSuffix(landing.RequestName, ".json")}
 }
 
 // Schedule is one timed job of a project: a record name, the job service's kind it starts and how often, in whole days
@@ -56,7 +59,8 @@ type Schedule struct {
 	Name string `toml:"name"` // the folder of its records below the project's place in the log store: lower-case letters, digits and -
 	Kind string `toml:"kind"` // the job service's kind of this run
 	Days int    `toml:"days"` // the period; 0 turns it off
-	// Task is optional: "suite" is the Factory's scheduled full suite on the project's target, whose red is filed as an issue
+	// Task is optional: "map-audit" is the scheduled map audit (it needs [daemon.audit] and the job kind running the audit).
+	// "suite" is the Factory's scheduled full suite on the project's target, whose red is filed as an issue
 	// (it needs [daemon.suite] in the project's factory.toml and the job kind running `landing suite`). Empty: the job is plain.
 	Task string `toml:"task"`
 }
@@ -200,7 +204,7 @@ func checkSchedules(entry Entry, raw any, haveStore bool) error {
 	}
 	tables, _ := raw.([]map[string]any)
 	names, kinds := map[string]bool{}, map[string]bool{}
-	suites, checks := false, map[string]bool{}
+	suites, audits, checks := false, false, map[string]bool{}
 	for i, sc := range entry.Schedule {
 		for _, key := range []string{"name", "kind", "days"} {
 			if _, ok := tables[i][key]; !ok {
@@ -212,12 +216,14 @@ func checkSchedules(entry Entry, raw any, haveStore bool) error {
 			return fmt.Errorf("[[project.schedule]] %d: name %q is lower-case letters, digits and -, starting with a letter", i+1, sc.Name)
 		case !nameRe.MatchString(sc.Kind) || len(sc.Kind) > maxKind:
 			return fmt.Errorf("[[project.schedule]] %d: kind %q is lower-case letters, digits and - (at most %d), starting with a letter", i+1, sc.Kind, maxKind)
-		case sc.Task != "" && sc.Task != TaskSuite && !validCheckTask(sc.Task):
-			return fmt.Errorf("[[project.schedule]] %d (%s): task %q is not one the daemon has (%s, or %s<name of a [[daemon.check]]>)", i+1, sc.Name, sc.Task, TaskSuite, TaskCheck)
+		case sc.Task != "" && sc.Task != TaskSuite && sc.Task != TaskAudit && !validCheckTask(sc.Task):
+			return fmt.Errorf("[[project.schedule]] %d (%s): task %q is not one the daemon has (%s, %s, or %s<name of a [[daemon.check]]>)", i+1, sc.Name, sc.Task, TaskSuite, TaskAudit, TaskCheck)
 		case checks[sc.Task]:
 			return fmt.Errorf("[[project.schedule]] %d (%s): the task %s is used twice", i+1, sc.Name, sc.Task)
 		case sc.Task == TaskSuite && suites:
 			return fmt.Errorf("[[project.schedule]] %d (%s): the suite task is used twice", i+1, sc.Name)
+		case sc.Task == TaskAudit && audits:
+			return fmt.Errorf("[[project.schedule]] %d (%s): the map-audit task is used twice", i+1, sc.Name)
 		case sc.Days < 0:
 			return fmt.Errorf("[[project.schedule]] %d (%s): days is %d, a whole number of days from 0", i+1, sc.Name, sc.Days)
 		case names[sc.Name]:
@@ -226,7 +232,7 @@ func checkSchedules(entry Entry, raw any, haveStore bool) error {
 			return fmt.Errorf("schedule job kind %s is listed twice", sc.Kind)
 		}
 		names[sc.Name], kinds[sc.Kind] = true, true
-		suites = suites || sc.Task == TaskSuite
+		suites, audits = suites || sc.Task == TaskSuite, audits || sc.Task == TaskAudit
 		if _, ok := CheckName(sc.Task); ok {
 			checks[sc.Task] = true
 		}

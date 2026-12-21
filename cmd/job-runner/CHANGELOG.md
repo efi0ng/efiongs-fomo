@@ -1,5 +1,9 @@
 # job-runner changelog
 
+## 0.2.0
+
+A kind in the job file may list `args_match`: regular expressions, each matched against a whole argument of a start. An argument that matches only in part is refused, and a pattern that does not compile is refused when the file loads. `args` still lists exact arguments.
+
 ## 0.1.21
 
 The pool's lease record can carry a list of issues a run met and a flag that its model spend was not known in full (both optional); nothing in this tool changes in what it does.

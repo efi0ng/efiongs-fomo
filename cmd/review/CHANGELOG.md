@@ -1,5 +1,9 @@
 # review changelog
 
+## 0.13.0
+
+`review session` takes an optional second pass (OpenCode only): `commands.second_prompt` prints the second pass's prompt after a first pass that ended well, with `limits.second_seconds`. Both passes spend from one model cap. The after command still runs when the second pass fails or is cut, and reads each pass's final message from `$REVIEW_FIRST_FINAL` and `$REVIEW_SECOND_FINAL` and how it ended from `$REVIEW_SECOND_END`. Settings without the key behave as before; an older `review` refuses the new keys, so move the pin first.
+
 ## 0.12.0
 
 For an OpenCode pass `review` now reads what the pass spent from OpenCode's own database on the pod, whole and subagents included. It downloads `model-use` for linux-amd64 from the release it was built from (checked against the release's manifest) before it asks for a pod, and puts it on a linux-amd64 pod; `--pod-tools DIR` takes `DIR/model-use` instead, for a build not yet released. Each pass gets a private folder under `keys/` named to the project's `commands.run` in `REVIEW_PASS_DIR`; a run that keeps OpenCode's data in `$REVIEW_PASS_DIR/data/opencode` has its spend read while the pass runs and once more after it has ended, and the folder is deleted after that reading. The readings are in the result's and the record's `model_spend.reads`, by pass (`final`: read after the pass ended). A pass with no reading (no `model-use` to place, another kind of pod, a failed command, a run that ignores the folder, a job stopped from outside) has no entry, never a spend of $0, and the review runs on.

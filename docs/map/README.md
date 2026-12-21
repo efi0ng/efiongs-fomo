@@ -4,7 +4,8 @@ One card per mechanism this repository owns, each listing the files it describes
 
 ## Tools
 
-* [map-check](map-check.md): checks a project's map, couples changes to cards, judges commit messages.
+* [map-check](map-check.md): checks a project's map, couples changes to cards, judges commit messages and invariant decisions.
+* [map-audit](map-audit.md): the daily audit of one card and its invariants, judged with no model, and its box job.
 * [plan](plan.md): makes a plan's worktree and submits its plan for any project, from its `factory.toml`.
 * [fomo](fomo.md): the launcher: runs the Factory's tools at the suite a project pins, and moves the pin.
 * [linear](linear.md): the Linear client: reads and writes issues, projects and milestones through the GraphQL API.
