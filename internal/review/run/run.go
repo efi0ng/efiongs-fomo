@@ -355,7 +355,8 @@ func write(j Job, res result.Result, say func(string), keys []string) int {
 // did it and the model and what it cost. A run that failed or was stopped says so the same way.
 func ranOf(f result.Facts) *pool.Ran {
 	r := result.Of(f)
-	out := &pool.Ran{Result: "not run", Harness: r.Harness, Model: f.Model, ModelUSD: r.Cost.ModelUSD, Route: f.ModelRoute}
+	out := &pool.Ran{Result: "not run", Harness: r.Harness, Model: f.Model, ModelUSD: r.Cost.ModelUSD, Route: f.ModelRoute,
+		Issues: r.Issues(), SpendNotKnown: f.Spend.Known != ""}
 	if r.Ran {
 		out.Result = "ran"
 	}

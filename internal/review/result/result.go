@@ -278,3 +278,25 @@ func failureOf(name, out string) string {
 	}
 	return r.Failure(out)
 }
+
+// Issues are what the run met that the owner should see, in the tool's own fixed words: the pool keeps them with the
+// lease. They are never a quote of what the run read.
+func (r Result) Issues() []string {
+	var issues []string
+	if words := r.ModelSpend.KnownWords(); words != "" && r.ModelSpend.Cut == "" {
+		issues = append(issues, words)
+	}
+	if r.ModelSpend.Cut != "" {
+		issues = append(issues, fmt.Sprintf("Cut short at the model spend cap ($%.2f): the %s pass was stopped", r.ModelSpend.Cap, r.ModelSpend.Cut))
+	}
+	if r.PodCap.Stopped {
+		issues = append(issues, fmt.Sprintf("Stopped at the pod cap ($%.2f)", r.PodCap.CapUSD))
+	}
+	if r.Ran && !r.Published {
+		issues = append(issues, "The record was not kept")
+	}
+	if !r.Ran {
+		issues = append(issues, "Started but did not run")
+	}
+	return issues
+}

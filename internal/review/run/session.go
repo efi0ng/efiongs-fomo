@@ -266,9 +266,6 @@ func (s *session) sessionStages(ctx context.Context) string {
 	if s.limited {
 		return s.limitStop("session")
 	}
-	if why := s.noCapStop("session"); why != "" {
-		return why
-	}
 	if s.meter.State().Cut == "session" {
 		return fmt.Sprintf("the model spend cap ($%.2f) was reached by the session pass; the after command did not run", cfg.ModelCapUSD)
 	}
@@ -305,9 +302,6 @@ func (s *session) reviewStages(ctx context.Context) string {
 	s.harnessRC = s.lastRC
 	if s.limited {
 		return s.limitStop("writer")
-	}
-	if why := s.noCapStop("writer"); why != "" {
-		return why
 	}
 	_, _, _ = s.runWork(ctx, "report", 60, "cd "+podssh.Quote(s.repo())+"; ("+cfg.Commands.Report+") 2>&1 | tee "+podssh.Quote(s.out(result.ReportFile)))
 	s.prog.enter(stageTests)
@@ -355,8 +349,6 @@ func (s *session) triage(ctx context.Context, failing []string) string {
 	}
 	if s.limited {
 		s.triageNote = "the triage pass was stopped: the ChatGPT plan's limit was reached; the run does not move to the paid key"
-	} else if why := s.noCapStop("triage"); why != "" {
-		s.triageNote = why
 	} else if s.lastRC != 0 {
 		s.triageNote = fmt.Sprintf("the triage pass failed (exit %d)", s.lastRC)
 	}
@@ -382,6 +374,7 @@ func (s *session) pass(ctx context.Context, name string, seconds int, input, out
 	if why := s.freshLogin(ctx, name); why != "" {
 		return why
 	}
+	s.meter.Begin(name)
 	pid := s.out(name + ".pid")
 	inner := "echo $$ > " + podssh.Quote(pid) + "; exec " + limited(seconds, cfg.Commands.Run)
 	script := "cd " + podssh.Quote(s.repo()) + "; " + orTrue(before) + "; $(command -v setsid) bash -c " + podssh.Quote(inner) + " < " + podssh.Quote(input) + " 2>&1 | tee " + podssh.Quote(s.out(outFile))
@@ -392,11 +385,13 @@ func (s *session) pass(ctx context.Context, name string, seconds int, input, out
 	}
 	var killers sync.WaitGroup
 	lines := &harness.Lines{F: func(line string) {
+		var stop bool
 		if r, ok := passreading.Parse(line); ok {
-			s.meter.Note(name, r, false)
-			return
+			stop = s.meter.Note(name, r, false)
+		} else {
+			stop = s.meter.Line(name, line)
 		}
-		if s.meter.Line(name, line) {
+		if stop {
 			s.say(s.stopWords(name))
 			killers.Add(1)
 			go func() {
@@ -416,9 +411,6 @@ func (s *session) pass(ctx context.Context, name string, seconds int, input, out
 	}
 	s.last, s.lastRC = withoutReadings(lines.String()), rc
 	s.limited = s.route.Kind == modellogin.Subscription && s.reader().Limit(s.last)
-	if lost == "" { // a lost connection says nothing of the pass: its stop reason stays the lost connection
-		s.meter.EndPass(name, rc, s.limited)
-	}
 	if s.meter.State().Cut == name {
 		s.lastRC = 0 // what the pass had done stays
 	}
@@ -587,18 +579,7 @@ func copyCatchDirs(cfg config.Config) string {
 	return strings.Join(copies, " && ")
 }
 
-// stopWords is what the run says when a pass is stopped by the meter: the cap, or a spend it could not count.
+// stopWords is what the run says when a pass is stopped by the meter: the cap.
 func (s *session) stopWords(pass string) string {
-	if st := s.meter.State(); st.NoCapPass == pass {
-		return fmt.Sprintf("review: %s; the %s pass is stopped", st.NoCap, pass)
-	}
 	return fmt.Sprintf("review: the model spend passed the $%.2f cap; the %s pass is stopped", s.j.Config.ModelCapUSD, pass)
-}
-
-// noCapStop is why the pass was stopped for a spend nobody counted, else "".
-func (s *session) noCapStop(pass string) string {
-	if st := s.meter.State(); st.NoCapPass == pass {
-		return fmt.Sprintf("%s; the %s pass was stopped", st.NoCap, pass)
-	}
-	return ""
 }

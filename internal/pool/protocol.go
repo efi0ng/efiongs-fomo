@@ -2,7 +2,10 @@
 // every pod's cost. It is the only writer of its JetStream key-value bucket; agents and monitors call it by subject.
 package pool
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // ProtocolVersion is the version every request carries and every reply names. A request of another version is refused.
 const ProtocolVersion = 1
@@ -72,13 +75,46 @@ type Origin struct {
 }
 
 // Ran is what a lease's holder tells the pool of the work it did on the pod, when it releases the lease: the result, the
-// harness and model that ran and what the model cost, in dollars. It goes in the pod's record.
+// harness and model that ran and what the model cost, in dollars. It goes in the pod's record. Issues are what the
+// run met that the owner should see, a few short lines in the tool's own fixed words (never a quote of what it read);
+// the pool keeps at most MaxIssues of them, each cut to MaxIssueChars. Both fields after Route are optional: an older
+// holder leaves them out, and an older pool ignores them.
 type Ran struct {
-	Result   string  `json:"result,omitempty"`
-	Harness  string  `json:"harness,omitempty"`
-	Model    string  `json:"model,omitempty"`
-	ModelUSD float64 `json:"model_usd,omitempty"`
-	Route    string  `json:"route,omitempty"` // "subscription" or "paid"; absent from an older holder, whose model cost is money
+	Result   string   `json:"result,omitempty"`
+	Harness  string   `json:"harness,omitempty"`
+	Model    string   `json:"model,omitempty"`
+	ModelUSD float64  `json:"model_usd,omitempty"`
+	Route    string   `json:"route,omitempty"` // "subscription" or "paid"; absent from an older holder, whose model cost is money
+	Issues   []string `json:"issues,omitempty"`
+	// SpendNotKnown says that ModelUSD is not the model's whole spend (or not known at all): a plain flag for a reader
+	// that shows only a warning.
+	SpendNotKnown bool `json:"spend_not_known,omitempty"`
+}
+
+// The most issues a lease keeps, and the most characters of each.
+const (
+	MaxIssues     = 5
+	MaxIssueChars = 200
+)
+
+// trimmed is r as the pool keeps it: the issues cut to their limits, empty ones dropped. It copies, never changing the
+// caller's value.
+func (r *Ran) trimmed() *Ran {
+	if r == nil || len(r.Issues) == 0 {
+		return r
+	}
+	out := *r
+	out.Issues = nil
+	for _, line := range r.Issues {
+		if line = strings.TrimSpace(line); line == "" || len(out.Issues) == MaxIssues {
+			continue
+		}
+		if runes := []rune(line); len(runes) > MaxIssueChars {
+			line = string(runes[:MaxIssueChars])
+		}
+		out.Issues = append(out.Issues, line)
+	}
+	return &out
 }
 
 // LeaseIn is `pods.renew`, `pods.mine` and `pods.release`: the lease id the grant returned is the only credential.

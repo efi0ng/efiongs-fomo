@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -36,7 +37,7 @@ func (r *rig) saved() map[string]pool.Record {
 	return out
 }
 
-// Claims: every way a pod ends leaves one record with its reason; a lease released for removal leaves its ran and trial
+// Claims: every way a pod ends leaves one record with its reason; a lease released for removal leaves its ran (its issues cut to the pool's limits) and trial
 // mark and its origin; a request with no origin, or one pod's "by" nobody knows, is granted and reads "unknown".
 func TestEachWayAPodEndsLeavesOneRecordWithItsReason(t *testing.T) {
 	r := newRig(t, devConfig())
@@ -45,11 +46,15 @@ func TestEachWayAPodEndsLeavesOneRecordWithItsReason(t *testing.T) {
 	rel := r.pool.Request(r.ctx, pool.RequestIn{V: pool.ProtocolVersion, Plan: "p", Branch: "b", Run: "run-p", WaitS: 60,
 		Origin: &pool.Origin{By: pool.OriginDaemon, Machine: "box\none", For: "PR 7"}})
 	r.clock.Advance(30 * time.Minute)
-	ran := &pool.Ran{Result: "pass", Harness: "opencode", Model: "m", ModelUSD: 0.25}
+	long := strings.Repeat("é", pool.MaxIssueChars+50) // cut by characters, not bytes
+	ran := &pool.Ran{Result: "pass", Harness: "opencode", Model: "m", ModelUSD: 0.25, SpendNotKnown: true,
+		Issues: []string{"one", " ", long, "three", "four", "five", "six"}}
+	kept := &pool.Ran{Result: "pass", Harness: "opencode", Model: "m", ModelUSD: 0.25, SpendNotKnown: true,
+		Issues: []string{"one", strings.Repeat("é", pool.MaxIssueChars), "three", "four", "five"}}
 	r.pool.Release(r.ctx, pool.LeaseIn{V: pool.ProtocolVersion, Lease: rel.Lease, Remove: true, Ran: ran, Trial: true})
 	want[rel.Pod.Name] = pool.WhyReleased
 	rec := r.saved()[rel.Pod.Name]
-	if len(rec.Uses) != 1 || rec.Uses[0].Ran == nil || *rec.Uses[0].Ran != *ran || !rec.Uses[0].Trial ||
+	if len(rec.Uses) != 1 || rec.Uses[0].Ran == nil || !reflect.DeepEqual(rec.Uses[0].Ran, kept) || !rec.Uses[0].Trial ||
 		rec.Uses[0].Origin != (pool.Origin{By: "daemon", Machine: "box one", For: "PR 7"}) || rec.Kind != "review" ||
 		rec.Provider != "fake" || rec.PricePerHour != price || rec.Asked == nil || rec.Ready == nil || rec.Adopted {
 		t.Errorf("the released pod's record: %+v", rec)
@@ -172,7 +177,7 @@ func TestARecordThatCannotBeWrittenNeverHoldsUpARemoval(t *testing.T) {
 func TestTheFirstReasonAndEarlierLeasesSurviveAFailedRemovalAndARestart(t *testing.T) {
 	r := newRig(t, devConfig())
 	pod := r.request("first")
-	ran := &pool.Ran{Result: "fail", Harness: "h", Model: "m", ModelUSD: 1.5}
+	ran := &pool.Ran{Result: "fail", Harness: "h", Model: "m", ModelUSD: 1.5, Issues: []string{"The model's spend is not known: only the time limits applied"}}
 	r.clock.Advance(10 * time.Minute)
 	r.pool.Release(r.ctx, pool.LeaseIn{V: pool.ProtocolVersion, Lease: pod.Lease, Ran: ran, Trial: true})
 	r.clock.Advance(time.Minute)
@@ -181,7 +186,7 @@ func TestTheFirstReasonAndEarlierLeasesSurviveAFailedRemovalAndARestart(t *testi
 		t.Fatalf("the idle pod was not reused: %s and %s", pod.Pod.Name, second.Pod.Name)
 	}
 	v, _ := r.podOf(pod.Pod.Name)
-	if len(v.Ended) != 1 || v.Ended[0].Plan != "first" || !v.Ended[0].Trial || *v.Ended[0].Ran != *ran || v.Ended[0].Cost <= 0 {
+	if len(v.Ended) != 1 || v.Ended[0].Plan != "first" || !v.Ended[0].Trial || !reflect.DeepEqual(v.Ended[0].Ran, ran) || v.Ended[0].Cost <= 0 {
 		t.Fatalf("the listing shows %+v", v.Ended)
 	}
 	r.fake.RemoveErr = errors.New("busy")

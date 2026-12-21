@@ -100,8 +100,9 @@ With `"opencode"` (`opencode run --format json`), a `step_finish` event carries 
 tokens and no cost is priced from the Factory's own list (`internal/prices`, the list `model-use` uses): fresh input,
 cached input, and output with reasoning at the list's rates, and cache-write tokens at the input price when the list has
 no price for them. The plan's limit is an `error` event whose `error.type` is `provider.chatgpt-limit`; a failure's
-reason is the `error` event's own message. OpenCode prints only its own session's tokens, not what it spends to name a session or to summarise a
-long one, so the project's `commands.run` must deny subagents and give the session a fixed title; a summary's cost is not counted.
+reason is the `error` event's own message. OpenCode prints only its own session's steps, so subagents and a session summary are
+counted from its database (below), not from the stream. Subagents are allowed; a title is still best fixed in `commands.run`,
+since naming a session is a paid call nobody needs.
 
 An OpenCode pass also gets what OpenCode keeps itself. `review` downloads `model-use` for linux-amd64 from the release it was built
 from (its sha256 checked against the release's manifest; `--pod-tools DIR` takes `DIR/model-use` instead, for a build not yet
@@ -110,16 +111,20 @@ released) before it asks for a pod, and puts it on a linux-amd64 pod after the s
 `XDG_DATA_HOME=$REVIEW_PASS_DIR/data`) has the pass's whole spend, subagents included, read from that database while the pass runs
 (`model-use pass --watch`, a line on the pass's own output whenever the figure changes) and once more after it has ended, and the
 folder is then deleted. The readings are kept in the result's `model_spend.reads`, by pass; `final` says it was read after the pass.
-Nothing counts them yet: the cap is still the steps' own. A pass with no reading (no `model-use`, another pod, a failed command, a
-folder with no database, a job stopped from outside) has no entry, which is not a spend of $0; none of these fails the review.
+A pass's spend is the larger of its latest whole reading and the steps its stream printed, so a reader that dies early cannot
+switch the cap off; passes add up, a reading replaces only its own pass's earlier one, and the cap stops a pass when the sum is
+over it. The reader looks every two seconds and a step is recorded when it ends, so subagents may finish the steps they are in
+after the cap. A pass with no reading (no `model-use`, another pod, a failed command, a folder with no database, a run that
+ignores the folder, a job stopped from outside) has no entry, which is not a spend of $0; none of these fails the review.
 
-With `"opencode"` there is no cap without a count, so a pass stops, with the reason in the result, when a `step_finish`
-line's tokens are missing or unreadable, when the model has no price in the list, or when it ends with exit 0 and no
-step read. Each pass is judged (the review, the triage and the session's pass). A review pass that stops this way is
-not run, with the reason `the model spend cap could not be applied (...)` as its not-run reason, the comment's
-headline; a triage pass that stops leaves a note in the triage and in the comment, and the run still ran.
+A pass is never stopped because its spend cannot be read or priced (a `step_finish` line that is unreadable, a model with no
+price, a pass that ends with no step): the time limits and the pod cap hold it, and the result's `model_spend.known` says how much was read, the worst
+of the passes: absent (all of it), `part` (only the printed steps: the main session), `no_last` (no reading after the pass) or
+`unknown` (no reading and no priced step). The comment says "The model's spend is not known in full: only the main session was
+counted", "...: the last reading is missing" or "The model's spend is not known: only the time limits applied"; a run cut at the cap
+says that instead. The lease's `ran` carries the same as `spend_not_known` and a line in `issues`.
 
-Pod record: `--asked-by` (`session`, `daemon` or `schedule`) and `--asked-for` (an issue or pull request, free text) go to the pool with this machine's host name as the request's `origin`, for the pod's record; without them the pool reads "unknown". When it releases its lease, also after a failed or stopped run, the tool sends `ran` (`result` "ran" or "not run", the harness's name, the model and its cost in dollars, and its route) and the `--trial` mark, which the pool keeps in the pod's record. A review killed before the release sends neither.
+Pod record: `--asked-by` (`session`, `daemon` or `schedule`) and `--asked-for` (an issue or pull request, free text) go to the pool with this machine's host name as the request's `origin`, for the pod's record; without them the pool reads "unknown". When it releases its lease, also after a failed or stopped run, the tool sends `ran` (`result` "ran" or "not run", the harness's name, the model and its cost in dollars, its route, `spend_not_known` and `issues`: up to five fixed lines of what the run met, as the comment says them) and the `--trial` mark, which the pool keeps in the pod's record. A review killed before the release sends neither.
 
 Heartbeat: with `--heartbeat FILE` the tool replaces that JSON file (a temporary name in its folder, renamed, a few tries
 on Windows) once a minute and at each stage change, from the first request to the end: `time`, `run`, `plan`, `head`,
@@ -236,7 +241,7 @@ not be released; the pod's cost is then its own time at its price, without the i
 `triage`; `failed_tests`; `cost` (`pod_usd`, `idle_usd`, `lease_total_usd` as the pool reported them at release; `idle_bound_usd`, the most the
 pod's idle after the release can cost, `idle_minutes` at its price; `charged_usd` = `pod_usd` + `idle_usd` + `idle_bound_usd`,
 the number to count for the lease, an overcount of at most `idle_minutes` of pod time when the pod is reused sooner and
-never an undercount; and `model_usd`, the harness's own estimate); `model_spend` (`cap_usd`, `spent_usd`, `cut`, `unpriced`, `no_cap` and `no_cap_pass` when a pass's spend could not be counted, tokens); `pod_cap`
+never an undercount; and `model_usd`, the harness's own estimate); `model_spend` (`cap_usd`, `spent_usd`, `cut`, `unpriced`, `known` when the spend was not read in full, `reads`, tokens); `pod_cap`
 (`cap_usd`, `stopped`).
 
 ### findings.json

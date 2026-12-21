@@ -241,10 +241,8 @@ func TestANotRunNoteNamesItsRequestAndAskReadsOldAndNew(t *testing.T) {
 	}
 }
 
-// Claim 3 and 6: the marker names the harness the result names (PI when an older result names none); a run that stopped
-// for a spend it could not count says its fixed opening in the headline and nothing after it, and a run that ran says a
-// note for the pass that was stopped.
-func TestTheMarkerNamesTheHarnessAndSaysAStopForAnUncountedSpend(t *testing.T) {
+// Claim 3: the marker names the harness the result names (PI when an older result names none).
+func TestTheMarkerNamesTheHarness(t *testing.T) {
 	harnessOf := func(c string) any {
 		var f map[string]any
 		start := strings.Index(c, "<!-- example-catching: ") + len("<!-- example-catching: ")
@@ -260,14 +258,5 @@ func TestTheMarkerNamesTheHarnessAndSaysAStopForAnUncountedSpend(t *testing.T) {
 	r.Harness = "opencode"
 	if got := harnessOf(marker.Comment(r)); got != "opencode" {
 		t.Errorf("harness %v, want opencode", got)
-	}
-	r.Ran, r.NotRun = false, "the model spend cap could not be applied (the model has no price); the writer pass was stopped SENTINEL"
-	if c := marker.Comment(r); !strings.HasPrefix(c, "**Review: not run: the model spend cap could not be applied (the model has no price)**") || strings.Contains(c, "SENTINEL") {
-		t.Errorf("headline of a stop: %s", c)
-	}
-	r = ranResult()
-	r.ModelSpend.NoCap, r.ModelSpend.NoCapPass = "the model spend cap could not be applied (no step was read)", "triage"
-	if c := marker.Comment(r); !strings.Contains(c, "\n- Cut short: the model spend cap could not be applied (no step was read): the triage pass was stopped") {
-		t.Errorf("no note for a triage stop: %s", c)
 	}
 }

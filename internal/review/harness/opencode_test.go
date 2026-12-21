@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/efi0ng/efiongs-fomo/internal/passreading"
 	"github.com/efi0ng/efiongs-fomo/internal/prices"
 	"github.com/efi0ng/efiongs-fomo/internal/review/harness"
 )
@@ -89,8 +90,8 @@ func TestAStepIsPricedFromTheListWhenOpenCodeGivesNoCostAndTheCapStopsEither(t *
 			t.Fatalf("a pass well under the cap was stopped at %.60s", l)
 		}
 	}
-	if got := m.State().Spent; math.Abs(got-want) > 1e-12 || m.State().NoCap != "" {
-		t.Fatalf("spent %v (no cap: %q), want %v", got, m.State().NoCap, want)
+	if got := m.State().Spent; math.Abs(got-want) > 1e-12 {
+		t.Fatalf("spent %v, want %v", got, want)
 	}
 	write := `{"input":10,"output":0,"reasoning":0,"cache":{"read":0,"write":1000000}}` // 1000010 at the input price: 2.00002
 	if m := meterOf(100, "gpt-6.2-sol"); m.Line("writer", stepFinish(0, write)) || math.Abs(m.State().Spent-2.00002) > 1e-9 {
@@ -107,57 +108,107 @@ func TestAStepIsPricedFromTheListWhenOpenCodeGivesNoCostAndTheCapStopsEither(t *
 	}
 }
 
-// Claim 2 and the done-when: a pass whose spend cannot be counted ends with the reason and not as $0: an unreadable step
-// among good ones, a model with no price, a pass that ends well with no step. The check is of each pass; PI is never judged.
-func TestAPassWhoseSpendCannotBeCountedIsStoppedWithAReason(t *testing.T) {
-	good := stepFinish(0, goodTokens)
+// Claims 1 and 2 (decisions 2, 5, 6): a pass's spend is the larger of its latest whole reading and its printed steps, a
+// reading replaces only its own pass's earlier one and passes add up, the cap stops on the sum, and a spend that cannot be
+// read stops nothing and is named by its state.
+func TestAReadingReplacesItsOwnPassesSpendPassesAddUpAndAnUnreadableSpendStopsNothing(t *testing.T) {
+	usd := func(v float64) passreading.Reading {
+		return passreading.Reading{V: 1, Kind: passreading.Kind, Usd: &v, Unpriced: []string{}}
+	}
+	good := stepFinish(0.5, goodTokens)
+	m := meterOf(2, "gpt-6.2-sol")
+	m.Begin("writer")
+	// subagent spend that only the database holds
+	if m.Note("writer", usd(1.5), false) {
+		t.Fatal("stopped under the cap")
+	}
+	// a later reading of the same pass replaces the earlier one, even a lower one: it is the whole spend then
+	m.Note("writer", usd(1.0), false)
+	if got := m.State().Spent; math.Abs(got-1.0) > 1e-9 {
+		t.Fatalf("a reading did not replace the pass's earlier one: %v", got)
+	}
+	m.Begin("triage")
+	if m.Note("triage", usd(0.9), false) || math.Abs(m.State().Spent-1.9) > 1e-9 {
+		t.Fatalf("passes did not add up: %+v", m.State())
+	}
+	// a reading of the writer after the triage began replaces the writer's own spend only, and the sum is over the cap
+	if !m.Note("writer", usd(1.2), false) || m.State().Cut != "writer" || math.Abs(m.State().Spent-2.1) > 1e-9 {
+		t.Fatalf("the sum was not stopped at: %+v", m.State())
+	}
+	if m.Start("triage2") {
+		t.Error("a pass started over the cap")
+	}
+
+	// a reader that died after its first line: the printed steps go on counting from the larger of the two
+	m = meterOf(2, "gpt-6.2-sol")
+	m.Begin("writer")
+	m.Note("writer", usd(1.0), false)
+	stopped := false
+	for i := 0; i < 5 && !stopped; i++ {
+		stopped = m.Line("writer", good)
+	}
+	if !stopped || m.State().Cut != "writer" {
+		t.Errorf("the printed steps did not hold the cap after the reader died: %+v", m.State())
+	}
+
+	// no stop for an unreadable or unpriced spend, in any of its forms; each state in its words
+	good0 := stepFinish(0, goodTokens)
 	for name, c := range map[string]struct {
-		model, cause string
+		model, known string
 		lines        []string
-		end          bool // the pass ended with exit 0 after the lines
+		read         *passreading.Reading
+		final        bool
 	}{
-		"an unreadable step among good ones":                             {"gpt-6.2-sol", "a step's tokens could not be read", []string{good, stepFinish(0, `{"input":1,"output":2}`), good}, false},
-		"a damaged step line":                                            {"gpt-6.2-sol", "a step's tokens could not be read", []string{good, `{"type":"step_finish","part":{"cost":0,"tok`, good}, false},
-		"a step line that does not decode, with a space after the colon": {"gpt-6.2-sol", "a step's tokens could not be read", []string{good, `{"type": "step_finish","part":{"cost":"free"}}`, good}, false},
-		"a model with no price":                                          {"gpt-9-unlisted", "the model has no price", []string{good}, false},
-		"no step at exit 0":                                              {"gpt-6.2-sol", "no step was read", []string{`{"type":"step_start"}`}, true},
+		"a whole last reading":             {"gpt-6.2-sol", "", []string{good}, ptr(usd(0.5)), true},
+		"a live reading and no last one":   {"gpt-6.2-sol", harness.KnownNoLast, []string{good}, ptr(usd(0.5)), false},
+		"steps only, one damaged":          {"gpt-6.2-sol", harness.KnownPart, []string{good, `{"type":"step_finish","part":{"cost":0,"tok`, `{"type": "step_finish","part":{"cost":"free"}}`}, nil, false},
+		"a reading with an unpriced model": {"gpt-6.2-sol", harness.KnownPart, []string{good}, &passreading.Reading{V: 1, Kind: passreading.Kind, Unpriced: []string{"x"}}, true},
+		"no price, no reading":             {"gpt-9-unlisted", harness.KnownNothing, []string{good0}, nil, false},
+		"no step and no reading":           {"gpt-6.2-sol", harness.KnownNothing, []string{`{"type":"step_start"}`}, nil, false},
 	} {
 		m := meterOf(100, c.model)
-		stopped := false
+		m.Begin("writer")
 		for _, l := range c.lines {
-			stopped = m.Line("writer", l) || stopped
+			if m.Line("writer", l) {
+				t.Errorf("%s: a pass was stopped by a spend it could not read", name)
+			}
 		}
-		if c.end {
-			m.EndPass("writer", 0, false)
-		} else if !stopped {
-			t.Errorf("%s: the pass was not stopped", name)
+		if c.read != nil {
+			m.Note("writer", *c.read, c.final)
 		}
-		st := m.State()
-		if st.NoCap != "the model spend cap could not be applied ("+c.cause+")" || st.NoCapPass != "writer" {
-			t.Errorf("%s: reason %q in %q", name, st.NoCap, st.NoCapPass)
+		if st := m.State(); st.Known != c.known || st.Cut != "" {
+			t.Errorf("%s: known %q, cut %q, want %q", name, st.Known, st.Cut, c.known)
 		}
 	}
-	// a step with no price still counts its tokens in the totals
+	for known, words := range map[string]string{
+		harness.KnownPart:    "The model's spend is not known in full: only the main session was counted",
+		harness.KnownNoLast:  "The model's spend is not known in full: the last reading is missing",
+		harness.KnownNothing: "The model's spend is not known: only the time limits applied",
+		"":                   "",
+	} {
+		if got := (harness.State{Known: known}).KnownWords(); got != words {
+			t.Errorf("%q says %q", known, got)
+		}
+	}
+	// a step with no price still counts its tokens; a final reading never stops a pass that has ended; a second pass of
+	// one name keeps the first's spend; PI is never judged
 	m0 := meterOf(100, "gpt-9-unlisted")
-	m0.Line("writer", good)
+	m0.Line("writer", good0)
 	if st := m0.State(); st.Input != 1000 || st.Output != 10 || !st.Seen {
 		t.Errorf("an unpriced step left out of the totals: %+v", st)
 	}
-	// the writer read steps, the triage read none: the triage is judged on its own
-	m := meterOf(100, "gpt-6.2-sol")
-	m.Line("writer", good)
-	m.EndPass("writer", 0, false)
-	m.EndPass("triage", 0, false)
-	if st := m.State(); st.NoCapPass != "triage" {
-		t.Errorf("a triage with no step after a writer with some: %+v", st)
+	m = meterOf(3, "gpt-6.2-sol")
+	m.Begin("session")
+	m.Note("session", usd(1.5), true)
+	m.Begin("session")
+	if m.Note("session", usd(1.0), false) || math.Abs(m.State().Spent-2.5) > 1e-9 || len(m.State().Reads) != 2 {
+		t.Errorf("a second pass of the same name replaced the first's spend: %+v", m.State())
 	}
-	// not judged: the plan's limit, a failed exit, and PI
-	m = meterOf(100, "gpt-6.2-sol")
-	m.EndPass("writer", 0, true)
-	m.EndPass("writer", 1, false)
 	pi := &harness.Meter{Cap: 1}
-	pi.EndPass("writer", 0, false)
-	if m.State().NoCap != "" || pi.State().NoCap != "" {
-		t.Errorf("a pass was judged that is not: %+v %+v", m.State(), pi.State())
+	pi.Begin("writer")
+	if st := pi.State(); st.Known != "" {
+		t.Errorf("PI judged: %+v", st)
 	}
 }
+
+func ptr[T any](v T) *T { return &v }

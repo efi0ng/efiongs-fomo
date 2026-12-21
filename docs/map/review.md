@@ -38,8 +38,8 @@ The pool's broker (requests, renews and releases a lease), the pod over SSH ([po
 * The second pass must not edit: if the clone or the catching-test folders differ after it, its verdicts are dropped.
 * A record that cannot be scrubbed is not pushed; only its outcome is.
 * `answer`'s child `run` gets absolute paths only (its folder is the job's own checkout, reused only when its `origin` is the repository's URL). A result that cannot be scrubbed is removed and the head's claim file is kept, so the head is not run again. `ask` waits on the one request it pinned, not the latest.
-* PI's spend is read from `message_end` events, and a model PI gives no cost for is marked unpriced, so the cap cannot apply to it. OpenCode's is read from `step_finish` events and priced from the list when it reports 0 (always, on a ChatGPT login); a pass with an unreadable step, an unpriced model, or exit 0 and no step is stopped and the run is not run (triage: noted).
-* OpenCode prints only its own session's tokens, and not a session summary's cost, so that cost is not counted. Cache writes with no price count at the input price, in `review` only.
+* PI's spend is read from `message_end` events, and a model PI gives no cost for is marked unpriced, so the cap cannot apply to it. OpenCode's is read from `step_finish` events and priced from the list when it reports 0 (always, on a ChatGPT login); a pass's spend is the larger of its latest whole reading of OpenCode's database (`model-use pass`) and its printed steps, and passes add up; a pass whose spend cannot be read or priced is never stopped for it (the time limits hold it) and the result's `model_spend.known`, the comment and the lease's `ran` say it.
+* A subagent's or a summary's spend is in the database reading, not in the printed steps; with no reading only the main session is counted, and the comment says so. The cap may be passed by the steps under way (the reader looks every two seconds). Cache writes with no price count at the input price, in `review` only.
 * The run removes `<root>/keys` on the pod (both keys and OpenCode's private login folder, for PI too) before it fetches the record, so a killed pass leaves nothing; only an interrupted job or a lost connection leaves it on the pod.
 * A pass that spends exactly the cap is stopped only at the next step.
 * A stop (inactivity, pod cap, spend cap, refused renewal, interrupt, SIGTERM, SIGHUP) releases the lease within a minute whether or not the stuck command returns; SIGPIPE is ignored.
@@ -55,7 +55,7 @@ The pool's broker (requests, renews and releases a lease), the pod over SSH ([po
 
 ## Avoid
 * A key's or token's text on a command line, in the result, in a record or in an error: keys and the ChatGPT token go up as mode-600 files and are scrubbed from everything kept.
-* A `run` command for OpenCode that allows subagents or leaves the session title to the model: their spend escapes the cap.
+* A `run` command for OpenCode that ignores `REVIEW_PASS_DIR` (its data not under `$REVIEW_PASS_DIR/data`): the database cannot be read, so subagents' spend is not counted and the comment says so.
 * A cap raised in a branch's own `review.toml`: the paid run uses the branch's own file but refuses caps above those of `origin/<base>`'s file, and a dropped `[model_login]` where that file has it, so a raise is a pull request the owner approves; with no such file on the base nothing is compared.
 * Text of a prompt, plan, finding, path or link in a pull request comment of the exchange.
 * A cap, prompt or command for `answer` from a request or a pull request's own files: only the repository's default branch, Linear and the progress command give them.
