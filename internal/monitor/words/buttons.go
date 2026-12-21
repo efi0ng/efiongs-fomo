@@ -175,15 +175,27 @@ func (v View) Offers() map[string]Action {
 	return found
 }
 
-// readOnly takes every button out of the view: where the commands behind them do not run, nothing is shown and Offers is empty.
-func (v *View) readOnly() {
+// keepRunnable takes out every button this computer cannot run (runs says which can): where no command runs, nothing is shown and Offers is
+// empty. A list stays a list, never null, which the page cannot draw.
+func (v *View) keepRunnable(runs func(id string) bool) {
+	keep := func(list []Action) []Action {
+		kept := []Action{}
+		for _, a := range list {
+			if runs(a.ID) {
+				kept = append(kept, a)
+			}
+		}
+		return kept
+	}
 	for i := range v.Warnings {
-		v.Warnings[i].Actions = []Action{}
+		v.Warnings[i].Actions = keep(v.Warnings[i].Actions)
 	}
 	for i := range v.Now.Pods.Rows {
-		v.Now.Pods.Rows[i].Drop = nil
+		if d := v.Now.Pods.Rows[i].Drop; d != nil && !runs(d.ID) {
+			v.Now.Pods.Rows[i].Drop = nil
+		}
 	}
-	v.Merges.Runner.Actions = []Action{}
+	v.Merges.Runner.Actions = keep(v.Merges.Runner.Actions)
 }
 
 // Refusal is why a button is not offered now, in plain words for the window: the page asked for something it was not shown, or

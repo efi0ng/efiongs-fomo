@@ -47,10 +47,11 @@ func kept[T any](known map[string]sources.Result, name string) T {
 // Setup is what the window knows besides the readings: the projects it lists, whose each pod is, what this computer offers and the
 // versions of the Factory on it.
 type Setup struct {
-	Names      sources.PodNames // whose a rented machine or a pool pod is, by the beginning of its name
-	Projects   []string         // the listed projects, in the order of the settings
-	BoxProject string           // the project whose box settings name the Droplet; "" when none does
-	ReadOnly   bool             // this computer offers no button (the commands behind them do not run here)
+	Names      sources.PodNames     // whose a rented machine or a pool pod is, by the beginning of its name
+	Projects   []string             // the listed projects, in the order of the settings
+	BoxProject string               // the project whose box settings name the Droplet; "" when none does
+	ReadOnly   bool                 // this computer offers no button (the commands behind them do not run here)
+	Runs       func(id string) bool // which buttons this computer can run (nil: all); the Mac runs a project's only where its checkout and launcher are
 	Factory    Factory
 }
 

@@ -1,0 +1,178 @@
+// Package commands runs what the buttons ask, with no Python: the Factory's own commands (`ci-box`, `dev-pod`) through the launcher of the
+// checkout of the project they belong to, and three commands of the Monitor's own program (a hidden wrapper that keeps the log and the
+// time limit, Stop while the Droplet starts, and the removal of a machine). Each runs apart from the window, one at a time, with a log the
+// next window reads. The page only names a button; it runs only if the latest readings offer it, so a command the page invents, or one the
+// state no longer allows, never runs.
+package commands
+
+import (
+	"fmt"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/launcher"
+	"github.com/efi0ng/efiongs-fomo/internal/monitor/sources"
+	"github.com/efi0ng/efiongs-fomo/internal/monitor/words"
+)
+
+// Hidden commands of the Monitor's own program. They are not in its usage: only a button's wrapped command line names them.
+const (
+	DetachedCommand  = "detached"
+	StopStartCommand = "stop-start"
+	RemoveCommand    = "remove"
+)
+
+// Command is what one button runs: a program with its arguments, from a folder, with the longest it may take.
+type Command struct {
+	Program string
+	Args    []string
+	Dir     string
+	Limit   time.Duration
+}
+
+// Wrapped is the command line that runs c apart from the window: the Monitor's own program as the hidden wrapper, which writes the pid and
+// the exit code to the log and, after the limit, ends the command and everything it started. A command line never carries a secret.
+func (c Command) Wrapped(exe string) (program string, args []string) {
+	args = []string{DetachedCommand, "--timeout", strconv.Itoa(int(c.Limit.Seconds())), "--", c.Program}
+	return exe, append(args, c.Args...)
+}
+
+// limits is how long each button's command may run: its own longest wait plus a margin, so a limit never ends a command before its own
+// wait would. Past it the wrapper ends the command and what it started, and the log says so. Keys are the button's id, else its kind.
+var limits = map[string]time.Duration{
+	// ci-box start, worst case 7,860 s: region probes (about 300), the Droplet active 5 min, Tailscale join 8 min, SSH 3 min (+60 s of a
+	// last probe), install ssh timeouts 1200 + 1500 + 1500, pool install 300 + 1500 + 60, the pool answering 3 min, and destroying the box
+	// on a failure (about 300). Three hours leaves a third on top.
+	"start:droplet": 3 * time.Hour,
+	// ci-box stop --wait: the landing wait is --wait-minutes (default 60) = 3,600 s, then the pool sweep (180), the tailnet logout and the
+	// Droplet's destruction (about 600 together). 90 minutes.
+	"stop:droplet":       90 * time.Minute,
+	"stop_after:droplet": 90 * time.Minute,
+	// ci-box stop --force and stop-start (ends the start's tree, then ci-box stop --force): no landing wait; the same end, about 600 s.
+	"stop_now:droplet":   20 * time.Minute,
+	"stop_start:droplet": 20 * time.Minute,
+	// remove: a few provider REST calls, each with a 60 s timeout.
+	"remove": 10 * time.Minute,
+	// dev-pod drop (both kinds): the Factory tool's own look and removal waits, then Herdr's machine is forgotten: 40 minutes.
+	"drop": 40 * time.Minute, "drop_force": 40 * time.Minute,
+}
+
+// Limit is how long the button's command may run.
+func Limit(id string) (time.Duration, error) {
+	kind, _, _ := strings.Cut(id, ":")
+	for _, key := range []string{id, kind} {
+		if d, ok := limits[key]; ok {
+			return d, nil
+		}
+	}
+	return 0, fmt.Errorf("%q has no time limit", id)
+}
+
+// stopFlags are what each kind of stop adds to `ci-box stop`: a plain Stop waits for the Droplet's stop to finish, Stop now forces.
+var stopFlags = map[string][]string{"stop": {"--wait"}, "stop_after": {"--wait"}, "stop_now": {"--force"}}
+
+// machineID is the shape of a provider's machine id: it goes on a command line.
+var machineID = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// Resolver turns a button's id into its command. The Monitor's own program and its settings file are what the hidden commands are given.
+type Resolver struct {
+	Exe        string            // the Monitor's own program (os.Executable)
+	Settings   string            // the settings file it was started with
+	Logs       string            // the command logs folder
+	Checkouts  map[string]string // each listed project's checkout, by the project's name
+	Names      sources.PodNames  // whose a pod is, by the beginning of its name
+	BoxProject string            // the project whose box settings name the Droplet
+	GOOS       string            // the system's name, for the launcher's file name
+	// NeedLauncher is whether a button is offered only where its project's checkout holds the launcher (the Mac); on Windows a missing
+	// launcher shows when the command fails, in its log.
+	NeedLauncher bool
+	Exists       func(path string) bool
+}
+
+// Launcher is the Factory's launcher in a project's checkout, placed by `fomo-agents install`.
+func (r Resolver) Launcher(project string) (string, bool) {
+	checkout, ok := r.Checkouts[project]
+	if !ok {
+		return "", false
+	}
+	return filepath.Join(checkout, launcher.BinDir, launcher.Name(r.GOOS)), true
+}
+
+// owner is the project a button belongs to: the box's for the Droplet's buttons, the pod's for a drop. A removal belongs to none (see Runs).
+func (r Resolver) owner(id string) (project string, err error) {
+	kind, rest, _ := strings.Cut(id, ":")
+	switch {
+	case rest == "droplet" && (kind == "start" || kind == "stop_start" || stopFlags[kind] != nil):
+		if r.BoxProject == "" {
+			return "", fmt.Errorf("no listed project's box settings name the Droplet")
+		}
+		return r.BoxProject, nil
+	case (kind == "drop" || kind == "drop_force") && words.ValidPodName(rest):
+		if name, ours := r.Names.Of(rest); ours {
+			return name.Project, nil
+		}
+		return "", fmt.Errorf("%q is not a pod of a listed project", rest)
+	}
+	return "", fmt.Errorf("%q runs no command", id)
+}
+
+// Command is the command line of a button, from the project's checkout. A button that runs no command of ours is an error.
+func (r Resolver) Command(id string) (Command, error) {
+	limit, err := Limit(id)
+	if err != nil {
+		return Command{}, err
+	}
+	kind, rest, _ := strings.Cut(id, ":")
+	if kind == "remove" {
+		provider, machine, ok := strings.Cut(rest, ":")
+		if !ok || !slices.Contains(sources.Providers, provider) || !machineID.MatchString(machine) {
+			return Command{}, fmt.Errorf("%q runs no command", id)
+		}
+		return Command{Program: r.Exe, Args: []string{RemoveCommand, "--settings", r.Settings, provider, machine}, Dir: r.Logs, Limit: limit}, nil
+	}
+	project, err := r.owner(id)
+	if err != nil {
+		return Command{}, err
+	}
+	launch, _ := r.Launcher(project)
+	c := Command{Dir: r.Checkouts[project], Limit: limit}
+	switch {
+	case id == "start:droplet":
+		c.Program, c.Args = launch, []string{"ci-box", "start"}
+	case kind == "stop_start":
+		c.Program, c.Args = r.Exe, []string{StopStartCommand, "--logs", r.Logs, "--launcher", launch}
+	case stopFlags[kind] != nil:
+		c.Program, c.Args = launch, append([]string{"ci-box", "stop"}, stopFlags[kind]...)
+	case kind == "drop": // --json so its refusal is read; --force only for the button offered behind the second question
+		c.Program, c.Args = launch, []string{"dev-pod", "drop", "--json", rest}
+	case kind == "drop_force":
+		c.Program, c.Args = launch, []string{"dev-pod", "drop", "--json", "--force", rest}
+	}
+	return c, nil
+}
+
+// Runs is whether this computer can run the button: its command resolves and, where a launcher is needed, the project's checkout holds it.
+// A removal needs no checkout of its own (it asks the providers), so it is offered where any listed project has its launcher.
+func (r Resolver) Runs(id string) bool {
+	if _, err := r.Command(id); err != nil {
+		return false
+	}
+	if !r.NeedLauncher {
+		return true
+	}
+	if kind, _, _ := strings.Cut(id, ":"); kind == "remove" {
+		for project := range r.Checkouts {
+			if launch, _ := r.Launcher(project); r.Exists(launch) {
+				return true
+			}
+		}
+		return false
+	}
+	project, _ := r.owner(id)
+	launch, _ := r.Launcher(project)
+	return r.Exists(launch)
+}

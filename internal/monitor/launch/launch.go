@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/broker"
+	"github.com/efi0ng/efiongs-fomo/internal/monitor/commands"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/logins"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/model"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/modelanswer"
@@ -56,23 +57,29 @@ func Window(c Config) int {
 
 // monitor is one run: the model, the logins and what keeps them going.
 type monitor struct {
-	dir     string
-	app     *model.App
-	logins  *logins.Service // nil where the settings name no login folder
-	w       wiring
-	feed    string // the folder of the feed records and the broker login: the settings' broker login folder
-	mu      sync.Mutex
-	saveErr string
-	started string // why the start was not clean, in words
+	dir       string
+	app       *model.App
+	logins    *logins.Service // nil where the settings name no login folder
+	controls  *commands.Controls
+	w         wiring
+	feed      string // the folder of the feed records and the broker login: the settings' broker login folder
+	mu        sync.Mutex
+	saveErr   string
+	started   string // why the start was not clean, in words
+	scheduler *sources.Scheduler
 }
 
 func newMonitor(c Config, dir string) *monitor {
 	m := &monitor{dir: dir}
+	exe, err := os.Executable()
+	if err != nil {
+		m.started = "the Monitor's own program can't be found, so no button runs: " + err.Error()
+	}
 	s, err := settings.Load(c.SettingsPath, c.Env)
 	if err != nil {
 		m.started = err.Error()
 	} else {
-		m.w = wire(s, commandLogs(dir), dir, c.Version)
+		m.w = wire(s, c, exe, commandLogs(dir), dir)
 		m.feed = s.BrokerLoginFolder
 		if len(m.w.problems) > 0 {
 			m.started = strings.Join(m.w.problems, "; ")
@@ -90,6 +97,7 @@ func newMonitor(c Config, dir string) *monitor {
 	if m.logins != nil {
 		m.app.Logins = m.logins.Readings
 	}
+	m.controls = m.newControls(exe)
 	return m
 }
 
@@ -128,11 +136,12 @@ func (m *monitor) commit(change func(*model.Switches)) model.Page {
 	return m.app.Model()
 }
 
-// press is a button: only a sign-in runs in this release.
+// press is a button: a sign-in runs inside the Monitor, any other button is a command (commands.Controls decides again from the latest
+// readings and runs nothing that is not offered).
 func (m *monitor) press(id string) string {
 	login, ok := words.SignInLogin(id)
 	if !ok {
-		return "The buttons are not connected"
+		return m.controls.Run(id)
 	}
 	if _, offered := m.app.Offers()[id]; !offered || m.logins == nil || !m.logins.SignIn(login) {
 		return "Can't sign in now: it is not offered any more"
@@ -161,6 +170,7 @@ func (m *monitor) start(push func()) (stop func()) {
 		m.app.SetResults(results)
 		push()
 	}, m.w.wakes, failures.Note)
+	m.setScheduler(scheduler)
 	scheduler.Start()
 	ended := make(chan struct{})
 	if m.logins != nil {

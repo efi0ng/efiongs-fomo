@@ -70,8 +70,11 @@ func Decide(results []sources.Result, now time.Time, steady float64, setup Setup
 		Merges:  mergesTab(in, levels, ph, now),
 		History: historyGroup(in, FilterAll, now), Balance: balanceLine(in), Activity: activityView(in),
 	}
-	if setup.ReadOnly {
-		view.readOnly()
+	switch {
+	case setup.ReadOnly:
+		view.keepRunnable(func(string) bool { return false })
+	case setup.Runs != nil:
+		view.keepRunnable(setup.Runs)
 	}
 	return view
 }

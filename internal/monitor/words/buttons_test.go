@@ -156,3 +156,26 @@ func TestTheActivityLineSaysWhereTheLastCommandStandsAndPointsAtItsLogWhenItFail
 		t.Error("no command has run: no line")
 	}
 }
+
+// A computer shows only the buttons it can run: none where it runs none, and a Mac's only for the projects whose launcher is there.
+func TestOnlyTheButtonsThisComputerCanRunAreShownAndOffered(t *testing.T) {
+	setup := listed
+	was := func(s Setup, changes ...sources.Result) string {
+		return offerIDs(Decide(with(changes...), now, 0, s))
+	}
+	if got := was(setup, dropletUp, dropletIdle()); got != "stop:droplet" {
+		t.Fatalf("with every button runnable the idle Droplet offers %q", got)
+	}
+	setup.Runs = func(id string) bool { return id != "stop:droplet" }
+	if got := was(setup, dropletUp, dropletIdle()); got != "" {
+		t.Errorf("a button this computer cannot run is offered: %q", got)
+	}
+	setup.Runs = func(id string) bool { return id == "stop:droplet" }
+	if got := was(setup, dropletUp, dropletIdle()); got != "stop:droplet" {
+		t.Errorf("the one runnable button is not offered: %q", got)
+	}
+	setup.ReadOnly = true
+	if got := was(setup, dropletUp, dropletIdle()); got != "" {
+		t.Errorf("a read-only computer offers %q", got)
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/check"
+	"github.com/efi0ng/efiongs-fomo/internal/monitor/commands"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/launch"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/settings"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/window"
@@ -56,6 +57,9 @@ func showWindow(path string, env settings.Env) int {
 }
 
 func run(args []string, out, errs io.Writer, env settings.Env, window func(path string, env settings.Env) int) int {
+	if len(args) > 0 && commands.IsHidden(args[0]) { // a button's command line, run by the Monitor's own program apart from the window
+		return commands.Hidden(args, out, env)
+	}
 	if len(args) == 1 {
 		switch args[0] {
 		case "--version":

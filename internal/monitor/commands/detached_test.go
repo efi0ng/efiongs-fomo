@@ -1,0 +1,130 @@
+package commands
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/monitor/settings"
+	"github.com/efi0ng/efiongs-fomo/internal/monitor/sources"
+)
+
+// The test program stands in for the Monitor's own program and for the commands a button runs: given a mode word as its first argument it
+// plays that part and exits, so one real child process (and the one it starts) runs on Linux, Windows and the Mac alike, with no cgo.
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case DetachedCommand:
+			os.Exit(Hidden(os.Args[1:], os.Stdout, settings.Env{}))
+		case "beat": // beat FILE: writes the time to FILE until it is ended
+			beat(os.Args[2])
+		case "parent": // parent OWN CHILD: starts a program of its own that beats CHILD, then beats OWN
+			child := exec.Command(os.Args[0], "beat", os.Args[3])
+			if err := child.Start(); err != nil {
+				os.Exit(4)
+			}
+			beat(os.Args[2])
+		case "waitfile": // waitfile FLAG: ends when FLAG exists
+			for {
+				if _, err := os.Stat(os.Args[2]); err == nil {
+					os.Exit(0)
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		case "ci-box": // the launcher's `ci-box stop --force`: says what DigitalOcean still holds (its first word after the program is the command)
+			if strings.Join(os.Args[1:], " ") != "ci-box stop --force" {
+				os.Exit(2)
+			}
+			fmt.Println("destroyed Droplet 4001")
+			fmt.Fprintln(os.Stderr, "a warning on stderr")
+			fmt.Println("left in DigitalOcean: 1 Droplets, 1 firewalls")
+			os.Exit(0)
+		case "starter": // starter LOG FLAG: starts a wrapped command as the window does, and ends at once, as a closing window does
+			args := []string{DetachedCommand, "--timeout", "120", "--", os.Args[0], "waitfile", os.Args[3]}
+			if err := Spawn(os.Args[0], args, os.TempDir(), os.Args[2]); err != nil {
+				os.Exit(3)
+			}
+			os.Exit(0)
+		}
+	}
+	os.Exit(m.Run())
+}
+
+func beat(file string) {
+	for {
+		_ = os.WriteFile(file, []byte(time.Now().Format(time.RFC3339Nano)), 0o600)
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+	data, _ := os.ReadFile(path)
+	return string(data)
+}
+
+// Claim 3: past its limit a command is gone with the program it started, and the log says so, with the pid before and the exit code after.
+func TestACommandPastItsLimitIsEndedWithAProgramItStartedAndTheLogSaysSo(t *testing.T) {
+	dir := t.TempDir()
+	log, own, child := filepath.Join(dir, "log"), filepath.Join(dir, "own"), filepath.Join(dir, "child")
+	out, err := os.Create(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	code := Detached{Out: out, Timeout: 1500 * time.Millisecond, Command: []string{os.Args[0], "parent", own, child}, Stop: make(chan os.Signal)}.Run()
+	if code != 1 {
+		t.Errorf("exit code %d, want 1 (ended at its limit)", code)
+	}
+	text := read(t, log)
+	if !strings.HasPrefix(text, "# pid "+strconv.Itoa(os.Getpid())+"\n") || !strings.Contains(text, "Ended after 1.5 seconds: "+os.Args[0]+" took too long.") ||
+		!strings.HasSuffix(text, "# exit 1\n") {
+		t.Errorf("the log says %q", text)
+	}
+	before := [2]string{read(t, own), read(t, child)}
+	if before[0] == "" || before[1] == "" {
+		t.Fatalf("the command and the program it started were not both running before the limit: %q", before)
+	}
+	time.Sleep(300 * time.Millisecond) // a program left running would have beaten fifteen times by now
+	if after := [2]string{read(t, own), read(t, child)}; after != before {
+		t.Errorf("a program is still running after the limit: %q then %q", before, after)
+	}
+}
+
+// Claim 4: a command outlives the process that started it, its log tells the next window that it runs, then how it ended.
+func TestACommandStartedByTheWindowOutlivesItAndItsLogSaysSoThenHowItEnded(t *testing.T) {
+	dir := t.TempDir()
+	log, flag := filepath.Join(dir, "20261204-101500-123.log"), filepath.Join(dir, "end")
+	if err := os.WriteFile(log, []byte(`# {"action": "stop:droplet", "title": "Stop"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(os.Args[0], "starter", log, flag).CombinedOutput(); err != nil { // it has exited when this returns
+		t.Fatalf("the starting process failed: %v %s", err, out)
+	}
+	state := func() sources.Activity {
+		a, err := sources.ParseLog(read(t, log), sources.PidAlive, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	until := func(done func(sources.Activity) bool, what string) {
+		t.Helper()
+		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+			if done(state()) {
+				return
+			}
+		}
+		t.Fatalf("the log never read %s: %q", what, read(t, log))
+	}
+	until(func(a sources.Activity) bool { return a.Running && a.Pid != nil }, "running")
+	if err := os.WriteFile(flag, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	until(func(a sources.Activity) bool { return !a.Running && a.ExitCode != nil && *a.ExitCode == 0 }, "ended well")
+}

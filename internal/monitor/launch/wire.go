@@ -5,10 +5,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
+	"github.com/efi0ng/efiongs-fomo/internal/monitor/commands"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/project"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/settings"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/sources"
@@ -23,14 +25,17 @@ type wiring struct {
 	sources  []sources.Scheduled
 	wakes    []sources.Wake
 	setup    words.Setup
-	problems []string // each project or part of the settings the Monitor could not use, in words
+	commands commands.Resolver // what each button runs
+	problems []string          // each project or part of the settings the Monitor could not use, in words
 }
 
 // wire reads each listed project's own settings from its checkout and makes the real readings. A project whose checkout cannot be read is
 // left out and named in the problems (`monitor check` names the same ones); the others are read as they are. logs is the folder of the
-// buttons' command logs.
-func wire(s settings.Settings, logs, state string, version string) wiring {
+// buttons' command logs; exe is the Monitor's own program and path its settings file, which the hidden commands are given.
+func wire(s settings.Settings, c Config, exe, logs, state string) wiring {
 	var w wiring
+	w.commands = commands.Resolver{Exe: exe, Settings: c.SettingsPath, Logs: logs, Checkouts: map[string]string{}, GOOS: runtime.GOOS,
+		NeedLauncher: runtime.GOOS != "windows", Exists: fileExists}
 	deps := sources.Deps{
 		Droplet: s.Droplet, Secrets: sources.SecretsFrom(s.SecretsFiles), HTTP: &http.Client{Timeout: httpTimeout},
 		Tailnet: tailnet.Local{}, SSH: remote.SSH{}, Pool: sources.RealPool(s.BrokerLoginFolder),
@@ -49,16 +54,26 @@ func wire(s settings.Settings, logs, state string, version string) wiring {
 		}
 		deps.Projects = append(deps.Projects, sources.Project{Project: p, Facts: f})
 		facts[p.Name] = f
+		w.commands.Checkouts[p.Name] = p.Checkout
 		w.setup.Projects = append(w.setup.Projects, p.Name)
 		if b := f.Box; b != nil && b.Name == s.Droplet && w.setup.BoxProject == "" {
 			w.setup.BoxProject = p.Name
+			w.commands.BoxProject = p.Name
 		}
 	}
 	w.setup.Names = sources.PodNamesOf(facts)
-	w.setup.ReadOnly = true // no button runs yet: a release that brings the buttons says so here
-	w.setup.Factory.Monitor.Tag = version
+	w.commands.Names = w.setup.Names
+	// Windows runs every button; a Mac offers a project's where its checkout holds the launcher; Linux has no window, so no button.
+	w.setup.ReadOnly = runtime.GOOS != "windows" && runtime.GOOS != "darwin"
+	w.setup.Runs = w.commands.Runs
+	w.setup.Factory.Monitor.Tag = c.Version
 	w.sources, w.wakes = sources.Sources(deps), sources.Wakes(w.setup.Projects)
 	return w
+}
+
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
 }
 
 // commandLogs is the folder of the buttons' command logs in the state folder.

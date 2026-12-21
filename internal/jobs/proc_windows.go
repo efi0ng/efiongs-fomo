@@ -19,9 +19,14 @@ type jobObject struct {
 }
 
 // startTree starts cmd as the leader of a new process group and puts it in a job object that kills its members when the
-// service lets go of it.
-func startTree(cmd *exec.Cmd) (tree, error) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
+// service lets go of it. hide gives it a console of its own that shows no window (never DETACHED_PROCESS: every console program
+// that process ran would open a visible window).
+func startTree(cmd *exec.Cmd, hide bool) (tree, error) {
+	flags := uint32(windows.CREATE_NEW_PROCESS_GROUP)
+	if hide {
+		flags |= windows.CREATE_NO_WINDOW
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: flags}
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}

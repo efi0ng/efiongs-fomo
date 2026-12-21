@@ -137,3 +137,18 @@ func TestAPressOfAnythingButASignInIsRefusedInWordsAndASignInNotOfferedIsNotRun(
 		t.Errorf("a sign-in with no login folder: %q", got)
 	}
 }
+
+// A press runs only what the latest readings offer: with no readings nothing is offered, so no command starts and the refusal is in words.
+func TestAPressOfAButtonThatIsNotOfferedRunsNothingAndSaysWhy(t *testing.T) {
+	m := bare(t)
+	spawned := 0
+	m.controls.Spawn = func(string, []string, string, string) error { spawned++; return nil }
+	for _, id := range []string{"stop:droplet", "start:droplet", "drop:sample-dev-1", "remove:runpod:p1", "install:tools-v1.0.0", ""} {
+		if got := m.press(id); got == "" || spawned != 0 {
+			t.Errorf("%q gave %q and spawned %d", id, got, spawned)
+		}
+	}
+	if logs, _ := filepath.Glob(filepath.Join(commandLogs(m.dir), "[0-9]*.log")); len(logs) != 0 {
+		t.Errorf("a refused press left a log: %v", logs)
+	}
+}

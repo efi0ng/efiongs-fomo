@@ -46,3 +46,19 @@ func TestVersionAndCheckAndAWrongCommandWorkWhateverTheSystem(t *testing.T) {
 		t.Errorf("a command it does not know: %d, opened %v", code, opened)
 	}
 }
+
+func TestTheHiddenCommandsRunWithoutTheWindowAndAreNotInTheUsage(t *testing.T) {
+	_, usage, _, _ := runWith(t, true, "--help")
+	var o, e bytes.Buffer
+	if code := run([]string{"detached"}, &o, &e, settings.Env{}, nil); code != 2 { // a wrong command line, never the window
+		t.Errorf("a hidden command with no arguments gave %d", code)
+	}
+	if !strings.Contains(usage, "usage: monitor") {
+		t.Fatalf("no usage: %q", usage)
+	}
+	for _, name := range []string{"detached", "stop-start", "remove"} {
+		if strings.Contains(usage, name) {
+			t.Errorf("the usage names the hidden command %q", name)
+		}
+	}
+}
