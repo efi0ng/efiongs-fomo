@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 
@@ -27,18 +26,9 @@ const (
 	writtenPrefix       = "cistore.written."
 )
 
-var idPattern = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
+func validID(id string) bool { return jobtoken.ValidID(id) }
 
-// validID is the only form of job id: it ends up in subjects and in a folder name, so no `.`, `*`, `>` or `/`.
-func validID(id string) bool { return idPattern.MatchString(id) }
-
-// claims are what a job token says. Folder is ends in "/".
-type claims struct {
-	Job    string `json:"job"`
-	Kind   string `json:"kind"`
-	Folder string `json:"folder"`
-	Exp    int64  `json:"exp"` // unix seconds
-}
+type claims = jobtoken.Claims
 
 var b64 = base64.RawURLEncoding
 

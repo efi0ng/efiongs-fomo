@@ -44,14 +44,11 @@ func sessionDir(jobPath string) string { return jobPath + ".d" }
 
 func sessionSocket(jobPath string) string { return filepath.Join(sessionDir(jobPath), "s") }
 
-// jobOf reads the job id, expiry and whether the job only reports (no folder) from a token without checking its signature: the broker does that, and a forged
-// token gets no connection.
+// jobOf reads the job id, expiry and whether the job only reports (no folder) from a token without checking its signature.
 func jobOf(token string) (job string, exp time.Time, reportOnly bool, err error) {
-	head, _, _ := strings.Cut(token, ".")
-	raw, derr := b64.DecodeString(head)
-	var c claims
-	if derr != nil || json.Unmarshal(raw, &c) != nil || !validID(c.Job) {
-		return "", exp, false, errors.New("the job file's token cannot be read")
+	c, err := jobtoken.Unverified(token)
+	if err != nil {
+		return "", exp, false, err
 	}
 	return c.Job, time.Unix(c.Exp, 0), c.Folder == "", nil
 }
