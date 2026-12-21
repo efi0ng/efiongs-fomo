@@ -29,7 +29,7 @@ func claudeStatus(home string) (*reading, error) {
 		return nil, err
 	}
 	read := &reading{mtime: latest, turn: claudeTurn(sessions)}
-	read.usages, read.readable = sessionusage.ClaudeUsages(transcripts)
+	read.usages, read.readable = sessionusage.ClaudeUsages(home)
 	return read, nil
 }
 

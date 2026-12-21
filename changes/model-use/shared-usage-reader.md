@@ -1,3 +1,3 @@
-PATCH
+MINOR
 
-Internal: the readers of Claude Code's and OpenCode's sessions move into a package other tools can use. No change in any figure, command, flag or output.
+The figures rise; the form of what `model-use` prints is the same. The readers of Claude Code's and OpenCode's sessions are now in a package other tools can use, and they count what a session spent in full. OpenCode: a session counts its own total, split by model and day from its messages and summaries, with what is left over (the call that names the session) at the session's model on the day it began; a session forked from another counts its own total, not the messages copied into it. A database whose sessions have no token columns reads as unknown, never as its messages alone. Claude Code: a session adds what the total line it ends with holds beyond its messages (subagents' included), which is about 10% more on the machine measured; a session with messages copied from another adds nothing for it, and a missing or unreadable total line leaves the messages alone, as before. Nothing is counted twice, also through an account's cache.

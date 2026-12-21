@@ -21,16 +21,29 @@ func ClaudeTranscripts(home string) []string {
 	return append(jsonread.Glob(root, "projects", "*", "*.jsonl"), jsonread.Glob(root, "projects", "*", "*", "subagents", "*.jsonl")...)
 }
 
-// ClaudeUsages are the priced messages of all the transcripts together, each message id once. readable is false when a
-// transcript cannot be read or a usage line is damaged: a partial sum would pass for the whole.
-func ClaudeUsages(transcripts []string) (usages []prices.Message, readable bool) {
-	var messages claudeMessages
-	for _, path := range transcripts {
-		if err := jsonread.EachJSONLine(path, []byte(`"usage"`), true, messages.addEntry); err != nil {
+// claudeUsageLines are the lines that count: a message's usage, and the line a session ends with, which holds its
+// total.
+var claudeUsageLines = [][]byte{[]byte(`"usage"`), []byte(`"cost-state"`)}
+
+// ClaudeUsages are what every session under a home folder spent: its messages, each message id once over all of them,
+// and what the session's total holds beyond (see claudeRead.beyond). readable is false when a transcript cannot be
+// read or a usage line is damaged: a partial sum would pass for the whole. A damaged line of another kind does not
+// make it so.
+func ClaudeUsages(home string) (usages []prices.Message, readable bool) {
+	groups, keys := claudeGroups(home)
+	found := make([]claudeRead, 0, len(keys))
+	for _, key := range keys {
+		found = append(found, readClaudeSession(key, groups[key], claudeUsageLines)) // the whole key: one session id may sit in two folders
+	}
+	claimed := claimClaudeMessages(found, nil)
+	usages = []prices.Message{}
+	for i, item := range found {
+		if item.messages == nil {
 			return nil, false
 		}
+		usages = append(usages, item.usages(claimed[i])...)
 	}
-	return messages.usages(messages.ids), true
+	return usages, true
 }
 
 type claudeMessage struct {
@@ -81,24 +94,26 @@ func claudeEntryMessage(entry map[string]any) (message map[string]any, id string
 	return nil, ""
 }
 
+// claudeCacheWrites splits the cache writes into the five-minute and the one-hour kind: the five-minute count when
+// given, else what is left of the total.
+func claudeCacheWrites(total, five, hour any) (fiveMinutes, oneHour int64, err error) {
+	if oneHour, err = jsonread.Count(hour); err != nil {
+		return 0, 0, err
+	}
+	if five != nil {
+		fiveMinutes, err = jsonread.Count(five)
+		return fiveMinutes, oneHour, err
+	}
+	all, err := jsonread.Count(total)
+	return max(0, all-oneHour), oneHour, err
+}
+
 func claudeCounts(raw map[string]any) ([prices.Kinds]int64, error) {
 	var out [prices.Kinds]int64
 	created := jsonread.AsMap(raw["cache_creation"])
-	hour, err := jsonread.Count(created["ephemeral_1h_input_tokens"])
+	five, hour, err := claudeCacheWrites(raw["cache_creation_input_tokens"], created["ephemeral_5m_input_tokens"], created["ephemeral_1h_input_tokens"])
 	if err != nil {
 		return out, err
-	}
-	five := int64(0)
-	if v, present := created["ephemeral_5m_input_tokens"]; present && v != nil {
-		if five, err = jsonread.Count(v); err != nil {
-			return out, err
-		}
-	} else {
-		total, err := jsonread.Count(raw["cache_creation_input_tokens"])
-		if err != nil {
-			return out, err
-		}
-		five = max(0, total-hour)
 	}
 	for kind, key := range map[int]string{prices.KindInput: "input_tokens", prices.KindOutput: "output_tokens", prices.KindCacheRead: "cache_read_input_tokens"} {
 		if out[kind], err = jsonread.Count(raw[key]); err != nil {
@@ -157,15 +172,99 @@ type claudeRead struct {
 	first, last *float64
 	orderFirst  *float64 // the earliest message with usage: breaks a tie between a copy and its original
 	messages    *claudeMessages
+	total       claudeTotal // the last `cost-state` line the top transcript holds that could be read
 }
 
-// readClaudeSession reads a session's transcripts: its folder, first and last time, the earliest message with usage,
-// and its messages by id; messages is nil when a file cannot be read.
-func readClaudeSession(id string, paths []string) claudeRead {
+// claudeTotal is a session's total as its last `cost-state` line holds it: cumulative by model, subagents included.
+// before are the messages written before that line (the subagents' all), at the time of the last of them.
+type claudeTotal struct {
+	byModel map[string][prices.Kinds]int64
+	before  *claudeMessages
+	at      *float64
+}
+
+// claudeTotalOf reads a `cost-state` line by its name and the fields of its `modelUsage`; anything else is ignored. A
+// line that cannot be read gives none.
+func claudeTotalOf(entry map[string]any) map[string][prices.Kinds]int64 {
+	used := jsonread.AsMap(entry["modelUsage"])
+	if used == nil {
+		return nil
+	}
+	byModel := map[string][prices.Kinds]int64{}
+	for model, raw := range used {
+		fields := jsonread.AsMap(raw)
+		if fields == nil {
+			return nil
+		}
+		five, hour, err := claudeCacheWrites(fields["cacheCreationInputTokens"], fields["cacheCreationEphemeral5mInputTokens"], fields["cacheCreationEphemeral1hInputTokens"])
+		if err != nil {
+			return nil
+		}
+		tokens := [prices.Kinds]int64{prices.KindCacheWrite5m: five, prices.KindCacheWrite1h: hour}
+		for kind, key := range map[int]string{prices.KindInput: "inputTokens", prices.KindOutput: "outputTokens", prices.KindCacheRead: "cacheReadInputTokens"} {
+			if tokens[kind], err = jsonread.Count(fields[key]); err != nil {
+				return nil
+			}
+		}
+		byModel[model] = tokens
+	}
+	return byModel
+}
+
+// beyond are what the total holds beyond the messages before it, for each model and kind, never below zero: the calls
+// no transcript line records. Each is at the session's last message before the line.
+func (r claudeRead) beyond() []prices.Message {
+	if r.total.byModel == nil {
+		return nil
+	}
+	have := map[string][prices.Kinds]int64{}
+	for _, id := range r.total.before.ids {
+		kept := r.total.before.byID[id]
+		sum := have[kept.model]
+		for kind, n := range kept.tokens {
+			sum[kind] += n
+		}
+		have[kept.model] = sum
+	}
+	models := make([]string, 0, len(r.total.byModel))
+	for model := range r.total.byModel {
+		models = append(models, model)
+	}
+	sort.Strings(models)
+	var out []prices.Message
+	for _, model := range models {
+		extra := prices.Message{Model: model, At: r.total.at}
+		for kind, n := range r.total.byModel[model] {
+			extra.Tokens[kind] = max(0, n-have[model][kind])
+		}
+		if model != "" && model != "<synthetic>" && extra.Tokens != [prices.Kinds]int64{} {
+			out = append(out, extra)
+		}
+	}
+	return out
+}
+
+// usages are what the session spent: its counted messages, and the excess of its total unless it holds messages
+// another session counts (a copy): its total carries the other's, so it adds nothing beyond its messages.
+func (r claudeRead) usages(claimed []string) []prices.Message {
+	out := r.messages.usages(claimed)
+	if len(claimed) == len(r.messages.ids) {
+		out = append(out, r.beyond()...)
+	}
+	return out
+}
+
+// readClaudeSession reads a session's transcripts, only the lines holding a needle unless needles is nil: its folder,
+// first and last time, the earliest message with usage, its messages by id and its total; messages is nil when a file
+// cannot be read. The total is the last `cost-state` line of the top transcript, read by its name (never by the
+// version that wrote it); one that cannot be read leaves the messages alone.
+func readClaudeSession(id string, paths []string, needles [][]byte) claudeRead {
 	read := claudeRead{id: id, messages: &claudeMessages{}}
 	var times, order []*float64
+	var lastAt *float64 // the last message with usage in the top transcript so far
 	for _, path := range paths {
-		err := jsonread.EachJSONLine(path, nil, true, func(entry map[string]any) error {
+		top := filepath.Base(filepath.Dir(path)) != "subagents"
+		err := jsonread.EachJSONLineOf(path, needles, true, func(entry map[string]any) error {
 			if cwd, ok := entry["cwd"].(string); read.folder == nil || *read.folder == "" {
 				if ok {
 					read.folder = &cwd
@@ -180,7 +279,21 @@ func readClaudeSession(id string, paths []string) claudeRead {
 			if jsonread.AsMap(message["usage"]) != nil {
 				order = append(order, jsonread.AtSeconds(entry["timestamp"]))
 			}
-			return read.messages.addEntry(entry)
+			if top && entry["type"] == "cost-state" {
+				read.total = claudeTotal{byModel: claudeTotalOf(entry), at: lastAt}
+				if read.total.byModel != nil {
+					read.total.before = read.messages.clone()
+				}
+				return nil
+			}
+			if counted, _ := claudeEntryMessage(entry); counted != nil && top {
+				lastAt = jsonread.AtSeconds(entry["timestamp"])
+			}
+			err := read.messages.addEntry(entry)
+			if err == nil && !top && read.total.before != nil {
+				err = read.total.before.addEntry(entry) // a subagent's messages are all before its session's total
+			}
+			return err
 		})
 		if err != nil {
 			read.messages = nil
@@ -190,6 +303,16 @@ func readClaudeSession(id string, paths []string) claudeRead {
 	read.first, read.last = jsonread.Span(times)
 	read.orderFirst, _ = jsonread.Span(order)
 	return read
+}
+
+// clone is a copy that later messages do not change.
+func (c *claudeMessages) clone() *claudeMessages {
+	out := &claudeMessages{ids: append([]string(nil), c.ids...), byID: make(map[string]*claudeMessage, len(c.byID))}
+	for id, kept := range c.byID {
+		copied := *kept
+		out.byID[id] = &copied
+	}
+	return out
 }
 
 // claimClaudeMessages makes each message id count once over every project folder: in the session that owns it
@@ -252,7 +375,7 @@ func ClaudeSessions(home string, since float64, known map[string][]string) ([]Se
 			changed = changed || at > since
 		}
 		if changed {
-			found = append(found, readClaudeSession(id, groups[key]))
+			found = append(found, readClaudeSession(id, groups[key], nil))
 		}
 	}
 	owners := map[string]string{}
@@ -271,7 +394,7 @@ func ClaudeSessions(home string, since float64, known map[string][]string) ([]Se
 	for i, item := range found {
 		read := Session{ID: item.id, Folder: item.folder, First: item.first, Last: item.last}
 		if item.messages != nil {
-			read.Usages, read.Readable, read.Claimed = item.messages.usages(claimed[i]), true, claimed[i]
+			read.Usages, read.Readable, read.Claimed = item.usages(claimed[i]), true, claimed[i]
 		}
 		reads = append(reads, read)
 	}

@@ -1,0 +1,12 @@
+pragma journal_mode=wal;
+create table session_message (id text, session_id text, type text, seq integer, time_created integer, time_updated integer, data text);
+create table session_v2 (id text, project_id text, parent_id text, fork_session_id text, directory text, model text, cost real, tokens_input integer, tokens_output integer, tokens_reasoning integer, tokens_cache_read integer, tokens_cache_write integer, time_created integer, time_updated integer);
+create table session_part (message_id text, session_id text, ordinal integer, type text, call_id text, time_created integer, time_updated integer, data text);
+insert into session_v2 values ('top', 'prj', null, null, 'C:\Users\example\worktrees\plan', '{"id": "gpt-6.2-sol"}', 0.01, 1502000, 150100, 0, 0, 0, 1796976000000, 1796976000004);
+insert into session_v2 values ('kid', 'prj', 'top', null, 'C:\Users\example\worktrees\plan', '{"id": "gpt-6.2-sol"}', 0, 200000, 0, 0, 0, 0, 1796976000002, 1796976000003);
+insert into session_v2 values ('fork', 'prj', null, 'top', 'C:\Users\example\worktrees\plan', '{"id": "gpt-6.2-sol"}', 0, 300000, 10000, 0, 0, 0, 1796890000000, 1796890000003);
+insert into session_message values ('m1', 'top', 'assistant', 1, 1796976000001, 1796976000001, '{"model": {"id": "gpt-6.2-sol"}, "tokens": {"input": 1000000, "output": 100000, "reasoning": 0, "cache": {"read": 0, "write": 0}}, "cost": 0}');
+insert into session_message values ('m2', 'top', 'compaction', 2, 1796976000002, 1796976000002, '{"model": {"id": "gpt-6.2-sol"}, "tokens": {"input": 500000, "output": 50000, "reasoning": 0, "cache": {"read": 0, "write": 0}}, "cost": 0}');
+insert into session_message values ('m3', 'kid', 'assistant', 3, 1796976000003, 1796976000003, '{"model": {"id": "gpt-6.2-sol"}, "tokens": {"input": 200000, "output": 0, "reasoning": 0, "cache": {"read": 0, "write": 0}}, "cost": 0}');
+insert into session_message values ('m4', 'fork', 'assistant', 1, 1796890000001, 1796890000001, '{"model": {"id": "gpt-6.2-sol"}, "tokens": {"input": 1000000, "output": 100000, "reasoning": 0, "cache": {"read": 0, "write": 0}}, "cost": 0}');
+insert into session_message values ('m5', 'fork', 'compaction', 2, 1796890000002, 1796890000002, '{"model": {"id": "gpt-6.2-sol"}, "tokens": {"input": 500000, "output": 50000, "reasoning": 0, "cache": {"read": 0, "write": 0}}, "cost": 0}');

@@ -99,15 +99,51 @@ func opencodeUsage(data map[string]any, created any) (prices.Message, error) {
 	return m, err
 }
 
-// Usages are the priced assistant messages of every session in the database; readable is false when a message cannot
-// be read (the cost is then unknown).
+// queryer is a database or one of its transactions: a session's row and its messages are read in one transaction, so
+// a write between them cannot split them.
+type queryer interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+}
+
+// read runs fn in one read transaction.
+func (o *OpenCode) read(fn func(queryer) error) error {
+	tx, err := o.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	return fn(tx)
+}
+
+// Usages are what every session in the database spent, each session by its own total (see sessionUsages); readable is
+// false when a message cannot be read (the cost is then unknown). A database whose sessions have no token columns
+// is an error: it reads as unknown, never as its messages alone.
 func (o *OpenCode) Usages() (usages []prices.Message, readable bool, err error) {
-	return opencodeUsages(o.db, "select data, time_created from session_message where type='assistant'")
+	usages, readable = []prices.Message{}, true
+	err = o.read(func(q queryer) error {
+		rows, err := opencodeRows(q)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			more, ok, err := sessionUsages(q, row)
+			if err != nil || !ok {
+				readable = false
+				return err
+			}
+			usages = append(usages, more...)
+		}
+		return nil
+	})
+	if err != nil || !readable {
+		return nil, false, err
+	}
+	return usages, true, nil
 }
 
 // opencodeUsages are the usages of the assistant messages a query gives (`data`, `time_created`); readable is false
 // when a message cannot be read.
-func opencodeUsages(db *sql.DB, query string, args ...any) (usages []prices.Message, readable bool, err error) {
+func opencodeUsages(db queryer, query string, args ...any) (usages []prices.Message, readable bool, err error) {
 	usages = []prices.Message{}
 	rows, err := db.Query(query, args...)
 	if err != nil {
@@ -153,9 +189,86 @@ func OpenCodeSessions(dataDir string, since float64) ([]Session, []string, error
 	return o.sessions(since)
 }
 
+// opencodeRow is a `session_v2` row: what the session spent in total, and the model and day it counts at when its
+// messages do not say.
 type opencodeRow struct {
+	id                string
 	parent, directory *string
+	fork, unreadable  bool           // unreadable: a total that is not a number
+	total             prices.Message // the row's own total, at the session's model and the day it began
 	created, updated  float64
+}
+
+const opencodeRowQuery = "select id, parent_id, fork_session_id, directory, model, cost, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write, time_created, time_updated from session_v2"
+
+// opencodeRows are the rows of `session_v2`, in table order. A query that fails (a table without the token columns)
+// is an error, which reads as unknown.
+func opencodeRows(q queryer) (rows []opencodeRow, err error) {
+	result, err := q.Query(opencodeRowQuery)
+	if err != nil {
+		return nil, err
+	}
+	defer result.Close()
+	for result.Next() {
+		var id, parent, fork, directory, model, cost, input, output, reasoning, read, write, created, updated any
+		if err := result.Scan(&id, &parent, &fork, &directory, &model, &cost, &input, &output, &reasoning, &read, &write, &created, &updated); err != nil {
+			return nil, err
+		}
+		forked := nullString(fork)
+		row := opencodeRow{id: jsonread.AsString(id), parent: nullString(parent), directory: nullString(directory), fork: forked != nil && *forked != "", created: millis(created), updated: millis(updated)}
+		row.total = prices.Message{Model: opencodeModel(model), Recorded: jsonread.RecordedCost(cost), At: jsonread.AtSeconds(created)}
+		counts := [prices.Kinds]any{prices.KindInput: input, prices.KindCacheRead: read, prices.KindCacheWrite5m: write}
+		for kind, v := range counts {
+			var err error
+			if row.total.Tokens[kind], err = jsonread.Count(v); err != nil {
+				row.unreadable = true
+			}
+		}
+		out, errOut := jsonread.Number(output)
+		think, errThink := jsonread.Number(reasoning)
+		row.unreadable = row.unreadable || errOut != nil || errThink != nil
+		row.total.Tokens[prices.KindOutput] = int64(out + think)
+		rows = append(rows, row)
+	}
+	return rows, result.Err()
+}
+
+// opencodeModel is the id of a session's model: its column holds an object with the id, or the id itself.
+func opencodeModel(v any) string {
+	if object := jsonread.Object(v); object != nil {
+		return jsonread.AsString(object["id"])
+	}
+	return jsonread.AsString(v)
+}
+
+// sessionUsages are what a session spent: its own total is the figure. Its assistant and compaction messages give the
+// split by model and day; what the total holds beyond them (a naming call, which has no message) is one more usage, at
+// the session's model and the day it began, with the cost OpenCode wrote for it or else priced. A fork counts its own
+// total alone: its messages are copies its original already counts. ok is false when a message cannot be read.
+func sessionUsages(q queryer, row opencodeRow) (usages []prices.Message, ok bool, err error) {
+	if row.unreadable {
+		return nil, false, nil
+	}
+	usages = []prices.Message{}
+	left := row.total
+	if !row.fork {
+		if usages, ok, err = opencodeUsages(q, "select data, time_created from session_message where type in ('assistant', 'compaction') and session_id=?", row.id); err != nil || !ok {
+			return nil, false, err
+		}
+		for _, m := range usages {
+			for kind, n := range m.Tokens {
+				left.Tokens[kind] = max(0, left.Tokens[kind]-n)
+			}
+			left.Recorded -= m.Recorded
+		}
+		if left.Recorded < 1e-9 { // a rounding rest is no cost OpenCode wrote
+			left.Recorded = 0
+		}
+	}
+	if left.Model != "" && (left.Recorded > 0 || left.Tokens != [prices.Kinds]int64{}) {
+		usages = append(usages, left)
+	}
+	return usages, true, nil
 }
 
 func nullString(v any) *string {
@@ -170,29 +283,29 @@ func millis(v any) float64 {
 	return n
 }
 
-func (o *OpenCode) sessions(since float64) ([]Session, []string, error) {
-	db := o.db
-	rows := map[string]opencodeRow{}
-	var order []string
-	result, err := db.Query("select id, parent_id, directory, time_created, time_updated from session_v2")
+func (o *OpenCode) sessions(since float64) (reads []Session, owners []string, err error) {
+	err = o.read(func(q queryer) error {
+		reads, owners, err = sessionsIn(q, since)
+		return err
+	})
 	if err != nil {
 		return nil, nil, err
 	}
-	for result.Next() {
-		var id, parent, directory, created, updated any
-		if err := result.Scan(&id, &parent, &directory, &created, &updated); err != nil {
-			result.Close()
-			return nil, nil, err
-		}
-		key := jsonread.AsString(id)
-		if _, seen := rows[key]; !seen {
-			order = append(order, key)
-		}
-		rows[key] = opencodeRow{nullString(parent), nullString(directory), millis(created), millis(updated)}
-	}
-	result.Close()
-	if err := result.Err(); err != nil {
+	return reads, owners, nil
+}
+
+func sessionsIn(db queryer, since float64) ([]Session, []string, error) {
+	list, err := opencodeRows(db)
+	if err != nil {
 		return nil, nil, err
+	}
+	rows := map[string]opencodeRow{}
+	var order []string
+	for _, row := range list {
+		if _, seen := rows[row.id]; !seen {
+			order = append(order, row.id)
+		}
+		rows[row.id] = row
 	}
 	touched, spans := map[string]float64{}, map[string][2]any{}
 	for _, query := range []string{"select session_id, max(time_updated) from session_message group by session_id", "select session_id, max(time_updated) from session_part group by session_id"} {
@@ -213,7 +326,7 @@ func (o *OpenCode) sessions(since float64) ([]Session, []string, error) {
 			return nil, nil, err
 		}
 	}
-	result, err = db.Query("select session_id, min(time_created), max(time_created) from session_message group by session_id")
+	result, err := db.Query("select session_id, min(time_created), max(time_created) from session_message group by session_id")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -247,7 +360,7 @@ func (o *OpenCode) sessions(since float64) ([]Session, []string, error) {
 		if !changed {
 			continue // no message of an unchanged session is loaded
 		}
-		usages, readable, err := o.memberUsages(members)
+		usages, readable, err := memberUsages(db, members, rows)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -282,11 +395,11 @@ func opencodeTop(rows map[string]opencodeRow, key string) string {
 	return current
 }
 
-// memberUsages are the usages of the assistant messages of the sessions; readable is false when a message cannot be read.
-func (o *OpenCode) memberUsages(members []string) (usages []prices.Message, readable bool, err error) {
+// memberUsages are what the sessions spent (see sessionUsages); readable is false when a total or a message cannot be read.
+func memberUsages(q queryer, members []string, rows map[string]opencodeRow) (usages []prices.Message, readable bool, err error) {
 	usages = []prices.Message{}
 	for _, key := range members {
-		more, ok, err := opencodeUsages(o.db, "select data, time_created from session_message where type='assistant' and session_id=?", key)
+		more, ok, err := sessionUsages(q, rows[key])
 		if err != nil || !ok {
 			return nil, false, err
 		}
