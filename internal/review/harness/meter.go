@@ -49,6 +49,7 @@ type Meter struct {
 	cut      string
 	printed  map[string]float64 // the priced steps of each pass, by its name
 	priced   map[string]int     // how many steps that is
+	tokens   map[string][2]int  // the printed steps' input and output tokens, by pass
 	began    map[string]bool
 	archived int
 	reads    map[string]PassRead
@@ -133,11 +134,28 @@ func (m *Meter) known() string {
 	return worst
 }
 
+// tokenTotals are the printed steps' tokens, with each pass that has a whole reading holding more counted at the
+// reading's: the subagents' tokens are only in the database, as their spend is.
+func (m *Meter) tokenTotals() (in, out int) {
+	in, out = m.in, m.out
+	for pass, r := range m.reads {
+		printed := m.tokens[pass]
+		if whole := int(r.Input + r.CacheRead + r.CacheWritten); whole > printed[0] {
+			in += whole - printed[0]
+		}
+		if whole := int(r.Output); whole > printed[1] {
+			out += whole - printed[1]
+		}
+	}
+	return in, out
+}
+
 // State is a snapshot.
 func (m *Meter) State() State {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return State{Cap: m.Cap, Spent: m.total(), Cut: m.cut, Unpriced: m.unpriced, Known: m.known(), Input: m.in, Output: m.out, Seen: m.seen, Reads: maps.Clone(m.reads)}
+	in, out := m.tokenTotals()
+	return State{Cap: m.Cap, Spent: m.total(), Cut: m.cut, Unpriced: m.unpriced, Known: m.known(), Input: in, Output: out, Seen: m.seen, Reads: maps.Clone(m.reads)}
 }
 
 // over says whether the run has crossed the cap while this pass was running, and records the pass as the cut, once.
@@ -177,6 +195,7 @@ func (m *Meter) Begin(pass string) {
 		moveKey(m.printed, pass, old)
 		moveKey(m.priced, pass, old)
 		moveKey(m.reads, pass, old)
+		moveKey(m.tokens, pass, old)
 		m.began[old] = true
 	}
 	if m.began == nil {
@@ -205,6 +224,15 @@ func (m *Meter) Start(pass string) bool {
 	return true
 }
 
+func (m *Meter) addTokens(pass string, u Usage) {
+	if m.tokens == nil {
+		m.tokens = map[string][2]int{}
+	}
+	m.in, m.out, m.seen = m.in+u.Input, m.out+u.Output, true
+	t := m.tokens[pass]
+	m.tokens[pass] = [2]int{t[0] + u.Input, t[1] + u.Output}
+}
+
 // Line counts one line of a pass's output and says whether the pass is to be stopped: the run has crossed the cap
 // (recorded as cut, once). A step line that cannot be read, or a step with no price, is not counted and stops nothing:
 // the next reading holds the whole spend, and the time limits hold the pass until then.
@@ -219,7 +247,7 @@ func (m *Meter) Line(pass, line string) bool {
 	if r.Strict() && u.Cost == 0 && (u.Input > 0 || u.Output > 0) {
 		cost, priced := m.Prices.CostOf(m.Prices.WritesAtInput(prices.Message{Model: m.Model, Tokens: u.Tokens}))
 		if !priced {
-			m.in, m.out, m.seen = m.in+u.Input, m.out+u.Output, true // read, though not priced
+			m.addTokens(pass, u) // read, though not priced
 			return false
 		}
 		u.Cost = cost
@@ -229,7 +257,7 @@ func (m *Meter) Line(pass, line string) bool {
 	}
 	m.priced[pass]++
 	m.printed[pass] += u.Cost
-	m.in, m.out, m.seen = m.in+u.Input, m.out+u.Output, true
+	m.addTokens(pass, u)
 	if !r.Strict() && u.Cost == 0 && (u.Input > 0 || u.Output > 0) {
 		m.unpriced = true
 	}

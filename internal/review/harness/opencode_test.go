@@ -212,3 +212,26 @@ func TestAReadingReplacesItsOwnPassesSpendPassesAddUpAndAnUnreadableSpendStopsNo
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// A pass's tokens in the state follow its spend: the whole reading when it holds more than the printed steps (the
+// subagents), else the printed steps; the result's spend and tokens are then of one scope.
+func TestTheStatesTokensAreTheWholeReadingsWhenItHoldsMoreThanThePrintedSteps(t *testing.T) {
+	usd := 1.0
+	read := func(in, cacheRead, out int64) passreading.Reading {
+		return passreading.Reading{V: 1, Kind: passreading.Kind, Usd: &usd, Input: in, CacheRead: cacheRead, Output: out, Unpriced: []string{}}
+	}
+	m := meterOf(5, "gpt-6.2-sol")
+	m.Begin("writer")
+	m.Line("writer", stepFinish(0.5, goodTokens)) // 1000 in, 10 out printed
+	m.Note("writer", read(5000, 2000, 300), true)
+	if s := m.State(); s.Input != 7000 || s.Output != 300 {
+		t.Fatalf("tokens %d in, %d out; want the reading's 7000 and 300", s.Input, s.Output)
+	}
+	m = meterOf(5, "gpt-6.2-sol")
+	m.Begin("writer")
+	m.Line("writer", stepFinish(0.5, goodTokens))
+	m.Note("writer", read(100, 0, 1), true)
+	if s := m.State(); s.Input != 1000 || s.Output != 10 {
+		t.Fatalf("tokens %d in, %d out; a smaller reading must keep the printed 1000 and 10", s.Input, s.Output)
+	}
+}
