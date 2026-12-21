@@ -100,3 +100,36 @@ func (openCodeReader) Step(line string) (Usage, Step) {
 	u.Tokens[prices.KindCacheRead], u.Tokens[prices.KindCacheWrite5m] = int64(*t.Cache.Read), int64(*t.Cache.Write)
 	return u, StepRead
 }
+
+// OpenCodeFinal is the final message of an OpenCode pass's stream: the text parts of its last step, in order, when that
+// step ended. Text from earlier steps is the model's commentary beside its tool calls. False when the stream has no text
+// in a finished last step (a pass that was cut, or ended on a tool call or an error).
+func OpenCodeFinal(out string) (string, bool) {
+	var texts []string
+	finished := false
+	for _, l := range strings.Split(out, "\n") {
+		var e struct {
+			Type string `json:"type"`
+			Part *struct {
+				Text string `json:"text"`
+			} `json:"part"`
+		}
+		if json.Unmarshal([]byte(strings.TrimSpace(l)), &e) != nil {
+			continue
+		}
+		switch e.Type {
+		case "step_start":
+			texts, finished = nil, false
+		case "text":
+			if e.Part != nil && strings.TrimSpace(e.Part.Text) != "" {
+				texts = append(texts, e.Part.Text)
+			}
+		case "step_finish":
+			finished = true
+		}
+	}
+	if !finished || len(texts) == 0 {
+		return "", false
+	}
+	return strings.Join(texts, "\n\n"), true
+}

@@ -71,3 +71,23 @@ func TestStoreNeedsFourVariableNamesAndAPlainFolder(t *testing.T) {
 		}
 	}
 }
+
+// A second pass is OpenCode's alone and needs its own limit; without the key the file is as before.
+func TestASecondPromptNeedsOpenCodeAndItsOwnLimit(t *testing.T) {
+	c := sessionConfig()
+	c.Harness, c.Commands.SecondPrompt, c.Limits.SecondS = "opencode", "p", 1
+	if err := c.ValidateSession(); err != nil {
+		t.Fatal(err)
+	}
+	for want, mutate := range map[string]func(*config.Config){
+		"opencode harness": func(c *config.Config) { c.Harness = "pi" },
+		"second_seconds":   func(c *config.Config) { c.Limits.SecondS = 0 },
+		"second_prompt":    func(c *config.Config) { c.Commands.SecondPrompt = "" },
+	} {
+		d := c
+		mutate(&d)
+		if err := d.ValidateSession(); err == nil || !strings.Contains(err.Error(), strings.Fields(want)[0]) {
+			t.Errorf("%s: got %v", want, err)
+		}
+	}
+}
