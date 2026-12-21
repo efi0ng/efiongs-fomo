@@ -387,3 +387,15 @@ func TestAHeldAuditWhosePendingStatusNamesNoJobDoesNotAbortThePass(t *testing.T)
 	a.gh.statuses[sha('a')] = []githubapp.Status{{ID: 2, State: "pending", Context: landing.StatusContext, Description: "starting", Creator: bot, CreatedAt: t0}}
 	a.pass()
 }
+
+func TestAnAuditWhoseBehindReadFailsWaitsAndOtherPullRequestsGoOn(t *testing.T) {
+	a := newAuditRig(t)
+	a.gh.fail["Behind"] = errors.New("compare failed")
+	plain := approved(12, sha('9'))
+	plain.Reviews, plain.AutoMerge = nil, nil
+	a.gh.open = []githubapp.Pull{plain}
+	a.pass()
+	if len(a.jobs.started) != 1 || a.jobs.started[0] != "pr-test-"+sha('9')+"-1" || len(a.merger.calls) != 0 {
+		t.Fatalf("started %v, merges %v, said %v", a.jobs.started, a.merger.calls, a.said)
+	}
+}

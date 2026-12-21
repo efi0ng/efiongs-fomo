@@ -229,8 +229,9 @@ func (l *Loop) candidates(ctx context.Context, prs []githubapp.Pull, base string
 		label := queue.OwnerLabelTime(pr, l.Facts.AcceptLabel, l.Facts.Owner)
 		if audit.Recorded {
 			c, err := l.auditCandidate(ctx, pr, audit, history, base)
-			if err != nil {
-				return nil, nil, err
+			if err != nil { // a read of this one audit failing must not stop the other pull requests
+				l.Say(fmt.Sprintf("PR #%d (the map audit) could not be read, so it waits: %v", pr.Number, err))
+				continue
 			}
 			c.LabelAt = label
 			candidates = append(candidates, c)
