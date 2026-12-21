@@ -161,3 +161,17 @@ func TestAPassWhoseSpendCannotBeCountedIsStoppedWithAReason(t *testing.T) {
 		t.Errorf("a pass was judged that is not: %+v %+v", m.State(), pi.State())
 	}
 }
+
+// The final message of the recorded stream is the text of its last step; commentary, a cut step and a stream with no
+// text have none.
+func TestTheFinalMessageIsTheTextOfTheLastFinishedStep(t *testing.T) {
+	if got, ok := harness.OpenCodeFinal(strings.Join(recorded(t), "\n")); !ok || got != "hi" {
+		t.Errorf("recorded: %q, %v", got, ok)
+	}
+	cut := `{"type":"step_start"}` + "\n" + `{"type":"text","part":{"text":"half"}}`
+	for name, out := range map[string]string{"cut": cut, "no text": `{"type":"step_start"}` + "\n" + stepFinish(0, goodTokens), "empty": ""} {
+		if got, ok := harness.OpenCodeFinal(out); ok {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}

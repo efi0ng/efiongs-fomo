@@ -22,13 +22,17 @@ const (
 // sessionRig is a rig for `review session`: one pass and an after command, as the work user, with one secret file.
 func sessionRig(t *testing.T) *rig {
 	r := newRig(t)
+	sessionize(r)
+	return r
+}
+
+func sessionize(r *rig) {
 	r.job.Session = true
 	r.job.Config.WorkUser = "agent"
 	r.job.Config.Commands.After = "AFTER-CMD"
 	r.job.Config.Limits.AfterS = 120
 	r.job.Config.SecretFiles = []config.SecretFile{{Env: "APP_KEY", File: appFile}}
 	r.job.Secrets = []run.Secret{{File: appFile, Value: appKey}}
-	return r
 }
 
 func (r *rig) index(kind string) int {

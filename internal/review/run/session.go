@@ -50,8 +50,26 @@ type session struct {
 	afterRan   bool // a session's after command ran to its end, and with what exit status and output
 	afterRC    int
 	afterOut   string
-	limited    bool // the last pass on the subscription ended on the plan's limit
+	limited    bool   // the last pass on the subscription ended on the plan's limit
+	secondEnd  string // how the second pass ended (a second* constant); empty with no commands.second_prompt
+	finalNote  string // the passes whose stream had no final message
 }
+
+// How the second pass ended, as the after command reads it in $REVIEW_SECOND_END.
+const (
+	secondEnded   = "ended"   // it ran and exited 0
+	secondSkipped = "skipped" // the prompt command printed nothing
+	secondFailed  = "failed"  // the prompt command, or the pass, exited nonzero
+	secondTimeout = "timeout" // the pass ran past limits.second_seconds
+	secondCap     = "cap"     // the pass crossed the model cap, or its spend could not be counted
+	secondLimit   = "limit"   // the ChatGPT plan's limit
+)
+
+// Final-message files beside the passes' output, for the prompt and after commands.
+const (
+	firstFinal  = "session.final.md"
+	secondFinal = "second.final.md"
+)
 
 // reader is how the run's harness prints its stream; the config was checked before the run.
 func (s *session) reader() harness.Reader {
@@ -71,7 +89,8 @@ func (s *session) facts() result.Facts {
 		Verdicts: string(s.record[result.VerdictsFile]), TriageNote: s.triageNote, HarnessRC: s.harnessRC,
 		RecordNote: s.recordNote(), TestsTimedOut: s.timedOut, TestLimitS: cfg.Limits.TestS, Spend: s.meter.State(), PodCapUSD: cfg.PodCapUSD}
 	if s.j.Session {
-		f.Session = &result.SessionFacts{PassRC: s.harnessRC, AfterRan: s.afterRan, AfterRC: s.afterRC, AfterOut: s.afterOut, AfterLimitS: cfg.Limits.AfterS}
+		f.Session = &result.SessionFacts{PassRC: s.harnessRC, AfterRan: s.afterRan, AfterRC: s.afterRC, AfterOut: s.afterOut, AfterLimitS: cfg.Limits.AfterS,
+			SecondEnd: s.secondEnd, FinalNote: s.finalNote}
 	}
 	return f
 }
@@ -84,6 +103,9 @@ func (s *session) env() string {
 		{"REVIEW_CATCH_DIR", cfg.Entries()[0].Dir}, {"REVIEW_BASE", "origin/" + cfg.BaseBranch}, {"REVIEW_BRANCH", s.j.Branch}, {"REVIEW_HEAD", s.j.Head}}
 	if cfg.NeedsDeployKey() {
 		pairs = append(pairs, [2]string{"REVIEW_DEPLOY_KEY_FILE", s.dir("keys/deploy_key")})
+	}
+	if s.j.Session && cfg.Commands.SecondPrompt != "" {
+		pairs = append(pairs, [2]string{"REVIEW_FIRST_FINAL", s.out(firstFinal)}, [2]string{"REVIEW_SECOND_FINAL", s.out(secondFinal)}, [2]string{"REVIEW_SECOND_END", s.secondEnd})
 	}
 	var b strings.Builder
 	for _, p := range pairs {
@@ -272,6 +294,11 @@ func (s *session) sessionStages(ctx context.Context) string {
 	if ctx.Err() != nil {
 		return ""
 	}
+	if cfg.Commands.SecondPrompt != "" {
+		if why := s.secondPass(ctx); why != "" {
+			return why
+		}
+	}
 	s.prog.enter(stageAfter)
 	s.say("review: the after command")
 	args := ""
@@ -286,6 +313,59 @@ func (s *session) sessionStages(ctx context.Context) string {
 	}
 	s.afterRan, s.afterRC, s.afterOut = true, rc, buf.String()
 	return ""
+}
+
+// secondPass is the optional second pass of a session: the prompt command prints its prompt (nothing skips the pass), and
+// the pass runs under the same model cap. Whatever ends it, the first pass's work stays and the after command still runs,
+// told how it ended in $REVIEW_SECOND_END. It returns a reason only when the pod is lost.
+func (s *session) secondPass(ctx context.Context) string {
+	cfg := s.j.Config
+	if why := s.writeFinal(ctx, "session", firstFinal, s.harnessOut); why != "" {
+		return why
+	}
+	s.prog.enter(stageModel)
+	s.say("review: the second pass prompt")
+	script := "cd " + podssh.Quote(s.repo()) + "; " + limited(cfg.Limits.AfterS, cfg.Commands.SecondPrompt) + " 2>" + podssh.Quote(s.out("second-prompt.err")) + " | tee " + podssh.Quote(s.out("second-prompt.md"))
+	var prompt bytes.Buffer
+	rc, lost := s.exec(ctx, s.workShell(script), nil, &prompt)
+	switch {
+	case lost != "":
+		return lost
+	case rc != 0:
+		s.secondEnd = secondFailed
+		return ""
+	case strings.TrimSpace(prompt.String()) == "":
+		s.secondEnd = secondSkipped
+		return ""
+	}
+	s.say("review: the second pass")
+	if why := s.pass(ctx, "second", cfg.Limits.SecondS, s.out("second-prompt.md"), "second.out", ""); why != "" {
+		return why
+	}
+	switch {
+	case s.limited:
+		s.secondEnd = secondLimit
+	case s.meter.State().Cut == "second" || s.meter.State().NoCapPass == "second":
+		s.secondEnd = secondCap
+	case s.lastRC == 124:
+		s.secondEnd = secondTimeout
+	case s.lastRC != 0:
+		s.secondEnd = secondFailed
+	default:
+		s.secondEnd = secondEnded
+	}
+	return s.writeFinal(ctx, "second", secondFinal, s.last)
+}
+
+// writeFinal puts a pass's final message in its own file beside its output. A stream with none writes no file and says so.
+func (s *session) writeFinal(ctx context.Context, pass, file, stream string) string {
+	text, ok := harness.OpenCodeFinal(stream)
+	if !ok {
+		s.say("review: the " + pass + " pass's stream has no final message")
+		s.finalNote += "the " + pass + " pass's stream has no final message; "
+		return ""
+	}
+	return s.handOver(ctx, s.out(file), []byte(text+"\n"))
 }
 
 func (s *session) reviewStages(ctx context.Context) string {
@@ -369,7 +449,7 @@ func (s *session) triage(ctx context.Context, failing []string) string {
 // process group stopped (what it had done stays). It leaves the pass's output in s.last and its exit status in s.lastRC.
 func (s *session) pass(ctx context.Context, name string, seconds int, input, outFile, before string) string {
 	cfg := s.j.Config
-	if (name == "writer" || name == "session") && !s.meter.Start(name) {
+	if (name == "writer" || name == "session" || name == "second") && !s.meter.Start(name) {
 		return ""
 	}
 	if why := s.freshLogin(ctx, name); why != "" {
