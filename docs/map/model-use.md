@@ -33,8 +33,8 @@ The harnesses' session files and OpenCode's database, read only.
 * A read-only open of a live WAL database can write only the rebuildable `-shm` index, never the database or its `-wal`.
 * `-race` needs cgo, so the race run is in CI only; the `platform` job runs this package ([quality-profile](quality-profile.md)).
 * An unreadable `--prices` gives an empty list: every model is unpriced, never a false 0.
-* An OpenCode session counts its database total, split by model and day from its messages; what no message holds counts at the session's model on its start day. A forked session counts its own total only.
-* A Claude Code session adds the last `cost-state` line of its file (read by its name, never by version) beyond its messages: subagents and unwritten calls. With no readable line the messages alone count, so if Claude Code drops it the figures fall about 10% with no error.
+* An OpenCode session counts its database total, split by model and day from its messages; what no message holds counts at the session's model on its start day. A forked session counts its own total only (with no model it keeps the cost written), and the messages never add to the row: past it they are cut to it.
+* A Claude Code session adds the last `cost-state` line of its file (read by its name, never by version) beyond its messages: subagents and unwritten calls. With no readable line, or a damaged one, the messages alone count (a damaged line that may hold a message's usage makes the session unreadable); a subagent message written after the resumed run began is not in that total, and one session id in two project folders is one session, so if Claude Code drops it the figures fall about 10% with no error.
 * The `usage` line is capped at 8000 bytes (the guard drops past 8192): past it `days` is emptied with `"days_dropped":true`, then `models` with `"models_dropped":true`.
 
 

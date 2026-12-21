@@ -7,7 +7,8 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/prices"
 )
 
-// Claim 1: a cache write the list has no price for counts at the input price (gpt-6.2-sol: $2 a million), and a model
+// Claim 1: a cache write the list has no price for is priced at the input rate (gpt-6.2-sol: $2 a million) but still
+// reported as a cache write, and a model
 // with no price makes the dollars unknown (null), never the sum of the rest.
 func TestAWriteWithNoPriceCountsAtInputAndAnUnpricedModelMakesTheSpendUnknown(t *testing.T) {
 	list, err := prices.Parse(prices.Builtin)
@@ -20,7 +21,7 @@ func TestAWriteWithNoPriceCountsAtInputAndAnUnpricedModelMakesTheSpendUnknown(t 
 		return m
 	}
 	r := passreading.Of([]prices.Message{write("gpt-6.2-sol")}, list)
-	if r.Usd == nil || *r.Usd != 4 || r.Input != 2_000_000 || r.CacheWritten != 0 {
+	if r.Usd == nil || *r.Usd != 4 || r.Input != 1_000_000 || r.CacheWritten != 1_000_000 {
 		t.Errorf("priced: %+v", r)
 	}
 	r = passreading.Of([]prices.Message{write("gpt-6.2-sol"), write("no-such-model")}, list)

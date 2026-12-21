@@ -77,7 +77,7 @@ type Origin struct {
 // Ran is what a lease's holder tells the pool of the work it did on the pod, when it releases the lease: the result, the
 // harness and model that ran and what the model cost, in dollars. It goes in the pod's record. Issues are what the
 // run met that the owner should see, a few short lines in the tool's own fixed words (never a quote of what it read);
-// the pool keeps at most MaxIssues of them, each cut to MaxIssueChars. Both fields after Route are optional: an older
+// the pool keeps at most MaxIssues of them, each one line (line breaks become spaces) cut to MaxIssueChars. Both fields after Route are optional: an older
 // holder leaves them out, and an older pool ignores them.
 type Ran struct {
 	Result   string   `json:"result,omitempty"`
@@ -106,7 +106,7 @@ func (r *Ran) trimmed() *Ran {
 	out := *r
 	out.Issues = nil
 	for _, line := range r.Issues {
-		if line = strings.TrimSpace(line); line == "" || len(out.Issues) == MaxIssues {
+		if line = strings.Join(strings.Fields(line), " "); line == "" || len(out.Issues) == MaxIssues {
 			continue
 		}
 		if runes := []rune(line); len(runes) > MaxIssueChars {

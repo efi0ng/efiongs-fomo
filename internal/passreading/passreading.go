@@ -33,8 +33,7 @@ func Of(usages []prices.Message, list prices.List) Reading {
 	var usd float64
 	unpriced := map[string]bool{}
 	for _, m := range usages {
-		m = list.WritesAtInput(m)
-		cost, priced := list.CostOf(m)
+		cost, priced := list.CostOf(list.WritesAtInput(m))
 		if !priced {
 			unpriced[m.Model] = true
 		}

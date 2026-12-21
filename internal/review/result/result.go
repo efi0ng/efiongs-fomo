@@ -286,13 +286,13 @@ func (r Result) Issues() []string {
 	if words := r.ModelSpend.KnownWords(); words != "" && r.ModelSpend.Cut == "" {
 		issues = append(issues, words)
 	}
-	if r.ModelSpend.Cut != "" {
-		issues = append(issues, fmt.Sprintf("Cut short at the model spend cap ($%.2f): the %s pass was stopped", r.ModelSpend.Cap, r.ModelSpend.Cut))
+	if words := r.ModelSpend.CutWords(); words != "" {
+		issues = append(issues, words)
 	}
 	if r.PodCap.Stopped {
 		issues = append(issues, fmt.Sprintf("Stopped at the pod cap ($%.2f)", r.PodCap.CapUSD))
 	}
-	if r.Ran && !r.Published {
+	if r.Ran && r.RecordNote != "" { // publication comes after the pool is told, so only a record lost on the pod is known here
 		issues = append(issues, "The record was not kept")
 	}
 	if !r.Ran {

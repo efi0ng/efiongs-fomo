@@ -63,7 +63,7 @@ func openReadOnly(path, extra string) (*sql.DB, error) {
 
 // OpenCodeUnused is true when no OpenCode session has used the database: the set-up (`opencode models --standalone`)
 // and the login pushes make one with no `-shm`, which a read-only open cannot read. With no write-ahead log the main
-// file is the whole database, so an immutable open is exact; a log with content, or any row of messages, is not
+// file is the whole database, so an immutable open is exact; a log with content, or any row of messages or sessions, is not
 // provable and stays unknown.
 func OpenCodeUnused(dataDir string) bool {
 	path := OpenCodeDB(dataDir)
@@ -75,8 +75,8 @@ func OpenCodeUnused(dataDir string) bool {
 		return false
 	}
 	defer db.Close()
-	var rows int
-	return db.QueryRow("select count(*) from session_message").Scan(&rows) == nil && rows == 0
+	var rows int // a session row with no message is a session that spent: only a table with no row at all is unused
+	return db.QueryRow("select (select count(*) from session_message) + (select count(*) from session_v2)").Scan(&rows) == nil && rows == 0
 }
 
 func opencodeUsage(data map[string]any, created any) (prices.Message, error) {
@@ -247,7 +247,7 @@ func opencodeModel(v any) string {
 
 // sessionUsages are what a session spent: its own total is the figure. Its assistant and compaction messages give the
 // split by model and day; what the total holds beyond them (a naming call, which has no message) is one more usage, at
-// the session's model and the day it began, with the cost OpenCode wrote for it or else priced. A fork counts its own
+// the session's model and the day it began, with the cost OpenCode wrote for it or else priced (a session with no model keeps the cost written). A fork counts its own
 // total alone: its messages are copies its original already counts. ok is false when a message cannot be read.
 func sessionUsages(q queryer, row opencodeRow) (usages []prices.Message, ok bool, err error) {
 	if row.unreadable {
@@ -259,17 +259,20 @@ func sessionUsages(q queryer, row opencodeRow) (usages []prices.Message, ok bool
 		if usages, ok, err = opencodeUsages(q, "select data, time_created from session_message where type in ('assistant', 'compaction') and session_id=?", row.id); err != nil || !ok {
 			return nil, false, err
 		}
-		for _, m := range usages {
+		for i := range usages { // the row is the figure: messages are its split and never add to it
+			m := &usages[i]
 			for kind, n := range m.Tokens {
-				left.Tokens[kind] = max(0, left.Tokens[kind]-n)
+				m.Tokens[kind] = min(n, left.Tokens[kind])
+				left.Tokens[kind] -= m.Tokens[kind]
 			}
+			m.Recorded = min(m.Recorded, max(0, left.Recorded))
 			left.Recorded -= m.Recorded
 		}
 		if left.Recorded < 1e-9 { // a rounding rest is no cost OpenCode wrote
 			left.Recorded = 0
 		}
 	}
-	if left.Model != "" && (left.Recorded > 0 || left.Tokens != [prices.Kinds]int64{}) {
+	if (left.Model != "" || left.Recorded > 0) && (left.Recorded > 0 || left.Tokens != [prices.Kinds]int64{}) {
 		usages = append(usages, left)
 	}
 	return usages, true, nil

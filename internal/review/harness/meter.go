@@ -31,6 +31,19 @@ func (s State) KnownWords() string {
 	return ""
 }
 
+// CutWords is what a comment says of a run cut at the cap: a pass that was running is "stopped", one the spent cap kept
+// from starting "did not run". "" when nothing was cut.
+func (s State) CutWords() string {
+	if s.Cut == "" {
+		return ""
+	}
+	verb := "did not run"
+	if s.Stopped {
+		verb = "was stopped"
+	}
+	return fmt.Sprintf("Cut short at the model spend cap ($%.2f): the %s pass %s", s.Cap, s.Cut, verb)
+}
+
 // Meter adds the model's spend over every pass of a run and says when the run crossed the cap. A pass's spend is the
 // larger of its latest whole reading of the harness's database and the steps its stream printed, so a reader that dies
 // early cannot switch the cap off; passes add up. A pass whose spend cannot be read is never stopped for it: the time
@@ -47,6 +60,8 @@ type Meter struct {
 	seen     bool
 	unpriced bool // tokens with no cost: the harness has no price for the model, so the cap cannot apply
 	cut      string
+	stopped  bool               // the cut pass was running when it was stopped; else it was never started
+	floor    map[string]float64 // the pass's last priced reading, kept when a later one cannot be priced
 	printed  map[string]float64 // the priced steps of each pass, by its name
 	priced   map[string]int     // how many steps that is
 	tokens   map[string][2]int  // the printed steps' input and output tokens, by pass
@@ -67,7 +82,8 @@ type PassRead struct {
 type State struct {
 	Cap      float64 `json:"cap_usd"`
 	Spent    float64 `json:"spent_usd"`
-	Cut      string  `json:"cut,omitempty"` // the pass that was stopped
+	Cut      string  `json:"cut,omitempty"` // the pass that hit the cap: stopped while it ran, or never started
+	Stopped  bool    `json:"stopped,omitempty"`
 	Unpriced bool    `json:"unpriced,omitempty"`
 	// Known is how much of an OpenCode run's spend was read, the worst of its passes: one of the Known words, "" for
 	// all of it (and for PI, whose messages carry their own cost).
@@ -92,7 +108,7 @@ func (m *Meter) passSpend(pass string) float64 {
 	if r := m.reads[pass]; r.Usd != nil && *r.Usd > spend {
 		spend = *r.Usd
 	}
-	return spend
+	return max(spend, m.floor[pass])
 }
 
 // total is the spend of every pass, each counted once.
@@ -120,7 +136,7 @@ func (m *Meter) known() string {
 		this, n := "", 0
 		switch {
 		case has && r.Usd != nil && r.Final:
-		case has && r.Usd != nil:
+		case has && r.Usd != nil, m.floor[pass] > 0:
 			this, n = KnownNoLast, 1
 		case m.priced[pass] > 0:
 			this, n = KnownPart, 2
@@ -155,13 +171,13 @@ func (m *Meter) State() State {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	in, out := m.tokenTotals()
-	return State{Cap: m.Cap, Spent: m.total(), Cut: m.cut, Unpriced: m.unpriced, Known: m.known(), Input: in, Output: out, Seen: m.seen, Reads: maps.Clone(m.reads)}
+	return State{Cap: m.Cap, Spent: m.total(), Cut: m.cut, Stopped: m.stopped, Unpriced: m.unpriced, Known: m.known(), Input: in, Output: out, Seen: m.seen, Reads: maps.Clone(m.reads)}
 }
 
 // over says whether the run has crossed the cap while this pass was running, and records the pass as the cut, once.
 func (m *Meter) over(pass string) bool {
 	if m.total() > m.Cap && m.cut == "" {
-		m.cut = pass
+		m.cut, m.stopped = pass, true
 		return true
 	}
 	return false
@@ -181,6 +197,12 @@ func (m *Meter) Note(pass string, r passreading.Reading, final bool) bool {
 		m.reads = map[string]PassRead{}
 	}
 	m.reads[pass] = PassRead{Reading: r, Final: final}
+	if r.Usd != nil {
+		if m.floor == nil {
+			m.floor = map[string]float64{}
+		}
+		m.floor[pass] = *r.Usd
+	}
 	return !final && m.over(pass)
 }
 
@@ -195,6 +217,7 @@ func (m *Meter) Begin(pass string) {
 		moveKey(m.printed, pass, old)
 		moveKey(m.priced, pass, old)
 		moveKey(m.reads, pass, old)
+		moveKey(m.floor, pass, old)
 		moveKey(m.tokens, pass, old)
 		m.began[old] = true
 	}
@@ -209,6 +232,13 @@ func moveKey[V any](m map[string]V, from, to string) {
 		m[to] = v
 		delete(m, from)
 	}
+}
+
+// Exceeded says whether the spend of all passes is over the cap, as a reading made after a pass may show. Nothing is cut.
+func (m *Meter) Exceeded() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.total() > m.Cap
 }
 
 // Start is whether a pass may run: not when the cap is already passed, which is then the cut.

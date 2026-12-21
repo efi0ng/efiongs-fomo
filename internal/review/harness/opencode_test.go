@@ -235,3 +235,35 @@ func TestTheStatesTokensAreTheWholeReadingsWhenItHoldsMoreThanThePrintedSteps(t 
 		t.Fatalf("tokens %d in, %d out; a smaller reading must keep the printed 1000 and 10", s.Input, s.Output)
 	}
 }
+
+// Claim 14 (cap): a later reading that cannot be priced (a model with no price) does not erase the spend an earlier reading
+// of the pass measured: the cap still counts it, across passes.
+func TestAnUnpricedReadingKeepsTheLastPricedSpendOfItsPassForTheCap(t *testing.T) {
+	m := meterOf(1, "gpt-6.2-sol")
+	m.Begin("writer")
+	m.Note("writer", passreading.Reading{V: 1, Kind: passreading.Kind, Usd: ptr(0.75)}, false)
+	m.Note("writer", passreading.Reading{V: 1, Kind: passreading.Kind, Unpriced: []string{"unlisted"}}, true)
+	if !m.Start("triage") {
+		t.Fatal("$0.75 is under the $1 cap")
+	}
+	m.Begin("triage")
+	if !m.Line("triage", stepFinish(0.3, goodTokens)) || m.State().Cut != "triage" {
+		t.Errorf("$0.75 measured plus $0.30 must stop triage: %+v", m.State())
+	}
+	if !m.State().Stopped {
+		t.Errorf("triage was running, so it was stopped: %+v", m.State())
+	}
+}
+
+// Claim 14: a pass the cap kept from starting was not stopped, and the words say so.
+func TestAPassTheCapKeptFromStartingIsNotSaidToHaveBeenStopped(t *testing.T) {
+	m := meterOf(1, "gpt-6.2-sol")
+	m.Begin("writer")
+	m.Note("writer", passreading.Reading{V: 1, Kind: passreading.Kind, Usd: ptr(1.1)}, true)
+	if m.Start("triage") {
+		t.Fatal("triage started over the cap")
+	}
+	if got := m.State().CutWords(); got != "Cut short at the model spend cap ($1.00): the triage pass did not run" {
+		t.Errorf("words: %q", got)
+	}
+}

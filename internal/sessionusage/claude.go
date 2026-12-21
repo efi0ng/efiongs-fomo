@@ -1,6 +1,7 @@
 package sessionusage
 
 import (
+	"bytes"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -35,6 +36,7 @@ func ClaudeUsages(home string) (usages []prices.Message, readable bool) {
 	for _, key := range keys {
 		found = append(found, readClaudeSession(key, groups[key], claudeUsageLines)) // the whole key: one session id may sit in two folders
 	}
+	shareLargestCounts(found)
 	claimed := claimClaudeMessages(found, nil)
 	usages = []prices.Message{}
 	for i, item := range found {
@@ -165,6 +167,8 @@ func claudeGroups(home string) (map[string][]string, []string) {
 	return groups, keys
 }
 
+func isSubagent(path string) bool { return filepath.Base(filepath.Dir(path)) == "subagents" }
+
 // claudeRead is one transcript group read.
 type claudeRead struct {
 	id          string
@@ -181,6 +185,13 @@ type claudeTotal struct {
 	byModel map[string][prices.Kinds]int64
 	before  *claudeMessages
 	at      *float64
+	until   *float64 // the first message of the top transcript after the line: a subagent message from then on is later than the total
+}
+
+// laterThan says whether a subagent's entry was written after the session was resumed past the total's line.
+func (t claudeTotal) laterThan(entry map[string]any) bool {
+	at := jsonread.AtSeconds(entry["timestamp"])
+	return t.until != nil && at != nil && *at >= *t.until
 }
 
 // claudeTotalOf reads a `cost-state` line by its name and the fields of its `modelUsage`; anything else is ignored. A
@@ -263,8 +274,8 @@ func readClaudeSession(id string, paths []string, needles [][]byte) claudeRead {
 	var times, order []*float64
 	var lastAt *float64 // the last message with usage in the top transcript so far
 	for _, path := range paths {
-		top := filepath.Base(filepath.Dir(path)) != "subagents"
-		err := jsonread.EachJSONLineOf(path, needles, true, func(entry map[string]any) error {
+		top := !isSubagent(path)
+		err := jsonread.EachJSONLineSkipping(path, needles, damagedTotalOnly, func(entry map[string]any) error {
 			if cwd, ok := entry["cwd"].(string); read.folder == nil || *read.folder == "" {
 				if ok {
 					read.folder = &cwd
@@ -288,10 +299,13 @@ func readClaudeSession(id string, paths []string, needles [][]byte) claudeRead {
 			}
 			if counted, _ := claudeEntryMessage(entry); counted != nil && top {
 				lastAt = jsonread.AtSeconds(entry["timestamp"])
+				if read.total.before != nil && read.total.until == nil {
+					read.total.until = lastAt
+				}
 			}
 			err := read.messages.addEntry(entry)
-			if err == nil && !top && read.total.before != nil {
-				err = read.total.before.addEntry(entry) // a subagent's messages are all before its session's total
+			if err == nil && !top && read.total.before != nil && !read.total.laterThan(entry) {
+				err = read.total.before.addEntry(entry) // a subagent's messages are before its session's total, but those of a resumed run
 			}
 			return err
 		})
@@ -305,6 +319,12 @@ func readClaudeSession(id string, paths []string, needles [][]byte) claudeRead {
 	return read
 }
 
+// damagedTotalOnly is whether a damaged line is a `cost-state` line alone: the total is optional, so the messages
+// stand without it; a damaged line that may hold a message's usage still makes the session unreadable.
+func damagedTotalOnly(line []byte) bool {
+	return bytes.Contains(line, claudeUsageLines[1]) && !bytes.Contains(line, claudeUsageLines[0])
+}
+
 // clone is a copy that later messages do not change.
 func (c *claudeMessages) clone() *claudeMessages {
 	out := &claudeMessages{ids: append([]string(nil), c.ids...), byID: make(map[string]*claudeMessage, len(c.byID))}
@@ -313,6 +333,32 @@ func (c *claudeMessages) clone() *claudeMessages {
 		out.byID[id] = &copied
 	}
 	return out
+}
+
+// shareLargestCounts gives each message the largest count of each kind any of the sessions reached for its id, so
+// the session that claims it first, perhaps an earlier partial copy, does not hide a streamed message's later counts.
+func shareLargestCounts(found []claudeRead) {
+	largest := map[string][prices.Kinds]int64{}
+	for _, item := range found {
+		if item.messages == nil {
+			continue
+		}
+		for id, kept := range item.messages.byID {
+			have := largest[id]
+			for kind, n := range kept.tokens {
+				have[kind] = max(have[kind], n)
+			}
+			largest[id] = have
+		}
+	}
+	for _, item := range found {
+		if item.messages == nil {
+			continue
+		}
+		for id, kept := range item.messages.byID {
+			kept.tokens = largest[id]
+		}
+	}
 }
 
 // claimClaudeMessages makes each message id count once over every project folder: in the session that owns it
@@ -363,11 +409,20 @@ func ClaudeSessions(home string, since float64, known map[string][]string) ([]Se
 	groups, keys := claudeGroups(home)
 	var found []claudeRead
 	present := map[string]bool{}
-	for _, key := range keys {
+	paths, order := map[string][]string{}, []string{}
+	for _, key := range keys { // a session id in two project folders is one session (a copy), its top transcripts first
 		id := key[strings.Index(key, "/")+1:]
+		if _, ok := paths[id]; !ok {
+			order = append(order, id)
+		}
+		paths[id] = append(paths[id], groups[key]...)
+	}
+	for _, id := range order {
 		present[id] = true
+		list := paths[id]
+		sort.SliceStable(list, func(i, j int) bool { return !isSubagent(list[i]) && isSubagent(list[j]) })
 		changed := false
-		for _, path := range groups[key] {
+		for _, path := range list {
 			at, err := jsonread.Mtime(path)
 			if err != nil {
 				return nil, nil, err
@@ -375,7 +430,7 @@ func ClaudeSessions(home string, since float64, known map[string][]string) ([]Se
 			changed = changed || at > since
 		}
 		if changed {
-			found = append(found, readClaudeSession(id, groups[key], nil))
+			found = append(found, readClaudeSession(id, list, nil))
 		}
 	}
 	owners := map[string]string{}

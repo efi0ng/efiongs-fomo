@@ -266,7 +266,7 @@ func (s *session) sessionStages(ctx context.Context) string {
 	if s.limited {
 		return s.limitStop("session")
 	}
-	if s.meter.State().Cut == "session" {
+	if s.meter.State().Cut == "session" || s.meter.Exceeded() {
 		return fmt.Sprintf("the model spend cap ($%.2f) was reached by the session pass; the after command did not run", cfg.ModelCapUSD)
 	}
 	if s.harnessRC != 0 {
@@ -455,14 +455,24 @@ func (s *session) readLast(ctx context.Context, name, folder string) {
 	}
 }
 
-// withoutReadings is a pass's output without the lines its reader printed.
+// withoutReadings is a pass's output without the lines its reader printed. The reader starts its line with a line
+// break, so a reading that follows a line with text came in the middle of the harness's own line: the two halves are
+// joined again.
 func withoutReadings(out string) string {
 	lines := strings.Split(out, "\n")
-	kept := lines[:0]
-	for _, l := range lines {
-		if _, ok := passreading.Parse(l); !ok {
+	kept := make([]string, 0, len(lines))
+	rejoin := false
+	for i, l := range lines {
+		if _, ok := passreading.Parse(l); ok {
+			rejoin = rejoin || (i > 0 && lines[i-1] != "")
+			continue
+		}
+		if rejoin && len(kept) > 0 {
+			kept[len(kept)-1] += l
+		} else {
 			kept = append(kept, l)
 		}
+		rejoin = false
 	}
 	return strings.Join(kept, "\n")
 }

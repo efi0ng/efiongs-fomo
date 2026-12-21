@@ -133,3 +133,27 @@ func TestACopyAddsNothingForATotalThatCarriesItsOriginals(t *testing.T) {
 		t.Errorf("spent %v, want %v: the messages once, the original's total once", got, want)
 	}
 }
+
+// Claim 4: one session id in two project folders (a copy) is one session in every reading: its messages and the excess
+// of its total count once.
+func TestACopyWithTheSameSessionIDInTwoFoldersCountsOnce(t *testing.T) {
+	home := t.TempDir()
+	lines := []string{message("m1", opus, "2026-12-11T09:00:00Z", 100, 0, 0), costState(map[string][5]int{opus: {150, 0, 0, 0, 0}})}
+	transcript(t, home, "a", "same.jsonl", lines...)
+	transcript(t, home, "b", "same.jsonl", lines...)
+	if got, want := spent(t, home), map[string][prices.Kinds]int64{opus: kinds(150, 0, 0, 0, 0)}; !reflect.DeepEqual(got, want) {
+		t.Errorf("spent %v, want %v", got, want)
+	}
+}
+
+// Claim 4: what a resumed run's subagent wrote after the total's line is not part of that total, so it does not shrink
+// the total's excess.
+func TestAResumedRunsSubagentDoesNotReduceTheExcessOfAnEarlierTotal(t *testing.T) {
+	home := t.TempDir()
+	transcript(t, home, "p", "s.jsonl", message("m1", opus, "2026-12-11T09:00:00Z", 100, 0, 0), costState(map[string][5]int{opus: {150, 0, 0, 0, 0}}),
+		message("m2", opus, "2026-12-11T10:00:00Z", 10, 0, 0))
+	transcript(t, home, "p", "s/subagents/a.jsonl", message("s1", opus, "2026-12-11T10:05:00Z", 80, 0, 0))
+	if got, want := spent(t, home), map[string][prices.Kinds]int64{opus: kinds(240, 0, 0, 0, 0)}; !reflect.DeepEqual(got, want) {
+		t.Errorf("spent %v, want %v: 150 of the first run, 90 after the resume", got, want)
+	}
+}

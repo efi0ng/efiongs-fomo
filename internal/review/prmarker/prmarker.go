@@ -174,8 +174,8 @@ func headline(r result.Result) string {
 // released cleanly.
 func podNotes(r result.Result) []string {
 	var notes []string
-	if r.ModelSpend.Cut != "" {
-		notes = append(notes, fmt.Sprintf("Cut short at the model spend cap ($%.2f): the %s pass was stopped", r.ModelSpend.Cap, r.ModelSpend.Cut))
+	if words := r.ModelSpend.CutWords(); words != "" {
+		notes = append(notes, words)
 	}
 	if words := r.ModelSpend.KnownWords(); words != "" && r.ModelSpend.Cut == "" {
 		notes = append(notes, words)

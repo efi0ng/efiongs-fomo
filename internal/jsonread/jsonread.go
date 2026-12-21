@@ -122,6 +122,12 @@ func EachJSONLine(path string, needle []byte, strict bool, fn func(map[string]an
 
 // EachJSONLineOf is EachJSONLine for the lines holding any of the needles; with none, every line.
 func EachJSONLineOf(path string, needles [][]byte, strict bool, fn func(map[string]any) error) error {
+	return EachJSONLineSkipping(path, needles, func([]byte) bool { return !strict }, fn)
+}
+
+// EachJSONLineSkipping is EachJSONLineOf where skip says, of a damaged line, whether to pass over it; one it does not
+// skip ends the read with its error.
+func EachJSONLineSkipping(path string, needles [][]byte, skip func(line []byte) bool, fn func(map[string]any) error) error {
 	file, err := os.Open(path)
 	if err != nil {
 		return err
@@ -133,7 +139,7 @@ func EachJSONLineOf(path string, needles [][]byte, strict bool, fn func(map[stri
 		if len(line) > 0 && holdsAny(line, needles) {
 			var value any
 			if err := json.Unmarshal(line, &value); err != nil {
-				if strict {
+				if !skip(line) {
 					return err
 				}
 			} else if object, ok := value.(map[string]any); ok {
