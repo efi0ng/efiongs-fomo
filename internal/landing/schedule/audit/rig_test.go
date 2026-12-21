@@ -142,10 +142,12 @@ func (f *fakeTracker) titles() []string {
 
 // fakeForge is the open audit pull requests; a closed one is gone.
 type fakeForge struct {
-	pulls  []Pull
-	closed []string // "#number: comment"
-	reads  int
-	down   error // Pulls fails with it
+	pulls     []Pull
+	closed    []string // "#number: comment"
+	reads     int
+	down      error  // Pulls fails with it
+	closeErr  error  // Close fails with it
+	afterRead func() // runs once, after the next read: what happens on GitHub between two reads
 }
 
 func (f *fakeForge) Pulls(context.Context) ([]Pull, error) {
@@ -153,10 +155,18 @@ func (f *fakeForge) Pulls(context.Context) ([]Pull, error) {
 	if f.down != nil {
 		return nil, f.down
 	}
-	return slices.Clone(f.pulls), nil
+	read := slices.Clone(f.pulls)
+	if f.afterRead != nil {
+		f.afterRead()
+		f.afterRead = nil
+	}
+	return read, nil
 }
 
 func (f *fakeForge) Close(_ context.Context, p Pull, comment string) error {
+	if f.closeErr != nil {
+		return f.closeErr
+	}
 	f.closed = append(f.closed, "#"+itoa(p.Number)+" "+p.Branch+": "+comment)
 	f.pulls = slices.DeleteFunc(f.pulls, func(q Pull) bool { return q.Number == p.Number })
 	return nil

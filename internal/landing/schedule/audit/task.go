@@ -41,8 +41,7 @@ type Task struct {
 	Say      func(string)
 
 	mu      sync.Mutex
-	reports map[int]report   // pull request -> why the merge side says it cannot land
-	owed    []map[string]any // failed runs closed pull requests left, whose records the log store has not taken yet
+	reports map[int]report // pull request -> why the merge side says it cannot land
 
 	history    []schedule.Record // the schedule's records, newest first
 	loaded     bool              // history was read
@@ -180,7 +179,6 @@ func (t *Task) write(ctx context.Context, now time.Time, result string, extra ma
 
 // replace closes each audit pull request that cannot land and counts it as a failed run. One the owner asked changes on waits.
 func (t *Task) replace(ctx context.Context, now time.Time) string {
-	t.settleOwed(ctx, now)
 	var lines []string
 	for _, p := range slices.Clone(t.pulls) {
 		t.mu.Lock()
@@ -196,6 +194,21 @@ func (t *Task) replace(ctx context.Context, now time.Time) string {
 		case !reported:
 			continue
 		}
+		fresh, found := t.current(ctx, p)
+		if !found || !reported && (fresh.Mergeable == nil || *fresh.Mergeable) { // pushed to, changed on or mergeable since it was read
+			continue
+		}
+		p = fresh
+		extra := map[string]any{"cost_usd": 0.0, "ref": p.Branch, "branch": p.Branch, "head": p.Head, "pr": p.Number,
+			"cause": fmt.Sprintf("pull request #%d could not land: %s", p.Number, why)}
+		// The failed run is recorded before the close, so that a restart finds it and a close that failed is only retried: a
+		// closed pull request whose record was lost would never be counted.
+		if !t.recorded(p) {
+			if err := t.write(ctx, now, resultFailed, extra); err != nil {
+				t.tell(fmt.Sprintf("%s: pull request #%d cannot land (%s); its failed run could not be recorded, so it stays open for now: %v", t.Name, p.Number, why, err))
+				continue
+			}
+		}
 		comment := "Replaced by the next audit: it could not land (" + why + ")."
 		if err := within(ctx, func(ctx context.Context) error { return t.Forge.Close(ctx, p, comment) }); err != nil {
 			t.Say(fmt.Sprintf("%s: pull request #%d cannot land (%s) and could not be closed: %v", t.Name, p.Number, why, err))
@@ -206,27 +219,31 @@ func (t *Task) replace(ctx context.Context, now time.Time) string {
 		t.mu.Unlock()
 		t.pulls = slices.DeleteFunc(t.pulls, func(q Pull) bool { return q.Number == p.Number })
 		line := fmt.Sprintf("%s: pull request #%d closed and its branch deleted: it could not land (%s)", t.Name, p.Number, why)
-		extra := map[string]any{"cost_usd": 0.0, "ref": p.Branch, "branch": p.Branch, "head": p.Head, "pr": p.Number,
-			"cause": fmt.Sprintf("pull request #%d could not land: %s", p.Number, why)}
-		if err := t.write(ctx, now, resultFailed, extra); err != nil {
-			t.owed = append(t.owed, extra)
-			line += fmt.Sprintf("; its failed run could not be recorded yet, it is tried again: %v", err)
-		}
 		lines = append(lines, line)
 	}
 	return strings.Join(lines, "; ")
 }
 
-// settleOwed writes the failed runs of closed pull requests whose records the log store refused, so the closed pull
-// request still counts. A restart of the daemon forgets them.
-func (t *Task) settleOwed(ctx context.Context, now time.Time) {
-	var left []map[string]any
-	for _, extra := range t.owed {
-		if err := t.write(ctx, now, resultFailed, extra); err != nil {
-			left = append(left, extra)
-		}
+// current is the pull request as GitHub has it now, found only when it is still open at the head and the owner has not
+// asked changes: the snapshot Look holds is up to ten minutes old, and a close cannot be taken back.
+func (t *Task) current(ctx context.Context, p Pull) (Pull, bool) {
+	pulls, err := schedule.Within(ctx, t.Forge.Pulls)
+	if err != nil {
+		t.tell(fmt.Sprintf("%s: pull request #%d cannot land but could not be read again to close it: %v", t.Name, p.Number, err))
+		return Pull{}, false
 	}
-	t.owed = left
+	i := slices.IndexFunc(pulls, func(q Pull) bool { return q.Number == p.Number && q.Head == p.Head && !q.ChangesRequested })
+	if i < 0 {
+		return Pull{}, false
+	}
+	return pulls[i], true
+}
+
+// recorded says a failed run for this head of the pull request is already in the records.
+func (t *Task) recorded(p Pull) bool {
+	return slices.ContainsFunc(t.history, func(r schedule.Record) bool {
+		return r.Str("result") == resultFailed && r.Str("head") == p.Head && fmt.Sprint(r["pr"]) == fmt.Sprint(p.Number)
+	})
 }
 
 // openIssue is the open issue with the title, "" when there is none.

@@ -361,3 +361,52 @@ func TestTheInactivityDaysCountFromWhenTheLastGoodAuditEndedNotStarted(t *testin
 		t.Fatalf("filed %v before three days since the audit ended", got)
 	}
 }
+
+func TestAPullRequestChangedSinceItWasReadIsNotClosed(t *testing.T) {
+	for name, change := range map[string]func(*Pull){
+		"the owner asked changes": func(p *Pull) { p.ChangesRequested = true },
+		"it was pushed to":        func(p *Pull) { p.Head = "h2" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.forge.pulls = []Pull{{Number: 7, Branch: "wip/audit-a", Head: "h7", Mergeable: ptr(false)}}
+			r.forge.afterRead = func() { change(&r.forge.pulls[0]) }
+			r.at(1, 3, 0)
+			r.tick()
+			if len(r.forge.closed) != 0 || len(r.store.records()) != 0 {
+				t.Fatalf("closed %q, records %v", r.forge.closed, r.store.results())
+			}
+		})
+	}
+}
+
+func TestAFailedCloseAfterTheRecordIsRetriedAfterARestartWithoutCountingTwice(t *testing.T) {
+	r := newRig(t)
+	r.run(1, &Answer{Card: "a.md", CostUSD: ptr(0.5), Result: pass(41)})
+	r.forge.pulls = []Pull{{Number: 41, Branch: "wip/audit-x", Head: "h", Mergeable: ptr(false)}}
+	r.forge.closeErr = errors.New("GitHub is down")
+	r.at(1, 3, 30)
+	r.tick()
+	if want := []string{"ok", "failed"}; !reflect.DeepEqual(r.store.results(), want) || len(r.forge.pulls) != 1 {
+		t.Fatalf("results %v, open %v", r.store.results(), r.forge.pulls)
+	}
+	r.forge.closeErr = nil
+	r.restart()
+	r.at(1, 3, 45)
+	r.tick()
+	if want := []string{"ok", "failed"}; !reflect.DeepEqual(r.store.results(), want) || len(r.forge.closed) != 1 {
+		t.Fatalf("results %v, closed %v", r.store.results(), r.forge.closed)
+	}
+}
+
+func TestAPullRequestWhoseFailedRunCannotBeRecordedStaysOpenUntilItCan(t *testing.T) {
+	r := newRig(t)
+	r.run(1, &Answer{Card: "a.md", CostUSD: ptr(0.5), Result: pass(41)})
+	r.forge.pulls = []Pull{{Number: 41, Branch: "wip/audit-x", Head: "h", Mergeable: ptr(false)}}
+	r.store.failPut = true
+	r.at(1, 3, 30)
+	r.tick()
+	if len(r.forge.closed) != 0 {
+		t.Fatalf("closed %q with no record of it", r.forge.closed)
+	}
+}
