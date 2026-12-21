@@ -111,7 +111,7 @@ The prompt and after commands are the project's own text; the pod needs `map-aud
 ### A project's set-up
 
 * The box file (`ci-box`) lists a `[[job]]` of kind `map-audit` whose `time_limit_seconds` covers the session settings' longest run (the wait for a pod, each stage, the second pass, the after command and two minutes; `ci-box` refuses a shorter limit), a `[[sweep]]` whose `task` is `map-audit` (its period is the setting `SWEEP_..._DAYS` names), and a `[map_audit]` table naming the two files and the secrets and settings above.
-* The project's `factory.toml` has the `[daemon.audit]` table the schedule reads (labels, priority, and `program` and `map_check` when they are not on the daemon's path).
+* The project's `factory.toml` has the `[daemon.audit]` table the schedule reads (`settings` and `priority` required; `labels`, `days_without_ok`, and `program` and `map_check` when they are not on the daemon's path; `land` and `author` to let the daemon land an audit's pull request with no approval, refused at load without the author, the settings file and a protected card).
 * The App's key file and client id are sent with `ci-box secrets push`.
 
 ### A trial of the job
