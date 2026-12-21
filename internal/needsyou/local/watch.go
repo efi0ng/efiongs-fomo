@@ -2,8 +2,10 @@ package local
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"os/exec"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -39,27 +41,35 @@ func ExecutableReplaced(path string) func() bool {
 
 // Watch runs Sync every interval until ctx ends or replaced (when not nil) says the program was replaced, one at a time (callers hold the watch lock). A run's typing goes on in
 // the background, so a draft that holds `hc send` for up to a minute does not hold up the list; a typing still going
-// when the next run comes is left alone: the delivery lock would refuse the second one anyway. Each merged list goes to
-// out.
+// when the next run comes is left alone: the delivery lock would refuse the second one anyway. Watch returns only once a
+// running typing has ended, so nothing writes after it. Each merged list goes to out.
 func (s *Syncer) Watch(ctx context.Context, interval time.Duration, out func(Merged), replaced func() bool) {
+	watch(ctx, interval, s.Sync, s.log(), out, replaced)
+}
+
+func watch(ctx context.Context, interval time.Duration, syncOnce func(context.Context) (Merged, func(context.Context), error), log *slog.Logger, out func(Merged), replaced func() bool) {
 	var typing atomic.Bool
+	var running sync.WaitGroup
+	defer running.Wait()
 	tick := time.NewTicker(interval)
 	defer tick.Stop()
 	for {
-		merged, deliver, err := s.Sync(ctx)
+		merged, deliver, err := syncOnce(ctx)
 		if err != nil {
-			s.log().Error("sync failed", "err", err)
+			log.Error("sync failed", "err", err)
 		} else {
 			out(merged)
 			if deliver != nil && typing.CompareAndSwap(false, true) {
+				running.Add(1)
 				go func() {
+					defer running.Done()
 					defer typing.Store(false)
 					deliver(ctx)
 				}()
 			}
 		}
 		if replaced != nil && replaced() {
-			s.log().Info("the program was replaced; ending so the next start runs the new one")
+			log.Info("the program was replaced; ending so the next start runs the new one")
 			return
 		}
 		select {
