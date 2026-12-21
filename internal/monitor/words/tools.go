@@ -69,13 +69,17 @@ func toolsHover(record *selfupdate.Record, now time.Time) string {
 	return strings.Join(lines, "\n")
 }
 
-// newestOut is the newest tag of the release line the Droplet's tag belongs to (the line whose prefix begins it) when it is newer than
-// the Droplet's, with the time it was made.
+// newestOut is the newest tag of the release line the Droplet's tag belongs to (the line whose prefix begins it, of the Droplet's own
+// project when one is named) when it is newer than the Droplet's, with the time it was made. Another project that cannot be read
+// hides nothing.
 func newestOut(in Inputs, tag string) (newest string, at time.Time, found bool) {
-	if !in.Releases.OK() {
+	if !in.Releases.OK() && !(in.Releases.CantTell && len(in.Releases.V) > 0) {
 		return "", time.Time{}, false
 	}
 	for _, p := range in.Releases.V {
+		if in.BoxProject != "" && p.Project != in.BoxProject {
+			continue
+		}
 		for _, line := range p.Lines {
 			if strings.HasPrefix(tag, line.Prefix) && line.Tag != "" && sources.NewerTag(line.Tag, tag) {
 				return line.Tag, line.At, true

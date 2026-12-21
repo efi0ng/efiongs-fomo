@@ -221,3 +221,16 @@ func TestTheSpendBarHasThreePartsInProportionAndGoesRedAtTheMark(t *testing.T) {
 		}
 	}
 }
+
+// The Droplet's update is read from its own project's releases: another project's line of the same prefix is not its, and another
+// project that cannot be read hides nothing.
+func TestTheDropletsNewestReleaseIsItsOwnProjectsEvenWhenAnotherCannotBeRead(t *testing.T) {
+	line := func(project, tag string) sources.Releases {
+		return sources.Releases{Project: project, Lines: []sources.NewestRelease{{Name: "tools", Prefix: "tools-", Tag: tag}}}
+	}
+	in := Inputs{BoxProject: sample, Releases: Reading[[]sources.Releases]{CantTell: true, Why: "other: refused",
+		V: []sources.Releases{line("another", "tools-v9.0.0"), line(sample, "tools-v1.21.0")}}}
+	if newest, _, found := newestOut(in, "tools-v1.20.1"); !found || newest != "tools-v1.21.0" {
+		t.Errorf("newest %q found %v, want tools-v1.21.0", newest, found)
+	}
+}

@@ -311,3 +311,22 @@ func TestAJobRunsOnlyWithTheSwitchOnAndNothingRunning(t *testing.T) {
 		t.Fatalf("with the switch on and nothing running the job ran %d times", ran)
 	}
 }
+
+// Update and Go back say when the way in could not be pointed at the release now running.
+func TestAWayInThatCannotBeRepointedIsSaid(t *testing.T) {
+	r := newRig(t, newTag, agents)
+	var said []string
+	r.u.Say = func(line string) { said = append(said, line) }
+	r.u.Repoint = func(string) error { return errors.New("no rights") }
+	for _, tag := range []string{oldTag, midTag} {
+		if err := os.MkdirAll(filepath.Dir(r.u.Store.File(tag)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(r.u.Store.File(tag), []byte("program of "+tag), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.u.Back(); err != nil || !strings.Contains(strings.Join(said, "\n"), "still starts the earlier Monitor: no rights") {
+		t.Errorf("err %v, said %q", err, said)
+	}
+}

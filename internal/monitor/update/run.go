@@ -142,7 +142,7 @@ func (u Update) moveTo(m *manifest.Manifest) error {
 		_ = s.Save(u.State)
 		return err
 	}
-	_ = u.Repoint(u.Store.File(m.Suite))
+	u.repoint(m.Suite)
 	u.Store.Trim(m.Suite, u.Running)
 	return nil
 }
@@ -162,10 +162,17 @@ func (u Update) Back() error {
 		u.finish(err)
 		return err
 	}
-	_ = u.Repoint(u.Store.File(prev))
+	u.repoint(prev)
 	s := LoadState(u.State).with(u.Running)
 	s.Failure = ""
 	return s.Save(u.State)
+}
+
+// repoint points the way in at the release now running; a failure is said, since the window runs either way and the next update tries again.
+func (u Update) repoint(tag string) {
+	if err := u.Repoint(u.Store.File(tag)); err != nil {
+		u.Say("The desktop entry still starts the earlier Monitor: " + err.Error())
+	}
 }
 
 // verified checks the kept program of a release against the sha256 its release's manifest names, in this run, before it runs.
