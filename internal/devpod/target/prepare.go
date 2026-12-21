@@ -26,6 +26,8 @@ const (
 	jobPrefix = "factory-"
 	maxJobID  = 64
 	tokenDir  = "tokens"
+	// tokenLife is the longest a job token lives (the broker's limit): a token file older than this is of no use to anyone.
+	tokenLife = 12 * time.Hour
 )
 
 // checkLogin refuses a harness whose login is not on the target: what `target login` would have put there. A project with no
@@ -203,7 +205,20 @@ func (q SessionRequest) progressToken(ctx context.Context) (file string, made bo
 		q.removeFile(ctx, file)
 		return "", false
 	}
+	q.pruneTokens(ctx)
 	return file, true
+}
+
+// pruneTokens is a best-effort delete of the Factory's token files that the launcher never deleted (its tab was closed, or its
+// ssh ended, first) and that are older than a token lives. A younger file may be one another running session reads.
+func (q SessionRequest) pruneTokens(ctx context.Context) {
+	dir := q.Remote.Join(tokenDir)
+	script := "find " + podssh.Quote(dir) + " -maxdepth 1 -type f -name " + podssh.Quote(jobPrefix+"*.json") + " -mmin +" + strconv.Itoa(int(tokenLife.Minutes())) + " -exec rm -f {} + 2>/dev/null; true"
+	if q.Target.Windows() {
+		script = "Get-ChildItem -LiteralPath " + psQuote(dir) + " -Filter " + psQuote(jobPrefix+"*.json") + " -File -ErrorAction SilentlyContinue | " +
+			"Where-Object { $_.LastWriteTimeUtc -lt [DateTime]::UtcNow.AddHours(-" + strconv.Itoa(int(tokenLife.Hours())) + ") } | Remove-Item -Force -ErrorAction SilentlyContinue"
+	}
+	_, _ = q.Remote.Run(context.WithoutCancel(ctx), script, nil)
 }
 
 // tokenSecrets are the texts of a token file that no message may hold: the whole file and each value of it.

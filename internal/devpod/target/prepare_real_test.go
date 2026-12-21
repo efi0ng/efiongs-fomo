@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/config"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/session"
@@ -19,7 +20,7 @@ import (
 // worktree with git, as the real one does, and refuses a plan named "refused") and a fake fomo-agents. Claims 1, 5 and 8 against
 // a real `git worktree list`, and the token file's mode.
 func TestARealCloneGivesItsWorktreeOnceAndRefusesWhatGitStillListsAfterItsFolderIsGone(t *testing.T) {
-	if runtime.GOOS != "linux" { // a Linux target's folders are POSIX paths, which a Windows or Mac temp folder is not
+	if runtime.GOOS != "linux" {
 		t.Skip("the Linux target's scripts are run by sh on a Linux machine")
 	}
 	bash, err := exec.LookPath("bash")
@@ -107,4 +108,50 @@ git -c user.name=t -c user.email=t@example.com worktree add -q -b "wip/$3" "$tre
 	if _, err := os.Stat(filepath.Join(root, "trees", "refused")); err == nil {
 		t.Error("a worktree was made for the refused plan")
 	}
+}
+
+// A token file the launcher never deleted (its tab was closed first) goes at the next launch once it is older than a token lives;
+// a younger one (another running session reads it), a file of another name and a caller's own token file stay.
+func TestAnOldTokenFileOfTheFactoryGoesAtTheNextLaunchAndNothingElseDoes(t *testing.T) {
+	forEachSystem(t, func(t *testing.T, a *account) {
+		a.remote.Target.Products = map[string]string{"alpha": a.root}
+		dir := filepath.Join(a.remote.Target.Folder, "tokens")
+		os.MkdirAll(dir, 0o755)
+		file := func(name string, age time.Duration) string {
+			p := filepath.Join(dir, name)
+			if err := os.WriteFile(p, []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			when := time.Now().Add(-age)
+			os.Chtimes(p, when, when)
+			return p
+		}
+		old, young, other := file("factory-p1-aa.json", 13*time.Hour), file("factory-p1-bb.json", 11*time.Hour), file("mine-old.json", 30*time.Hour)
+		start := func(own string) {
+			t.Helper()
+			ap := target.Product{Repo: "alpha", Root: "."}
+			cfg := config.Config{KnownHostsFile: filepath.Join(a.root, "known_hosts"), Report: &config.Report{Kind: "dev"}}
+			cfg.Targets = []config.Target{a.remote.Target}
+			q := target.SessionRequest{Config: cfg, Target: a.remote.Target, Task: plan(t, "p1"), Harness: "claude", Remote: a.remote,
+				Products: []target.Product{ap}, Cwd: a.root, ProgressToken: own, Tokens: &fakeTokens{}, Local: &openTab{}, Say: func(string) {}}
+			if err := target.Start(context.Background(), q); err != nil {
+				t.Fatal(err)
+			}
+		}
+		start(filepath.Join(a.root, "own.json"))
+		for _, p := range []string{old, young, other} {
+			if _, err := os.Stat(p); err != nil {
+				t.Errorf("a caller's own token left %s removed", filepath.Base(p))
+			}
+		}
+		start("")
+		if _, err := os.Stat(old); err == nil {
+			t.Error("the old token file stays")
+		}
+		for _, p := range []string{young, other} {
+			if _, err := os.Stat(p); err != nil {
+				t.Errorf("%s was removed", filepath.Base(p))
+			}
+		}
+	})
 }
