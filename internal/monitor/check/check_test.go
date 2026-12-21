@@ -2,6 +2,7 @@ package check
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"io/fs"
 	"os"
@@ -170,7 +171,8 @@ func TestCheckNamesEachMistake(t *testing.T) {
 	}
 }
 
-// snapshot is every file under dir with its size and time.
+// snapshot is every folder under dir by name, and every file with its size, time and content. A folder's own time is left out:
+// Windows can move it after the set-up's last write, with nothing written by the check.
 func snapshot(t *testing.T, dir string) string {
 	t.Helper()
 	var lines []string
@@ -178,11 +180,19 @@ func snapshot(t *testing.T, dir string) string {
 		if err != nil {
 			return err
 		}
+		if d.IsDir() {
+			lines = append(lines, path+" folder")
+			return nil
+		}
 		info, err := d.Info()
 		if err != nil {
 			return err
 		}
-		lines = append(lines, fmt.Sprintf("%s %d %d", path, info.Size(), info.ModTime().UnixNano()))
+		body, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		lines = append(lines, fmt.Sprintf("%s %d %d %x", path, info.Size(), info.ModTime().UnixNano(), sha256.Sum256(body)))
 		return nil
 	})
 	if err != nil {
