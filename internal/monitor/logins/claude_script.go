@@ -21,7 +21,8 @@ func runClaude(ctx context.Context) ([]byte, error) {
 
 // runOnTerminal runs exe setup-token as runClaude says, until it prints a whole token, ends or ctx ends. A pipe that stays open is
 // script's input: script ends the program when its input ends. Killing script ends its terminal, and so the program; what is left
-// of the output is read for no longer than releaseWait.
+// of the output is read for no longer than releaseWait. The stop closes that pipe first: Wait waits for its own copy of the input,
+// which a pipe left open holds for ever, and the sign-in would never end (seen on the Mac).
 func runOnTerminal(ctx context.Context, exe string) ([]byte, error) {
 	input, release := io.Pipe()
 	defer release.Close()
@@ -34,6 +35,6 @@ func runOnTerminal(ctx context.Context, exe string) ([]byte, error) {
 	var err error
 	ended := make(chan struct{})
 	go func() { err = cmd.Wait(); close(ended) }()
-	await(ctx, out, ended, func() { _ = cmd.Process.Kill() })
+	await(ctx, out, ended, func() { _ = release.Close(); _ = cmd.Process.Kill() })
 	return result(ctx, out, err)
 }
