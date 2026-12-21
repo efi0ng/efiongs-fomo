@@ -350,7 +350,8 @@ func startTool(t *testing.T, args ...string) *tool {
 		t.Fatal(err)
 	}
 	p := &tool{cmd: exec.Command(exe, append([]string{"report"}, args...)...), exit: make(chan error, 1), errs: &bytes.Buffer{}}
-	p.cmd.Env = append(os.Environ(), "MODEL_USE_TEST_AS_TOOL=1")
+	// A race build sleeps a second as it exits (atexit_sleep_ms), which is not the tool's own time.
+	p.cmd.Env = append(os.Environ(), "MODEL_USE_TEST_AS_TOOL=1", "GORACE=atexit_sleep_ms=0 "+os.Getenv("GORACE"))
 	p.cmd.Stderr = p.errs
 	if p.stdin, err = p.cmd.StdinPipe(); err != nil {
 		t.Fatal(err)
