@@ -158,7 +158,7 @@ type fakeJobs struct {
 
 func newJobs() *fakeJobs { return &fakeJobs{jobs: map[string]Job{}} }
 
-func (f *fakeJobs) Start(_ context.Context, id, kind string) (Job, error) {
+func (f *fakeJobs) Start(_ context.Context, id, kind string, args ...string) (Job, error) {
 	if f.startErr != nil {
 		return Job{}, f.startErr
 	}

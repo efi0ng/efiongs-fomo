@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/BurntSushi/toml"
@@ -30,12 +31,13 @@ type Broker struct {
 }
 
 // Kind is one job a caller may start. A start names the kind and may add only arguments listed in Args, each exactly as
-// listed; the command and its folder are never the caller's.
+// listed, or matching a pattern of ArgsMatch as a whole; the command and its folder are never the caller's.
 type Kind struct {
 	Command          []string `toml:"command"` // the program and its fixed arguments
 	Dir              string   `toml:"dir"`     // its working folder
 	TimeLimitSeconds int      `toml:"time_limit_seconds"`
 	Args             []string `toml:"args"`
+	ArgsMatch        []string `toml:"args_match"` // regular expressions, each matched against a whole argument
 }
 
 // LoadConfig reads a job file and refuses unknown keys and missing or unusable values.
@@ -76,6 +78,11 @@ func (c Config) Validate() error {
 		case k.TimeLimitSeconds <= 0:
 			return fmt.Errorf("kind %q: time_limit_seconds is needed and must be above 0", name)
 		}
+		for _, pattern := range k.ArgsMatch {
+			if _, err := wholeMatch(pattern); err != nil {
+				return fmt.Errorf("kind %q: args_match %q does not compile: %w", name, pattern, err)
+			}
+		}
 	}
 	return nil
 }
@@ -84,15 +91,23 @@ func (c Config) grace() time.Duration { return time.Duration(c.GraceSeconds) * t
 
 func (k Kind) limit() time.Duration { return time.Duration(k.TimeLimitSeconds) * time.Second }
 
-// allows is whether every argument is one the kind lists.
+// wholeMatch compiles pattern so that it matches only a whole argument: a part of one never passes.
+func wholeMatch(pattern string) (*regexp.Regexp, error) {
+	return regexp.Compile(`\A(?:` + pattern + `)\z`)
+}
+
+// allows is whether every argument is one the kind lists or matches, as a whole, one of its patterns.
 func (k Kind) allows(args []string) (string, bool) {
+	patterns := make([]*regexp.Regexp, 0, len(k.ArgsMatch))
+	for _, p := range k.ArgsMatch {
+		if re, err := wholeMatch(p); err == nil { // Validate refused the others at load
+			patterns = append(patterns, re)
+		}
+	}
 	for _, a := range args {
-		ok := false
-		for _, allowed := range k.Args {
-			if a == allowed {
-				ok = true
-				break
-			}
+		ok := slices.Contains(k.Args, a)
+		for _, re := range patterns {
+			ok = ok || re.MatchString(a)
 		}
 		if !ok {
 			return a, false
