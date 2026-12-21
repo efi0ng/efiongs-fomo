@@ -1,5 +1,11 @@
 # model-use changelog
 
+## 0.3.0
+
+New command `model-use pass --data DIR [--watch] [--prices F]`: one JSON line with the whole spend of an OpenCode data folder, its subagents' sessions included: `usd`, `input`, `output`, `cache_read`, `cache_written` and the models with no price (`unpriced`). Cache writes the price list has no price for count at the input price, as `review` counts them. `usd` is `null` when a model has no price. A folder with no database, or one that cannot be read in full, prints nothing and exits 1: it is never a line of zeros. With `--watch` it reads again every two seconds and prints, on a line of its own, only when the figure has changed, until it is stopped; it waits for a database not made yet. A relative `--data` folder works as well as an absolute one.
+
+The figures rise; the form of what `model-use` prints is the same. The readers of Claude Code's and OpenCode's sessions are now in a package other tools can use, and they count what a session spent in full. OpenCode: a session counts its own total, split by model and day from its messages and summaries, with what is left over (the call that names the session) at the session's model on the day it began; a session forked from another counts its own total, not the messages copied into it. A database whose sessions have no token columns reads as unknown, never as its messages alone. Claude Code: a session adds what the total line it ends with holds beyond its messages (subagents' included), which is about 10% more on the machine measured; a session with messages copied from another adds nothing for it, and a missing or unreadable total line leaves the messages alone, as before. Nothing is counted twice, also through an account's cache.
+
 ## 0.2.1
 
 The price list and its arithmetic moved to a package the review tool shares; `model-use` prints the same figures.

@@ -1,5 +1,9 @@
 # dev-pod changelog
 
+## 1.4.1
+
+The download of a tool from the suite's release, and the `--pod-tools` folder read, moved to a package that `review` shares. Nothing changes in what `up` or `target` do.
+
 ## 1.4.0
 
 Rebuilt with `internal/jobtoken`, which gained the direct send of a message with a token file and the token's claims; `dev-pod` itself is unchanged.
