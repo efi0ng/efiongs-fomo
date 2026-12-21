@@ -55,9 +55,13 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// beat writes a temporary file and renames it over FILE, so a kill at any moment leaves FILE whole: os.WriteFile empties it first, and a
+// kill between emptying and writing left it empty (the limit test failed about one run in ten).
 func beat(file string) {
 	for {
-		_ = os.WriteFile(file, []byte(time.Now().Format(time.RFC3339Nano)), 0o600)
+		if os.WriteFile(file+".tmp", []byte(time.Now().Format(time.RFC3339Nano)), 0o600) == nil {
+			_ = os.Rename(file+".tmp", file)
+		}
 		time.Sleep(20 * time.Millisecond)
 	}
 }
