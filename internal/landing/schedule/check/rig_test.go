@@ -102,7 +102,7 @@ type jobs struct {
 	idle bool // the job leaves nothing
 }
 
-func (j *jobs) Start(ctx context.Context, id, kind string) (daemon.Job, error) {
+func (j *jobs) Start(ctx context.Context, id, kind string, args ...string) (daemon.Job, error) {
 	if !j.idle {
 		c := queue.Check{Name: checkName, Command: []string{os.Args[0]}}
 		if err := Do(ctx, landing.ExecRunner, c, j.w.release, j.w.dir, os.Environ(), func() time.Time { return j.w.now }); err != nil {

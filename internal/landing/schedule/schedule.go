@@ -251,15 +251,17 @@ func (s *Scheduler) starts(ctx context.Context, sw daemon.Schedule, now time.Tim
 	return made
 }
 
-// ready is the last word before the day is claimed: false when the job service cannot be used from here. The day is not
-// used up: the service may be back this same day. The reason is recorded once, judged from the schedule's newest
-// record, so a restart does not say it again.
+// ready is the last word before the day is claimed: false when the job service cannot be used from here or the task knows
+// a reason the run cannot start. The day is not used up: it may be possible this same day. The reason is recorded once,
+// judged from the schedule's newest record, so a restart does not say it again.
 func (s *Scheduler) ready(ctx context.Context, sw daemon.Schedule, now time.Time) bool {
-	asked, ok := s.Jobs.(interface{ Unavailable() string })
-	if !ok {
-		return true
+	reason := ""
+	if asked, ok := s.Jobs.(interface{ Unavailable() string }); ok {
+		reason = asked.Unavailable()
 	}
-	reason := asked.Unavailable()
+	if blocker, ok := s.Tasks[sw.Name].(Blocker); ok && reason == "" {
+		reason = blocker.Blocked(ctx, now)
+	}
 	if reason == "" {
 		delete(s.noted, sw.Name)
 		return true
@@ -330,7 +332,11 @@ func (s *Scheduler) begin(ctx context.Context, sw daemon.Schedule, now time.Time
 		s.Say(fmt.Sprintf("%s: not started: %s", sw.Name, reason))
 		return ""
 	}
-	held, err := s.start(ctx, id, sw.Kind)
+	var args []string
+	if starter, ok := s.Tasks[sw.Name].(Starter); ok {
+		args = starter.Arguments(now)
+	}
+	held, err := s.start(ctx, id, sw.Kind, args)
 	if held { // an update took the hold since the claim: this day's run is the cost
 		return refuse("an update holds the projects")
 	}
@@ -346,7 +352,7 @@ func (s *Scheduler) begin(ctx context.Context, sw daemon.Schedule, now time.Time
 
 // start asks the job service to start the job with the update's guard held, released on every way out: held is true when
 // an update holds the projects and nothing was asked.
-func (s *Scheduler) start(ctx context.Context, id, kind string) (held bool, err error) {
+func (s *Scheduler) start(ctx context.Context, id, kind string, args []string) (held bool, err error) {
 	if s.Hold != nil {
 		release, holding := s.Hold()
 		if holding {
@@ -356,7 +362,7 @@ func (s *Scheduler) start(ctx context.Context, id, kind string) (held bool, err 
 			defer release()
 		}
 	}
-	_, err = Within(ctx, func(ctx context.Context) (daemon.Job, error) { return s.Jobs.Start(ctx, id, kind) })
+	_, err = Within(ctx, func(ctx context.Context) (daemon.Job, error) { return s.Jobs.Start(ctx, id, kind, args...) })
 	return false, err
 }
 

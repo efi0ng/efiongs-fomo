@@ -26,12 +26,25 @@ type Task interface {
 	Finish(ctx context.Context, job daemon.Job, now time.Time) (Outcome, error)
 }
 
+// Starter is a Task that starts its job with arguments (the kind's own settings say which pass). Asked once the day is
+// claimed, so a task may keep what it chose for the run.
+type Starter interface {
+	Arguments(now time.Time) []string
+}
+
+// Blocker is a Task that knows a reason the run it finds due cannot start now (nothing to rent, a limit reached). The
+// reason is recorded once as a refused run, which leaves the period free, and asked again every pass; "" lets the run go on.
+type Blocker interface {
+	Blocked(ctx context.Context, now time.Time) string
+}
+
 // Outcome is how a run ended: the record's result word, the figures it keeps and the line the daemon says.
 type Outcome struct {
 	Result string
 	Cost   any    // a JSON value for cost_usd, or nil
 	Ref    string // the run's id in the project's own records
 	Line   string
+	Fields map[string]any // named fields added to the run's record; the record's own keys cannot be replaced
 }
 
 // finish asks the task for the ended job's outcome; a crash is a failed run, not a daemon that asks again each pass.
@@ -48,7 +61,11 @@ func (s *Scheduler) finish(ctx context.Context, t Task, sw daemon.Schedule, job 
 	if err != nil {
 		return failed(err)
 	}
-	end = Record{"result": out.Result, "cost_usd": out.Cost, "ref": nil}
+	end = Record{}
+	for k, v := range out.Fields {
+		end[k] = v
+	}
+	end["result"], end["cost_usd"], end["ref"] = out.Result, out.Cost, nil
 	if out.Ref != "" {
 		end["ref"] = out.Ref
 	}
