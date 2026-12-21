@@ -183,7 +183,7 @@ func prepare(path string, apply func(object)) (planned, error) {
 	current, exists := object{}, err == nil
 	if exists {
 		dec := json.NewDecoder(bytes.NewReader(data))
-		dec.UseNumber() // a number a harness wrote comes back as it was
+		dec.UseNumber()           // a number a harness wrote comes back as it was
 		var extra json.RawMessage // data after the object (`{}]`) is not one JSON object either
 		if err := dec.Decode(&current); err != nil || current == nil || dec.Decode(&extra) != io.EOF {
 			return planned{}, fmt.Errorf("%s: not a JSON object; left as it is", path)

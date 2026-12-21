@@ -64,13 +64,13 @@ func TestTheProductsFoldersAreReadForEachSystemAndBadOnesAreRefused(t *testing.T
 		t.Fatalf("folders: %+v, %v", h.Folders, err)
 	}
 	for want, text := range map[string]string{
-		`account.folders.linux: "lib"`:         "[account.folders]\nlinux = [\"lib\"]\n",
-		`account.folders.linux: "/a/../b"`:     "[account.folders]\nlinux = [\"/a/../b\"]\n",
-		`account.folders.windows: "/data"`:     "[account.folders]\nwindows = [\"/data\"]\n",
-		`account.folders.windows: "D:\\lib\\"`: "[account.folders]\nwindows = ['D:\\lib\\']\n",
+		`account.folders.linux: "lib"`:               "[account.folders]\nlinux = [\"lib\"]\n",
+		`account.folders.linux: "/a/../b"`:           "[account.folders]\nlinux = [\"/a/../b\"]\n",
+		`account.folders.windows: "/data"`:           "[account.folders]\nwindows = [\"/data\"]\n",
+		`account.folders.windows: "D:\\lib\\"`:       "[account.folders]\nwindows = ['D:\\lib\\']\n",
 		`account.folders.windows: "C:\\work:stream"`: "[account.folders]\nwindows = ['C:\\work:stream']\n",
-		`unknown key "account.folder"`:         "[account]\nfolder = 1\n",
-		`unknown key "account.folders.macos"`:  "[account.folders]\nmacos = []\n",
+		`unknown key "account.folder"`:               "[account]\nfolder = 1\n",
+		`unknown key "account.folders.macos"`:        "[account.folders]\nmacos = []\n",
 	} {
 		if _, err := accounthooks.Parse(text); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("want %q, got %v", want, err)
