@@ -2,8 +2,10 @@ package harness
 
 import (
 	"bytes"
+	"maps"
 	"sync"
 
+	"github.com/efi0ng/efiongs-fomo/internal/passreading"
 	"github.com/efi0ng/efiongs-fomo/internal/prices"
 )
 
@@ -36,6 +38,15 @@ type Meter struct {
 	steps    map[string]int // steps read in each pass
 	noCap    string         // why a pass's spend could not be counted
 	noCapIn  string         // the pass that was stopped for it
+	reads    map[string]PassRead
+}
+
+// PassRead is the whole spend of one pass as the pod's model-use read it from OpenCode's own database. Final is the
+// reading made once the pass had ended; before it the reading is the last of the live ones. It is kept by pass, so a
+// run's passes never replace each other's, and it is not counted in the cap: the steps the stream prints are.
+type PassRead struct {
+	passreading.Reading
+	Final bool `json:"final"`
 }
 
 // State is what a result says of the meter.
@@ -49,6 +60,9 @@ type State struct {
 	Input     int     `json:"input_tokens"`
 	Output    int     `json:"output_tokens"`
 	Seen      bool    `json:"-"` // any usage at all
+	// Reads is each pass's reading of its own database; a pass with no entry has none (its spend is not known in full
+	// this way), which is not a spend of $0.
+	Reads map[string]PassRead `json:"reads,omitempty"`
 }
 
 func (m *Meter) reader() Reader {
@@ -62,7 +76,21 @@ func (m *Meter) reader() Reader {
 func (m *Meter) State() State {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return State{Cap: m.Cap, Spent: m.spent, Cut: m.cut, Unpriced: m.unpriced, NoCap: m.noCap, NoCapPass: m.noCapIn, Input: m.in, Output: m.out, Seen: m.seen}
+	return State{Cap: m.Cap, Spent: m.spent, Cut: m.cut, Unpriced: m.unpriced, NoCap: m.noCap, NoCapPass: m.noCapIn, Input: m.in, Output: m.out, Seen: m.seen, Reads: maps.Clone(m.reads)}
+}
+
+// Note keeps a reading of a pass's database. A live one replaces the pass's earlier live one; the final one is kept
+// over any live one that arrives after it.
+func (m *Meter) Note(pass string, r passreading.Reading, final bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.reads[pass].Final && !final {
+		return
+	}
+	if m.reads == nil {
+		m.reads = map[string]PassRead{}
+	}
+	m.reads[pass] = PassRead{Reading: r, Final: final}
 }
 
 // Start is whether a pass may run: not when the cap is already passed, which is then the cut.

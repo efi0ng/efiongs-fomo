@@ -18,6 +18,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 	"github.com/efi0ng/efiongs-fomo/internal/pool/client"
 	"github.com/efi0ng/efiongs-fomo/internal/review/config"
+	"github.com/efi0ng/efiongs-fomo/internal/review/harness"
 	"github.com/efi0ng/efiongs-fomo/internal/review/preflight"
 	"github.com/efi0ng/efiongs-fomo/internal/review/prmarker"
 	"github.com/efi0ng/efiongs-fomo/internal/review/publish"
@@ -61,7 +62,7 @@ func sessionCommand(args []string, out, errs io.Writer) (int, error) {
 type request struct {
 	configFile, plan, branch, head, resultPath, heartbeatPath string
 	prompt, triagePrompt                                      string // files
-	poolLogin, settingsFrom, deployKeyFile                    string
+	poolLogin, settingsFrom, deployKeyFile, podTools          string
 	pr                                                        int
 	trial, session                                            bool
 	afterArgs                                                 []string
@@ -79,6 +80,7 @@ func (q *request) commonFlags(f *flag.FlagSet) {
 	f.StringVar(&q.poolLogin, "pool-login", os.Getenv("POD_POOL_LOGIN"), "the folder with this machine's pool login (pod-pool.toml, agent.json, agent_ssh_key); default $POD_POOL_LOGIN; then the config has no [pool] or ssh_key_file")
 	f.StringVar(&q.settingsFrom, "settings-from", "", "the checkout whose .env names the secrets files the model key (and deploy key) may come from; default the working repository")
 	f.StringVar(&q.deployKeyFile, "deploy-key-file", "", "a file holding the deploy key of an ssh repo_url, when neither the environment nor the secrets files have it")
+	f.StringVar(&q.podTools, "pod-tools", "", "a folder with a linux-amd64 build of model-use to place on the pod instead of the release's, for a build not yet released")
 	q.origin = pool.OriginFlags(f)
 }
 
@@ -156,6 +158,10 @@ func launch(q request, errs io.Writer) (int, error) {
 			}
 		}
 	}
+	var usage []byte
+	if cfg.HarnessName() == harness.OpenCode { // before the pool is asked for a pod
+		usage = usageTool(ctx, q, errs)
+	}
 	nc, err := client.Connect(login.URL, login.CredentialsFile, "review")
 	if err != nil {
 		return run.ExitRefused, err
@@ -175,7 +181,7 @@ func launch(q request, errs io.Writer) (int, error) {
 	}
 	code := run.Run(ctx, deps, run.Job{Config: cfg, Plan: q.plan, Branch: q.branch, Head: q.head, Prompt: text["prompt"], TriagePrompt: text["triage prompt"],
 		ModelKey: modelKey, DeployKey: deployKey, ResultPath: q.resultPath, HeartbeatPath: q.heartbeatPath, Trial: q.trial, Origin: asked,
-		Session: q.session, AfterArgs: q.afterArgs, Secrets: secrets})
+		Session: q.session, AfterArgs: q.afterArgs, Secrets: secrets, UsageTool: usage})
 	if gh != nil && leftACost(code) {
 		postCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second) // an interrupted run still leaves its marker
 		_, note := marker.Post(postCtx, gh, q.pr, q.resultPath)

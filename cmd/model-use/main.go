@@ -1,6 +1,6 @@
 // model-use reports what the model harnesses on a machine have spent: Claude Code, PI and OpenCode, read from the
 // files each keeps under a home folder. `status` is one short JSON line for a guard's report; `sessions` lists each
-// top-level session for an account reader; `usage` is one line of tokens and dollars by model; `report` sends them to the broker
+// top-level session for an account reader; `usage` is one line of tokens and dollars by model; `pass` is one line of what one OpenCode data folder spent; `report` sends them to the broker
 // while its input stays open.
 package main
 
@@ -35,6 +35,7 @@ func versionLine() string {
 const usage = `usage: model-use status [--home DIR] [--harness-file F] [--paid-env-file F --paid-key NAME] [--process NAME] [--prices F]
        model-use sessions --since SECONDS [--home DIR] [--known F] [--held F] [--paid-env-file F --paid-key NAME] [--prices F]
        model-use usage [--home DIR] [--prices F]
+       model-use pass --data DIR [--watch] [--prices F]
        model-use report --token-file F --cache C [--home DIR] [--paid-env-file F --paid-key NAME] [--prices F]
        model-use --version`
 
@@ -67,6 +68,8 @@ func run(args []string, out, errs io.Writer, now func() time.Time) int {
 		err = statusCommand(args[1:], out, errs, now)
 	case "usage":
 		err = usageCommand(args[1:], out, errs, now)
+	case "pass":
+		err = passCommand(args[1:], out, errs)
 	case "report":
 		ignoreStops()
 		err = reportCommand(args[1:], os.Stdin, errs, now)

@@ -19,11 +19,11 @@ lost broker connection) exits 1 and writes no result: the pool may already have 
 read it as "nothing was paid".
 
 ```
-review run --config F --plan P --branch B --head SHA --prompt FILE --triage-prompt FILE --result FILE [--heartbeat FILE] [--trial] [--pr N] [--asked-by BY] [--asked-for WHAT] [--pool-login DIR] [--settings-from CHECKOUT] [--deploy-key-file FILE]
+review run --config F --plan P --branch B --head SHA --prompt FILE --triage-prompt FILE --result FILE [--heartbeat FILE] [--trial] [--pr N] [--asked-by BY] [--asked-for WHAT] [--pool-login DIR] [--settings-from CHECKOUT] [--deploy-key-file FILE] [--pod-tools DIR]
 review ask --config F --pr N --plan P --head SHA --result FILE [--settings-from CHECKOUT]
 review ask --config F --fetch RUN_ID --result FILE [--settings-from CHECKOUT]
 review answer --daemon-file FILE [--settings-from CHECKOUT] [--pool-login DIR] [--deploy-key-file FILE]
-review session --config F --plan P --branch B --head SHA --prompt FILE --result FILE [--heartbeat FILE] [--trial] [--asked-by BY] [--asked-for WHAT] [--pool-login DIR] [--settings-from CHECKOUT] [--deploy-key-file FILE] [--after-arg ARG]...
+review session --config F --plan P --branch B --head SHA --prompt FILE --result FILE [--heartbeat FILE] [--trial] [--asked-by BY] [--asked-for WHAT] [--pool-login DIR] [--settings-from CHECKOUT] [--deploy-key-file FILE] [--pod-tools DIR] [--after-arg ARG]...
 review needed --base REF --exclude GLOBS --min-lines N [--count-deleted] [--repo DIR]
 review rate --records DIR
 ```
@@ -102,6 +102,16 @@ cached input, and output with reasoning at the list's rates, and cache-write tok
 no price for them. The plan's limit is an `error` event whose `error.type` is `provider.chatgpt-limit`; a failure's
 reason is the `error` event's own message. OpenCode prints only its own session's tokens, not what it spends to name a session or to summarise a
 long one, so the project's `commands.run` must deny subagents and give the session a fixed title; a summary's cost is not counted.
+
+An OpenCode pass also gets what OpenCode keeps itself. `review` downloads `model-use` for linux-amd64 from the release it was built
+from (its sha256 checked against the release's manifest; `--pod-tools DIR` takes `DIR/model-use` instead, for a build not yet
+released) before it asks for a pod, and puts it on a linux-amd64 pod after the set-up. Each pass gets a private folder under
+`keys/` named in `$REVIEW_PASS_DIR`; a `commands.run` that keeps OpenCode's data in `$REVIEW_PASS_DIR/data/opencode` (as
+`XDG_DATA_HOME=$REVIEW_PASS_DIR/data`) has the pass's whole spend, subagents included, read from that database while the pass runs
+(`model-use pass --watch`, a line on the pass's own output whenever the figure changes) and once more after it has ended, and the
+folder is then deleted. The readings are kept in the result's `model_spend.reads`, by pass; `final` says it was read after the pass.
+Nothing counts them yet: the cap is still the steps' own. A pass with no reading (no `model-use`, another pod, a failed command, a
+folder with no database, a job stopped from outside) has no entry, which is not a spend of $0; none of these fails the review.
 
 With `"opencode"` there is no cap without a count, so a pass stops, with the reason in the result, when a `step_finish`
 line's tokens are missing or unreadable, when the model has no price in the list, or when it ends with exit 0 and no

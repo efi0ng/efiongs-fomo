@@ -88,6 +88,9 @@ type Job struct {
 	Session   bool
 	AfterArgs []string // the after command's positional parameters
 	Secrets   []Secret // further keys, uploaded as files for the after command
+
+	// UsageTool is a linux-amd64 model-use for the pod; none leaves an OpenCode pass without a reading of its own database.
+	UsageTool []byte
 }
 
 // Secret is a key (its text) and the file on the pod that holds it.

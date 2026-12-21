@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
+	"github.com/efi0ng/efiongs-fomo/internal/passreading"
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
 	"github.com/efi0ng/efiongs-fomo/internal/review/config"
 	"github.com/efi0ng/efiongs-fomo/internal/review/harness"
@@ -50,7 +51,8 @@ type session struct {
 	afterRan   bool // a session's after command ran to its end, and with what exit status and output
 	afterRC    int
 	afterOut   string
-	limited    bool // the last pass on the subscription ended on the plan's limit
+	limited    bool   // the last pass on the subscription ended on the plan's limit
+	usageBin   string // model-use on the pod, when it was placed
 }
 
 // reader is how the run's harness prints its stream; the config was checked before the run.
@@ -232,7 +234,11 @@ func (s *session) prepare(ctx context.Context, files map[string]string) string {
 	if _, _, why := s.run(ctx, "harness install", cfg.Limits.InstallS, "cd "+podssh.Quote(s.repo())+"; "+limited(cfg.Limits.InstallS, install)+" 2>&1 | tee "+podssh.Quote(s.out(result.InstallOut))); why != "" {
 		return why
 	}
-	return s.handOverSecrets(ctx)
+	if why := s.handOverSecrets(ctx); why != "" {
+		return why
+	}
+	s.placeUsage(ctx)
+	return ""
 }
 
 // handOverSecrets gives the work user each secret file; their folders are the project's (setup makes them reachable).
@@ -367,6 +373,7 @@ func (s *session) triage(ctx context.Context, failing []string) string {
 
 // pass runs one harness pass with the file as its stdin, under the model cap: a pass that crosses the cap has its
 // process group stopped (what it had done stays). It leaves the pass's output in s.last and its exit status in s.lastRC.
+// An OpenCode pass gets a private folder for its data (REVIEW_PASS_DIR) that goes when the pass has been read for the last time.
 func (s *session) pass(ctx context.Context, name string, seconds int, input, outFile, before string) string {
 	cfg := s.j.Config
 	if (name == "writer" || name == "session") && !s.meter.Start(name) {
@@ -378,8 +385,17 @@ func (s *session) pass(ctx context.Context, name string, seconds int, input, out
 	pid := s.out(name + ".pid")
 	inner := "echo $$ > " + podssh.Quote(pid) + "; exec " + limited(seconds, cfg.Commands.Run)
 	script := "cd " + podssh.Quote(s.repo()) + "; " + orTrue(before) + "; $(command -v setsid) bash -c " + podssh.Quote(inner) + " < " + podssh.Quote(input) + " 2>&1 | tee " + podssh.Quote(s.out(outFile))
+	folder := ""
+	if s.opencode() {
+		folder = s.dir("keys/pass-" + name)
+		script = s.withLiveReading(folder, seconds, script)
+	}
 	var killers sync.WaitGroup
 	lines := &harness.Lines{F: func(line string) {
+		if r, ok := passreading.Parse(line); ok {
+			s.meter.Note(name, r, false)
+			return
+		}
 		if s.meter.Line(name, line) {
 			s.say(s.stopWords(name))
 			killers.Add(1)
@@ -398,7 +414,7 @@ func (s *session) pass(ctx context.Context, name string, seconds int, input, out
 	case <-killed:
 	case <-ctx.Done(): // a stopped job does not wait for a kill command that may never return: the lease is released first
 	}
-	s.last, s.lastRC = lines.String(), rc
+	s.last, s.lastRC = withoutReadings(lines.String()), rc
 	s.limited = s.route.Kind == modellogin.Subscription && s.reader().Limit(s.last)
 	if lost == "" { // a lost connection says nothing of the pass: its stop reason stays the lost connection
 		s.meter.EndPass(name, rc, s.limited)
@@ -409,7 +425,77 @@ func (s *session) pass(ctx context.Context, name string, seconds int, input, out
 	if lost != "" {
 		return lost
 	}
+	if folder != "" && ctx.Err() == nil { // a job stopped from outside does not use the pod again
+		s.readLast(ctx, name, folder)
+	}
 	return ""
+}
+
+func (s *session) opencode() bool { return s.j.Config.HarnessName() == harness.OpenCode }
+
+// withLiveReading makes the pass's private folder, names it to the run command in REVIEW_PASS_DIR and, with model-use
+// on the pod, runs its reader beside the pass on the same output: it prints the pass's whole spend, on a line of its own,
+// whenever it has changed. The reader is stopped with the pass, so it never makes the pass wait; its limit is the pass's
+// own and a minute.
+func (s *session) withLiveReading(folder string, seconds int, script string) string {
+	prelude := "export REVIEW_PASS_DIR=" + podssh.Quote(folder) + "; mkdir -p -m 700 \"$REVIEW_PASS_DIR\"; "
+	if s.usageBin == "" {
+		return prelude + script
+	}
+	reader := fmt.Sprintf("timeout %d %s pass --data \"$REVIEW_PASS_DIR/data/opencode\" --watch 2>/dev/null & reader=$!; ", seconds+60, podssh.Quote(s.usageBin))
+	return prelude + reader + script + "; rc=$?; kill $reader 2>/dev/null; exit $rc"
+}
+
+// readLast reads the pass's folder one more time, now that the pass has ended, and then deletes it. Its figure is the
+// pass's final reading; no figure (a folder with no database, a failed command) leaves the pass with none, never a $0.
+func (s *session) readLast(ctx context.Context, name, folder string) {
+	script := "rm -rf " + podssh.Quote(folder)
+	if s.usageBin != "" {
+		script = "timeout 60 " + podssh.Quote(s.usageBin) + " pass --data " + podssh.Quote(folder+"/data/opencode") + "; rc=$?; " + script + "; exit $rc"
+	}
+	var buf bytes.Buffer
+	rc, lost := s.exec(ctx, s.workShell(script), nil, &buf)
+	if lost != "" || rc != 0 || s.usageBin == "" {
+		return
+	}
+	if r, ok := passreading.Last(buf.String()); ok {
+		s.meter.Note(name, r, true)
+	}
+}
+
+// withoutReadings is a pass's output without the lines its reader printed.
+func withoutReadings(out string) string {
+	lines := strings.Split(out, "\n")
+	kept := lines[:0]
+	for _, l := range lines {
+		if _, ok := passreading.Parse(l); !ok {
+			kept = append(kept, l)
+		}
+	}
+	return strings.Join(kept, "\n")
+}
+
+// placeUsage puts the model-use the run was given on the pod, for an OpenCode pass on a linux-amd64 pod: anywhere
+// else, or on any failure, the pass has no reading and the review goes on.
+func (s *session) placeUsage(ctx context.Context) {
+	if len(s.j.UsageTool) == 0 || !s.opencode() {
+		return
+	}
+	if _, _, why := s.run(ctx, "machine type", 60, `[ "$(uname -m)" = x86_64 ]`); why != "" {
+		s.say("review: model-use is not placed (the pod is not linux-amd64): the passes' spend is not read from the pod")
+		return
+	}
+	bin := s.dir("bin") + "/model-use"
+	if err := s.pod.Upload(ctx, bin, s.j.UsageTool); err != nil {
+		s.say("review: model-use could not be put on the pod: the passes' spend is not read from the pod")
+		return
+	}
+	// root's upload: the work user runs it from a folder it can enter
+	if _, _, why := s.run(ctx, "make model-use runnable", 60, "chmod 755 "+podssh.Quote(s.dir("bin"))+" "+podssh.Quote(bin)); why != "" {
+		s.say("review: model-use could not be made runnable: the passes' spend is not read from the pod")
+		return
+	}
+	s.usageBin = bin
 }
 
 func killCommand(pidFile string) string {
