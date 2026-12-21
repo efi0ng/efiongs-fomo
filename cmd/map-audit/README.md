@@ -62,7 +62,7 @@ TOML, every key required:
 
 ```toml
 protected = ["principles.md", "quality-profile.md"]  # cards never offered and never changed
-branch_prefix = "map-audit/"
+branch_prefix = "wip/map-audit-"                    # with land = true branches must be wip/<plan>-shaped (the queue takes only wip/<plan>)
 card_dir = "docs/map"
 principles_card = "principles.md"                    # never changed either
 map_prompt = "path/to/map-prompt.md"                 # relative to the repository root; each ends with the line "## Cards"
