@@ -41,7 +41,8 @@ type Task struct {
 	Say      func(string)
 
 	mu      sync.Mutex
-	reports map[int]string // pull request -> why the merge side says it cannot land
+	reports map[int]report   // pull request -> why the merge side says it cannot land
+	owed    []map[string]any // failed runs closed pull requests left, whose records the log store has not taken yet
 
 	history    []schedule.Record // the schedule's records, newest first
 	loaded     bool              // history was read
@@ -57,6 +58,7 @@ type Task struct {
 	told       map[string]bool
 	asked      bool // GitHub and the tracker were asked at least once
 	issuesRead bool
+	firstLook  time.Time // the first look at an empty history
 }
 
 var (
@@ -67,17 +69,21 @@ var (
 // New is the task of the schedule name, with its seams; set NoOKDays and Say before the first pass.
 func New(name string, days int, store schedule.Store, prefix, folder, answer string, forge Forge, cards Cards, tracker suite.Tracker) *Task {
 	return &Task{Name: name, Days: days, Store: store, Prefix: prefix, Folder: folder, Answer: answer, Forge: forge, Cards: cards, Tracker: tracker,
-		Say: func(string) {}, reports: map[int]string{}, told: map[string]bool{}}
+		Say: func(string) {}, reports: map[int]report{}, told: map[string]bool{}}
 }
 
 // CannotLand is what the merge side tells the task when an audit's pull request cannot land (red tests, a broken limit, a
 // refused merge): the task closes it with a comment, deletes its branch, counts a failure and lets the next audit replace it.
 // A pull request the owner asked changes on is left alone. Safe to call from another goroutine.
-func (t *Task) CannotLand(number int, why string) {
+// The reason is of the head it names: once the pull request is pushed again, it is no reason.
+func (t *Task) CannotLand(number int, head, why string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.reports[number] = why
+	t.reports[number] = report{head, why}
 }
+
+// report is the merge side's reason a pull request's head cannot land.
+type report struct{ head, why string }
 
 func (t *Task) tell(text string) {
 	if !t.told[text] {
@@ -162,11 +168,14 @@ func (t *Task) write(ctx context.Context, now time.Time, result string, extra ma
 
 // replace closes each audit pull request that cannot land and counts it as a failed run. One the owner asked changes on waits.
 func (t *Task) replace(ctx context.Context, now time.Time) string {
+	t.settleOwed(ctx, now)
 	var lines []string
 	for _, p := range slices.Clone(t.pulls) {
 		t.mu.Lock()
-		why, reported := t.reports[p.Number]
+		got, reported := t.reports[p.Number]
 		t.mu.Unlock()
+		why := got.why
+		reported = reported && got.head == p.Head
 		switch {
 		case p.ChangesRequested:
 			continue
@@ -188,11 +197,24 @@ func (t *Task) replace(ctx context.Context, now time.Time) string {
 		extra := map[string]any{"cost_usd": 0.0, "ref": p.Branch, "branch": p.Branch, "head": p.Head, "pr": p.Number,
 			"cause": fmt.Sprintf("pull request #%d could not land: %s", p.Number, why)}
 		if err := t.write(ctx, now, resultFailed, extra); err != nil {
-			line += fmt.Sprintf("; its failed run could not be recorded: %v", err)
+			t.owed = append(t.owed, extra)
+			line += fmt.Sprintf("; its failed run could not be recorded yet, it is tried again: %v", err)
 		}
 		lines = append(lines, line)
 	}
 	return strings.Join(lines, "; ")
+}
+
+// settleOwed writes the failed runs of closed pull requests whose records the log store refused, so the closed pull
+// request still counts. A restart of the daemon forgets them.
+func (t *Task) settleOwed(ctx context.Context, now time.Time) {
+	var left []map[string]any
+	for _, extra := range t.owed {
+		if err := t.write(ctx, now, resultFailed, extra); err != nil {
+			left = append(left, extra)
+		}
+	}
+	t.owed = left
 }
 
 // openIssue is the open issue with the title, "" when there is none.
@@ -240,19 +262,28 @@ func (t *Task) stop(ctx context.Context, now time.Time) string {
 
 // noGood files one issue when no audit ended ok for NoOKDays, whatever the runs ended as. It does not stop the audit.
 func (t *Task) noGood(ctx context.Context, now time.Time) string {
-	if len(t.history) == 0 || t.NoOKDays <= 0 {
+	if t.NoOKDays <= 0 {
 		return ""
 	}
-	since, last := "none", t.history[len(t.history)-1] // with no good run at all, the days count from the oldest record
-	if i := slices.IndexFunc(t.history, func(r schedule.Record) bool { return r.Str("result") == resultOK }); i >= 0 {
-		last = t.history[i]
-	}
-	from, ok := schedule.StartedDay(last)
-	if !ok {
-		return ""
-	}
-	if last.Str("result") == resultOK {
-		since = day(last)
+	since := "none"
+	var from time.Time
+	if len(t.history) == 0 { // no record at all: the days count from the first look
+		if t.firstLook.IsZero() {
+			t.firstLook = now
+		}
+		from = t.firstLook.Truncate(24 * time.Hour)
+	} else {
+		last := t.history[len(t.history)-1] // with no good run at all, the days count from the oldest record
+		if i := slices.IndexFunc(t.history, func(r schedule.Record) bool { return r.Str("result") == resultOK }); i >= 0 {
+			last = t.history[i]
+		}
+		var ok bool
+		if from, ok = schedule.StartedDay(last); !ok {
+			return ""
+		}
+		if last.Str("result") == resultOK {
+			since = day(last)
+		}
 	}
 	if int(now.Truncate(24*time.Hour).Sub(from).Hours()/24) < t.NoOKDays {
 		return ""

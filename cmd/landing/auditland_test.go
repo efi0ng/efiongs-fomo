@@ -2,11 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/efi0ng/efiongs-fomo/internal/gitfixture"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 )
 
 // trialTree fetches the pull request and the target into the daemon's clone and gives the tree of its own merge: the
@@ -40,7 +41,15 @@ func TestTrialTreeIsTheTreeOfTheDaemonsOwnMergeAndAConflictIsAnError(t *testing.
 	gitfixture.Git(t, p.Main, "commit", "-am", "target edits the same card")
 	clashing := gitfixture.Git(t, p.Main, "rev-parse", "HEAD")
 	gitfixture.Git(t, p.Main, "push", "origin", "main")
-	if _, err := tree(context.Background(), 1, first, clashing); err == nil || !strings.Contains(err.Error(), "conflict") {
+	if _, err := tree(context.Background(), 1, first, clashing); !errors.Is(err, daemon.ErrTreeConflict) {
 		t.Fatalf("a conflicting pair gave %v", err)
+	}
+}
+
+func TestAnAuditBranchPrefixThatTheQueueWouldNeverTakeIsRefused(t *testing.T) {
+	for prefix, ok := range map[string]bool{"wip/map-audit-": true, "map-audit/": false, "wip/map-audit/": false, "": false} {
+		if err := checkAuditPrefix(prefix); (err == nil) != ok {
+			t.Errorf("%q: %v", prefix, err)
+		}
 	}
 }

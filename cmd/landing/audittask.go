@@ -34,7 +34,7 @@ func auditTask(e daemon.Entry, facts queue.Facts, sc daemon.Schedule, store sche
 	if err != nil {
 		return nil, fmt.Errorf("schedule %s: %w", sc.Name, err)
 	}
-	forge := auditForge{Read: clients.read, Write: clients.write, Prefix: settings.BranchPrefix, Owner: facts.Owner, Say: say,
+	forge := auditForge{Read: clients.read, Write: clients.write, Prefix: settings.BranchPrefix, Target: facts.Target, Author: a.Author, Owner: facts.Owner, Say: say,
 		Branches: daemon.LandedBranch{Pusher: clients.write, Work: e.Work}}
 	cards := auditCards{Work: e.Work, Target: facts.Target, Program: orElse(a.Program, "map-audit"), MapCheck: orElse(a.MapCheck, "map-check"), Settings: file}
 	task := audit.New(sc.Name, sc.Days, store, e.LogPrefix, folder, filepath.Join(e.Dir, landing.AuditFolder), forge, cards, linearTracker(e, team, a.Labels, a.Priority))
@@ -48,10 +48,13 @@ func auditTask(e daemon.Entry, facts queue.Facts, sc daemon.Schedule, store sche
 // githubClients are the two clients of a project's repository: the daemon's own (comments, reads) and the one that may write contents.
 type githubClients struct{ read, write *githubapp.Client }
 
-// auditForge is audit.Forge over GitHub: the pull requests whose branch starts with the audit's prefix.
+// auditForge is audit.Forge over GitHub: the pull requests into the target, from this repository, whose branch starts with
+// the audit's prefix and whose author is the audit's (a person's pull request that shares the prefix is none of its business).
 type auditForge struct {
 	Read, Write *githubapp.Client
 	Prefix      string
+	Target      string // the branch an audit's pull request is into
+	Author      string // the login that opens them; empty where the audit does not land, and then any author is the project's own
 	Owner       string
 	Branches    daemon.LandedBranch
 	Say         func(string)
@@ -66,7 +69,8 @@ func (f auditForge) Pulls(ctx context.Context) ([]audit.Pull, error) {
 	}
 	var found []audit.Pull
 	for _, pr := range open {
-		if !strings.HasPrefix(pr.Head.Ref, f.Prefix) || pr.Head.Repo.FullName != f.Read.Repo {
+		if !strings.HasPrefix(pr.Head.Ref, f.Prefix) || pr.Head.Repo.FullName != f.Read.Repo || pr.Base.Ref != f.Target ||
+			f.Author != "" && pr.User.Login != f.Author {
 			continue
 		}
 		one, err := f.Read.Pull(ctx, pr.Number) // the list does not say whether GitHub can merge it
@@ -80,14 +84,15 @@ func (f auditForge) Pulls(ctx context.Context) ([]audit.Pull, error) {
 	return found, nil
 }
 
-// Close comments, closes the pull request and deletes its branch at its head; a branch left behind is only said, since
-// the pull request is closed and is not read again.
+// Close closes the pull request, then comments and deletes its branch at its head. The close comes first so that a failed
+// call is tried again with no second comment; a comment or a branch left behind is only said, since the pull request is
+// closed and is not read again.
 func (f auditForge) Close(ctx context.Context, p audit.Pull, comment string) error {
-	if err := f.Read.PostComment(ctx, p.Number, comment); err != nil {
-		return err
-	}
 	if err := f.Read.ClosePull(ctx, p.Number); err != nil {
 		return err
+	}
+	if err := f.Read.PostComment(ctx, p.Number, comment); err != nil {
+		f.Say(fmt.Sprintf("map audit: PR #%d is closed but its comment could not be posted: %v", p.Number, err))
 	}
 	if err := f.Branches.Delete(ctx, p.Branch, p.Head); err != nil {
 		f.Say(fmt.Sprintf("map audit: PR #%d is closed but its branch %s could not be deleted: %v", p.Number, p.Branch, err))

@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -89,7 +90,7 @@ func newAuditRig(t *testing.T) *auditRig {
 			return joined(first, second), nil
 		}}
 	r.loop.Hooks.Audit, r.loop.Merger = land.Check, a.merger
-	r.loop.Hooks.CannotLand = func(n int, why string) { a.told[n] = why }
+	r.loop.Hooks.CannotLand = func(n int, _, why string) { a.told[n] = why }
 	r.loop.Hooks.Prepare = (&CardReview{Commits: func(_ context.Context, number int) ([]string, error) {
 		if number != 11 {
 			return []string{"Plan step\n\nPart of X-1"}, nil
@@ -241,12 +242,6 @@ func TestAMergeIsOnlyForTheTestedHeadOnTheCurrentTargetAndARefusalIsSaidAndRepor
 		t.Fatalf("a branch that is behind: merges %v, updates %v", a.merger.calls, a.gh.updates)
 	}
 	a.gh.behind = false
-	a.gh.target = sha('d') // the target moved since the pass: the passed status names the old one
-	a.pass()
-	if len(a.merger.calls) != 0 {
-		t.Fatalf("merged on a pass of an old target: %v", a.merger.calls)
-	}
-	a.passed(sha('a'))
 	a.merger.err = &githubapp.APIError{Message: "Pull Request is not mergeable", Status: 405}
 	for i := 0; i < 3; i++ {
 		a.pass()
@@ -312,5 +307,63 @@ func TestOnlyARecordedAuditEverTakesTheMergeCallAndAnyOtherPullRequestStillNeeds
 	none.mustPass()
 	if len(none.jobs.started) != 0 || len(none.gh.updates) != 0 {
 		t.Fatalf("started %v: an audit's branch with no hook is an ordinary unapproved pull request", none.jobs.started)
+	}
+}
+
+func TestAnUpToDateAuditWhoseGreenIsOfAnOldTargetIsTestedAgainAndNotMerged(t *testing.T) {
+	a := newAuditRig(t)
+	a.gh.target = sha('d') // the pass names an older target, yet the branch is not behind it
+	a.pass()
+	if len(a.jobs.started) != 1 || len(a.merger.calls) != 0 {
+		t.Fatalf("started %v, merges %v: the old pass is no pass on the current target", a.jobs.started, a.merger.calls)
+	}
+}
+
+func TestAnOwnersChangeRequestHoldsARedAuditWithoutReplacingIt(t *testing.T) {
+	a := newAuditRig(t)
+	review := githubapp.Review{ID: 9, State: "CHANGES_REQUESTED", CommitID: sha('a'), SubmittedAt: t0}
+	review.User.Login = owner
+	a.pull.Reviews = []githubapp.Review{review}
+	a.gh.statuses[sha('a')] = []githubapp.Status{{ID: 2, State: "failure", Context: landing.StatusContext, Description: "Tests failed", Creator: bot, CreatedAt: t0},
+		{ID: 1, State: "pending", Context: landing.StatusContext, Description: "Testing", Creator: bot, CreatedAt: t0}}
+	a.pass()
+	if a.told[11] != "" || len(a.jobs.started) != 0 {
+		t.Fatalf("told %q, started %v: the owner's word holds it", a.told[11], a.jobs.started)
+	}
+}
+
+func TestATransientMergeOrTrialMergeErrorIsNotAReasonToDiscardTheAudit(t *testing.T) {
+	a := newAuditRig(t)
+	a.merger.err = errors.New("connection reset")
+	a.gh.open = []githubapp.Pull{a.pull}
+	for i := 0; i < 2; i++ {
+		if err := a.loop.Pass(context.Background()); err == nil {
+			t.Fatal("a failed call was not an error of the pass")
+		}
+	}
+	if len(a.merger.calls) != 2 || a.told[11] != "" {
+		t.Fatalf("merges %v, told %q: a network error is tried again, not said as a refusal", a.merger.calls, a.told[11])
+	}
+	b := newAuditRig(t)
+	b.reads.commits = append(b.reads.commits, b.updateMerge(sha('a'), sha('1'), sha('c'), joined(sha('a'), sha('1'))))
+	b.pull.Head.SHA = sha('c')
+	b.loop.Hooks.Audit = (&AuditLanding{Records: b.records, GitHub: b.reads, Author: auditorBot, Target: "main", Now: func() time.Time { return t0 },
+		Settings: mapaudit.Settings{BranchPrefix: "wip/map-audit-", CardDir: "docs/map", PrinciplesCard: "principles.md"},
+		Tree:     func(context.Context, int, string, string) (string, error) { return "", errors.New("git fetch failed") }}).Check
+	b.pass()
+	if b.told[11] != "" || len(b.jobs.started) != 0 {
+		t.Fatalf("told %q, started %v: a failed trial merge waits and is read again", b.told[11], b.jobs.started)
+	}
+}
+
+func TestAnAuditIsTestedBeforeAnUnapprovedPullRequestsSpeculativeTest(t *testing.T) {
+	a := newAuditRig(t)
+	delete(a.gh.statuses, sha('a'))
+	plain := approved(12, sha('9'))
+	plain.Reviews, plain.AutoMerge = nil, nil
+	a.gh.open = []githubapp.Pull{plain}
+	a.pass()
+	if len(a.jobs.started) != 1 || a.jobs.started[0] != "pr-test-"+sha('a')+"-1" {
+		t.Fatalf("started %v: the audit's test goes first", a.jobs.started)
 	}
 }

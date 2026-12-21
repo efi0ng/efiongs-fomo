@@ -115,7 +115,7 @@ func TestAnAuditPullRequestThatCannotLandIsClosedOnceAndCountedBeforeTheNextAudi
 		t.Fatalf("started %v, closed %v", r.jobs.args, r.forge.closed)
 	}
 	r.forge.pulls[0].Mergeable = ptr(false)
-	r.task.CannotLand(9, "landing/tests failed")
+	r.task.CannotLand(9, "h9", "landing/tests failed")
 	r.at(1, 3, 11)
 	r.tick()
 	want := []string{
@@ -261,5 +261,59 @@ func TestAPullRequestIsRecordedOnlyByAFinishedOKRecordThatNamesItsBranchAndNumbe
 	r.run(2, failedAnswer("a check fails"))
 	if _, standing := ask("wip/audit-20261219", 41); standing != daemon.AuditRecordedOK {
 		t.Errorf("a later failure undid the record: %v", standing)
+	}
+}
+
+// The audit's own safety nets: the inactivity issue needs no first attempt, replaced pull requests count in a row, a
+// record the store refused is written when it is back, and a reason is of the head it was given for.
+func TestAnAuditThatNeverStartsStillFilesTheInactivityIssue(t *testing.T) {
+	r := newRig(t)
+	r.task.NoOKDays = 3
+	r.task.Look(context.Background(), day1)
+	r.task.Look(context.Background(), day1.AddDate(0, 0, 3))
+	if got := r.tracker.titles(); !reflect.DeepEqual(got, []string{"Map audit has had no good run for 3 days"}) {
+		t.Fatalf("filed %v", got)
+	}
+}
+
+func TestTwoAuditsInARowThatCannotLandStopTheAuditDespiteTheirOKRecords(t *testing.T) {
+	r := newRig(t)
+	for n := 1; n <= 2; n++ {
+		r.run(n, &Answer{Card: "a.md", CostUSD: ptr(0.5), Result: pass(40 + n)})
+		r.forge.pulls = []Pull{{Number: 40 + n, Branch: "wip/audit-x", Head: "h", Mergeable: ptr(false)}}
+		r.at(n, 3, 30)
+		r.tick()
+	}
+	if got := r.tracker.titles(); !reflect.DeepEqual(got, []string{"Map audit stopped"}) {
+		t.Fatalf("filed %v (records %v)", got, r.store.results())
+	}
+}
+
+func TestAReplacedPullRequestsFailedRecordIsWrittenOnceTheStoreIsBack(t *testing.T) {
+	r := newRig(t)
+	r.run(1, &Answer{Card: "a.md", CostUSD: ptr(0.5), Result: pass(41)})
+	r.forge.pulls = []Pull{{Number: 41, Branch: "wip/audit-x", Head: "h", Mergeable: ptr(false)}}
+	r.store.failPut = true
+	r.at(1, 3, 30)
+	r.tick()
+	r.store.failPut = false
+	r.at(1, 3, 45)
+	r.tick()
+	if want := []string{"ok", "failed"}; !reflect.DeepEqual(r.store.results(), want) || len(r.forge.closed) != 1 {
+		t.Fatalf("results %v, closed %v", r.store.results(), r.forge.closed)
+	}
+}
+
+func TestAReasonOfAnOldHeadDoesNotCloseThePullRequestPushedSince(t *testing.T) {
+	r := newRig(t)
+	r.forge.pulls = []Pull{{Number: 7, Branch: "wip/audit-a", Head: "old"}}
+	r.at(1, 3, 0)
+	r.tick()
+	r.task.CannotLand(7, "old", "its tests failed")
+	r.forge.pulls[0].Head = "new"
+	r.at(1, 3, 11)
+	r.tick()
+	if len(r.forge.closed) != 0 {
+		t.Fatalf("closed %q on the reason of the head before", r.forge.closed)
 	}
 }

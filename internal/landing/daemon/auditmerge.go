@@ -17,7 +17,7 @@ func (l *Loop) reportStuck(candidates []queue.Candidate) {
 	}
 	for _, c := range candidates {
 		if why := c.CannotLand(); c.Audit && why != "" {
-			l.Hooks.CannotLand(c.PR.Number, why)
+			l.Hooks.CannotLand(c.PR.Number, c.PR.Head.SHA, why)
 		}
 	}
 }
@@ -31,7 +31,7 @@ func (l *Loop) mergeAudit(ctx context.Context, c queue.Candidate) error {
 	}
 	number, head := c.PR.Number, c.PR.Head.SHA
 	current, err := l.gh.Pull(ctx, number)
-	if err != nil || current.State != "open" || current.Head.SHA != head {
+	if err != nil || current.State != "open" || current.Head.SHA != head || current.Base.Ref != l.Facts.Target {
 		return err
 	}
 	base, err := l.gh.BranchSHA(ctx, l.Facts.Target)
@@ -54,6 +54,9 @@ func (l *Loop) mergeAudit(ctx context.Context, c queue.Candidate) error {
 	callCtx, cancel := context.WithTimeout(ctx, CallLimit)
 	defer cancel()
 	if err := l.Merger.MergePull(callCtx, number, head, "Land "+plan); err != nil {
+		if !refused(err) {
+			return err // a network or server error says nothing of the pull request: it is tried again
+		}
 		if l.refused == nil {
 			l.refused = map[string]string{}
 		}
@@ -62,6 +65,12 @@ func (l *Loop) mergeAudit(ctx context.Context, c queue.Candidate) error {
 	}
 	l.Say(fmt.Sprintf("PR #%d (the map audit) merged at %.7s", number, head))
 	return nil
+}
+
+// refused says GitHub answered the merge with a refusal of this pull request (rules, a conflict, a stale head), not a fault.
+func refused(err error) bool {
+	var api *githubapp.APIError
+	return errors.As(err, &api) && (api.Status == 403 || api.Status == 405 || api.Status == 409 || api.Status == 422)
 }
 
 func refusal(err error) string {
