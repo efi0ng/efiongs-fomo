@@ -40,6 +40,7 @@ func TestABlockedDueRunIsRefusedOnceThenStartsWithArgumentsAndFields(t *testing.
 		t.Fatalf("a blocked run started %v", r.jobs.started)
 	}
 	task.blocked = ""
+	r.now = r.now.Add(time.Minute) // a new run id: the refused record is kept
 	r.tick()
 	if !reflect.DeepEqual(r.jobs.startedArgs, [][]string{{"run-1", "card-a"}}) {
 		t.Fatalf("arguments %v", r.jobs.startedArgs)
