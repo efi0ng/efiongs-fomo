@@ -174,8 +174,8 @@ func Fetch(repo, ref, cache string) (Package, error) {
 		if err := os.RemoveAll(dir); err != nil {
 			return Package{}, err
 		}
-	} else if _, err := os.Stat(filepath.Join(dir, "package.json")); err != nil {
-		os.RemoveAll(dir) // a cut-off clone an older version left under the final name
+	} else {
+		clearCutOff(dir, tmp)
 	}
 	if err := os.Rename(clone, dir); err != nil {
 		if released {
@@ -187,6 +187,28 @@ func Fetch(repo, ref, cache string) (Package, error) {
 	}
 	touch(dir)
 	return Package{Dir: dir, Ref: ref, Released: released, Commit: headCommit(dir)}, nil
+}
+
+// clearCutOff removes a cut-off clone an older version left under the final name of a release. Checking and then
+// removing is racy: a concurrent fetch may place its complete release in between, and deleting that loses it. So
+// the folder is first moved into this fetch's own temporary folder (one atomic step), and moved back if it turns
+// out to be complete.
+func clearCutOff(dir, tmp string) {
+	if _, err := os.Lstat(dir); err != nil {
+		return
+	}
+	if _, err := os.Stat(filepath.Join(dir, "package.json")); err == nil {
+		return
+	}
+	aside := filepath.Join(tmp, "cut-off")
+	if err := os.Rename(dir, aside); err != nil {
+		return
+	}
+	if _, err := os.Stat(filepath.Join(aside, "package.json")); err == nil {
+		os.Rename(aside, dir) // completed in between: put it back; a failure leaves the Cached fallback
+		return
+	}
+	os.RemoveAll(aside)
 }
 
 // removeStaleFetches clears the temporary folders of fetches that were killed; a running fetch is far younger.

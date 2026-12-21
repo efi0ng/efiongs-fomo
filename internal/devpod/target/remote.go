@@ -3,7 +3,9 @@ package target
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -57,12 +59,37 @@ func (r Remote) Join(parts ...string) string {
 	return path.Join(append([]string{r.Target.Folder}, parts...)...)
 }
 
+// maxWindowsLine is what one command line of a Windows ssh shell takes: cmd.exe's 8,191 characters, less its own words.
+const maxWindowsLine = 8191 - 40
+
 // Run runs a script of the target's own system and returns what it printed. A nonzero exit is an error carrying the end of it.
 func (r Remote) Run(ctx context.Context, script string, stdin []byte) (string, error) {
-	if r.Target.Windows() {
-		script = WindowsCommand(script)
+	var out bytes.Buffer
+	rc, err := r.Stream(ctx, script, stdin, &out)
+	if err == nil && rc != 0 {
+		err = fmt.Errorf("exit %d: %s", rc, tail(out.String()))
 	}
-	return r.RunLine(ctx, script, stdin)
+	return out.String(), err
+}
+
+// Stream runs a script of the target's own system, its output going to out as it comes, and returns its exit status. A Windows
+// script whose encoded command line would not fit in cmd.exe's is put on the target as a file first and run from it.
+func (r Remote) Stream(ctx context.Context, script string, stdin []byte, out io.Writer) (int, error) {
+	if !r.Target.Windows() {
+		return r.Exec(ctx, script, stdin, out)
+	}
+	line := WindowsCommand(script)
+	if len(line) <= maxWindowsLine {
+		return r.Exec(ctx, line, stdin, out)
+	}
+	sum := sha256.Sum256([]byte(script))
+	file := r.Join("tmp", "script-"+hex.EncodeToString(sum[:6])+".ps1")
+	if err := r.Upload(ctx, file, []byte("$ErrorActionPreference = 'Stop'\n"+script)); err != nil {
+		return 0, fmt.Errorf("a script could not be put on the target (%v)", err)
+	}
+	rc, err := r.Exec(ctx, `pwsh -NoProfile -NonInteractive -File "`+file+`"`, stdin, out)
+	_, _ = r.RunLine(ctx, WindowsCommand("Remove-Item -LiteralPath "+psQuote(file)+" -Force -ErrorAction SilentlyContinue"), nil)
+	return rc, err
 }
 
 // RunLine is Run of a command line that is ready for the target's ssh shell, such as a receiver's.
@@ -135,14 +162,15 @@ func (r Remote) ReceiverLine(program string, args ...string) string {
 // HostKeyChanged is whether err is the target showing a key other than the machine file's.
 func HostKeyChanged(err error) bool { return errors.Is(err, podssh.ErrHostKeyChanged) }
 
-// WindowsCommand is a PowerShell 7 script as one command line for any Windows ssh shell.
+// WindowsCommand is a PowerShell 7 script as one command line for any Windows ssh shell. -OutputFormat Text keeps an error on
+// stderr plain: with -EncodedCommand and a redirected stderr, PowerShell writes it as CLIXML markup.
 func WindowsCommand(script string) string {
 	words := utf16.Encode([]rune("$ErrorActionPreference = 'Stop'\n" + script))
 	raw := make([]byte, 0, 2*len(words))
 	for _, w := range words {
 		raw = append(raw, byte(w), byte(w>>8))
 	}
-	return "pwsh -NoProfile -NonInteractive -EncodedCommand " + base64.StdEncoding.EncodeToString(raw)
+	return "pwsh -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand " + base64.StdEncoding.EncodeToString(raw)
 }
 
 // uploadScript makes the file private to the user before a byte is written: its folder, an empty file, its access list cut to

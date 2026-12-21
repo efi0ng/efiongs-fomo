@@ -107,11 +107,12 @@ func Listed(models []string, model string) bool {
 }
 
 // Exec is the Lister that runs the harness's own listing command, at most timeout each. Claude Code has none.
+// OpenCode 2 without --standalone starts its managed service on one machine-wide port, which fails where another OpenCode runs.
 func Exec(timeout time.Duration) Lister {
 	return func(harness string) ([]string, error) {
 		switch harness {
 		case "opencode":
-			out, err := run(timeout, "opencode", "models")
+			out, err := run(timeout, "opencode", "models", "--standalone")
 			return parseLines(out), err
 		case "pi":
 			out, err := run(timeout, "pi", "--list-models")

@@ -12,6 +12,12 @@ linear_team = "FOMO"
 worktrees = "../efiongs-fomo-worktrees"
 base = "main"
 
+# Run by `dev-pod target setup` and by a pod whose project has no [commands] setup: a clone's git hooks are on. The private word
+# list stays the person's to set (CONTRIBUTING.md): a commit is refused without it.
+[account.setup]
+linux   = "git config core.hooksPath .githooks"
+windows = "git config core.hooksPath .githooks"
+
 # gofmt and the pinned staticcheck, as the check workflow runs them, so a session learns before GitHub does.
 [[plan.submit]]
 run = ["go", "run", "./internal/gostyle"]

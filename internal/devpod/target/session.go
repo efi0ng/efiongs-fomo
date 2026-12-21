@@ -9,6 +9,7 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/devpod"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/config"
+	"github.com/efi0ng/efiongs-fomo/internal/devpod/pins"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/session"
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
 )
@@ -138,10 +139,15 @@ func hostKeyWords(err error, name string) error {
 func (q SessionRequest) placeLauncher(ctx context.Context) (string, error) {
 	t, r := q.Target, q.Remote
 	model := r.Join(ModelFileName)
-	file, text := r.Join("fomo-session"), session.LauncherScript(session.LauncherSettings{ModelFile: model, Place: session.PlaceTarget, PathFirst: t.PathFirst})
+	tools, err := pins.All()
+	if err != nil {
+		return "", err
+	}
+	pinned := PinnedFolders(r, tools)
+	file, text := r.Join("fomo-session"), session.LauncherScript(session.LauncherSettings{ModelFile: model, Place: session.PlaceTarget, PathFirst: t.PathFirst, ToolsFirst: pinned})
 	if t.Windows() {
 		file = r.Join("fomo-session.ps1")
-		text = session.WindowsLauncherScript(session.WindowsSettings{ModelFile: model, Temp: r.Join("tmp"), PathFirst: t.PathFirst})
+		text = session.WindowsLauncherScript(session.WindowsSettings{ModelFile: model, Temp: r.Join("tmp"), PathFirst: t.PathFirst, ToolsFirst: pinned})
 	}
 	if err := r.Upload(ctx, file, []byte(text)); err != nil {
 		return "", fmt.Errorf("the launcher could not be put on the target (%v)", hostKeyWords(err, t.Name))

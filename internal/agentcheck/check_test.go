@@ -3,6 +3,7 @@ package agentcheck
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -111,5 +112,27 @@ func TestMemoAsksOncePerHarness(t *testing.T) {
 	list("pi")
 	if got, _ := list("opencode"); calls != 2 || len(got) != 1 || got[0] != "opencode/m" {
 		t.Errorf("calls %d, opencode answered %q", calls, got)
+	}
+}
+
+// fakeOpencode puts an `opencode` on PATH that lists one model only for `models --standalone` and fails otherwise,
+// as OpenCode 2 does when its managed service port is taken.
+func fakeOpencode(t *testing.T) {
+	bin := t.TempDir()
+	name, script := "opencode", "#!/bin/sh\n[ \"$1 $2\" = \"models --standalone\" ] && echo x/y || exit 1\n"
+	if runtime.GOOS == "windows" {
+		name, script = "opencode.cmd", "@echo off\r\nif \"%1 %2\"==\"models --standalone\" (echo x/y& exit /b 0)\r\nexit /b 1\r\n"
+	}
+	if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func TestOpenCodeListsStandalone(t *testing.T) {
+	fakeOpencode(t)
+	got := Check([]Entry{{"opencode", "a", "x/y"}}, Exec(10*time.Second))
+	if len(got) != 0 {
+		t.Errorf("warnings = %q; want none: the listing must use `opencode models --standalone`", got)
 	}
 }

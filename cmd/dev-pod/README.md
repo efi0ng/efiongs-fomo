@@ -8,6 +8,7 @@ A dev pod idle for the project file's `idle_minutes` (for example 30) with every
 dev-pod up   [--config F] [--machine F] (--plan P | --quick-fix KEY --words W) --harness claude|pi|opencode [--no-session] [--idle-minutes N] [--gpu] [--latest] [--pod-tools DIR] [--asked-by BY] [--asked-for WHAT] [--json]
 dev-pod drop [--config F] [--machine F] NAME [--force] [--json]
 dev-pod list [--config F] [--machine F] [--json]
+dev-pod target new-account --user NAME --folder PATH [--exclude-defender] [--dry-run]
 dev-pod target login   [--config F] [--machine F] --target NAME --harness claude|pi|opencode [--pod-tools DIR]
 dev-pod target session [--config F] [--machine F] --target NAME --harness claude|pi|opencode (--plan P | --quick-fix KEY --words W) [--product repo[:root]]... [--cwd PATH] [--progress-token FILE]
 ```
@@ -122,7 +123,7 @@ setup_seconds     = 900
 update_seconds    = 300
 
 [commands]
-setup = "git clone https://example.com/team/project.git project"   # as the work user, bash, in its home
+setup = "git clone https://example.com/team/project.git project"   # as the work user, bash, in its home; optional: left out, the Factory sets the pod up (see "From `[commands] setup` to the hook")
 
 [commands.update]                      # for --latest: one command for each harness it can bring up
 claude = "my-harness update"
@@ -166,6 +167,39 @@ every_seconds   = 60                                           # at least 30
 timeout_seconds = 120                                          # at least 90
 keep_hours      = 12                                           # a pod with an unanswered question is kept this long idle; not below idle_minutes
 ```
+
+### From `[commands] setup` to the hook
+
+A project file with `[commands] setup` is brought up as before: the command runs as the work user, then `--latest`'s update, then the workflow package where a clone's `factory.toml` has an `[agents]` table. When a clone also declares `[account.setup]` for Linux, `up` says in one note that the hook was not run.
+
+Without the key the Factory sets the pod up itself, as the work user, in one `set-up` stage that has `setup_seconds` for everything, clones included:
+
+1. it clones each path of `repos`, in full, from `clone_from` (a repository name to `owner/name`, in the project's file) or, when that is left out, from the caller's own `origin` for the repository of that name; the first clone signs in with a read-only token for that one repository, sent as the command's input and never in a command line;
+2. `--latest`'s update;
+3. the workflow package in each clone with an `[agents]` table (`fomo-agents` must be placeable: here a failure fails the stage, where it is a warning on the other route, because the hooks could not run);
+4. the work user's git sign-in (the Factory's `plan credential` helper from the first clone that has `.fomo-bin/fomo`);
+5. the harnesses' settings, for every clone of `repos`, with `/tmp` as the temp folder (`fomo-agents settings`);
+6. each clone's `setup` hook, in the order of `repos`, as a process of its own in the clone with `FOMO_PLACE=pod` and no input.
+
+A failed or timed-out stage removes the pod and names `set-up`, as before. The later package stage has nothing left to do and is skipped. A pod never reads a `[[targets]]` entry. `up` refuses before renting when a path in `repos` has no known address, when a read-only token cannot be made, and when a clone sits directly in the work user's home folder (which holds the logins): put it one level deeper, such as `/home/worker/work/<repo>`.
+
+To move a made-up project, `notes`, whose file said
+
+```toml
+repos = ["/home/worker/notes"]
+[commands]
+setup = "git clone https://github.com/acme/notes.git notes && cd notes && npm ci"
+```
+
+change `repos` to `["/home/worker/work/notes"]`, add `clone_from = { notes = "acme/notes" }` unless the caller's own checkout is `notes`, delete `[commands] setup`, and put the rest in the product's own `factory.toml`:
+
+```toml
+[account.setup]
+linux   = "npm ci"
+windows = "npm ci"
+```
+
+The same hook sets up an account (`target setup`) and a pod; `FOMO_PLACE` tells it which.
 
 ## Secret files
 
@@ -244,7 +278,7 @@ note       = "Your own words for the session."  # appended to the first prompt, 
   [account.session_after]
   linux = "..."
   windows = "..."
-  [account.setup]          # accepted, not read here
+  [account.setup]          # run by the set-up of an account and of a pod, not by the launcher
   ```
 
   Each runs as its own process (`sh -c`, in the clone, `FOMO_PLACE=pod` in its environment (`target` on a target, below), no input): `session_before` before the harness, `session_after` once after it, whatever the harness's exit and also when the launcher gets HUP, INT or TERM (a closed tab, a dropped ssh): the harness is told to stop and `session_after` runs when it has. A hook that fails only warns on stderr and the session goes on. The launcher's exit is the harness's.
@@ -274,11 +308,67 @@ env  = "ACCOUNT_LOGIN"
 file = 'C:\fomo\login.env'
 ```
 
-The machine file needs `known_hosts_file` (the target's host key is pinned there for the ssh line and the Monitor). Windows runs PowerShell 7 (`pwsh`): every command is one `pwsh -NoProfile -NonInteractive -EncodedCommand ...`, which works whether ssh's shell is cmd.exe or PowerShell. Paths on a Windows target have a drive, no `..`, none of `" % < > | * ?` and no trailing slash.
+The machine file needs `known_hosts_file` (the target's host key is pinned there for the ssh line and the Monitor). Windows runs PowerShell 7 (`pwsh`): every command is one `pwsh -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand ...`, which works whether ssh's shell is cmd.exe or PowerShell. Paths on a Windows target have a drive, no `..`, none of `" % < > | * ?` and no trailing slash.
 
 * `dev-pod target login --target T --harness H` delivers what `up` does: the project's secret files (to a Linux target at their pod paths; a Windows target gets the target's own only, with one line saying so), the target's own secret files, the model file `<folder>/model.env` (Claude's token; mode 600 on Linux, and on Windows an access list of the target's user alone, set before the first byte is written), `pod-login` for the target's system from the suite release (sha256 against the manifest; Windows is amd64), the session's ChatGPT login pushed through it, and the feed record `<feed_dir>/dev_pod_feed-<target>.json` with the pods' fields and `"local": true` (the pool never deletes it), naming the target's own known-hosts file, so the Monitor renews it. The paid-key route is refused for a target, before anything is sent. A secret is only ever a command's input.
 * `dev-pod target session --target T --harness H (--plan P | --quick-fix KEY --words W)` places the Factory's launcher (`fomo-session` in sh on Linux, `fomo-session.ps1` on Windows) and the first prompt (`<folder>/prompts/<name>.txt`, the command's input), then opens a Herdr tab running ssh to the launcher (where `herdr-app` is missing, it prints the line to run). The line holds paths and product names only: no prompt text, no secret. It does not deliver logins: run `login` first.
   * `--product repo[:root]` is repeatable and defaults to the plan's product, the repository the plan's worktree (the working folder) belongs to, named by its `origin` remote (the last part of the URL, without `.git`; with no origin, the repository folder's name). A product is a root folder in a repository; only the repository root, `.`, is taken for now: any other root is refused before anything is sent (roots other than `.` wait for monorepo support). Each product's clone is the `products` entry of its repository. The plan's product with no entry or no folder there is refused before anything is placed; another missing product is one warning and is skipped.
   * `--cwd PATH` is the folder on the target the harness starts in (default: the plan's product's clone); `--progress-token FILE` is a file on the target that the launcher exports as `FOMO_PROGRESS_TOKEN_FILE` (absent: not set). The caller makes both.
-* **The launcher** puts the target's `path_first` folders first on the path, sets `TEMP` and `TMP` (Windows: `<folder>\tmp`), loads `model.env` into the harness's environment only, appends the needs-you format to the system prompt, checks OpenCode's model list, then runs the hooks and the harness through `fomo-agents run`. It takes `HARNESS --prompt-file F --product NAME=DIR... --cwd D [--progress-token F]` (Windows: `HARNESS -PromptFile F -Products "NAME=DIR|NAME=DIR" -Cwd D [-ProgressToken F]`).
-* **The hooks** are each product's `factory.toml` at its root, in its clone on the target, with `windows` (PowerShell) and `linux` (sh) commands (the table is in "The session"; `plan` and `fomo-agents` read the file as before). `session_before` runs in each product's clone, in the order the products were given, before the harness starts, as a process of its own with `FOMO_PLACE=target`: a drive it maps holds for that logon; an environment variable it sets does not reach the harness. A failing hook, and a hook declared for the other system only, is one warning line, and the harness still starts; a product with no `session_before` at all is silent. `session_after` runs the same way when the harness exits, whatever its exit, in the reverse order. On Windows a `try`/`finally` runs it after a failing harness and Ctrl-C; **a console window closed by hand ends the launcher with no chance to run it**. The `setup` hook is declared beside them and not run here.
+* **The launcher** puts the target's `path_first` folders first on the path, and before them the Factory's own tools folders of the target (`<folder>/tools/bin`, `tools/npm` (`tools/npm/bin` on Linux) and `tools/node24` (`tools/node24/bin` on Linux): the pinned programs, Claude Code and OpenCode, Node), so a machine file need not name them and a copy of a harness elsewhere never wins. It sets `TEMP` and `TMP` (Windows: `<folder>\tmp`), loads `model.env` into the harness's environment only, appends the needs-you format to the system prompt, checks OpenCode's model list, then runs the hooks and the harness through `fomo-agents run`. It takes `HARNESS --prompt-file F --product NAME=DIR... --cwd D [--progress-token F]` (Windows: `HARNESS -PromptFile F -Products "NAME=DIR|NAME=DIR" -Cwd D [-ProgressToken F]`).
+* **The hooks** are each product's `factory.toml` at its root, in its clone on the target, with `windows` (PowerShell) and `linux` (sh) commands (the table is in "The session"; `plan` and `fomo-agents` read the file as before). `session_before` runs in each product's clone, in the order the products were given, before the harness starts, as a process of its own with `FOMO_PLACE=target`: a drive it maps holds for that logon; an environment variable it sets does not reach the harness. A failing hook, and a hook declared for the other system only, is one warning line, and the harness still starts; a product with no `session_before` at all is silent. `session_after` runs the same way when the harness exits, whatever its exit, in the reverse order. On Windows a `try`/`finally` runs it after a failing harness and Ctrl-C; **a console window closed by hand ends the launcher with no chance to run it**. The `setup` hook is declared beside them and run by `target setup`, not by the launcher.
+* **Where a clone comes from, and the products' order**: `clone_from = { "repo" = "owner/name" }` in a `[[targets]]` entry, and at the top of the project's file, names the GitHub address a missing clone of that repository is made from; left out, the caller's own `origin` is used for the repository it names. Any other form is refused by name. A target's products have one fixed order, by name, wherever the Factory takes them all; the first product is the first of them.
+* `dev-pod target setup --target T [--product repo[:root]]... [--pod-tools DIR]` sets the account up from nothing, changing only what differs: the check of the account, the installs, the clones, `fomo-agents install` in each clone whose `factory.toml` has an `[agents]` table, the git sign-in, the logins, the harness settings, then each product's `setup` hook, in that order. With no `--product` it takes every product of the target's entry; the settings and the sign-in always cover every product of the entry that has a clone, so a run for one product leaves the others' as they were. It prints one line for each change, then the number of changes or `nothing changed`; the logins and the hooks run every time and are not counted.
+  * Refused before anything is sent: an unknown target, a root other than `.`, a product with no folder in the entry, a changed host key. Refused before anything is changed: PowerShell 7 (Windows) or git missing, each named; a missing clone with no address (`clone_from` of the entry, of the project's file, else the caller's own `origin` when the caller stands in the repository the folder names); and an install due while a Claude Code or OpenCode program of the account's user runs (Linux reads `/proc`; Windows lists the processes with `Get-Process` and keeps those whose path it can read, which a standard user can do only for its own: no administrator, no WMI, no `tasklist`, which an ssh logon is refused; an elevated logon keeps those it owns), named. A listing that fails refuses too, naming the cause, named. With nothing due, a running session stops nothing. A failed install stops the command.
+  * Logins: `target login` for OpenCode, which also sends Claude's token. When the ChatGPT route is refused, the login for Claude Code is made instead, so the secret files and the token still go. A refused ChatGPT login or a missing Claude token is named at the end.
+  * A product's `setup` hook (`fomo-agents hook setup`) runs in its clone as a process of its own with `FOMO_PLACE=target`, no input, the launcher's path (and on Windows its temp folder), its output shown as it comes, and is stopped with all it started after 2 hours (`timeout` on Linux; `taskkill /T` on Windows). A clone or hook that fails stops that product only; the end names each failed product (with the end of a hook's output) or login, exit 3.
+* **The parts of an account's set-up** (`internal/devpod/target`; `target setup` puts them in order, below): the pinned installs, the clones and the git sign-in.
+  * The pin file (`internal/devpod/pins/pins.toml`, built into the program) holds the version of Node, Claude Code, OpenCode, rg, fd, jq and gitleaks and the publisher's sha256 of each download for `windows-amd64` and `linux-amd64`; raising a tool is a change to that file and a release. An archive is downloaded on the caller's side, checked, uploaded and unpacked under `<folder>/tools` (`node24`, `npm` as npm's prefix, `bin`); Claude Code and OpenCode come from npm at their exact version. `fomo-agents` and `needs-you` for the target's system come from the suite's release (or `--pod-tools`), checked against its manifest. A tool already at its pin is not downloaded, and a wrong checksum uploads nothing. A Linux target that is not `x86_64` is refused: the pins hold no other build. The needs-you client's own file is `<folder>/needs-you.toml` (a source label and a state folder, no broker). Last, each harness is run as the launcher would find it: another version than its pin, or a program from outside `<folder>/tools`, stops the set-up.
+  * A clone is made from a read-only token for that one repository, made on the caller's side from the App's settings and sent as the command's input (without settings the clone is anonymous, with one `note: clones are anonymous: ...` line saying why, and a new clone then asks no credential helper of the machine); it is in no command line, output or git configuration. An existing clone whose address is known is fetched with the same token (the account's git sign-in cannot answer before the product's `setup` hook has run) only when its `origin` is that repository on that host (https or ssh form); otherwise it is left as it is and the line names the origin. One with no known address, and any fetch without a token, uses the account's own helper. It is moved forward only on its default branch with no local change; otherwise it is left as it is and one line says why ("commits origin does not" only when it has such commits; any other failure to move it forward fails the product).
+  * The git sign-in is the account's global configuration: an empty `credential.https://github.com.helper` line (it replaces the machine's helper), then `plan credential` from the first product's clone that has `.fomo-bin/fomo`, and `credential.useHttpPath`; never a commit identity. It is written the same whichever products a run names. The helper answers once a product's hook has written the App's settings in that clone: a hook cannot use it before.
+  * A Windows script too long for one `cmd.exe` command line (8,191 characters, encoding included) is sent to the target as a file first.
+
+## Making an account
+
+An account is made once, by its owner, and then `dev-pod target setup` sets it up from the caller's side. The Factory ships the one command that makes a Windows account; a Linux account is a few commands of the system's own.
+
+### A Windows account, from start to end
+
+1. On the Windows machine, as the person who will run the sessions' commands: PowerShell 7 (`pwsh`), git and the OpenSSH server (Settings > System > Optional features > OpenSSH Server) are installed. The account needs the first two; the script needs the third and says so by name when it is missing.
+2. Open an administrator prompt (Run as administrator) in PowerShell 7 and look first, which needs no administrator and changes nothing:
+
+   ```
+   dev-pod target new-account --user worker --folder C:\fomo --dry-run
+   ```
+
+   It names every part: the ssh server, the caller's key for the account, the standard user, its hiding from the sign-in screen, its profile, its `authorized_keys`, the work folder and its rights, the Defender exclusion, and the ssh login that ends the run. The same line without `--dry-run`, in the administrator prompt, makes what is missing. `--exclude-defender` also excludes the work folder from Defender's scans (recommended: builds and tests run much slower scanned).
+3. The command does, for each part, only what is missing, so a rerun is safe:
+   * the ssh server running and set to start with Windows (not installed: a line in the dry run, a stop in a real run);
+   * the caller's ed25519 key for the account, with no passphrase, in `%LOCALAPPDATA%\efiongs-fomo\accounts\<user>\`, readable by the caller alone;
+   * the account: a standard user (a member of Users, never of Administrators: an existing account in that group is refused by name before anything changes) with a long random password that is never shown or stored (sessions log in by key only), hidden from the sign-in screen, and its profile, made by one hidden sign-in;
+   * the key's public half in the account's `.ssh\authorized_keys`, with rights for the account, SYSTEM and Administrators only;
+   * the work folder `--folder`: full rights for the account, SYSTEM and Administrators, read for the caller, nothing inherited; a folder that already exists is left as it is;
+   * an ssh login as the account (`whoami`) as the last check.
+   It changes no rights on a folder or file it did not make, and removes nothing.
+4. It ends by printing the `[[targets]]` entry for the machine file: the machine's name, the ssh port, the key file, the ssh server's own host key (the public half of its ed25519 key, read on the machine itself: a target is never trusted at first sight) and the work folder, with no secret. Add it to the machine file (see "The machine file"; the file also needs `known_hosts_file`), add `products = { "repo" = '<folder>\repo' }` and, where the project is not the caller's own checkout, `clone_from`.
+5. From the caller's side: `dev-pod target setup --target worker`, then `dev-pod target login --target worker --harness claude`.
+
+To move an account whose tools and clones were put there another way to `target setup`: add its `[[targets]]` entry as in step 4 (its `products` folders are the clones it has), run `dev-pod target setup --target T`. A tool already at its pin and a clone already there are left as they are (a clone is moved forward only on its default branch with no local change), `fomo-agents settings` writes the harness settings, and each product's `setup` hook runs; a rerun that has nothing to do says `nothing changed`. Its old set-up scripts then have nothing left to do.
+
+To remove a Windows account, use Windows' own way, in an administrator prompt, in this order. `new-account` removes nothing.
+
+1. `Disable-LocalUser -Name <user>`, then stop its processes (`Get-Process -IncludeUserName` shows them).
+2. The work folder holds files only the account may open (its tools, keys and settings), so even an administrator must take them first: `takeown /F <folder> /R /A /D Y`, `icacls <folder> /reset /T /C /Q`, then `Remove-Item -Recurse -Force <folder>`.
+3. The sign-in screen's hiding line: `Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList' -Name <user>`; the Defender exclusion, if made: `Remove-MpPreference -ExclusionPath <folder>`.
+4. The profile, once Windows has let go of its registry (`Test-Path Registry::HKEY_USERS\<SID>` is false; after an ssh logon that can take until the next restart): `Get-CimInstance Win32_UserProfile | Where-Object SID -eq <SID> | Remove-CimInstance`. Then `Remove-LocalUser -Name <user>`.
+5. On the calling machine, the entry's `key_file` and its `.pub`, then the entry itself; no administrator needed.
+
+### A Linux account
+
+`target new-account` is for Windows; on another system it names this section and changes nothing. The steps, as an administrator of the machine (it must be x86_64: the pins hold no other build):
+
+1. Install git, `tar`, `gzip` and an ssh server (`openssh-server`), and make sure it runs.
+2. Make the user, a standard one with no sudo rights and no password: `sudo useradd --create-home --shell /bin/sh worker; sudo passwd --lock worker`.
+3. Make the work folder and give it to the user: `sudo install -d -o worker -g worker -m 700 /opt/fomo`.
+4. Put the caller's public key (the `ssh_key_file` of the machine file with `.pub`, made by `dev-pod` when missing) in the user's `~/.ssh/authorized_keys`: `sudo install -d -o worker -g worker -m 700 /home/worker/.ssh`, then write the line to `/home/worker/.ssh/authorized_keys` with owner `worker` and mode 600.
+5. Read the host key on the machine itself: `cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub` gives the `host_key` line.
+6. Add the entry to the machine file with `os = "linux"`, `user = "worker"`, `folder = "/opt/fomo"`, the address and port of the machine and that host key, then run `dev-pod target setup --target worker` as above.

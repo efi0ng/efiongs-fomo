@@ -45,6 +45,10 @@ func agentsStub(args []string) int {
 		os.WriteFile(filepath.Join(dir, "run-args"), []byte(strings.Join(args, "\n")+"\n"), 0o644)
 		os.WriteFile(filepath.Join(dir, "run-env"), []byte(strings.Join(os.Environ(), "\n")+"\n"), 0o644)
 		os.WriteFile(filepath.Join(dir, "run-cwd"), []byte(cwd), 0o644)
+		for _, name := range []string{"claude", "fd"} { // which program of each name the harness's path finds
+			found, _ := exec.LookPath(name)
+			os.WriteFile(filepath.Join(dir, "run-"+name), []byte(found), 0o644)
+		}
 		log, _ := os.OpenFile(filepath.Join(dir, "log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 		log.WriteString("run\n")
 		log.Close()
@@ -231,5 +235,31 @@ foreach ($name in @($assigned) + @($loops) + @($inner)) { if ($name -and ($param
 	text := string(out)
 	if !strings.Contains(text, "params: Harness,PromptFile,Products,Cwd,ProgressToken") || strings.Contains(text, "clash:") {
 		t.Errorf("the parameters and variables are: %s", text)
+	}
+}
+
+// Claim 4 on Windows (run by the platform job): the pinned folders come before every path_first folder and the machine's path, and
+// path_first keeps its order (the first listed is first on Windows). The stub's `run` reports which claude and fd it finds.
+func TestThePinnedFoldersComeBeforeEveryPathFirstFolderInTheWindowsLauncher(t *testing.T) {
+	w := newPSWorld(t)
+	dirs := map[string]string{}
+	for _, name := range []string{"pinned-bin", "pinned-npm", "first-a", "first-b"} {
+		dirs[name] = filepath.Join(w.root, name)
+		w.write(filepath.Join(dirs[name], "keep"), "")
+	}
+	for _, f := range []string{"pinned-npm/claude.exe", "first-a/claude.exe", "first-b/claude.exe", "first-a/fd.exe", "first-b/fd.exe"} {
+		w.write(filepath.Join(w.root, f), "")
+	}
+	w.write(filepath.Join(w.d, "claude.exe"), "") // on the machine's own path
+	w.write(w.script, session.WindowsLauncherScript(session.WindowsSettings{ModelFile: filepath.Join(w.root, "model.env"), Temp: filepath.Join(w.root, "tmp"),
+		PathFirst: []string{dirs["first-a"], dirs["first-b"], w.d}, ToolsFirst: []string{dirs["pinned-bin"], dirs["pinned-npm"]}}))
+	if code, errs := w.run("claude"); code != 0 {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+	if got := w.read("run-claude"); !strings.EqualFold(strings.TrimSpace(got), filepath.Join(dirs["pinned-npm"], "claude.exe")) {
+		t.Errorf("claude runs from %q", got)
+	}
+	if got := w.read("run-fd"); !strings.EqualFold(strings.TrimSpace(got), filepath.Join(dirs["first-a"], "fd.exe")) {
+		t.Errorf("fd runs from %q: the order of path_first changed", got)
 	}
 }

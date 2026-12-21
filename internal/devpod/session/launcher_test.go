@@ -78,6 +78,15 @@ func (w *shWorld) env() []string {
 	return append(os.Environ(), "HOME="+w.home, "D="+filepath.ToSlash(w.d), "PATH="+filepath.ToSlash(w.d)+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
+// shPath is a folder as sh puts it on its colon-separated path: Git for Windows' sh reads "C:/x" as two entries, so on Windows
+// the drive becomes "/c/x".
+func shPath(p string) string {
+	if runtime.GOOS == "windows" && len(p) > 2 && p[1] == ':' {
+		return "/" + strings.ToLower(p[:1]) + p[2:]
+	}
+	return p
+}
+
 func (w *shWorld) read(name string) string {
 	data, _ := os.ReadFile(filepath.Join(w.d, name))
 	return strings.ReplaceAll(string(data), "\r", "")
@@ -278,5 +287,36 @@ func TestTheTargetLauncherRunsEachProductsHooksInOrderInItsOwnClone(t *testing.T
 	}
 	if !strings.Contains(w.read("run-env"), "FOMO_PROGRESS_TOKEN_FILE=/tokens/progress.json\n") {
 		t.Errorf("the progress token's file is not in the harness's environment")
+	}
+}
+
+// Claim 4 (the launcher itself): the pinned folders an account's tools live in come before every path_first folder and before the
+// machine's own path, so the pinned harness is the one a session runs; the path_first folders keep their order (the last listed is
+// first on Linux). The launcher runs for real in sh.
+func TestThePinnedFoldersComeBeforeEveryPathFirstFolderInTheLauncher(t *testing.T) {
+	w := newShWorld(t, "")
+	root := filepath.Dir(w.clone)
+	dirs := map[string]string{}
+	for _, name := range []string{"pinned-bin", "pinned-npm", "first-a", "first-b"} {
+		dirs[name] = shPath(filepath.ToSlash(filepath.Join(root, name)))
+		if err := os.MkdirAll(filepath.Join(root, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{"pinned-npm/claude", "first-a/claude", "first-b/claude", "first-a/fd", "first-b/fd"} {
+		w.write(filepath.Join(root, f), "#!/bin/sh\n")
+	}
+	w.write(filepath.Join(w.d, "claude"), "#!/bin/sh\n") // on the machine's own path
+	w.write(filepath.Join(w.d, "harness"), "command -v claude > \"$D/which-claude\"\ncommand -v fd > \"$D/which-fd\"\nexit 0")
+	w.write(w.script, session.LauncherScript(session.LauncherSettings{Clone: filepath.ToSlash(w.clone), ToolsDir: filepath.ToSlash(filepath.Join(root, "no-tools")), Place: session.PlaceTarget,
+		PathFirst: []string{dirs["first-a"], dirs["first-b"]}, ToolsFirst: []string{dirs["pinned-bin"], dirs["pinned-npm"]}}))
+	if code, errs := w.run("claude"); code != 0 {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+	if got := strings.TrimSpace(w.read("which-claude")); got != dirs["pinned-npm"]+"/claude" {
+		t.Errorf("claude runs from %q", got)
+	}
+	if got := strings.TrimSpace(w.read("which-fd")); got != dirs["first-b"]+"/fd" {
+		t.Errorf("fd runs from %q: the order of path_first changed", got)
 	}
 }

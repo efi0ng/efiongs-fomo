@@ -84,6 +84,8 @@ type Deps struct {
 	Suite, ReleasesURL string
 	// ToolsDir is a folder whose <tool> files replace the release's for the pod tools (--pod-tools); "" places every tool from the release.
 	ToolsDir string
+	// PodSetup is what the pod's hook route needs (a project with no [commands] setup); nil on that route is refused before renting.
+	PodSetup *PodSetup
 }
 
 // The reasons a drop is refused: what `drop --json` says in "refused".

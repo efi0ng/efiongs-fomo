@@ -1,0 +1,79 @@
+# The versions and checksums of what an account's set-up installs, in install order (node first: the npm packages need it).
+# One place to raise a version: change the tool's `version` and the sha256 of each of its downloads, which must be the
+# publisher's own (its checksum list), and say so in the change file. {version} in a url is the tool's version.
+# Pods keep their versions in their image until the Factory has a base image that can read this file.
+
+[[tool]]
+name = "node"
+version = "24.23.0"
+into = "node24" # the whole archive, its first folder stripped, goes to tools/node24
+
+[tool.linux-amd64]
+url = "https://nodejs.org/dist/v{version}/node-v{version}-linux-x64.tar.gz"
+sha256 = "87245483164e626bcc267117435d5642609c53df37a26cc51d9545cc9956b49a"
+
+[tool.windows-amd64]
+url = "https://nodejs.org/dist/v{version}/node-v{version}-win-x64.zip"
+sha256 = "7f8cb5585b380e593928948c25f94dedea987f5f5a8d51fbbf3b2a1511cc8772"
+
+[[tool]]
+name = "claude"
+version = "2.1.337"
+npm = "@anthropic-ai/claude-code" # installed from npm at this exact version, into tools/npm
+
+[[tool]]
+name = "opencode"
+version = "2.4.5"
+npm = "@opencode/cli"
+
+[[tool]]
+name = "rg"
+version = "16.0.0"
+program = "rg" # the file of that name in the archive goes to tools/bin
+
+[tool.linux-amd64]
+url = "https://github.com/BurntSushi/ripgrep/releases/download/{version}/ripgrep-{version}-x86_64-unknown-linux-musl.tar.gz"
+sha256 = "54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0"
+
+[tool.windows-amd64]
+url = "https://github.com/BurntSushi/ripgrep/releases/download/{version}/ripgrep-{version}-x86_64-pc-windows-msvc.zip"
+sha256 = "f418ae83e63046a94a7b5f3a44bf3a169f66e689164856ecee02547131c73931"
+
+[[tool]]
+name = "fd"
+version = "10.5.2"
+program = "fd"
+
+[tool.linux-amd64]
+url = "https://github.com/sharkdp/fd/releases/download/v{version}/fd-v{version}-x86_64-unknown-linux-musl.tar.gz"
+sha256 = "7e2d07fa2b8807642aaec67b7e2972a9fbe4db26fcb340a7372392db42b26694"
+
+[tool.windows-amd64]
+url = "https://github.com/sharkdp/fd/releases/download/v{version}/fd-v{version}-x86_64-pc-windows-msvc.zip"
+sha256 = "7edac75ef96b7e9a01ebb251a21ee86ea365a09adcfb865f1ec3346a906153b6"
+
+[[tool]]
+name = "jq"
+version = "1.8.2"
+program = "jq" # a download that is the program itself, not an archive
+
+[tool.linux-amd64]
+url = "https://github.com/jqlang/jq/releases/download/jq-{version}/jq-linux-amd64"
+sha256 = "b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f"
+
+[tool.windows-amd64]
+url = "https://github.com/jqlang/jq/releases/download/jq-{version}/jq-windows-amd64.exe"
+sha256 = "a6fc67fedaf9128a3309a1e2ebb8b986aeccf70122ee46d2cb4849e423f0c627"
+
+[[tool]]
+name = "gitleaks"
+version = "8.30.1"
+program = "gitleaks"
+
+[tool.linux-amd64]
+url = "https://github.com/gitleaks/gitleaks/releases/download/v{version}/gitleaks_{version}_linux_x64.tar.gz"
+sha256 = "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+
+[tool.windows-amd64]
+url = "https://github.com/gitleaks/gitleaks/releases/download/v{version}/gitleaks_{version}_windows_x64.zip"
+sha256 = "d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e"
