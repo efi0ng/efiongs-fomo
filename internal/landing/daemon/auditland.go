@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -48,6 +49,9 @@ type Merger interface {
 	MergePull(ctx context.Context, number int, sha, title string) error
 }
 
+// ErrTreeConflict is the answer of AuditLanding.Tree for two commits whose merge conflicts.
+var ErrTreeConflict = errors.New("the two conflict")
+
 // AuditCheck is what the audit hook says of one pull request. Held says it waits (a run has not ended, or a read failed);
 // Recorded says it is a recorded audit, and Broken the limit it breaks, "" for none.
 type AuditCheck struct {
@@ -63,7 +67,8 @@ type AuditLanding struct {
 	Settings mapaudit.Settings
 	Author   string // the login that opens audit pull requests
 	Target   string
-	// Tree is the tree of the daemon's own trial merge of second into first, for a pull request.
+	// Tree is the tree of the daemon's own trial merge of second into first, for a pull request; ErrTreeConflict when the
+	// two conflict, any other error when the trial could not be made.
 	Tree func(ctx context.Context, number int, first, second string) (string, error)
 	Now  func() time.Time
 
@@ -178,6 +183,9 @@ func (a *AuditLanding) updateMerge(ctx context.Context, number int, previous, c 
 		return fmt.Sprintf("commit %.7s merges %.7s, which is not on %s", c.SHA, second, a.Target), nil
 	}
 	tree, err := a.Tree(ctx, number, previous.SHA, second)
+	if err != nil && !errors.Is(err, ErrTreeConflict) {
+		return "", err // a fetch or Git failure says nothing of the commit: the pull request waits and is read again
+	}
 	if err != nil {
 		return fmt.Sprintf("commit %.7s is not the merge of %.7s and %.7s the daemon makes: %v", c.SHA, previous.SHA, second, err), nil
 	}

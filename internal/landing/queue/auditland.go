@@ -8,6 +8,9 @@ import (
 // CannotLand is why a recorded audit's pull request will not land, "" while it still may: a limit it breaks, a red or
 // broken test that gets no new try, or a refused branch update. The audit's schedule is told, and closes and replaces it.
 func (c Candidate) CannotLand() string {
+	if c.ChangesRequested { // the owner's word holds it, red tests or not
+		return ""
+	}
 	if c.Broken != "" {
 		return c.Broken
 	}
@@ -26,7 +29,7 @@ func (c Candidate) CannotLand() string {
 }
 
 // auditFor is the action for a recorded audit's pull request, with no owner in it: test it, bring it up to date, merge it
-// once the newest test passed on this head and it is up to date. The owner's change request only makes it wait.
+// once the newest test passed on this head and the current target and it is up to date. The owner's change request only makes it wait.
 func auditFor(c Candidate) (string, string) {
 	if why := c.CannotLand(); why != "" {
 		return ActionSkip, why
@@ -47,8 +50,8 @@ func auditFor(c Candidate) (string, string) {
 	case c.Behind:
 		return ActionUpdate, ""
 	}
-	if _, ok := SuccessBase(history[0]); !ok {
-		return ActionTest, ""
+	if base, ok := SuccessBase(history[0]); !ok || base != c.Base {
+		return ActionTest, "" // a pass on an older target is no pass: the merge needs the tests on the current one
 	}
 	return ActionMerge, ""
 }

@@ -37,7 +37,8 @@ type Hooks struct {
 	// one lands with no approval, and Prepare is not asked of it; with no Audit, no pull request lands unapproved.
 	Audit func(ctx context.Context, pr githubapp.Pull) (AuditCheck, error)
 	// CannotLand is told of a recorded audit's pull request that will not land, with the reason, every pass it stays open.
-	CannotLand func(number int, why string)
+	// The head says which commit the reason is of: a pull request pushed since is not told of by it.
+	CannotLand func(number int, head, why string)
 	// Release makes the release a merge asks for (the commit it merged as), or gives the one already covering it.
 	Release func(ctx context.Context, commit string) (*queue.ReleaseEntry, error)
 	// ServeRequest answers a release the project asked for by hand: the line to say and whether a release was made.
@@ -253,7 +254,7 @@ func (l *Loop) candidates(ctx context.Context, prs []githubapp.Pull, base string
 // auditCandidate is a recorded audit's pull request: the owner's approval counts for nothing, a change request makes it
 // wait, and it is read for being behind the target whatever its auto-merge.
 func (l *Loop) auditCandidate(ctx context.Context, pr githubapp.Pull, audit AuditCheck, history []githubapp.Status, base string) (queue.Candidate, error) {
-	c := queue.Candidate{PR: pr, Statuses: history, Audit: true, Broken: audit.Broken}
+	c := queue.Candidate{PR: pr, Statuses: history, Audit: true, Base: base, Broken: audit.Broken}
 	if review := queue.LatestReview(pr, l.Facts.Owner); review != nil && review.State == "CHANGES_REQUESTED" {
 		c.ChangesRequested = true
 	}
@@ -341,7 +342,7 @@ func (l *Loop) commentsOf(ctx context.Context) func(int) ([]githubapp.Comment, e
 }
 
 func (l *Loop) chooseNext(ctx context.Context, prs []githubapp.Pull, candidates []queue.Candidate, waiting *held, base string) error {
-	for _, c := range candidates {
+	for _, c := range queue.Ordered(candidates) { // approved work first: a stale audit's test is not recovered ahead of it
 		if len(c.Statuses) > 0 && c.Statuses[0].State == "pending" {
 			return l.recover(ctx, c)
 		}

@@ -3,6 +3,7 @@ package audit
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,7 +19,10 @@ import (
 )
 
 // memStore is the log store in memory.
-type memStore struct{ objects map[string]string }
+type memStore struct {
+	objects map[string]string
+	failPut bool // the store is out: Put fails
+}
 
 func (m *memStore) Sync(_ context.Context, prefix, folder, _ string) error {
 	for key, text := range m.objects {
@@ -33,7 +37,13 @@ func (m *memStore) Sync(_ context.Context, prefix, folder, _ string) error {
 	}
 	return nil
 }
-func (m *memStore) Put(_ context.Context, key, text string) error { m.objects[key] = text; return nil }
+func (m *memStore) Put(_ context.Context, key, text string) error {
+	if m.failPut {
+		return errors.New("log store unavailable")
+	}
+	m.objects[key] = text
+	return nil
+}
 func (m *memStore) Get(_ context.Context, key string) (string, bool, error) {
 	text, ok := m.objects[key]
 	return text, ok, nil

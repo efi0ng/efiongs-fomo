@@ -29,11 +29,14 @@ func skipped(r schedule.Record) bool {
 // anything else ends the count), or, when the newest record that is not skipped is the one that filed the stop, that
 // record and no failures (the count starts again after the stop).
 func tally(records []schedule.Record) (failed []schedule.Record, stop schedule.Record) {
+	replaced := map[int]bool{} // pull requests a later failed record closed: their ok record was not the end of a good run
 	for _, r := range records {
 		switch {
 		case skipped(r):
+		case r.Str("result") == resultOK && replaced[whole(r["pr"])] && whole(r["pr"]) != 0:
 		case r.Str("result") == resultFailed:
 			failed = append(failed, r)
+			replaced[whole(r["pr"])] = true
 		case r.Str("result") == resultStopped && len(failed) == 0:
 			return nil, r
 		default:

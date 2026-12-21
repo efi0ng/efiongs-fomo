@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"time"
@@ -36,10 +35,21 @@ func landAudits(loop *daemon.Loop, e daemon.Entry, facts queue.Facts, tasks map[
 	if err != nil {
 		return err
 	}
+	if err := checkAuditPrefix(settings.BranchPrefix); err != nil {
+		return err
+	}
 	loop.Hooks.Audit = (&daemon.AuditLanding{Records: task, GitHub: read, Settings: settings, Author: a.Author, Target: facts.Target,
 		Tree: trialTree(e.Work, facts.Target), Now: func() time.Time { return loop.Now() }}).Check
 	loop.Hooks.CannotLand = task.CannotLand
 	loop.Merger = write
+	return nil
+}
+
+// checkAuditPrefix refuses a branch prefix whose branches the landing queue would never take: it takes only wip/<plan>.
+func checkAuditPrefix(prefix string) error {
+	if _, ok := queue.PlanSlug(prefix + "2026-12-21"); !ok {
+		return fmt.Errorf("the map audit's branch_prefix %q must make branches of the shape wip/<plan>, the only shape the landing queue takes", prefix)
+	}
 	return nil
 }
 
@@ -62,7 +72,7 @@ func trialTree(work, target string) func(ctx context.Context, number int, first,
 		case err != nil:
 			return "", err
 		case len(conflicts) > 0:
-			return "", errors.New("the two conflict")
+			return "", daemon.ErrTreeConflict
 		}
 		return tree, nil
 	}

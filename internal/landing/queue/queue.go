@@ -109,6 +109,7 @@ type Candidate struct {
 	Behind           bool
 	LabelAt          time.Time
 	Audit            bool
+	Base             string // the target's current commit, read for an audit
 	Broken           string
 	ChangesRequested bool
 }
@@ -233,7 +234,8 @@ func mergeWait(approval, passed, now time.Time) (string, string) {
 }
 
 // Ordered is the candidates in the order the queue takes them: the approved by approval time then number (the oldest
-// approval first), then the unapproved by creation time then number, then the audits, which hold nothing up.
+// approval first), then the audits by number (a tested audit is not left behind unapproved work's speculative tests, and
+// holds nothing up: it waits only for the approved), then the unapproved by creation time then number.
 func Ordered(candidates []Candidate) []Candidate {
 	var approved, unapproved, audits []Candidate
 	for _, c := range candidates {
@@ -255,7 +257,7 @@ func Ordered(candidates []Candidate) []Candidate {
 		a, b := unapproved[i], unapproved[j]
 		return a.PR.CreatedAt.Before(b.PR.CreatedAt) || (a.PR.CreatedAt.Equal(b.PR.CreatedAt) && a.PR.Number < b.PR.Number)
 	})
-	return append(append(approved, unapproved...), audits...)
+	return append(append(approved, audits...), unapproved...)
 }
 
 // Choice is what the queue does next: an action, the candidate it is for (nil for a wait with nothing chosen), and the
