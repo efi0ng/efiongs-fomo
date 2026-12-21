@@ -34,6 +34,14 @@ func (l *Loop) mergeAudit(ctx context.Context, c queue.Candidate) error {
 	if err != nil || current.State != "open" || current.Head.SHA != head || current.Base.Ref != l.Facts.Target {
 		return err
 	}
+	// the open list's reviews are older than this call: an owner's change request since then still holds the merge
+	current.Events = c.PR.Events
+	if current.Reviews, err = l.gh.PullReviews(ctx, number); err != nil {
+		return err
+	}
+	if review := queue.LatestReview(current, l.Facts.Owner); review != nil && review.State == "CHANGES_REQUESTED" {
+		return nil
+	}
 	base, err := l.gh.BranchSHA(ctx, l.Facts.Target)
 	if err != nil {
 		return err

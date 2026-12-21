@@ -145,10 +145,14 @@ type fakeForge struct {
 	pulls  []Pull
 	closed []string // "#number: comment"
 	reads  int
+	down   error // Pulls fails with it
 }
 
 func (f *fakeForge) Pulls(context.Context) ([]Pull, error) {
 	f.reads++
+	if f.down != nil {
+		return nil, f.down
+	}
 	return slices.Clone(f.pulls), nil
 }
 

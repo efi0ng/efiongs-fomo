@@ -367,3 +367,23 @@ func TestAnAuditIsTestedBeforeAnUnapprovedPullRequestsSpeculativeTest(t *testing
 		t.Fatalf("started %v: the audit's test goes first", a.jobs.started)
 	}
 }
+
+func TestAChangeRequestThatCameAfterTheQueueReadStillStopsTheMerge(t *testing.T) {
+	a := newAuditRig(t)
+	review := githubapp.Review{ID: 9, State: "CHANGES_REQUESTED", CommitID: sha('a'), SubmittedAt: t0}
+	review.User.Login = owner
+	a.gh.freshReviews = []githubapp.Review{review} // the list read had none
+	a.pass()
+	if len(a.merger.calls) != 0 {
+		t.Fatalf("merges %v despite the owner's change request", a.merger.calls)
+	}
+}
+
+func TestAHeldAuditWhosePendingStatusNamesNoJobDoesNotAbortThePass(t *testing.T) {
+	a := newAuditRig(t)
+	review := githubapp.Review{ID: 9, State: "CHANGES_REQUESTED", CommitID: sha('a'), SubmittedAt: t0}
+	review.User.Login = owner
+	a.pull.Reviews = []githubapp.Review{review}
+	a.gh.statuses[sha('a')] = []githubapp.Status{{ID: 2, State: "pending", Context: landing.StatusContext, Description: "starting", Creator: bot, CreatedAt: t0}}
+	a.pass()
+}

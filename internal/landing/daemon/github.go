@@ -20,6 +20,7 @@ type GitHub interface {
 	Behind(ctx context.Context, head, base string) (bool, error)
 	ApprovalPreserved(ctx context.Context, nodeID string) (bool, error)
 	Pull(ctx context.Context, number int) (githubapp.Pull, error)
+	PullReviews(ctx context.Context, number int) ([]githubapp.Review, error)
 	ListComments(ctx context.Context, number int) ([]githubapp.Comment, error)
 	PostComment(ctx context.Context, number int, body string) error
 	PostCommentAt(ctx context.Context, number int, body string) (string, error)
@@ -68,6 +69,10 @@ func (l limited) ApprovalPreserved(ctx context.Context, nodeID string) (bool, er
 
 func (l limited) Pull(ctx context.Context, number int) (githubapp.Pull, error) {
 	return within(ctx, l.limit, func(ctx context.Context) (githubapp.Pull, error) { return l.GitHub.Pull(ctx, number) })
+}
+
+func (l limited) PullReviews(ctx context.Context, number int) ([]githubapp.Review, error) {
+	return within(ctx, l.limit, func(ctx context.Context) ([]githubapp.Review, error) { return l.GitHub.PullReviews(ctx, number) })
 }
 
 func (l limited) ListComments(ctx context.Context, number int) ([]githubapp.Comment, error) {

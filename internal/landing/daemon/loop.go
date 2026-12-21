@@ -344,6 +344,10 @@ func (l *Loop) commentsOf(ctx context.Context) func(int) ([]githubapp.Comment, e
 func (l *Loop) chooseNext(ctx context.Context, prs []githubapp.Pull, candidates []queue.Candidate, waiting *held, base string) error {
 	for _, c := range queue.Ordered(candidates) { // approved work first: a stale audit's test is not recovered ahead of it
 		if len(c.Statuses) > 0 && c.Statuses[0].State == "pending" {
+			if _, _, ok := l.pendingKey(c.Statuses[0]); !ok && c.Audit {
+				waiting.add(c.PR.Number, "the pending PR test status does not name its base and try") // said once; it must not stop the others
+				continue
+			}
 			return l.recover(ctx, c)
 		}
 	}

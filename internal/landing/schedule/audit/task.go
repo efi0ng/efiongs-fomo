@@ -50,6 +50,8 @@ type Task struct {
 	recordsAt  time.Time
 	remoteAt   time.Time // when GitHub and the tracker were last asked, whatever came of it
 	remoteOK   bool      // the last ask of both answered
+	pullsOK    bool      // the last ask of GitHub answered
+	trackerOK  bool      // the last ask of the tracker answered
 	pulls      []Pull    // the audit's open pull requests as last read
 	issues     []suite.Issue
 	card       string // the card chosen for the next run; "" when none
@@ -104,7 +106,7 @@ func (t *Task) Look(ctx context.Context, now time.Time) string {
 		t.asked, t.remoteAt = true, now
 		t.remote(ctx)
 	}
-	if !t.loaded || !t.remoteOK || !refreshed && !changed {
+	if !t.loaded || !refreshed && !changed {
 		return ""
 	}
 	var lines []string
@@ -113,9 +115,13 @@ func (t *Task) Look(ctx context.Context, now time.Time) string {
 			lines = append(lines, line)
 		}
 	}
-	add(t.replace(ctx, now))
-	add(t.stop(ctx, now))
-	add(t.noGood(ctx, now))
+	if t.pullsOK {
+		add(t.replace(ctx, now))
+	}
+	if t.trackerOK { // the inactivity issue is the safety net for a broken audit: it needs the tracker, not GitHub
+		add(t.stop(ctx, now))
+		add(t.noGood(ctx, now))
+	}
 	return strings.Join(lines, "; ")
 }
 
@@ -129,20 +135,26 @@ func (t *Task) load(ctx context.Context, now time.Time) {
 	t.history, t.loaded, t.dirty = schedule.ReadRecords(t.Folder, t.Name, scan), true, false
 }
 
-// remote reads the open audit pull requests and the tracker's open issues; both must answer or nothing starts.
+// remote reads the open audit pull requests and the tracker's open issues; both must answer or nothing starts, but each
+// one that answers is acted on without the other.
 func (t *Task) remote(ctx context.Context) {
-	t.remoteOK = false
+	t.pullsOK, t.trackerOK = false, false
 	pulls, err := schedule.Within(ctx, t.Forge.Pulls)
 	if err != nil {
 		t.Say(fmt.Sprintf("%s: the open pull requests could not be read, so no audit starts: %v", t.Name, err))
-		return
+	} else {
+		t.pulls, t.pullsOK = pulls, true
 	}
 	issues, err := schedule.Within(ctx, t.Tracker.Open)
 	if err != nil {
 		t.Say(fmt.Sprintf("%s: the open issues could not be read, so no audit starts: %v", t.Name, err))
+	} else {
+		t.issues, t.issuesRead, t.trackerOK = issues, true, true
+	}
+	t.remoteOK = t.pullsOK && t.trackerOK
+	if !t.pullsOK {
 		return
 	}
-	t.pulls, t.issues, t.issuesRead, t.remoteOK = pulls, issues, true, true
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for number := range t.reports { // a report of a pull request that is no longer open has nothing left to do
@@ -283,6 +295,9 @@ func (t *Task) noGood(ctx context.Context, now time.Time) string {
 		}
 		if last.Str("result") == resultOK {
 			since = day(last)
+			if ended, found := schedule.EndedDay(last); found { // the good audit counts from when it ended: a run over midnight ends a day later
+				from = ended
+			}
 		}
 	}
 	if int(now.Truncate(24*time.Hour).Sub(from).Hours()/24) < t.NoOKDays {
@@ -314,8 +329,8 @@ func (t *Task) Due(ctx context.Context, now time.Time) bool {
 		return false
 	}
 	failed, stopped := tally(t.history)
-	if len(failed) >= FailedInARow || stopped != nil && t.isOpen(stopped.Str("issue")) {
-		return false
+	if len(failed) >= FailedInARow || stopped != nil && t.isOpen(stopped.Str("issue")) || t.openIssue(stoppedTitle) != "" {
+		return false // the open stop issue holds the audit, whether or not its record was written
 	}
 	return len(t.pulls) == 0 && t.pick(ctx, now) != ""
 }

@@ -2,9 +2,11 @@ package audit
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule/suite"
@@ -315,5 +317,47 @@ func TestAReasonOfAnOldHeadDoesNotCloseThePullRequestPushedSince(t *testing.T) {
 	r.tick()
 	if len(r.forge.closed) != 0 {
 		t.Fatalf("closed %q on the reason of the head before", r.forge.closed)
+	}
+}
+
+func TestTheInactivityIssueIsFiledWhileGitHubCannotBeRead(t *testing.T) {
+	r := newRig(t)
+	r.task.NoOKDays = 3
+	r.forge.down = errors.New("unavailable")
+	r.task.Look(context.Background(), day1)
+	r.task.Look(context.Background(), day1.AddDate(0, 0, 3))
+	if got := r.tracker.titles(); !reflect.DeepEqual(got, []string{"Map audit has had no good run for 3 days"}) {
+		t.Fatalf("filed %v", got)
+	}
+	if r.task.Due(context.Background(), day1.AddDate(0, 0, 3)) {
+		t.Error("the audit started with GitHub unread")
+	}
+}
+
+func TestAnOpenStopIssueHoldsTheAuditWhenItsRecordWasNeverWritten(t *testing.T) {
+	r := newRig(t)
+	r.tracker.open = []suite.Issue{{Identifier: "FOMO-X", Title: stoppedTitle}}
+	r.task.Look(context.Background(), day1)
+	if r.task.Due(context.Background(), day1) {
+		t.Fatal("the audit is due with its stop issue open")
+	}
+	r.tracker.close("FOMO-X")
+	r.at(1, 3, 20)
+	r.task.Look(context.Background(), r.now)
+	if !r.task.Due(context.Background(), r.now) {
+		t.Error("the audit stayed held after the stop issue closed")
+	}
+}
+
+func TestTheInactivityDaysCountFromWhenTheLastGoodAuditEndedNotStarted(t *testing.T) {
+	r := newRig(t)
+	r.task.NoOKDays = 3
+	r.at(1, 23, 59)
+	r.tick()
+	r.at(2, 0, 2) // the run crosses midnight
+	r.finish(1, &Answer{Card: "a.md", CostUSD: ptr(0.5), Result: pass(41)})
+	r.task.Look(context.Background(), day1.AddDate(0, 0, 3).Add(-3*time.Hour)) // three days after it started, two after it ended
+	if got := r.tracker.titles(); len(got) != 0 {
+		t.Fatalf("filed %v before three days since the audit ended", got)
 	}
 }
