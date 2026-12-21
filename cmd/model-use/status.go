@@ -1,6 +1,8 @@
 package main
 
 import (
+	"github.com/efi0ng/efiongs-fomo/internal/prices"
+
 	"os"
 	"strings"
 	"time"
@@ -13,7 +15,7 @@ type reading struct {
 	mtime    float64
 	turn     string
 	stopped  string
-	usages   []message
+	usages   []prices.Message
 	readable bool
 }
 
@@ -24,7 +26,7 @@ type options struct {
 	paidEnvFile string // an env file; paidKey is a name in it
 	paidKey     string
 	process     string // the process whose running means `tests`
-	prices      priceList
+	prices      prices.List
 	now         time.Time
 }
 
@@ -128,7 +130,7 @@ func status(o options) statusLine {
 	}
 	paid := paidRoute(o.paidEnvFile, o.paidKey)
 	unreadable := len(found) == 0
-	var usages []message
+	var usages []prices.Message
 	for _, result := range found {
 		unreadable = unreadable || !result.readable
 		usages = append(usages, result.usages...)

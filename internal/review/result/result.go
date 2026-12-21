@@ -75,6 +75,7 @@ type Result struct {
 	Head           string                 `json:"head"`
 	RunID          string                 `json:"run_id"`
 	Model          string                 `json:"model"`
+	Harness        string                 `json:"harness,omitempty"`     // "pi" or "opencode": what the marker and the lease call the harness
 	ModelRoute     string                 `json:"model_route,omitempty"` // "subscription" (the model cost is an estimate, not money) or "paid"
 	Trial          bool                   `json:"trial"`
 	Ran            bool                   `json:"ran"`
@@ -122,29 +123,29 @@ type SessionFacts struct {
 
 // Facts is what a run found out. Strings are the record's files' text; NotRun is why the job stopped early, if it did.
 type Facts struct {
-	Plan, Branch, Head, RunID, Model, Record string
-	ModelRoute                               string
-	Trial                                    bool
-	NotRun                                   string
-	HarnessOut, Report, Findings             string
-	Tests                                    []testrun.Output // each test entry's output, in the order of the entries
-	Verdicts                                 string
-	TriageNote                               string // why the verdicts are not used, when they are not
-	HarnessRC                                int
-	TestsTimedOut                            bool
-	TestLimitS                               int
-	Spend                                    harness.State
-	Lease                                    Cost
-	PodCapUSD                                float64
-	PodCapStopped                            bool
-	ReleaseError                             string
-	RecordNote                               string
-	Session                                  *SessionFacts // set by `review session`
+	Plan, Branch, Head, RunID, Model, Record, Harness string
+	ModelRoute                                        string
+	Trial                                             bool
+	NotRun                                            string
+	HarnessOut, Report, Findings                      string
+	Tests                                             []testrun.Output // each test entry's output, in the order of the entries
+	Verdicts                                          string
+	TriageNote                                        string // why the verdicts are not used, when they are not
+	HarnessRC                                         int
+	TestsTimedOut                                     bool
+	TestLimitS                                        int
+	Spend                                             harness.State
+	Lease                                             Cost
+	PodCapUSD                                         float64
+	PodCapStopped                                     bool
+	ReleaseError                                      string
+	RecordNote                                        string
+	Session                                           *SessionFacts // set by `review session`
 }
 
 // Of is the result of a run.
 func Of(f Facts) Result {
-	r := Result{ReleaseError: f.ReleaseError, RecordNote: f.RecordNote, Plan: f.Plan, Branch: f.Branch, Head: f.Head, RunID: f.RunID, Model: f.Model, ModelRoute: f.ModelRoute, Trial: f.Trial, Record: f.Record,
+	r := Result{ReleaseError: f.ReleaseError, RecordNote: f.RecordNote, Harness: f.Harness, Plan: f.Plan, Branch: f.Branch, Head: f.Head, RunID: f.RunID, Model: f.Model, ModelRoute: f.ModelRoute, Trial: f.Trial, Record: f.Record,
 		Cost: f.Lease, ModelSpend: f.Spend, PodCap: PodCap{f.PodCapUSD, f.PodCapStopped}, HarnessVersion: firstLine(f.Report),
 		Confirmed: []findings.Confirmed{}, Unconfirmed: []findings.Unconfirmed{}, FailedTests: []string{},
 		Triage: triage.Of(nil, "", "", 0)}
@@ -169,7 +170,7 @@ func Of(f Facts) Result {
 	case passed+failed == 0 && f.Spend.Cut != "" && f.Spend.Cut == "writer" && len(file.Correctness) == 0:
 		r.NotRun = fmt.Sprintf("the model spend cap ($%.2f) was reached before any test was written", f.Spend.Cap)
 	case passed+failed == 0 && f.HarnessRC != 0 && f.Spend.Cut == "" && len(file.Correctness)+len(file.Evidence)+len(file.PushBack) == 0:
-		r.NotRun = fmt.Sprintf("the harness failed (exit %d): %s", f.HarnessRC, harness.FailureLine(f.HarnessOut))
+		r.NotRun = fmt.Sprintf("the harness failed (exit %d): %s", f.HarnessRC, failureOf(f.Harness, f.HarnessOut))
 	}
 	if r.NotRun != "" {
 		return r
@@ -267,4 +268,13 @@ func tail(s string, n int) string {
 		return s
 	}
 	return "[earlier output is in the record's " + AfterOut + "]\n" + s[len(s)-n:]
+}
+
+// failureOf is the line of a harness's output that says why it failed, read as that harness prints it.
+func failureOf(name, out string) string {
+	r, _ := harness.For(name)
+	if r == nil {
+		r, _ = harness.For("")
+	}
+	return r.Failure(out)
 }

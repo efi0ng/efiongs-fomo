@@ -15,11 +15,9 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
+	"github.com/efi0ng/efiongs-fomo/internal/review/harness"
 	"github.com/efi0ng/efiongs-fomo/internal/review/result"
 )
-
-// Harness is what the marker names: the review pod's harness is always PI.
-const Harness = "pi"
 
 // PR is the pull request calls this package needs; *githubapp.Client has them.
 type PR interface {
@@ -133,7 +131,7 @@ func (m Marker) Comment(r result.Result) string {
 		}
 	}
 	fields := map[string]any{"run_id": r.RunID, "ran": r.Ran, "cost_usd": r.Cost.ChargedUSD, "head": r.Head,
-		"model_usd": r.BilledModelUSD(), "route": orElse(r.ModelRoute, modellogin.Paid), "harness": Harness, "model": r.Model}
+		"model_usd": r.BilledModelUSD(), "route": orElse(r.ModelRoute, modellogin.Paid), "harness": orElse(r.Harness, harness.PI), "model": r.Model}
 	if r.Ran {
 		counts := map[string]any{}
 		raw, _ := json.Marshal(r.Counts)
@@ -148,7 +146,7 @@ func (m Marker) Comment(r result.Result) string {
 }
 
 // publicNotRun is the opening of a not-run reason a comment may give: the tool's own fixed openings only, never the text after them (it can quote the harness's output, which can hold the plan).
-var publicNotRun = regexp.MustCompile(`^(?:the harness (?:failed|stopped) \(exit \d+\)|the (?:model|pod) spend cap \(\$\d+(?:\.\d+)?\))`)
+var publicNotRun = regexp.MustCompile(`^(?:the harness (?:failed|stopped) \(exit \d+\)|the (?:model|pod) spend cap \(\$\d+(?:\.\d+)?\)|` + regexp.QuoteMeta(harness.NoCapPrefix) + ` \((?:a step's tokens could not be read|the model has no price|no step was read)\))`)
 
 // notRunReason is what the headline of a run that did not run says: a fixed opening of the result's reason, else that the
 // reason is in the record.
@@ -178,6 +176,9 @@ func podNotes(r result.Result) []string {
 	var notes []string
 	if r.ModelSpend.Cut != "" {
 		notes = append(notes, fmt.Sprintf("Cut short at the model spend cap ($%.2f): the %s pass was stopped", r.ModelSpend.Cap, r.ModelSpend.Cut))
+	}
+	if r.ModelSpend.NoCap != "" && r.Ran { // a run that did not run says it in the headline
+		notes = append(notes, fmt.Sprintf("Cut short: %s: the %s pass was stopped", r.ModelSpend.NoCap, r.ModelSpend.NoCapPass))
 	}
 	if r.PodCap.Stopped {
 		notes = append(notes, fmt.Sprintf("Stopped at the pod cap ($%.2f)", r.PodCap.CapUSD))

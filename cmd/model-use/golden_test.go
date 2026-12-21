@@ -387,33 +387,6 @@ func TestSessionsFilesAndFlags(t *testing.T) {
 	}
 }
 
-func TestCostOf(t *testing.T) {
-	prices, err := parsePrices(builtinPrices)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cases := []struct {
-		name    string
-		message message
-		usd     float64
-		priced  bool
-	}{
-		{"recorded wins", message{Model: "claude-opus-5-5", Recorded: 0.5, Tokens: [kinds]int64{kindInput: 1e6}}, 0.5, true},
-		{"no tokens", message{Model: "unknown"}, 0, true},
-		{"unknown model", message{Model: "unknown", Tokens: [kinds]int64{kindInput: 1}}, 0, false},
-		{"date suffix", message{Model: "claude-sonnet-5-5-20261201", Tokens: [kinds]int64{kindInput: 1e6}}, 2, true},
-		{"context suffix", message{Model: "claude-sonnet-5-5[1m]", Tokens: [kinds]int64{kindInput: 1e6}}, 2, true},
-		{"long prompt rates", message{Model: "claude-haiku-5-5", Tokens: [kinds]int64{kindInput: 100001}}, 100001 * 0.5 / 1e6, true},
-		{"short prompt rates", message{Model: "claude-haiku-5-5", Tokens: [kinds]int64{kindInput: 100000}}, 100000 * 0.1 / 1e6, true},
-		{"a kind with no price", message{Model: "gpt-6.2-sol", Tokens: [kinds]int64{kindCacheWrite5m: 1}}, 0, false},
-	}
-	for _, c := range cases {
-		if usd, priced := prices.costOf(c.message); usd != c.usd || priced != c.priced {
-			t.Errorf("%s: got %v, %v, want %v, %v", c.name, usd, priced, c.usd, c.priced)
-		}
-	}
-}
-
 func TestTimesAndOutputEncoding(t *testing.T) {
 	at := func(v any) string {
 		if s := atSeconds(v); s != nil {

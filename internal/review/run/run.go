@@ -14,11 +14,13 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
+	"github.com/efi0ng/efiongs-fomo/internal/prices"
 	"github.com/efi0ng/efiongs-fomo/internal/review/config"
 	"github.com/efi0ng/efiongs-fomo/internal/review/harness"
 	"github.com/efi0ng/efiongs-fomo/internal/review/result"
@@ -128,7 +130,9 @@ func Run(ctx context.Context, d Deps, j Job) int {
 		kind = "-session-"
 	}
 	runID := d.Clock.Now().UTC().Format("20060102-150405") + kind + j.Plan + "-" + j.Head[:7]
-	meter := &harness.Meter{Cap: cfg.ModelCapUSD}
+	reader, _ := harness.For(cfg.HarnessName()) // refused above when unknown
+	list, _ := prices.Load("")                  // the built-in list always reads; a list that did not would leave every model unpriced
+	meter := &harness.Meter{Cap: cfg.ModelCapUSD, Reader: reader, Model: cfg.Model, Prices: list}
 	prog := newProgress(j.HeartbeatPath, d, say, j, runID, func() float64 { return meter.State().Spent })
 	prog.enter(stageWaiting)
 	stopBeat, beatDone := make(chan struct{}), make(chan struct{})
@@ -204,6 +208,8 @@ func Run(ctx context.Context, d Deps, j Job) int {
 
 func refusal(j Job) string {
 	switch {
+	case !knownHarness(j.Config.Harness):
+		return fmt.Sprintf("the harness %q is not one the review knows: %s", j.Config.Harness, strings.Join(harness.Names, " or "))
 	case !j.Config.ModelLogin.Set() && scrub.Clean(j.ModelKey) == "":
 		return "the model key must be set"
 	case j.Config.NeedsDeployKey() && scrub.Clean(j.DeployKey) == "":
@@ -217,6 +223,11 @@ func refusal(j Job) string {
 		return fmt.Sprintf("%s already has a result (%s); a paid run is not repeated for a head", j.Head[:7], j.ResultPath)
 	}
 	return ""
+}
+
+func knownHarness(name string) bool {
+	_, ok := harness.For(name)
+	return ok
 }
 
 func emptySecret(secrets []Secret) bool {
@@ -341,7 +352,7 @@ func write(j Job, res result.Result, say func(string), keys []string) int {
 // did it and the model and what it cost. A run that failed or was stopped says so the same way.
 func ranOf(f result.Facts) *pool.Ran {
 	r := result.Of(f)
-	out := &pool.Ran{Result: "not run", Harness: r.HarnessVersion, Model: f.Model, ModelUSD: r.Cost.ModelUSD, Route: f.ModelRoute}
+	out := &pool.Ran{Result: "not run", Harness: r.Harness, Model: f.Model, ModelUSD: r.Cost.ModelUSD, Route: f.ModelRoute}
 	if r.Ran {
 		out.Result = "ran"
 	}

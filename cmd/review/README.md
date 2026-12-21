@@ -86,10 +86,30 @@ its folder's files (under `tests/`; with several entries under `tests/<dir>/`). 
 and no `[[tests]]` is one `pytest` entry, as before; giving both forms is an error. An older `review` refuses `[[tests]]`
 ("unknown key"), so move the pin before adding it.
 
-The harness's output is read as a JSON event stream in which `message_end` events of the assistant carry
-`usage.{input,output,cacheRead,cacheWrite,cost.total}`; that is how the model's spend is counted.
+The harness is named by the optional key `harness`: `"pi"` (the default when the key is left out) or `"opencode"`; any
+other value is refused before a pod is leased, naming the two. The key picks how its output is read, and the name it
+gives is the result's `harness`, the lease's `ran.harness` and the cost marker's `harness`. An older `review` refuses the
+key ("unknown key"), so move the pin before adding it.
 
-Pod record: `--asked-by` (`session`, `daemon` or `schedule`) and `--asked-for` (an issue or pull request, free text) go to the pool with this machine's host name as the request's `origin`, for the pod's record; without them the pool reads "unknown". When it releases its lease, also after a failed or stopped run, the tool sends `ran` (`result` "ran" or "not run", the harness's first report line, the model and its cost in dollars, and its route) and the `--trial` mark, which the pool keeps in the pod's record. A review killed before the release sends neither.
+With `"pi"`, the harness's output is read as a JSON event stream in which `message_end` events of the assistant carry
+`usage.{input,output,cacheRead,cacheWrite,cost.total}`; that is how the model's spend is counted. The plan's limit is an
+`error` or `response.failed` event with the limit's code.
+
+With `"opencode"` (`opencode run --format json`), a `step_finish` event carries `part.cost` and `part.tokens`
+(`input`, `output`, `reasoning`, `cache.read`, `cache.write`). OpenCode's cost is 0 on a ChatGPT login, so a step with
+tokens and no cost is priced from the Factory's own list (`internal/prices`, the list `model-use` uses): fresh input,
+cached input, and output with reasoning at the list's rates, and cache-write tokens at the input price when the list has
+no price for them. The plan's limit is an `error` event whose `error.type` is `provider.chatgpt-limit`; a failure's
+reason is the `error` event's own message. OpenCode prints only its own session's tokens, not what it spends to name a session or to summarise a
+long one, so the project's `commands.run` must deny subagents and give the session a fixed title; a summary's cost is not counted.
+
+With `"opencode"` there is no cap without a count, so a pass stops, with the reason in the result, when a `step_finish`
+line's tokens are missing or unreadable, when the model has no price in the list, or when it ends with exit 0 and no
+step read. Each pass is judged (the review, the triage and the session's pass). A review pass that stops this way is
+not run, with the reason `the model spend cap could not be applied (...)` as its not-run reason, the comment's
+headline; a triage pass that stops leaves a note in the triage and in the comment, and the run still ran.
+
+Pod record: `--asked-by` (`session`, `daemon` or `schedule`) and `--asked-for` (an issue or pull request, free text) go to the pool with this machine's host name as the request's `origin`, for the pod's record; without them the pool reads "unknown". When it releases its lease, also after a failed or stopped run, the tool sends `ran` (`result` "ran" or "not run", the harness's name, the model and its cost in dollars, and its route) and the `--trial` mark, which the pool keeps in the pod's record. A review killed before the release sends neither.
 
 Heartbeat: with `--heartbeat FILE` the tool replaces that JSON file (a temporary name in its folder, renamed, a few tries
 on Windows) once a minute and at each stage change, from the first request to the end: `time`, `run`, `plan`, `head`,
@@ -115,6 +135,7 @@ pool said there is no pod, or the model login is unavailable: nothing leased).
 
 ```toml
 model = "model-id"                 # told to the commands as $REVIEW_MODEL
+# harness = "opencode"             # optional: "pi" (the default) or "opencode"; picks how the harness's output is read
 ssh_key_file = "/home/me/.ssh/pod"   # its public key is in the pool's rental.public_keys; leave out with --pool-login
 model_key_env = "MODEL_API_KEY"
 # the model key: the only route without [model_login] below, else the paid fallback
@@ -196,7 +217,7 @@ The result's `model_route` and the lease's `ran.route` name the route. A subscri
 ### The result
 
 JSON at `--result`, scrubbed of both keys: `plan`, `branch`, `head`, `run_id`, `model`, `trial`, `ran`, `not_run`,
-`model_route` (`subscription` or `paid`; a subscription run's `cost.model_usd` is an estimate, not money), `record` (the folder on the records branch), `record_note` (set when the record came back empty or without the tool's own
+`harness` (`pi` or `opencode`), `model_route` (`subscription` or `paid`; a subscription run's `cost.model_usd` is an estimate, not money), `record` (the folder on the records branch), `record_note` (set when the record came back empty or without the tool's own
 files, so zeros are not read as findings), `findings_note`, `published`, `publish_note`, `release_error` (the lease could
 not be released; the pod's cost is then its own time at its price, without the idle bound), `harness_version`;
 `counts` (`evidence_shown`, `evidence_gaps`, `correctness`, `confirmed`, `unconfirmed`, `push_back`); `confirmed` and
@@ -205,7 +226,7 @@ not be released; the pod's cost is then its own time at its price, without the i
 `triage`; `failed_tests`; `cost` (`pod_usd`, `idle_usd`, `lease_total_usd` as the pool reported them at release; `idle_bound_usd`, the most the
 pod's idle after the release can cost, `idle_minutes` at its price; `charged_usd` = `pod_usd` + `idle_usd` + `idle_bound_usd`,
 the number to count for the lease, an overcount of at most `idle_minutes` of pod time when the pod is reused sooner and
-never an undercount; and `model_usd`, the harness's own estimate); `model_spend` (`cap_usd`, `spent_usd`, `cut`, `unpriced`, tokens); `pod_cap`
+never an undercount; and `model_usd`, the harness's own estimate); `model_spend` (`cap_usd`, `spent_usd`, `cut`, `unpriced`, `no_cap` and `no_cap_pass` when a pass's spend could not be counted, tokens); `pod_cap`
 (`cap_usd`, `stopped`).
 
 ### findings.json

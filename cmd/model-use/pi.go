@@ -1,6 +1,8 @@
 package main
 
 import (
+	"github.com/efi0ng/efiongs-fomo/internal/prices"
+
 	"path/filepath"
 	"strings"
 )
@@ -8,15 +10,15 @@ import (
 var piOver = map[string]bool{"stop": true, "error": true, "aborted": true, "length": true}
 
 // piUsage is a PI assistant message's use; the cost is what PI worked out (0 for a model it has no price for).
-func piUsage(entry, msg map[string]any) (message, error) {
+func piUsage(entry, msg map[string]any) (prices.Message, error) {
 	raw := asMap(msg["usage"])
-	m := message{Model: asString(msg["model"]), Recorded: recordedCost(asMap(raw["cost"])["total"])}
+	m := prices.Message{Model: asString(msg["model"]), Recorded: recordedCost(asMap(raw["cost"])["total"])}
 	stamp := msg["timestamp"]
 	if n, isNumber := stamp.(float64); stamp == nil || stamp == "" || isNumber && n == 0 {
 		stamp = entry["timestamp"]
 	}
 	m.At = atSeconds(stamp)
-	for kind, key := range map[int]string{kindInput: "input", kindOutput: "output", kindCacheRead: "cacheRead", kindCacheWrite5m: "cacheWrite"} {
+	for kind, key := range map[int]string{prices.KindInput: "input", prices.KindOutput: "output", prices.KindCacheRead: "cacheRead", prices.KindCacheWrite5m: "cacheWrite"} {
 		n, err := count(raw[key])
 		if err != nil {
 			return m, err
@@ -45,7 +47,7 @@ func piStatus(home string) (*reading, error) {
 	}
 	subagents := glob(root, "*", "*", "*", "run-*", "session.jsonl")
 	var last map[string]any
-	usages := []message{}
+	usages := []prices.Message{}
 	for _, path := range append(append([]string{}, files...), subagents...) {
 		err := eachJSONLine(path, nil, false, func(entry map[string]any) error {
 			msg := asMap(entry["message"])
@@ -103,9 +105,9 @@ func piHeader(path string) (id string, folder *string) {
 	return id, folder
 }
 
-func readPISession(paths []string) (usages []message, first, last *float64, readable bool) {
+func readPISession(paths []string) (usages []prices.Message, first, last *float64, readable bool) {
 	var times []*float64
-	usages = []message{}
+	usages = []prices.Message{}
 	for _, path := range paths {
 		err := eachJSONLine(path, nil, true, func(entry map[string]any) error {
 			times = append(times, atSeconds(entry["timestamp"]))

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"github.com/efi0ng/efiongs-fomo/internal/prices"
+
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -23,7 +25,7 @@ var claudeTurns = map[string]string{"idle": turnOver, "busy": turnRunning, "shel
 type claudeMessage struct {
 	model  string
 	at     *float64
-	tokens [kinds]int64
+	tokens [prices.Kinds]int64
 }
 
 // claudeMessages are the messages of some transcripts by id, in the order first seen, each with the largest count of each kind it reached.
@@ -32,7 +34,7 @@ type claudeMessages struct {
 	byID map[string]*claudeMessage
 }
 
-func (c *claudeMessages) add(id string, model string, at *float64, tokens [kinds]int64) {
+func (c *claudeMessages) add(id string, model string, at *float64, tokens [prices.Kinds]int64) {
 	if c.byID == nil {
 		c.byID = map[string]*claudeMessage{}
 	}
@@ -48,11 +50,11 @@ func (c *claudeMessages) add(id string, model string, at *float64, tokens [kinds
 }
 
 // usages are the priced messages: those with a model that is not Claude's placeholder `<synthetic>`.
-func (c *claudeMessages) usages(ids []string) []message {
-	out := []message{}
+func (c *claudeMessages) usages(ids []string) []prices.Message {
+	out := []prices.Message{}
 	for _, id := range ids {
 		if kept := c.byID[id]; kept.model != "" && kept.model != "<synthetic>" {
-			out = append(out, message{Model: kept.model, At: kept.at, Tokens: kept.tokens})
+			out = append(out, prices.Message{Model: kept.model, At: kept.at, Tokens: kept.tokens})
 		}
 	}
 	return out
@@ -68,8 +70,8 @@ func claudeEntryMessage(entry map[string]any) (message map[string]any, id string
 	return nil, ""
 }
 
-func claudeCounts(raw map[string]any) ([kinds]int64, error) {
-	var out [kinds]int64
+func claudeCounts(raw map[string]any) ([prices.Kinds]int64, error) {
+	var out [prices.Kinds]int64
 	created := asMap(raw["cache_creation"])
 	hour, err := count(created["ephemeral_1h_input_tokens"])
 	if err != nil {
@@ -87,12 +89,12 @@ func claudeCounts(raw map[string]any) ([kinds]int64, error) {
 		}
 		five = max(0, total-hour)
 	}
-	for kind, key := range map[int]string{kindInput: "input_tokens", kindOutput: "output_tokens", kindCacheRead: "cache_read_input_tokens"} {
+	for kind, key := range map[int]string{prices.KindInput: "input_tokens", prices.KindOutput: "output_tokens", prices.KindCacheRead: "cache_read_input_tokens"} {
 		if out[kind], err = count(raw[key]); err != nil {
 			return out, err
 		}
 	}
-	out[kindCacheWrite5m], out[kindCacheWrite1h] = five, hour
+	out[prices.KindCacheWrite5m], out[prices.KindCacheWrite1h] = five, hour
 	return out, nil
 }
 

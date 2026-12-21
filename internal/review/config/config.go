@@ -12,11 +12,14 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/efi0ng/efiongs-fomo/internal/review/harness"
 )
 
 // Config is the review file.
 type Config struct {
 	Model        string       `toml:"model"`          // told to the commands as $REVIEW_MODEL and named in the result
+	Harness      string       `toml:"harness"`        // optional: "pi" (the default) or "opencode": how its stream is read and what the result, the lease and the marker name it
 	SSHKeyFile   string       `toml:"ssh_key_file"`   // this machine's private key; the pool puts its public key on every pod. Left out with a login folder (--pool-login)
 	ModelKeyEnv  string       `toml:"model_key_env"`  // the variable holding the model key
 	DeployKeyEnv string       `toml:"deploy_key_env"` // the variable holding the repository's deploy key (its text); only a non-https repo_url needs it
@@ -189,6 +192,9 @@ func (c Config) validate(session bool) error {
 	}
 	if err := c.validateInactive(); err != nil {
 		return err
+	}
+	if _, ok := harness.For(c.Harness); !ok {
+		return fmt.Errorf("harness %q is not one the review knows: %s", c.Harness, strings.Join(harness.Names, " or "))
 	}
 	if c.ModelCapUSD <= 0 || c.PodCapUSD <= 0 {
 		return errors.New("model_cap_usd and pod_cap_usd are needed and must be above 0")
@@ -377,3 +383,11 @@ func (s Store) validate() error {
 
 // Given is whether the file has a [store] table.
 func (s Store) Given() bool { return s != (Store{}) }
+
+// HarnessName is the harness the review runs in: the file's harness key, PI when it has none.
+func (c Config) HarnessName() string {
+	if c.Harness == "" {
+		return harness.PI
+	}
+	return c.Harness
+}

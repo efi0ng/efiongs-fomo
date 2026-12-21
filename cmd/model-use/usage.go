@@ -1,6 +1,10 @@
 package main
 
-import "sort"
+import (
+	"sort"
+
+	"github.com/efi0ng/efiongs-fomo/internal/prices"
+)
 
 // modelFigures is one model's tokens and dollars. Usd is null when any message of the model had no price: a false
 // $0 never stands for an unknown cost.
@@ -21,7 +25,7 @@ type modelTotals struct {
 }
 
 // modelUse prices each message as modelCost does, so each model's dollars add up to the usd of the same messages.
-func modelUse(usages []message, prices priceList) modelTotals {
+func modelUse(usages []prices.Message, list prices.List) modelTotals {
 	type sum struct {
 		figures modelFigures
 		usd     float64
@@ -29,20 +33,20 @@ func modelUse(usages []message, prices priceList) modelTotals {
 	models := map[string]*sum{}
 	days := map[string]map[string]*sum{}
 	unpriced := map[string]bool{}
-	add := func(into map[string]*sum, m message, usd float64) {
+	add := func(into map[string]*sum, m prices.Message, usd float64) {
 		s := into[m.Model]
 		if s == nil {
 			s = &sum{}
 			into[m.Model] = s
 		}
-		s.figures.Input += m.Tokens[kindInput]
-		s.figures.Output += m.Tokens[kindOutput]
-		s.figures.CacheRead += m.Tokens[kindCacheRead]
-		s.figures.CacheWritten += m.Tokens[kindCacheWrite5m] + m.Tokens[kindCacheWrite1h]
+		s.figures.Input += m.Tokens[prices.KindInput]
+		s.figures.Output += m.Tokens[prices.KindOutput]
+		s.figures.CacheRead += m.Tokens[prices.KindCacheRead]
+		s.figures.CacheWritten += m.Tokens[prices.KindCacheWrite5m] + m.Tokens[prices.KindCacheWrite1h]
 		s.usd += usd
 	}
 	for _, m := range usages {
-		usd, priced := prices.costOf(m)
+		usd, priced := list.CostOf(m)
 		if !priced {
 			unpriced[m.Model] = true
 		}
@@ -106,7 +110,7 @@ func fitUsage(line usageLine) (string, error) {
 // usageOf is the model use of every harness that can be read, as status reads them; a harness that ran and cannot
 // be read is named, and the rest are still given.
 func usageOf(o options) usageLine {
-	var usages []message
+	var usages []prices.Message
 	unreadable := []string{}
 	for _, result := range readHarnesses(o.home) {
 		if !result.readable {

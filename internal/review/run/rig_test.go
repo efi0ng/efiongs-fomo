@@ -372,3 +372,10 @@ func writes(lines ...string) func(context.Context, io.Writer) (int, error) {
 func exits(rc int, text string) func(context.Context, io.Writer) (int, error) {
 	return func(_ context.Context, out io.Writer) (int, error) { fmt.Fprint(out, text); return rc, nil }
 }
+
+// run0 is run for a job that is refused: no result file is read.
+func (r *rig) run0() (int, string) {
+	r.t.Helper()
+	code := run.Run(context.Background(), r.deps(), r.job)
+	return code, r.output()
+}

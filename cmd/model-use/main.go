@@ -5,6 +5,8 @@
 package main
 
 import (
+	"github.com/efi0ng/efiongs-fomo/internal/prices"
+
 	"encoding/json"
 	"errors"
 	"flag"
@@ -113,11 +115,11 @@ func (c *commonFlags) options(errs io.Writer, now time.Time) (options, error) {
 			return options{}, err
 		}
 	}
-	prices, err := loadPrices(c.prices)
+	list, err := prices.Load(c.prices)
 	if err != nil {
 		fmt.Fprintf(errs, "model-use: the price list is unreadable, every model is unpriced: %v\n", err)
 	}
-	return options{home: home, paidEnvFile: c.paidEnvFile, paidKey: c.paidKey, prices: prices, now: now}, nil
+	return options{home: home, paidEnvFile: c.paidEnvFile, paidKey: c.paidKey, prices: list, now: now}, nil
 }
 
 func statusCommand(args []string, out, errs io.Writer, now func() time.Time) error {
