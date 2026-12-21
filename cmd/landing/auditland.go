@@ -16,10 +16,11 @@ import (
 )
 
 // landAudits lets the loop land the pull requests of the project's own map audit with no approval, inside the limits of
-// daemon.AuditLanding. It does nothing for a project whose [daemon.audit] table does not turn it on.
-func landAudits(loop *daemon.Loop, e daemon.Entry, facts queue.Facts, tasks map[string]schedule.Task, read, write *githubapp.Client) error {
+// daemon.AuditLanding, when the project's [daemon.audit] table turns `land` on. With it off, it only makes the card-review
+// rule accept the audit's own recorded pull requests, which then land by the owner's approval.
+func landAudits(loop *daemon.Loop, review *daemon.CardReview, e daemon.Entry, facts queue.Facts, tasks map[string]schedule.Task, read, write *githubapp.Client) error {
 	a := facts.Audit
-	if a == nil || !a.Land {
+	if a == nil {
 		return nil
 	}
 	var task *audit.Task
@@ -28,6 +29,9 @@ func landAudits(loop *daemon.Loop, e daemon.Entry, facts queue.Facts, tasks map[
 			task = at
 		}
 	}
+	if task == nil && !a.Land {
+		return nil
+	}
 	if task == nil {
 		return fmt.Errorf("[daemon.audit] land needs a schedule with the task %q", daemon.TaskAudit)
 	}
@@ -35,11 +39,18 @@ func landAudits(loop *daemon.Loop, e daemon.Entry, facts queue.Facts, tasks map[
 	if err != nil {
 		return err
 	}
-	if err := checkAuditPrefix(settings.BranchPrefix); err != nil {
-		return err
+	if a.Land {
+		if err := checkAuditPrefix(settings.BranchPrefix); err != nil {
+			return err
+		}
 	}
-	loop.Hooks.Audit = (&daemon.AuditLanding{Records: task, GitHub: read, Settings: settings, Author: a.Author, Target: facts.Target,
-		Tree: trialTree(e.Work, facts.Target), Now: func() time.Time { return loop.Now() }}).Check
+	hook := &daemon.AuditLanding{Records: task, GitHub: read, Settings: settings, Author: a.Author, Target: facts.Target,
+		Tree: trialTree(e.Work, facts.Target), Now: func() time.Time { return loop.Now() }}
+	if !a.Land { // the audit's pull requests keep their card lines and land by the owner's approval, as any other
+		review.Audit = hook.Recognises
+		return nil
+	}
+	loop.Hooks.Audit = hook.Check
 	loop.Hooks.CannotLand = task.CannotLand
 	loop.Merger = write
 	return nil

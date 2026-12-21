@@ -421,3 +421,36 @@ func TestAnAuditScheduleOfNoDaysClosesAndFilesNothing(t *testing.T) {
 		t.Fatalf("closed %q, filed %v", r.forge.closed, r.tracker.titles())
 	}
 }
+
+func TestAPullRequestWhoseResultNeverReachedTheScheduleIsReplacedADayLater(t *testing.T) {
+	r := newRig(t)
+	r.forge.pulls = []Pull{
+		{Number: 7, Branch: "wip/audit-a", Head: "h7", Mergeable: ptr(true), Opened: day1.Add(-25 * time.Hour)},
+		{Number: 8, Branch: "wip/audit-b", Head: "h8", Mergeable: ptr(true), Opened: day1.Add(-25 * time.Hour), Approved: true},
+	}
+	r.at(1, 3, 0)
+	r.tick()
+	if len(r.forge.closed) != 1 || !strings.HasPrefix(r.forge.closed[0], "#7 ") || !strings.Contains(r.forge.closed[0], "never reached the schedule") {
+		t.Fatalf("closed %q: want only #7, the owner approved #8", r.forge.closed)
+	}
+	r.restart()
+	r.at(1, 3, 30)
+	r.tick()
+	if got := r.store.results(); !reflect.DeepEqual(got, []string{"failed"}) {
+		t.Errorf("records %v: the failed run is counted once", got)
+	}
+}
+
+func TestAPullRequestOpenedTodayOrNamedByAnOKRecordIsNotReplacedAsLost(t *testing.T) {
+	r := newRig(t)
+	r.run(1, &Answer{Card: "a.md", CostUSD: ptr(0.5), Result: pass(41)})
+	r.forge.pulls = []Pull{
+		{Number: 41, Branch: "wip/audit-20261219", Head: "h", Mergeable: ptr(true), Opened: day1.Add(-48 * time.Hour)},
+		{Number: 42, Branch: "wip/audit-y", Head: "h", Mergeable: ptr(true), Opened: day1.Add(-time.Hour)},
+	}
+	r.at(1, 3, 30)
+	r.tick()
+	if len(r.forge.closed) != 0 {
+		t.Fatalf("closed %q", r.forge.closed)
+	}
+}

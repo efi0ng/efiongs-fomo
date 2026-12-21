@@ -72,6 +72,7 @@ type auditRig struct {
 	merger  *fakeMerger
 	told    map[int]string
 	pull    githubapp.Pull
+	land    *AuditLanding
 }
 
 func newAuditRig(t *testing.T) *auditRig {
@@ -89,6 +90,7 @@ func newAuditRig(t *testing.T) *auditRig {
 		Tree: func(_ context.Context, _ int, first, second string) (string, error) {
 			return joined(first, second), nil
 		}}
+	a.land = land
 	r.loop.Hooks.Audit, r.loop.Merger = land.Check, a.merger
 	r.loop.Hooks.CannotLand = func(n int, _, why string) { a.told[n] = why }
 	r.loop.Hooks.Prepare = (&CardReview{Commits: func(_ context.Context, number int) ([]string, error) {
@@ -397,5 +399,38 @@ func TestAnAuditWhoseBehindReadFailsWaitsAndOtherPullRequestsGoOn(t *testing.T) 
 	a.pass()
 	if len(a.jobs.started) != 1 || a.jobs.started[0] != "pr-test-"+sha('9')+"-1" || len(a.merger.calls) != 0 {
 		t.Fatalf("started %v, merges %v, said %v", a.jobs.started, a.merger.calls, a.said)
+	}
+}
+
+// With `land` off there is no audit hook: a recorded audit's pull request keeps its card lines and waits for the owner's
+// approval like any other; an unrecorded one is still turned back, and nothing is ever merged by the daemon's own call.
+func TestWithLandOffARecordedAuditKeepsItsCardLinesAndLandsOnlyByApproval(t *testing.T) {
+	landOff := func() *auditRig {
+		a := newAuditRig(t)
+		a.loop.Hooks.Audit, a.loop.Merger = nil, nil
+		review := &CardReview{Commits: func(context.Context, int) ([]string, error) {
+			return []string{"Cards\n\nCard-reviewed: docs/map/a.md"}, nil
+		}, Audit: a.land.Recognises}
+		a.loop.Hooks.Prepare = review.Prepare
+		return a
+	}
+	a := landOff()
+	a.pass()
+	a.pass()
+	if a.gh.count(11, CardTurnedBack) != 0 || len(a.jobs.started) != 0 {
+		t.Fatalf("comments %v, started %v: a recorded audit with no approval waits and is not turned back", a.gh.comments[11], a.jobs.started)
+	}
+	a.pull.Head.SHA = sha('b') // pushed again, and then approved: not yet tested
+	approvedPull := approved(11, sha('b'))
+	a.pull.Reviews, a.pull.AutoMerge = approvedPull.Reviews, approvedPull.AutoMerge
+	a.pass()
+	if len(a.jobs.started) != 1 || len(a.merger.calls) != 0 {
+		t.Fatalf("started %v, merges %v: the owner's approval takes it through the ordinary queue", a.jobs.started, a.merger.calls)
+	}
+	b := landOff()
+	b.records.standing = NotRecorded
+	b.pass()
+	if b.gh.count(11, CardTurnedBack) != 1 {
+		t.Errorf("comments %v: an unrecorded pull request with the lines is turned back", b.gh.comments[11])
 	}
 }

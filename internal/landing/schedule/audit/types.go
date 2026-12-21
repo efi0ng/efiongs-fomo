@@ -41,6 +41,10 @@ type Pull struct {
 	Mergeable *bool
 	// ChangesRequested is true when the project's owner asked for changes: the pull request then waits for them.
 	ChangesRequested bool
+	// Approved is true when the project's owner approved its head: such a pull request is the owner's to land or close.
+	Approved bool
+	// Opened is when the pull request was opened.
+	Opened time.Time
 }
 
 // Forge is the project's repository as the task uses it. Each call is made under the daemon's 30-second limit.

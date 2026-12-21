@@ -111,6 +111,32 @@ func (a *AuditLanding) Check(ctx context.Context, pr githubapp.Pull) (AuditCheck
 	return AuditCheck{Recorded: true, Broken: broken}, nil
 }
 
+// Recognises is how a project that does not land audits by itself (`land` off) tells its own audit's pull request: a
+// finished ok record of the schedule names its branch and number, the author is the audit's when one is set, and the
+// files are nothing, the audited card, or that card with one new card and the index. Such a pull request may carry the
+// audit's card lines but lands only by the owner's approval. Held says it waits (a run has not ended, or a read failed).
+func (a *AuditLanding) Recognises(ctx context.Context, pr githubapp.Pull) (bool, *Held) {
+	if !strings.HasPrefix(pr.Head.Ref, a.Settings.BranchPrefix) || a.Author != "" && pr.User.Login != a.Author {
+		return false, nil
+	}
+	record, standing, err := a.Records.Recorded(ctx, a.Now(), pr.Head.Ref, pr.Number)
+	switch {
+	case err != nil:
+		return false, &Held{Status: "deferred", Message: fmt.Sprintf("the audit's records could not be read: %v", err)}
+	case standing == AuditRunning:
+		return false, &Held{Status: "deferred", Message: "an audit run has not ended"}
+	case standing == NotRecorded || record.Card == "" || a.Settings.IsProtected(record.Card):
+		return false, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, CallLimit)
+	defer cancel()
+	files, err := a.GitHub.PullFiles(ctx, pr.Number)
+	if err != nil {
+		return false, &Held{Status: "deferred", Message: fmt.Sprintf("the audit's files could not be read: %v", err)}
+	}
+	return a.files(files, record.Card) == "", nil
+}
+
 // limits is the first limit the pull request breaks, "" for none; an error is a read that failed.
 func (a *AuditLanding) limits(ctx context.Context, pr githubapp.Pull, record AuditRecord) (string, error) {
 	switch {

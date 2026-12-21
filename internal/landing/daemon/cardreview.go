@@ -23,6 +23,11 @@ type CardReview struct {
 	// Commits are the full messages of a pull request's commits.
 	Commits func(ctx context.Context, number int) ([]string, error)
 
+	// Audit says a pull request is a recorded audit of the daemon's own schedule, which may carry the lines; it is set only
+	// where audits do not land by themselves (with `land` on, the loop's Audit hook has taken them out before Prepare).
+	// Held says the pull request waits. Nil: no pull request is one.
+	Audit func(ctx context.Context, pr githubapp.Pull) (recorded bool, held *Held)
+
 	turnedBack map[string]bool // number and head: only after the commits were read; an error is never remembered
 }
 
@@ -41,6 +46,15 @@ func (c *CardReview) Prepare(ctx context.Context, pr githubapp.Pull) (*Held, err
 	}
 	for _, m := range messages {
 		if cardTrailer.MatchString(m) {
+			if c.Audit != nil {
+				recorded, held := c.Audit(ctx, pr)
+				if held != nil {
+					return held, nil
+				}
+				if recorded {
+					return nil, nil
+				}
+			}
 			if c.turnedBack == nil {
 				c.turnedBack = map[string]bool{}
 			}

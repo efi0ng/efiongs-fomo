@@ -180,7 +180,8 @@ func (t *Task) write(ctx context.Context, now time.Time, result string, extra ma
 	return nil
 }
 
-// replace closes each audit pull request that cannot land and counts it as a failed run. One the owner asked changes on waits.
+// replace closes each audit pull request that cannot land and counts it as a failed run, and one whose run's result never
+// reached the schedule (see orphan). One the owner asked changes on waits; an orphan the owner approved waits too.
 func (t *Task) replace(ctx context.Context, now time.Time) string {
 	var lines []string
 	for _, p := range slices.Clone(t.pulls) {
@@ -189,16 +190,19 @@ func (t *Task) replace(ctx context.Context, now time.Time) string {
 		t.mu.Unlock()
 		why := got.why
 		reported = reported && got.head == p.Head
+		orphaned := false
 		switch {
 		case p.ChangesRequested:
 			continue
 		case !reported && p.Mergeable != nil && !*p.Mergeable:
 			why = "GitHub cannot merge it (a conflict)"
+		case !reported && t.orphan(p, now):
+			why, orphaned = "its run's result never reached the schedule", true
 		case !reported:
 			continue
 		}
 		fresh, found := t.current(ctx, p)
-		if !found || !reported && (fresh.Mergeable == nil || *fresh.Mergeable) { // pushed to, changed on or mergeable since it was read
+		if !found || orphaned && fresh.Approved || !orphaned && !reported && (fresh.Mergeable == nil || *fresh.Mergeable) { // pushed to, changed on or mergeable since it was read
 			continue
 		}
 		p = fresh
@@ -225,6 +229,18 @@ func (t *Task) replace(ctx context.Context, now time.Time) string {
 		lines = append(lines, line)
 	}
 	return strings.Join(lines, "; ")
+}
+
+// orphan says the pull request's run never got its result to the schedule: no run is under way, no ok record names the pull
+// request, and it was opened a day ago or more (the PM decided that the day's look replaces it, so it does not block every
+// later audit). One the owner approved or asked changes on is never an orphan.
+func (t *Task) orphan(p Pull, now time.Time) bool {
+	if p.Approved || p.ChangesRequested || p.Opened.IsZero() || now.Sub(p.Opened) < 24*time.Hour {
+		return false
+	}
+	return !slices.ContainsFunc(t.history, func(r schedule.Record) bool {
+		return r.Str("result") == schedule.ResultRunning || r.Str("result") == resultOK && r.Str("branch") == p.Branch && whole(r["pr"]) == p.Number
+	})
 }
 
 // current is the pull request as GitHub has it now, found only when it is still open at the head and the owner has not

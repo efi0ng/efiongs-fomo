@@ -79,7 +79,7 @@ func (f auditForge) Pulls(ctx context.Context) ([]audit.Pull, error) {
 		}
 		latest := queue.LatestReview(pr, f.Owner)
 		found = append(found, audit.Pull{Number: pr.Number, Branch: pr.Head.Ref, Head: pr.Head.SHA, Mergeable: one.Mergeable,
-			ChangesRequested: latest != nil && latest.State == "CHANGES_REQUESTED"})
+			ChangesRequested: latest != nil && latest.State == "CHANGES_REQUESTED", Approved: latest != nil && latest.State == "APPROVED", Opened: pr.CreatedAt})
 	}
 	return found, nil
 }
