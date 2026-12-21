@@ -49,7 +49,8 @@ type File struct {
 	LoginFolder string `toml:"login_folder" optional:"true"`
 	// SecretsFiles are dotenv files in order, a later one winning; `~` and %NAME% are expanded.
 	SecretsFiles []string `toml:"secrets_files" optional:"true"`
-	// BrokerLoginFolder holds the pool broker's login for the Monitor (monitor.json and pod-pool.toml).
+	// BrokerLoginFolder holds the pool broker's login for the Monitor (monitor.json and pod-pool.toml) and, where `dev-pod` writes them
+	// (its feed_dir), the feed records of the pods and accounts whose ChatGPT login the Monitor renews. Not the login folder.
 	BrokerLoginFolder string `toml:"broker_login_folder" optional:"true"`
 	// Droplet is the CI box's name, read over SSH.
 	Droplet     string    `toml:"droplet" optional:"true"`

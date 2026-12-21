@@ -1,0 +1,16 @@
+{
+ "client_id": "client-made-up",
+ "ext_agent_host_id": "urn:uuid:00000000-0000-4000-8000-000000000000",
+ "subject": "subject-made-up",
+ "email": "owner@example.com",
+ "access_token": "made-up-access-token",
+ "refresh_token": "made-up-refresh-token",
+ "scopes": [
+  "openid",
+  "offline_access",
+  "chatgpt.tokens.use.direct"
+ ],
+ "expires_at": 1796994000,
+ "refresh_expires_at": 1799582400,
+ "saved_at": 1796990400
+}

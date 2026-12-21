@@ -1,0 +1,10 @@
+MINOR
+`monitor` with no command now shows the Factory Monitor window on Windows (WebView2: the runtime must be installed) and on a Mac built with a window (a build with cgo; the release's cgo-free Mac program has none yet and says so). On Linux it says it has no window there and exits 2. `check` and `--version` work everywhere.
+
+The window is today's look at 360 px: the header with the cost, `+ $x not Factory` and the day's run counts, three tabs (Now, Merges, History) and Settings, and the providers' balances on a line of their own above the status bar on every tab. One copy runs at a time on Windows (a second start brings the open window forward); the state folder (`efiongs-fomo-monitor` in the user's local folder on Windows, in the settings folder on a Mac) holds the window's place (centred at the first start), its two switches (`switches.json`) and the logs (`logs/monitor.log`). Buttons are not connected yet: only the Sign in buttons work.
+
+The model logins: with `login_folder` in `monitor.toml` the Monitor renews the ChatGPT login and signs in to ChatGPT and Claude from the window's buttons, in that folder, with the same file names (`chatgpt.json`, `claude.json`), formats and lock file as the window that kept them before, so both can run at once and one renewal is made; nothing is copied. With `broker_login_folder` it feeds every pod that has a feed record there a fresh token every ten minutes (the token goes only on the program's standard input, over `ssh`, which must be on the path) and answers `review`'s request for the login (the subject `models.login`) with the token and the paid-key switch.
+
+Settings has "Install updates automatically" (on until turned off; updates come with a later release) and "Use the paid key when the subscription isn't available" (off until turned on; shown only where the Monitor keeps the logins). A missing or damaged `switches.json` reads updates on and the paid key off.
+
+This release adds the window libraries to the module's dependency list, so every other tool of the suite has a new version number with no change in what it does.

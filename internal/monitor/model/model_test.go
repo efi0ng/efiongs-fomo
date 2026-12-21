@@ -13,11 +13,11 @@ import (
 var setup = words.Setup{Projects: []string{"app"}}
 
 func TestThePageCarriesTheStartErrorTheTitleTheGreyedGPUPriorityAndTheVersion(t *testing.T) {
-	m := Build("the window could not start", words.View{}, "", "v0.1.0", false, false)
+	m := Build("the window could not start", words.View{}, "", "v0.1.0", DefaultSwitches(), false)
 	if m.Error != "the window could not start" || m.Title != "Factory Monitor" || m.Version != "monitor v0.1.0" {
 		t.Errorf("the page is %q %q %q", m.Error, m.Title, m.Version)
 	}
-	if got := Build("", words.View{}, "", "v0.1.0", false, false).Error; got != "" {
+	if got := Build("", words.View{}, "", "v0.1.0", DefaultSwitches(), false).Error; got != "" {
 		t.Errorf("a good start carries the error %q", got)
 	}
 	p := m.Settings.Providers
@@ -38,13 +38,13 @@ func TestTabCountsShowOnlyWhatWaitsForTheOwnerAndHistoryHasNone(t *testing.T) {
 	view.Merges.Pulls.Count = &two
 	var ids []string
 	counts := map[string]int{}
-	for _, tab := range Build("", view, "", "", false, false).Tabs {
+	for _, tab := range Build("", view, "", "", DefaultSwitches(), false).Tabs {
 		counts[tab.ID], ids = tab.Count, append(ids, tab.ID)
 	}
 	if counts["merges"] != 2 || counts["history"] != 0 || counts["now"] != 0 || strings.Join(ids, " ") != "now merges history" {
 		t.Errorf("tabs %v counts %v", ids, counts)
 	}
-	for _, tab := range Build("", words.View{}, "", "", false, false).Tabs {
+	for _, tab := range Build("", words.View{}, "", "", DefaultSwitches(), false).Tabs {
 		if tab.Count != 0 {
 			t.Errorf("an unread %s tab shows %d", tab.ID, tab.Count)
 		}
@@ -124,5 +124,15 @@ func TestTheWarningsAreAnEmptyListNotNullWhenTheLoginsHaveNothingToSay(t *testin
 	}
 	if a.Model().Settings.OffersLogin != true {
 		t.Error("the paid-key switch is drawn where the logins are kept")
+	}
+}
+
+func TestThePageMayOpenOnlyTheAddressesItsModelGave(t *testing.T) {
+	var page Page
+	page.Warnings = []words.Warning{{Link: "https://example.org/a"}}
+	page.Merges.Pulls.Rows = []words.PullRow{{URL: "https://example.org/pull/5"}}
+	links := page.Links()
+	if !links["https://example.org/a"] || !links["https://example.org/pull/5"] || links["https://example.org/other"] || links[""] {
+		t.Errorf("the model's links are %v", links)
 	}
 }

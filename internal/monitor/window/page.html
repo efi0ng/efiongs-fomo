@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="en" data-build="shell">
+<head>
+<meta charset="utf-8">
+<title>Factory Monitor</title>
+<style>
+:root {
+  color-scheme: dark;
+  --w-bg: #151a22; --w-panel: #1d2430; --w-line: #2c3542; --w-fg: #e7ebf1; --w-muted: #8d97a7;
+  --w-amber: #f0a92e; --w-green: #43c97a; --w-red: #ff6b5b; --w-blue: #6aa7ff;
+  --anthropic: #e08a62; --openai: #3fc4b8; --other: #8d97a7;
+  --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --body: "Segoe UI", system-ui, sans-serif;
+  --mono: Consolas, ui-monospace, monospace;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+html, body { margin: 0; height: 100%; background: var(--w-bg); color: var(--w-fg); font: 400 13px/1.45 var(--body); overflow: hidden; user-select: none }
+body { display: flex; flex-direction: column; border: 1px solid var(--w-line) }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--w-amber); outline-offset: 2px }
+
+.titlebar { display: flex; align-items: center; gap: 4px; padding: 8px 10px 8px 14px; border-bottom: 1px solid var(--w-line) }
+.titlebar .peek { width: 18px; height: 18px; flex: none; pointer-events: none }
+.titlebar .name { font: 700 13px var(--display); letter-spacing: 0.02em; margin-right: auto }
+.titlebar button { background: none; border: 0; color: var(--w-muted); font: 500 11px var(--mono); padding: 4px 6px; border-radius: 4px; cursor: pointer }
+.titlebar button:hover { background: var(--w-panel); color: var(--w-fg) }
+.titlebar button[aria-pressed="true"] { color: var(--w-amber) }
+.titlebar #cog { font: 500 15px/1 "Segoe UI Symbol", var(--body); padding: 2px 6px }
+
+#pill { display: none; flex: 1; align-items: center; justify-content: center; gap: 9px; background: var(--w-bg); border: 0; color: var(--w-fg); font: 500 13px var(--mono); font-variant-numeric: tabular-nums; cursor: pointer }
+#pill:hover { background: var(--w-panel) }
+#grip { position: fixed; left: 0; right: 0; bottom: 0; height: 8px; cursor: ns-resize; touch-action: none; z-index: 5 }
+#grip::after { content: ""; position: absolute; left: 50%; bottom: 2px; width: 36px; height: 3px; margin-left: -18px; border-radius: 2px; background: var(--w-muted); opacity: .6 }
+#grip:hover::after { opacity: 1 }
+.mini > :not(#pill) { display: none !important }
+.mini #pill { display: flex }
+.mini { border-color: var(--w-muted) }
+.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--w-muted) }
+.dot.green { background: var(--w-green); box-shadow: 0 0 0 3px rgba(67,201,122,.18) }
+.dot.amber { background: var(--w-amber); box-shadow: 0 0 0 3px rgba(240,169,46,.2) }
+.dot.red { background: var(--w-red); box-shadow: 0 0 0 3px rgba(255,107,91,.2) }
+
+.burn { padding: 14px 14px 12px; display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto 1fr; column-gap: 12px; row-gap: 4px; align-items: baseline; border-bottom: 1px solid var(--w-line) }
+.burn .now, .burn .today { display: contents }
+.burn #label { grid-area: 1 / 1 }
+.burn #today-label { grid-area: 1 / 2; justify-self: end }
+.burn .rate { grid-area: 2 / 1 }
+.burn .counts { grid-area: 2 / 2 / 4 / 3; align-self: start; justify-self: end; display: flex; gap: 12px; align-items: baseline }
+.burn .counts span { display: grid; justify-items: end; gap: 2px; font: 700 26px/1.1 var(--display); font-variant-numeric: tabular-nums }
+.burn .counts small { font: 500 9.5px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--w-muted) }
+.burn .label { font: 500 10.5px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--w-muted) }
+.burn .rate { font: 700 26px/1.1 var(--display); font-variant-numeric: tabular-nums; display: flex; align-items: baseline; gap: 8px }
+.burn .rate small { font: 400 12px var(--body); color: var(--w-muted) }
+.burn .storage { grid-area: 3 / 1; align-self: start; white-space: nowrap; font: 500 12px var(--mono); color: var(--w-muted); font-variant-numeric: tabular-nums }
+.burn.green .rate, .burn.green .counts { color: var(--w-green) }
+.burn.amber .rate, .burn.amber .counts { color: var(--w-amber) }
+.burn.grey .rate, .burn.grey .counts { color: var(--w-muted) }
+.burn.red { background: rgba(255,107,91,.08) }
+.burn.red .rate, .burn.red .counts { color: var(--w-red) }
+#banners { display: grid; gap: 6px; margin: 8px 14px 0; max-height: 40vh; overflow-y: auto }  /* many warnings scroll here, never pushing the tabs and the page out of the window */
+.banner { padding: 6px 9px; border-radius: 6px; font-size: 12px; line-height: 1.35; user-select: text }
+.banner.red { background: rgba(255,107,91,.14); color: #ffd2cc }
+.banner.red b { color: var(--w-red) }
+.banner.amber { background: rgba(240,169,46,.12); color: #f3dcae }
+.banner.amber b { color: var(--w-amber) }
+.banner span { display: block }
+
+#failure { margin: 8px 14px 0; padding: 7px 9px; border-radius: 6px; background: rgba(255,107,91,.12); border: 1px solid rgba(255,107,91,.4); color: #ffd2cc; font: 600 12px var(--body); user-select: text; overflow-wrap: anywhere }
+
+.tabs { display: flex; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid var(--w-line) }
+.tabs button { flex: 1; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--w-muted); font: 600 12px var(--body); padding: 7px 4px 8px; cursor: pointer }
+.tabs button[aria-selected="true"] { color: var(--w-fg); border-bottom-color: var(--w-amber) }
+.tabs button:hover { color: var(--w-fg) }
+.tabs .n { font: 500 10.5px var(--mono); background: var(--w-panel); color: var(--w-fg); border-radius: 999px; padding: 1px 6px; margin-left: 4px }
+
+main { flex: 1; overflow: auto }
+.group { padding: 10px 14px 12px; display: grid; gap: 10px }
+.group h4 { margin: 0; font: 500 10.5px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--w-muted); display: flex; justify-content: space-between }
+.rows { display: grid; gap: 8px }
+.mem { display: grid; gap: 3px; margin-top: 4px }
+.mem .words { font: 500 11.5px var(--mono); color: var(--w-muted) }
+.mem svg { display: block; width: 100%; height: 48px; background: var(--w-panel); border-radius: 4px }
+.mem path { fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke }
+.mem path.memory { stroke: var(--w-blue) } .mem path.swap { stroke: var(--w-amber) } .mem path.load { stroke: var(--w-green) } .mem path.over { stroke: var(--w-red) }
+.mem .key { font-size: 10.5px } .mem .key .memory { color: var(--w-blue) } .mem .key .swap { color: var(--w-amber) } .mem .key .load { color: var(--w-green) }
+.empty { color: var(--w-muted); font-size: 12px }
+.empty:empty { display: none }
+.row { display: grid; grid-template-columns: 10px 1fr auto; gap: 8px; align-items: baseline }
+.row .dot.up { background: var(--w-green); box-shadow: 0 0 0 3px rgba(67,201,122,.18) }
+.row .dot.busy { background: var(--w-amber); box-shadow: 0 0 0 3px rgba(240,169,46,.2) }
+.row .dot.down { background: transparent; border: 1.5px solid var(--w-muted) }
+.row .dot.unknown { background: transparent; border: 1.5px dashed var(--w-muted) }
+.row .dot.bad { background: var(--w-red) }
+.row .dot.none { visibility: hidden }
+.row .dot { transform: translateY(-1px) }
+.row .what { min-width: 0 }
+.row .what b { font-weight: 600 }
+.row .what.opens { cursor: pointer }
+.row .what.opens:hover b, .row .what.opens:focus-visible b { text-decoration: underline }
+.row .what span { display: block; color: var(--w-muted); font-size: 12px }
+.row.red .what span { color: var(--w-red) }
+.chip { font: 500 10.5px var(--mono); padding: 1px 6px; border-radius: 999px; background: var(--w-panel); color: var(--w-muted); white-space: nowrap }
+.chip.amber { color: var(--w-amber) } .chip.red { color: var(--w-red) } .chip.blue { color: var(--w-blue) } .chip.green { color: var(--w-green) }
+.row .num { font: 500 12px var(--mono); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap }
+.ptab { display: grid; gap: 8px }
+.prow { display: grid; grid-template-columns: 10px minmax(0, 1fr) 50px 40px 64px; gap: 6px; align-items: baseline }
+.prow .what { min-width: 0 }
+.prow .what b { font-weight: 600; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.prow { cursor: pointer }
+.prow.head { cursor: default }
+.pdet { margin-left: 16px; padding: 8px 10px; background: var(--w-panel); border-radius: 6px; font-size: 12px; color: var(--w-muted); overflow-wrap: anywhere; user-select: text }
+.pdet .acts { margin-top: 6px }
+.prow .sub { grid-column: 2 / -1; margin-top: -6px; color: var(--w-muted); font-size: 11.5px; line-height: 1.3; overflow-wrap: anywhere }
+.prow.wait .sub { color: var(--w-blue) }
+.prow.red .sub { color: var(--w-red) }
+.prow .c { font: 500 11.5px var(--mono); text-align: right; white-space: nowrap }
+.prow.head .c { color: var(--w-muted); font-size: 10.5px }
+.prow .dot { transform: translateY(-1px) }
+.prow .dot.busy { background: var(--w-green); box-shadow: 0 0 0 3px rgba(67,201,122,.18) }
+.prow .dot.wait { background: var(--w-blue); box-shadow: 0 0 0 3px rgba(106,167,255,.2) }
+.prow .dot.warn { background: var(--w-amber); box-shadow: 0 0 0 3px rgba(240,169,46,.2) }
+.prow .dot.bad { background: var(--w-red) }
+.prow .dot.unknown { background: transparent; border: 1.5px dashed var(--w-muted) }
+.spend { display: grid; gap: 4px }
+.bar { height: 6px; background: var(--w-panel); border-radius: 3px; overflow: hidden; display: flex }
+.bar i { display: block; height: 100%; background: var(--w-amber); border-radius: 3px }
+.bar i.merges { background: var(--w-blue); border-radius: 0 } .bar i.tests { background: var(--w-green); border-radius: 0 } .bar i.soaks { background: var(--w-amber); border-radius: 0 }
+.near .bar i { background: var(--w-red) } .near .bar i.tests { opacity: .7 } .near .bar i.soaks { opacity: .45 }
+.near .barline { color: var(--w-red) }
+.bar i.anthropic { background-color: var(--anthropic); border-radius: 0 } .bar i.openai { background-color: var(--openai); border-radius: 0 } .bar i.other { background-color: var(--other); border-radius: 0 }
+.bar i.stripe { background-image: repeating-linear-gradient(45deg, rgba(13,17,23,.75) 0 2px, transparent 2px 5px) } /* .bar i's and .near .bar i's background shorthand would clear it */
+.near .bar i.openai { opacity: .65 } .near .bar i.other { opacity: .4 }
+.near .bar i.anthropic, .near .bar i.openai, .near .bar i.other { background-color: var(--w-red) }
+.key { display: flex; flex-wrap: wrap; gap: 3px 12px; font-size: 11.5px; color: var(--w-muted) }
+.key b { color: var(--w-fg); font-weight: 500 }
+.key i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px }
+.key i.anthropic { background-color: var(--anthropic) } .key i.openai { background-color: var(--openai) } .key i.other { background-color: var(--other) }
+.barline { display: flex; justify-content: space-between; gap: 8px; font: 500 11.5px var(--mono); color: var(--w-muted); font-variant-numeric: tabular-nums }
+.setting { display: flex; align-items: center; gap: 10px; font-size: 13px }
+.setting input { accent-color: var(--w-amber); width: 15px; height: 15px; margin: 0 }
+.priority { display: grid; gap: 4px }
+.priority[aria-disabled="true"] { opacity: .45; cursor: not-allowed }
+.order { display: grid; gap: 4px; padding-left: 2px }
+.order span { font: 500 12px var(--mono) }
+.order b { color: var(--w-muted); font-weight: 500; margin-right: 8px }
+
+.filter { display: flex }
+.filter button { background: none; border: 1px solid var(--w-line); color: var(--w-muted); font: 600 11.5px var(--body); padding: 3px 11px; cursor: pointer; margin-left: -1px }
+.filter button:first-child { border-radius: 999px 0 0 999px; margin-left: 0 } .filter button:last-child { border-radius: 0 999px 999px 0 }
+.filter button:hover { color: var(--w-fg) }
+.filter button[aria-pressed="true"] { background: var(--w-panel); color: var(--w-fg); border-color: var(--w-muted) }
+
+.htab { display: grid; gap: 7px }
+.hrow { display: grid; grid-template-columns: 11ch 6ch 3ch 7ch 3ch 3ch 1fr 1ch; gap: 0 6px; align-items: baseline; font: 500 11.5px var(--mono) }
+.hrow .name { grid-column: 1 / -1; display: block; font: 400 12.5px/1.4 var(--body); color: var(--w-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.hrow.red .name { color: var(--w-red) }
+.hrow .name.opens { cursor: pointer }
+.hrow .name.opens:hover, .hrow .name.opens:focus-visible { text-decoration: underline }
+.hrow .r { text-align: right } .hrow .c { text-align: center } .hrow .m { color: var(--w-muted) }
+.hrow.head { color: var(--w-muted); border-bottom: 1px solid var(--w-line); padding-bottom: 4px; position: sticky; top: 0; background: var(--w-bg) }
+.anthropic { color: var(--anthropic) } .openai { color: var(--openai) } .other { color: var(--other) }
+
+.link { background: none; border: 0; padding: 0; color: var(--w-blue); font: 600 12px var(--body); cursor: pointer; text-align: left }
+.link:hover { text-decoration: underline }
+
+.acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px }
+.wb:hover { border-color: var(--w-muted) }
+.wb small { font: 500 11px var(--mono); margin-left: 6px; opacity: .8 }
+.wb.go { background: #1f3a2b; border-color: #2c5a40; color: #bff0d2 }
+.wb.danger { background: rgba(255,107,91,.16); border-color: rgba(255,107,91,.45); color: #ffd2cc }
+.wb.quiet { background: none; border-color: transparent; color: var(--w-muted); padding-inline: 6px }
+.wb.quiet:hover { color: var(--w-fg) }
+.note { font-size: 12px; color: var(--w-muted) }
+.confirm { display: grid; gap: 4px; margin-top: 6px; padding: 8px 10px; border-radius: 6px; background: rgba(255,107,91,.1); border: 1px solid rgba(255,107,91,.35); font-size: 12.5px; user-select: text }
+.confirm.accent { background: rgba(240,169,46,.1); border-color: rgba(240,169,46,.35) }
+.confirm .acts { margin-top: 2px }
+#activity { margin: 8px 14px 0; padding: 7px 9px; border-radius: 6px; background: var(--w-panel); display: grid; gap: 4px }
+#activity .head { display: flex; justify-content: space-between; gap: 8px; font: 600 12px var(--body) }
+#activity .head span { font: 500 11px var(--mono); color: var(--w-muted) }
+#activity.failed .head span { color: var(--w-red) }
+#activity.done .head b { color: var(--w-green) }
+#activity.running .head b { color: var(--w-amber) }
+#activity.failed .head b { color: var(--w-red) }
+#activity .link { font-size: 11px }
+#refusal { margin: 8px 14px 0; padding: 7px 9px; border-radius: 6px; background: rgba(255,107,91,.1); border: 1px solid rgba(255,107,91,.35); font: 600 12px var(--body); user-select: text }
+.wb { cursor: pointer }
+.wb { font: 600 12px var(--body); border-radius: 6px; padding: 6px 10px; border: 1px solid var(--w-line); background: var(--w-panel); color: var(--w-fg) }
+.wb.accent { border-color: var(--w-amber) }
+.wb[disabled] { opacity: .45; cursor: not-allowed }
+.balance { display: flex; gap: 10px; padding: 7px 14px; border-top: 1px solid var(--w-line); border-bottom: 1px solid var(--w-line); background: var(--w-panel); font: 500 12px var(--mono); color: var(--w-fg); font-variant-numeric: tabular-nums; white-space: nowrap }
+.balance[hidden] { display: none }
+.balance .sep { color: var(--w-muted) }
+.foot { display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; padding: 8px 14px; font: 400 11px var(--mono); color: var(--w-muted); background: var(--w-panel) }
+</style>
+</head>
+<body>
+<div class="titlebar">
+  <!-- A copy of icon/peek-small.svg (the drawing for 16 to 24 px). -->
+  <svg class="peek" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 14 V9" fill="none" stroke="#FF7F96" stroke-width="5.5" stroke-linecap="round"/><circle cx="32" cy="7.5" r="7" fill="#2DD4A7"/><path d="M6 38 a26 26 0 0 1 52 0 v13 a11 11 0 0 1 -11 11 h-30 a11 11 0 0 1 -11 -11 Z" fill="#FF7F96"/><circle cx="22" cy="38" r="9.4" fill="#FFFFFF"/><circle cx="42" cy="38" r="9.4" fill="#FFFFFF"/><circle cx="24" cy="39" r="6.2" fill="#17162B"/><circle cx="44" cy="39" r="6.2" fill="#17162B"/><circle cx="26" cy="36.8" r="1.8" fill="#FFFFFF"/><circle cx="46" cy="36.8" r="1.8" fill="#FFFFFF"/></svg>
+  <span class="name" id="name"></span>
+  <button type="button" id="pin" aria-label="Keep on top" aria-pressed="true">pin</button>
+  <button type="button" id="cog" aria-label="Settings" aria-pressed="false">&#9881;</button>
+  <button type="button" id="min" aria-label="Minimize to pill">&ndash;</button>
+  <button type="button" id="exit" aria-label="Exit" title="Exit">&times;</button>
+</div>
+<div class="burn grey" id="burn"><div class="now"><span class="label" id="label"></span><span class="rate"><span id="rate"></span><small>an hour</small></span><span class="storage" id="burn-storage" hidden></span></div><div class="today" id="today" hidden><span class="label" id="today-label">Runs today</span><span class="counts" id="runs"></span></div></div>
+<div id="banners"></div>
+<div id="failure" hidden></div>
+<div id="activity" hidden></div>
+<div id="refusal" hidden></div>
+<div class="tabs" role="tablist" id="tabs"></div>
+<main id="main"></main>
+<div class="balance" id="balance" hidden></div>
+<div class="foot"><span id="foot-updated"></span><span id="foot-version"></span></div>
+<button type="button" id="pill" aria-label="Show the window"><span class="dot" id="pill-dot"></span><span id="pill-rate"></span></button>
+<div id="grip" role="separator" aria-label="Drag to make the window taller or shorter"></div>
+<script>
+// Draws what Go sends (the model) and switches tabs; it decides no word and no state.
+const $ = id => document.getElementById(id);
+let model = null, tab = "now", settingsOpen = false;
+
+function el(tag, props, ...children) {
+  const node = Object.assign(document.createElement(tag), props || {});
+  node.append(...children);
+  return node;
+}
+
+function drawSettings(s) {
+  const updates = el("input", { type: "checkbox", id: "auto-jobs", checked: s.installUpdates });
+  updates.addEventListener("change", () => setInstallUpdates(updates.checked).then(draw));
+  const paid = el("input", { type: "checkbox", id: "use-paid-key", checked: s.usePaidKey });
+  paid.addEventListener("change", () => setUsePaidKey(paid.checked).then(draw));
+  const paidSwitch = s.offersLogin ? [el("label", { className: "setting" }, paid, "Use the paid key when the subscription isn't available")] : [];
+  const order = s.providers.order.map((name, i) => el("span", {}, el("b", {}, String(i + 1)), name));
+  const priority = el("div", { className: "priority", id: "gpu-priority", title: s.providers.hover },
+    el("div", {}, "GPU provider priority"), el("div", { className: "order" }, ...order));
+  priority.setAttribute("aria-disabled", String(!s.providers.enabled));
+  return el("div", { className: "group" },
+    el("h4", {}, "Settings"),
+    el("label", { className: "setting" }, updates, "Install updates automatically"),
+    ...paidSwitch,
+    priority);
+}
+
+// The CI box's memory: its line (the top processes on hover) and the graph of the hour. Go gives the paths, 60 wide and 100 high.
+function memory(m) {
+  const words = el("div", { className: "words", title: m.hover || "" }, m.words);
+  if (!m.graph) return el("div", { className: "mem" }, words);
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 60 100");
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "The CI box's memory, swap and load over the last hour");
+  for (const kind of ["memory", "swap", "load", "over"]) {
+    if (!m.graph[kind]) continue;
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("class", kind);
+    path.setAttribute("d", m.graph[kind]);
+    svg.append(path);
+  }
+  const key = el("div", { className: "key" }, ...["memory", "swap", "load"].map(k => el("span", { className: k }, k + " ")), "last hour, 0\u2013100%");
+  return el("div", { className: "mem" }, words, svg, key);
+}
+
+function row(r) {
+  const what = el("span", { className: "what" }, el("b", {}, r.name), el("span", {}, r.sub));
+  const last = r.chip ? el("span", { className: "chip " + r.tone }, r.chip) : el("span", { className: "num" }, r.figure ?? "");
+  const line = el("div", { className: "row" + (r.chip || !r.tone ? "" : " " + r.tone), title: r.hover || "" }, el("span", { className: "dot " + r.dot }), what, last);
+  if (r.url) {  // a line that opens a catalog page in the browser; Go lets only an address it gave through
+    what.classList.add("opens");
+    what.tabIndex = 0;
+    what.setAttribute("role", "link");
+    what.addEventListener("click", () => openLink(r.url));
+    what.addEventListener("keydown", event => { if (event.key === "Enter") openLink(r.url); });
+  }
+  return r.memory ? el("div", {}, line, memory(r.memory)) : line;
+}
+
+// A pod's line in the table: every word is text, never markup (a pod sends some of them).
+// A click opens the row's detail under it: the machine, the unpushed work and the Drop button, if the model gives one.
+function podRow(r) {
+  const cell = (text, title) => el("span", { className: "c", title: title || "" }, text);
+  const open = openPod === r.key;
+  const line = el("div", { className: "prow" + (r.tone ? " " + r.tone : ""), tabIndex: 0, role: "button" }, el("span", { className: "dot " + r.dot }),
+    el("span", { className: "what" }, el("b", { title: r.name }, r.name)), cell(r.up), cell(r.rent), cell(r.model, r.modelHover),
+    el("span", { className: "sub" }, r.sub));
+  line.setAttribute("aria-expanded", String(open));
+  const toggle = () => { openPod = open ? null : r.key; draw(model); };
+  line.addEventListener("click", toggle);
+  line.addEventListener("keydown", event => { if (event.key === "Enter") toggle(); });
+  if (!open) return [line];
+  return [line, el("div", { className: "pdet" }, ...r.detail.map(text => el("div", {}, text)), ...(r.drop ? [controls([r.drop], null, "row:" + r.key)] : []))];
+}
+
+function pods(rows) {
+  const head = el("div", { className: "prow head" }, el("span"), el("span"), ...["Up", "Rent", "Model"].map(name => el("span", { className: "c" }, name)));
+  return el("div", { className: "ptab" }, ...(rows.length ? [head] : []), ...rows.flatMap(podRow));
+}
+
+function spend(s) {
+  const bar = el("div", { className: "bar" }, ...(s.parts ?? [{ kind: "", percent: s.percent }]).map(p => el("i", { className: p.kind, style: "width:" + p.percent + "%" })));
+  return el("div", { className: "spend" + (s.near ? " near" : "") }, el("div", { className: "barline" }, el("span", {}, s.label), el("span", {}, s.figure)), bar);
+}
+
+function modelSpend(m) {
+  const swatch = (kind, striped) => kind + (striped ? " stripe" : "");
+  const bar = el("div", { className: "bar" }, ...m.parts.map(p => el("i", { className: swatch(p.kind, p.striped), style: "width:" + p.percent + "%" })));
+  const key = m.key.length ? [el("div", { className: "key" }, ...m.key.map(k => el("span", {}, el("i", { className: swatch(k.kind) }), k.label + " ", el("b", {}, k.figure))))] : [];
+  return el("div", { className: "spend" + (m.near ? " near" : ""), title: m.hover }, el("div", { className: "barline" }, el("span", {}, m.label), el("span", {}, m.figure)), bar, ...key);
+}
+
+function group(title, aside, ...children) {
+  return el("div", { className: "group" }, el("h4", {}, el("span", {}, title), el("span", {}, aside ?? "")), ...children);
+}
+
+// The button whose question is open, and the one just pressed: it stays disabled ("Stopping…") from the click until the model no
+// longer offers it, so a second press is impossible and the click is never met with silence. Go decides which buttons exist and
+// runs a press only if the latest readings still offer it; the page draws them and asks.
+// asking is {id, at, step}: where the question was opened (the same button can be in a banner and in a row) and which of its two
+// questions it is at. dismissed are the questions Go opened by itself (askNow) that the owner answered "keep it".
+let asking = null, pending = null, openPod = null;
+const dismissed = new Set();
+
+function run(id) {
+  asking = null;
+  pending = id;
+  $("refusal").hidden = true;
+  const settle = refused => {
+    $("refusal").textContent = refused || "";
+    $("refusal").hidden = !refused;
+    if (refused) { pending = null; draw(model); }
+  };
+  runAction(id).then(settle, () => settle("Couldn't start that. Try again."));
+  draw(model);
+}
+
+function actionButton(a, at) {
+  const waiting = a.id === pending;
+  const b = el("button", { type: "button", className: "wb " + a.tone, disabled: pending !== null }, waiting ? a.busy : a.label);
+  if (a.tooltip) b.title = a.tooltip;
+  if (a.hint && !waiting) b.append(el("small", {}, a.hint));
+  b.addEventListener("click", () => { if (a.ask) { asking = { id: a.id, at, step: 0 }; draw(model); } else run(a.id); });
+  return b;
+}
+
+// at names the place the buttons are drawn in, so a question opens where its button was pressed.
+function controls(actions, note, at) {
+  const open = asking && asking.at === at ? actions.find(a => a.id === asking.id) : null;
+  if (open) {
+    const calm = open.tone === "accent";  // asks for something calm (an update, a step back): not shown as a danger
+    const ask = (asking.step === 1 && open.then) || open.ask;  // the offer can lose its second question while it is asked
+    const yes = () => { if (asking.step === 0 && open.then) { asking.step = 1; draw(model); } else run(open.id); };
+    const sure = el("button", { type: "button", className: "wb " + (calm ? "accent" : "danger"), onclick: yes }, ask.confirm);
+    const keep = el("button", { type: "button", className: "wb", onclick: () => { dismissed.add(open.id); asking = null; draw(model); } }, ask.keep);
+    return el("div", { className: "confirm" + (calm ? " accent" : "") }, el("span", {}, el("b", {}, ask.question + " "), ask.detail), el("div", { className: "acts" }, sure, keep));
+  }
+  return el("div", {}, ...(actions.length ? [el("div", { className: "acts" }, ...actions.map(a => actionButton(a, at)))] : []), ...(note ? [el("div", { className: "note" }, note)] : []));
+}
+
+function drawActivity(a) {
+  $("activity").hidden = !a;
+  if (!a) return;
+  $("activity").className = a.state;
+  const open = el("button", { type: "button", className: "link", onclick: () => openLog(a.log) }, "Open log");
+  $("activity").replaceChildren(el("div", { className: "head" }, el("b", {}, a.text), ...(a.note ? [el("span", {}, a.note)] : [])), ...(a.log ? [open] : []));
+}
+
+function banner(w) {
+  const box = el("div", { className: "banner " + w.level }, el("span", {}, el("b", {}, w.title), " " + w.detail));
+  if (w.link) box.append(el("button", { type: "button", className: "link", onclick: () => openLink(w.link) }, w.linkWords));
+  if (w.actions?.length) box.append(controls(w.actions, null, "banner:" + w.title));
+  return box;
+}
+
+function drawNow(now) {
+  return [
+    group("Today", "", spend(now.today.spend), modelSpend(now.today.model)),
+    group("Merging", now.merging.status, el("div", { className: "rows" }, ...now.merging.rows.map(row))),
+    group("Pods", now.pods.count, pods(now.pods.rows), el("div", { className: "empty" }, now.pods.empty)),
+  ];
+}
+
+function drawMerges(m) {
+  return [
+    el("div", { className: "group" }, spend(m.spend)),
+    group("Pull requests", m.pulls.count, el("div", { className: "rows" }, ...m.pulls.rows.map(row)), el("div", { className: "empty" }, m.pulls.note)),
+    group("Runner", m.runner.status, el("div", { className: "rows" }, ...m.runner.rows.map(row)), controls(m.runner.actions ?? [], m.runner.note, "runner")),
+    group("Factory on this PC", "", el("div", { className: "rows" }, ...m.factory.rows.map(row)), controls(m.factory.actions ?? [], null, "factory")),
+  ];
+}
+
+// A History row: the heading line (the name, then its note), then the eight cells. Every word is text, never markup.
+function historyRow(r) {
+  const cell = (c, cls) => el("span", { className: (cls || "") + (c.tone ? " " + c.tone : ""), title: c.hover || "" }, c.text);
+  const name = el("b", { className: "name", title: r.hover }, r.name, ...(r.note ? [" \u00b7 " + r.note] : []));
+  if (r.url) {  // opens a page in the browser; Go lets only an address it gave through
+    name.classList.add("opens");
+    name.tabIndex = 0;
+    name.setAttribute("role", "link");
+    name.addEventListener("click", () => openLink(r.url));
+    name.addEventListener("keydown", event => { if (event.key === "Enter") openLink(r.url); });
+  }
+  return el("div", { className: "hrow" + (r.tone ? " " + r.tone : "") }, name, cell(r.when), cell(r.time, "r"), cell(r.pod, "m"), cell(r.podCost, "r"), cell(r.harness, "m"),
+    cell(r.model), cell(r.modelCost, "r"), cell(r.sub, "c"));
+}
+
+function historyHead() {
+  const head = (text, cls, title) => el("span", { className: cls || "", title: title || "" }, text);
+  return el("div", { className: "hrow head" }, head("When"), head("Time", "r"), head("Pod"), head("$", "r"), head("Har", "", "Harness"), head("Mod", "", "Model provider"), head("$", "r"), head(""));
+}
+
+function drawHistory(h) {
+  const choices = h.choices.map(c => {
+    const b = el("button", { type: "button" }, c.label);
+    b.setAttribute("aria-pressed", String(c.chosen));
+    b.addEventListener("click", () => setHistoryFilter(c.id).then(draw));
+    return b;
+  });
+  return [el("div", { className: "group" }, el("div", { className: "filter" }, ...choices),
+    el("div", { className: "htab" }, ...(h.rows.length ? [historyHead()] : []), ...h.rows.map(historyRow)), el("div", { className: "empty" }, h.note))];
+}
+
+// The balances of the providers, one line above the foot: the model gives it as one string, and the page only sets its parts apart.
+function drawBalance(text) {
+  $("balance").hidden = !text;
+  $("balance").replaceChildren(...(text ?? "").split(" \u00b7 ").flatMap((part, i) => (part ? [...(i ? [el("span", { className: "sep" }, "\u00b7")] : []), el("span", {}, part)] : [])));
+}
+
+function drawHeader(h) {
+  $("burn").className = "burn " + h.colour;
+  $("label").textContent = h.label;
+  $("rate").textContent = h.rate;
+  $("today").hidden = h.runs == null;
+  $("runs").replaceChildren(...(h.runs ?? []).map(run => el("span", { className: run.kind }, run.count, el("small", {}, run.label))));
+  $("burn-storage").textContent = h.rest;
+  $("burn-storage").title = h.restHover ?? "";
+  $("burn-storage").hidden = !h.rest;
+  $("pill-dot").className = "dot " + h.colour;
+  $("pill-rate").textContent = h.rate + "/h";
+  $("pill").title = h.label + ", " + h.rate + " an hour";
+}
+
+function draw(m) {
+  model = m;
+  const drops = (m.now?.pods.rows ?? []).filter(r => r.drop);
+  const warnings = m.warnings ?? [];  // no warnings may come as null: the rest of the window is still drawn
+  const offered = [...warnings.flatMap(w => w.actions ?? []), ...drops.map(r => r.drop), ...(m.merges?.runner.actions ?? []), ...(m.merges?.factory.actions ?? [])].map(a => a.id);
+  if (!offered.includes(asking?.id)) asking = null;
+  if (!offered.includes(pending)) pending = null;
+  dismissed.forEach(id => { if (!offered.includes(id)) dismissed.delete(id); });
+  for (const r of drops) {  // Go says a question is to open by itself: a drop that ended refused
+    if (r.drop.askNow && !dismissed.has(r.drop.id) && pending !== r.drop.id && asking?.id !== r.drop.id) {
+      asking = { id: r.drop.id, at: "row:" + r.key, step: 0 };
+      openPod = r.key;
+    }
+  }
+  drawActivity(m.activity);
+  document.title = m.title;
+  $("name").textContent = m.title;
+  drawHeader(m.header);
+  $("banners").replaceChildren(...warnings.map(banner));
+  $("failure").hidden = !m.error;
+  $("failure").textContent = m.error;
+  $("foot-updated").textContent = m.updated;
+  $("foot-version").textContent = m.version;
+  $("cog").setAttribute("aria-pressed", String(settingsOpen));
+  const tabs = $("tabs");
+  tabs.hidden = settingsOpen;
+  tabs.replaceChildren(...m.tabs.map(t => {
+    const b = el("button", { type: "button" }, t.name, ...(t.count ? [el("span", { className: "n" }, String(t.count))] : []));
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", String(t.id === tab));
+    b.addEventListener("click", () => { tab = t.id; draw(model); });
+    return b;
+  }));
+  const shown = m.tabs.find(t => t.id === tab) || m.tabs[0];
+  const drawn = { now: () => drawNow(m.now), merges: () => drawMerges(m.merges), history: () => drawHistory(m.history) };
+  $("main").replaceChildren(...(settingsOpen ? [drawSettings(m.settings)] : shown && m.now ? drawn[shown.id]() : []));
+  drawBalance(m.balance);
+}
+// Go pushes a new model whenever a reading changes it.
+window.update = draw;
+
+// Any mouse movement with the button down, away from a control, moves the window (Windows' own move loop, started by Go);
+// the page decides nothing about where it goes.
+const DRAG_PIXELS = 4;
+let downAt = null, pressedAt = null, gripFrom = null;
+document.addEventListener("mousedown", event => {
+  downAt = event.button === 0 && !event.target.closest("button:not(#pill), input, label, a, #grip") ? [event.screenX, event.screenY] : null;
+});
+document.addEventListener("mousemove", event => {
+  if (downAt && event.buttons & 1 && Math.hypot(event.screenX - downAt[0], event.screenY - downAt[1]) > DRAG_PIXELS) { downAt = null; winDrag(); }
+});
+document.addEventListener("mouseup", () => { downAt = null; });
+
+function setPill(on) { document.body.classList.toggle("mini", on); }
+$("min").addEventListener("click", () => { setPill(true); winShrink(); });
+// A click that travelled is the end of a drag, not a request to restore.
+$("pill").addEventListener("mousedown", event => { pressedAt = [event.screenX, event.screenY]; });
+$("pill").addEventListener("click", event => {
+  const dragged = pressedAt && Math.hypot(event.screenX - pressedAt[0], event.screenY - pressedAt[1]) > DRAG_PIXELS;
+  pressedAt = null;
+  if (!dragged) winRestore().then(() => setPill(false));
+});
+// The drag above starts on any mouse-down, so the grip stops the event; Go decides the height.
+$("grip").addEventListener("pointerdown", event => {
+  $("grip").setPointerCapture(event.pointerId);
+  gripFrom = [event.screenY, window.innerHeight];
+});
+$("grip").addEventListener("mousedown", event => event.stopPropagation());
+$("grip").addEventListener("pointermove", event => {
+  if (gripFrom) winResize(Math.round(gripFrom[1] + event.screenY - gripFrom[0]), false);
+});
+$("grip").addEventListener("pointerup", event => {
+  if (!gripFrom) return;
+  winResize(Math.round(gripFrom[1] + event.screenY - gripFrom[0]), true);
+  gripFrom = null;
+});
+$("exit").addEventListener("click", () => winExit());
+$("pin").addEventListener("click", () => winPin().then(pinned => $("pin").setAttribute("aria-pressed", String(pinned))));
+$("cog").addEventListener("click", () => { settingsOpen = !settingsOpen; draw(model); });
+
+// The window stays out of sight until the first drawing, so no white or half-built window shows; a failure to get the model
+// is drawn as the failure it is.
+state().then(draw, error => draw({ title: document.title, error: "the window could not read its state: " + error,
+  header: { colour: "grey", label: "", rate: "can't tell", runs: null, rest: "", restHover: "" }, warnings: [], now: null, balance: "", activity: null, tabs: [],
+  settings: { installUpdates: false, usePaidKey: false, offersLogin: false, providers: { order: [], enabled: false, hover: "" } }, updated: "", version: "" }))
+  .finally(() => ready(document.documentElement.dataset.build || ""));
+</script>
+</body>
+</html>

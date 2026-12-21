@@ -27,9 +27,18 @@ type ProviderPriority struct {
 	Hover   string   `json:"hover"`
 }
 
+// Switches are the two switches of the Settings panel, as the Monitor saves them on the computer.
+type Switches struct {
+	InstallUpdates bool `json:"installUpdates"` // the Monitor installs its own updates and the Factory's package when nothing is running
+	UsePaidKey     bool `json:"usePaidKey"`     // a pod session may use the paid key when no subscription login is available
+}
+
+// DefaultSwitches are what a missing or damaged file reads as: updates on, the paid key off (the paid key is never used without consent).
+func DefaultSwitches() Switches { return Switches{InstallUpdates: true} }
+
 // Settings are the Settings panel's words.
 type Settings struct {
-	UsePaidKey  bool             `json:"usePaidKey"`
+	Switches
 	OffersLogin bool             `json:"offersLogin"` // the paid-key switch is drawn only where the Monitor keeps the model logins
 	Providers   ProviderPriority `json:"providers"`
 }
@@ -46,7 +55,7 @@ type Page struct {
 }
 
 // Build is the page for a view: the tabs count only what waits for the owner (the open pull requests), and History none.
-func Build(failure string, view words.View, updated, version string, paidKey, offersLogin bool) Page {
+func Build(failure string, view words.View, updated, version string, sw Switches, offersLogin bool) Page {
 	merges := 0
 	if view.Merges.Pulls.Count != nil {
 		merges = *view.Merges.Pulls.Count
@@ -54,7 +63,7 @@ func Build(failure string, view words.View, updated, version string, paidKey, of
 	return Page{
 		Title: Title, Error: failure, View: view, Updated: updated, Version: words.VersionWords(version),
 		Tabs: []Tab{{"now", "Now", 0}, {"merges", "Merges", merges}, {"history", "History", 0}},
-		Settings: Settings{UsePaidKey: paidKey, OffersLogin: offersLogin,
+		Settings: Settings{Switches: sw, OffersLogin: offersLogin,
 			Providers: ProviderPriority{Order: []string{"RunPod", "Vast.ai"}, Enabled: false, Hover: "not connected yet"}},
 	}
 }
@@ -67,8 +76,8 @@ type App struct {
 	Clock      func() time.Time          // time.Now unless a test sets it
 	Logins     func() []words.LoginState // the model logins' states; nil where the Monitor keeps none
 	Origin     time.Time                 // when the window came up: how long it has been up is told from it
-	UsePaidKey bool
 	mu         sync.Mutex
+	switches   Switches // the switches as they are saved (SetSwitches)
 	results    []sources.Result
 	updated    string
 	filter     string // History's choice (words.Filter*): All at each start, kept nowhere
@@ -76,7 +85,29 @@ type App struct {
 
 // New is an app with no readings yet.
 func New(setup words.Setup, version string) *App {
-	return &App{Setup: setup, Version: version, Clock: time.Now, Origin: time.Now(), updated: "no readings yet"}
+	return &App{Setup: setup, Version: version, Clock: time.Now, Origin: time.Now(), updated: "no readings yet", switches: DefaultSwitches()}
+}
+
+// SetSwitches takes the switches as they are saved now, and returns the page.
+func (a *App) SetSwitches(sw Switches) Page {
+	a.mu.Lock()
+	a.switches = sw
+	a.mu.Unlock()
+	return a.Model()
+}
+
+// Switches are the switches the page shows now.
+func (a *App) Switches() Switches {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.switches
+}
+
+// SetStartError sets the words the page shows as its error: why the start failed, or why a setting was not saved; empty clears them.
+func (a *App) SetStartError(text string) {
+	a.mu.Lock()
+	a.StartError = text
+	a.mu.Unlock()
 }
 
 // SetResults takes the scheduler's latest readings.
@@ -101,7 +132,7 @@ func (a *App) SetResult(r sources.Result) {
 func (a *App) Model() Page {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return Build(a.StartError, a.decide(a.Clock()), a.updated, a.Version, a.UsePaidKey, a.Logins != nil)
+	return Build(a.StartError, a.decide(a.Clock()), a.updated, a.Version, a.switches, a.Logins != nil)
 }
 
 // Offers are the buttons on offer from the latest readings, decided again now: the only ones a press runs.
