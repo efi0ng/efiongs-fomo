@@ -2,34 +2,27 @@ package devpod
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"path"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/BurntSushi/toml"
 
 	"github.com/efi0ng/efiongs-fomo/internal/accounthooks"
-	"github.com/efi0ng/efiongs-fomo/internal/manifest"
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
 	"github.com/efi0ng/efiongs-fomo/internal/review/scrub"
+	"github.com/efi0ng/efiongs-fomo/internal/toolrelease"
 )
 
 const (
-	// DefaultReleases is where the suite's releases are downloaded from.
-	DefaultReleases = "https://github.com/efi0ng/efiongs-fomo/releases"
-	agentsTool      = "fomo-agents"
-	agentsBinary    = toolDir + agentsTool
-	toolDir         = "/usr/local/bin/"
-	usageTool       = "model-use"
-	agentsSeconds   = 300
-	maxDownload     = 256 << 20
+	agentsTool    = "fomo-agents"
+	agentsBinary  = toolDir + agentsTool
+	toolDir       = "/usr/local/bin/"
+	usageTool     = "model-use"
+	agentsSeconds = 300
 )
 
 // agents places the workflow package into each repository whose factory.toml (at its root) has an [agents] table: it runs
@@ -171,7 +164,7 @@ func (b *bringing) putTool(ctx context.Context, tool string) error {
 	}
 	platform := map[string]string{"x86_64": "linux-amd64", "aarch64": "linux-arm64"}[strings.TrimSpace(arch)]
 	if b.d.ToolsDir != "" {
-		data, sha, found, err := LocalTool(b.d.ToolsDir, tool)
+		data, sha, found, err := toolrelease.LocalTool(b.d.ToolsDir, tool)
 		if err != nil {
 			return toolRefused{err.Error()}
 		}
@@ -179,15 +172,15 @@ func (b *bringing) putTool(ctx context.Context, tool string) error {
 			if platform != "linux-amd64" {
 				return toolRefused{fmt.Sprintf("%s in --pod-tools is a linux-amd64 build and the pod is %q", tool, strings.TrimSpace(arch))}
 			}
-			b.warn("%s", NoteLocalTool(tool, b.d.ToolsDir, sha))
+			b.warn("%s", toolrelease.NoteLocalTool(tool, b.d.ToolsDir, sha))
 			return b.upload(ctx, tool, data)
 		}
 	}
 	base := b.d.ReleasesURL
 	if base == "" {
-		base = DefaultReleases
+		base = toolrelease.DefaultReleases
 	}
-	data, err := DownloadTool(ctx, http.DefaultClient, base, b.d.Suite, platform, tool)
+	data, err := toolrelease.DownloadTool(ctx, http.DefaultClient, base, b.d.Suite, platform, tool)
 	if err != nil {
 		return toolRefused{err.Error()}
 	}
@@ -201,75 +194,4 @@ func (b *bringing) upload(ctx context.Context, tool string, data []byte) error {
 	}
 	_, err := b.root(ctx, "chmod 755 "+podssh.Quote(toolDir+tool), nil)
 	return b.wrap(err, tool+" could not be made runnable")
-}
-
-// ReleaseFile is one tool's binary in the suite's release for a platform: its sha256 as the release's manifest vouches for it,
-// and the download of it, which refuses any bytes with another sha256. Reading the manifest costs one small request; the binary
-// is downloaded only by Fetch, so a caller that holds a file with that sha256 downloads nothing.
-type ReleaseFile struct {
-	SHA256 string
-	Fetch  func(ctx context.Context) ([]byte, error)
-}
-
-// ToolFile reads the suite's release manifest and names the binary of the tool for the platform. A local build has no release.
-func ToolFile(ctx context.Context, c *http.Client, base, suite, platform, tool string) (ReleaseFile, error) {
-	if suite == "" || suite == "(devel)" {
-		return ReleaseFile{}, errors.New("this dev-pod is a local build (devel), so it has no release to download " + tool + " from")
-	}
-	dir := strings.TrimSuffix(base, "/") + "/download/" + suite + "/"
-	raw, err := getURL(ctx, c, dir+"manifest.json")
-	if err != nil {
-		return ReleaseFile{}, err
-	}
-	m, err := manifest.Read(strings.NewReader(string(raw)))
-	if err != nil {
-		return ReleaseFile{}, fmt.Errorf("%smanifest.json is not a suite manifest (%v)", dir, err)
-	}
-	entry, ok := m.Tools[tool]
-	if !ok {
-		return ReleaseFile{}, fmt.Errorf("suite %s has no %s", suite, tool)
-	}
-	file, ok := entry.Files[platform]
-	if !ok {
-		return ReleaseFile{}, fmt.Errorf("suite %s has no %s binary for the pod's platform %q", suite, tool, platform)
-	}
-	return ReleaseFile{SHA256: file.SHA256, Fetch: func(ctx context.Context) ([]byte, error) {
-		data, err := getURL(ctx, c, dir+file.Name)
-		if err != nil {
-			return nil, err
-		}
-		sum := sha256.Sum256(data)
-		if got := hex.EncodeToString(sum[:]); got != file.SHA256 {
-			return nil, fmt.Errorf("refused %s%s: its sha256 is %s, the manifest says %s", dir, file.Name, got, file.SHA256)
-		}
-		return data, nil
-	}}, nil
-}
-
-// DownloadTool is the binary of the named tool for the platform in the suite's release: the release's manifest is read first
-// and the binary is refused unless its sha256 is the manifest's. A local build has no release to download from.
-func DownloadTool(ctx context.Context, c *http.Client, base, suite, platform, tool string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-	defer cancel()
-	f, err := ToolFile(ctx, c, base, suite, platform, tool)
-	if err != nil {
-		return nil, err
-	}
-	return f.Fetch(ctx)
-}
-
-func getURL(ctx context.Context, c *http.Client, url string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := c.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("could not download %s: %w", url, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("could not download %s: %s", url, resp.Status)
-	}
-	return io.ReadAll(io.LimitReader(resp.Body, maxDownload))
 }

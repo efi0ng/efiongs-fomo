@@ -219,7 +219,7 @@ func TestStatusLineStaysShortAndAnUnreadableHarnessIsNullNeverZero(t *testing.T)
 	if len(line) >= 4000 || model["usd"] != nil || len(model) != 2 || len(model["unpriced"].([]any)) != 0 {
 		t.Errorf("want the empty model in under 4000 bytes, got %d bytes: %v", len(line), model)
 	}
-	for _, name := range []string{"claude-damaged", "opencode-badrow", "opencode-v1", "opencode-notdb"} {
+	for _, name := range []string{"claude-damaged", "opencode-badrow", "opencode-v1", "opencode-notdb", "opencode-notokens"} {
 		_, parsed := statusOf(t, name)
 		if usd, present := parsed["model"].(map[string]any)["usd"]; !present || usd != nil {
 			t.Errorf("%s: cost %v, want null", name, usd)
@@ -339,10 +339,10 @@ func TestReadingALiveWALDatabaseChangesNoFile(t *testing.T) {
 	writer.SetMaxOpenConns(1) // the one connection stays open: the database is live
 	script := `pragma journal_mode=wal; pragma wal_autocheckpoint=0;
 create table session_message (id text, session_id text, type text, seq integer, time_created integer, time_updated integer, data text);
-create table session_v2 (id text, project_id text, parent_id text, directory text, time_created integer, time_updated integer);
+create table session_v2 (id text, project_id text, parent_id text, fork_session_id text, directory text, model text, cost real, tokens_input integer, tokens_output integer, tokens_reasoning integer, tokens_cache_read integer, tokens_cache_write integer, time_created integer, time_updated integer);
 create table session_part (message_id text, session_id text, ordinal integer, type text, call_id text, time_created integer, time_updated integer, data text);
 insert into session_message values ('m1', 's', 'assistant', 1, 1, 1, '{"model":{"id":"gpt-6.2-sol"},"cost":0.25}');
-insert into session_v2 values ('s', 'p', null, 'dir', 1, 1);`
+insert into session_v2 values ('s', 'p', null, null, 'dir', '{"id":"gpt-6.2-sol"}', 0.25, 0, 0, 0, 0, 0, 1, 1);`
 	if _, err := writer.Exec(script); err != nil {
 		t.Fatal(err)
 	}

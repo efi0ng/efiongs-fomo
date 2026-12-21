@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/efi0ng/efiongs-fomo/internal/devpod"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/config"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/pins"
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
+	"github.com/efi0ng/efiongs-fomo/internal/toolrelease"
 )
 
 // The Factory's own programs (the reporter model-use too) placed in tools/bin beside the pinned ones, and the needs-you client's file in the target's folder.
@@ -64,7 +64,7 @@ func (q InstallRequest) tools() ([]pins.Tool, error) {
 type Item struct {
 	Name, Have, Want string
 	pin              *pins.Tool
-	release          *devpod.ReleaseFile
+	release          *toolrelease.ReleaseFile
 	local            []byte
 	text             string
 }
@@ -154,7 +154,7 @@ func PlanInstalls(ctx context.Context, q InstallRequest, needsYouSource string) 
 func (q InstallRequest) factoryItem(ctx context.Context, l layout, platform, name, held string) (*Item, error) {
 	file := l.exe(name)
 	if q.ToolsDir != "" {
-		data, sum, found, err := devpod.LocalTool(q.ToolsDir, file)
+		data, sum, found, err := toolrelease.LocalTool(q.ToolsDir, file)
 		if err != nil {
 			return nil, err
 		}
@@ -167,11 +167,11 @@ func (q InstallRequest) factoryItem(ctx context.Context, l layout, platform, nam
 	}
 	base := q.ReleasesURL
 	if base == "" {
-		base = devpod.DefaultReleases
+		base = toolrelease.DefaultReleases
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	f, err := devpod.ToolFile(ctx, q.client(), base, q.Suite, platform, name)
+	f, err := toolrelease.ToolFile(ctx, q.client(), base, q.Suite, platform, name)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}

@@ -202,6 +202,10 @@ func kindOf(cmd string) string {
 		return "triage"
 	case strings.Contains(cmd, "HARNESS-CMD"):
 		return "writer"
+	case strings.Contains(cmd, "uname -m"):
+		return "machine"
+	case strings.Contains(cmd, "rm -rf") && strings.Contains(cmd, "/keys/pass-"):
+		return "lastread" // the last reading of a pass's folder, which then goes
 	}
 	return "other"
 }

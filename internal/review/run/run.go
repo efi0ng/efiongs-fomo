@@ -88,6 +88,9 @@ type Job struct {
 	Session   bool
 	AfterArgs []string // the after command's positional parameters
 	Secrets   []Secret // further keys, uploaded as files for the after command
+
+	// UsageTool is a linux-amd64 model-use for the pod; none leaves an OpenCode pass without a reading of its own database.
+	UsageTool []byte
 }
 
 // Secret is a key (its text) and the file on the pod that holds it.
@@ -352,7 +355,8 @@ func write(j Job, res result.Result, say func(string), keys []string) int {
 // did it and the model and what it cost. A run that failed or was stopped says so the same way.
 func ranOf(f result.Facts) *pool.Ran {
 	r := result.Of(f)
-	out := &pool.Ran{Result: "not run", Harness: r.Harness, Model: f.Model, ModelUSD: r.Cost.ModelUSD, Route: f.ModelRoute}
+	out := &pool.Ran{Result: "not run", Harness: r.Harness, Model: f.Model, ModelUSD: r.Cost.ModelUSD, Route: f.ModelRoute,
+		Issues: r.Issues(), SpendNotKnown: f.Spend.Known != ""}
 	if r.Ran {
 		out.Result = "ran"
 	}

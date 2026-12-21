@@ -1,6 +1,7 @@
 ---
 paths:
   - cmd/dev-pod
+  - internal/toolrelease
   - internal/devpod
   - internal/interrupt
 ---
@@ -22,7 +23,7 @@ Brings up, lists and drops a dev pod: a machine [pod-pool](pod-pool.md) rents fo
 * `list [--json]`: each dev pod with its plan, age, price, cost, working or idle, and whether anything is unpushed.
 * The idle guard (`internal/devpod/guard`): POSIX shell scripts that run on the pod as root, started by `up`. It clears the pod's lease marker when the work user's programs have been idle for `idle_minutes` and nothing is unpushed; the pool's watchdog then removes the pod. It also sends a state report every minute through `cistore report`, and runs the pod's `needs-you sync` (`[needs_you]`) and sends progress entries (`[progress]`) when the project's file asks.
 * `up --pod-tools DIR` (and `target login --pod-tools DIR`) places `pod-login`, `fomo-agents` and `model-use` from `DIR/<tool>` (linux-amd64; `pod-login.exe` for a Windows target) when the file exists, with a note naming its sha256; without it the suite release is the only source. For testing a build before its release.
-* After the set-up, `up` downloads `fomo-agents` from the release of the suite it was built from, checks its sha256 against that release's `manifest.json`, and runs `install` in each repository whose `factory.toml` has an `[agents]` table ([fomo-agents](fomo-agents.md)). A local build, a release without the binary or a failed check places nothing and `up` warns.
+* After the set-up, `up` downloads `fomo-agents` from the release of the suite it was built from, checks its sha256 against that release's `manifest.json` (the download, its check and the `--pod-tools` lookup are `internal/toolrelease`, shared with `review`), and runs `install` in each repository whose `factory.toml` has an `[agents]` table ([fomo-agents](fomo-agents.md)). A local build, a release without the binary or a failed check places nothing and `up` warns.
 * The `usage` stage, after the agents stage, places `/usr/local/bin/model-use` on every pod from the suite release after a sha256 check ([model-use](model-use.md)). Any failure (local build, bad sha256, `uname`, download, upload, chmod) is a warning only and the pod comes up without it; an `aarch64` pod gets none.
 * The optional `[report] usage` command is run by the guard as the work user, under the status time limit and killed with its children: at the first step, then at most every 10 minutes. Its output goes through `cistore report` only when its first line changed, and once more, unconditionally, when the pod is removed. Only one JSON object of kind `usage` within 8192 bytes, from a command that exited 0, is sent, so it never replaces the pod's last `dev` report ([cistore](cistore.md)). A hung report send does not block the removing send.
 * `internal/devpod/callerkey`: the caller's own ssh key, made when missing by the shared private-file writer (`internal/privatefile`, [ci-box](ci-box.md)): staged with its rights before the key is written, readable by its user alone on every system, never written over a key that appeared since the read.
