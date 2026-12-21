@@ -163,7 +163,7 @@ func (s *session) runIn(ctx context.Context, command, what string, seconds int) 
 	return buf.String(), 0, ""
 }
 
-// work runs every stage and then fetches the record; what stops it is in s.notRun.
+// work runs every stage and then removes the keys and fetches the record; what stops it is in s.notRun.
 func (s *session) work(ctx context.Context) {
 	if s.notRun = s.stages(ctx); s.notRun != "" {
 		s.say("review: " + s.notRun)
@@ -171,6 +171,8 @@ func (s *session) work(ctx context.Context) {
 	if ctx.Err() != nil {
 		return // stopped from outside: the pod is not to be used any more
 	}
+	// the model login must not outlast the run; best effort, and never a reason the run did not happen
+	_, _, _ = s.run(ctx, "remove the keys", 60, "rm -rf "+podssh.Quote(s.dir("keys")))
 	record, err := s.fetch(ctx)
 	if err != nil && s.notRun == "" {
 		s.notRun = "the record could not be read (" + err.Error() + ")"
@@ -398,7 +400,9 @@ func (s *session) pass(ctx context.Context, name string, seconds int, input, out
 	}
 	s.last, s.lastRC = lines.String(), rc
 	s.limited = s.route.Kind == modellogin.Subscription && s.reader().Limit(s.last)
-	s.meter.EndPass(name, rc, s.limited)
+	if lost == "" { // a lost connection says nothing of the pass: its stop reason stays the lost connection
+		s.meter.EndPass(name, rc, s.limited)
+	}
 	if s.meter.State().Cut == name {
 		s.lastRC = 0 // what the pass had done stays
 	}

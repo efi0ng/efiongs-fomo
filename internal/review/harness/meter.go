@@ -103,6 +103,7 @@ func (m *Meter) Line(pass, line string) bool {
 	if r.Strict() && u.Cost == 0 && (u.Input > 0 || u.Output > 0) {
 		cost, priced := m.Prices.CostOf(m.Prices.WritesAtInput(prices.Message{Model: m.Model, Tokens: u.Tokens}))
 		if !priced {
+			m.in, m.out, m.seen = m.in+u.Input, m.out+u.Output, true // read, though not priced
 			return m.stop(pass, causeNoPrice)
 		}
 		u.Cost = cost

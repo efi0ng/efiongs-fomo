@@ -2,6 +2,7 @@ package run_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -144,5 +145,36 @@ func TestTheHarnessNameIsTheSameInTheResultTheLeaseAndTheMarker(t *testing.T) {
 	r.job.Config.Harness = "claude"
 	if code, said := r.run0(); code != run.ExitRefused || len(r.pool.requests) != 0 || !strings.Contains(said, "pi or opencode") {
 		t.Errorf("an unknown harness: exit %d, %d requests: %s", code, len(r.pool.requests), said)
+	}
+}
+
+// Claim: a lost connection during a pass leaves the lost connection as the reason, not "no step was read" (c6).
+func TestALostConnectionDuringAnOpenCodePassIsNotNamedAsNoStep(t *testing.T) {
+	r := opencodeRig(t)
+	r.pod.on["writer"] = func(context.Context, io.Writer) (int, error) { return 0, errors.New("connection reset") }
+	_, res := r.run()
+	if res.NotRun != "the pod could not be used (connection reset)" || res.ModelSpend.NoCap != "" {
+		t.Fatalf("not run %q, spend %+v", res.NotRun, res.ModelSpend)
+	}
+}
+
+// Claim: the pod's keys folder is removed after the last pass, also when the cap stopped a pass (c8).
+func TestTheKeysFolderIsRemovedAfterTheLastPassAlsoWhenTheCapStoppedIt(t *testing.T) {
+	r := opencodeRig(t)
+	r.pod.on["writer"] = stoppedPass(r, ocStep(3, 10))
+	r.run()
+	r.pod.mu.Lock()
+	defer r.pod.mu.Unlock()
+	rm, last := -1, -1
+	for i, c := range r.pod.cmds {
+		switch {
+		case strings.Contains(c, "set -o pipefail; rm -rf ") && strings.HasSuffix(c, "/keys'\\'''"):
+			rm = i
+		case kindOf(c) == "writer" || kindOf(c) == "triage":
+			last = i
+		}
+	}
+	if rm < 0 || rm < last {
+		t.Fatalf("the keys were removed at command %d, the last pass ran at %d", rm, last)
 	}
 }

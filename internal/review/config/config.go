@@ -144,6 +144,9 @@ func load(path string, session bool) (Config, error) {
 	if keys := meta.Undecoded(); len(keys) > 0 {
 		return Config{}, fmt.Errorf("%s: unknown key %s", path, keys[0])
 	}
+	if meta.IsDefined("harness") && c.Harness == "" {
+		return Config{}, fmt.Errorf("%s: harness is empty: use %s, or leave the key out for PI", path, strings.Join(harness.Names, " or "))
+	}
 	if err := c.validate(session); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", path, err)
 	}

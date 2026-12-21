@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -33,8 +34,8 @@ func TestTheFactorysReviewSettingsInstallTheVersionThePinsFileHolds(t *testing.T
 		if tool.Name != "opencode" {
 			continue
 		}
-		if want := "npm install -g " + tool.Npm + "@" + tool.Version; !strings.Contains(c.Commands.Install, want) {
-			t.Errorf("install does not hold %q", want)
+		if want := tool.Npm + "@" + tool.Version; !slices.Contains(strings.Fields(c.Commands.Install), want) || !strings.Contains(c.Commands.Install, "npm install -g "+want) {
+			t.Errorf("install does not hold the exact package %q", want)
 		}
 		if want := "want=" + tool.Version + ";"; !strings.Contains(c.Commands.Check, want) || strings.Contains(c.Commands.Check, "npm view") {
 			t.Errorf("check does not compare with %q", want)

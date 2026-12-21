@@ -143,6 +143,9 @@ func TestTheHarnessKeyIsPIByDefaultAndRefusesAnythingButTheTwo(t *testing.T) {
 			t.Errorf("%q: %q, %v", c.line, cfg.HarnessName(), err)
 		}
 	}
+	if _, err := load(t, "catch_dir = \"test/catch\"\nharness = \"\"", `test = "pytest x"`); err == nil || !strings.Contains(err.Error(), "pi or opencode") {
+		t.Errorf("an empty harness: %v", err)
+	}
 	if _, err := load(t, `catch_dir = "test/catch"
 harness = "claude"`, `test = "pytest x"`); err == nil || !strings.Contains(err.Error(), "pi or opencode") {
 		t.Errorf("an unknown harness: %v", err)

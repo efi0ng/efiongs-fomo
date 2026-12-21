@@ -116,10 +116,11 @@ func TestAPassWhoseSpendCannotBeCountedIsStoppedWithAReason(t *testing.T) {
 		lines        []string
 		end          bool // the pass ended with exit 0 after the lines
 	}{
-		"an unreadable step among good ones": {"gpt-6.2-sol", "a step's tokens could not be read", []string{good, stepFinish(0, `{"input":1,"output":2}`), good}, false},
-		"a damaged step line":                {"gpt-6.2-sol", "a step's tokens could not be read", []string{good, `{"type":"step_finish","part":{"cost":0,"tok`, good}, false},
-		"a model with no price":              {"gpt-9-unlisted", "the model has no price", []string{good}, false},
-		"no step at exit 0":                  {"gpt-6.2-sol", "no step was read", []string{`{"type":"step_start"}`}, true},
+		"an unreadable step among good ones":                             {"gpt-6.2-sol", "a step's tokens could not be read", []string{good, stepFinish(0, `{"input":1,"output":2}`), good}, false},
+		"a damaged step line":                                            {"gpt-6.2-sol", "a step's tokens could not be read", []string{good, `{"type":"step_finish","part":{"cost":0,"tok`, good}, false},
+		"a step line that does not decode, with a space after the colon": {"gpt-6.2-sol", "a step's tokens could not be read", []string{good, `{"type": "step_finish","part":{"cost":"free"}}`, good}, false},
+		"a model with no price":                                          {"gpt-9-unlisted", "the model has no price", []string{good}, false},
+		"no step at exit 0":                                              {"gpt-6.2-sol", "no step was read", []string{`{"type":"step_start"}`}, true},
 	} {
 		m := meterOf(100, c.model)
 		stopped := false
@@ -135,6 +136,12 @@ func TestAPassWhoseSpendCannotBeCountedIsStoppedWithAReason(t *testing.T) {
 		if st.NoCap != "the model spend cap could not be applied ("+c.cause+")" || st.NoCapPass != "writer" {
 			t.Errorf("%s: reason %q in %q", name, st.NoCap, st.NoCapPass)
 		}
+	}
+	// a step with no price still counts its tokens in the totals
+	m0 := meterOf(100, "gpt-9-unlisted")
+	m0.Line("writer", good)
+	if st := m0.State(); st.Input != 1000 || st.Output != 10 || !st.Seen {
+		t.Errorf("an unpriced step left out of the totals: %+v", st)
 	}
 	// the writer read steps, the triage read none: the triage is judged on its own
 	m := meterOf(100, "gpt-6.2-sol")

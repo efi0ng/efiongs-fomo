@@ -76,7 +76,11 @@ func (openCodeReader) Step(line string) (Usage, Step) {
 	trimmed := strings.TrimSpace(line)
 	if json.Unmarshal([]byte(trimmed), &e) != nil {
 		// a step line cut short or damaged would drop its spend silently
-		if strings.HasPrefix(trimmed, "{") && strings.Contains(trimmed, `"type":"step_finish"`) {
+		var head struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal([]byte(trimmed), &head) == nil && head.Type == "step_finish" ||
+			strings.HasPrefix(trimmed, "{") && strings.Contains(trimmed, `"type":"step_finish"`) {
 			return Usage{}, StepUnreadable
 		}
 		return Usage{}, NotStep
