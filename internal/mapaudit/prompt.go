@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/internal/cardtext"
 )
 
 const cardsHeading = "## Cards"
@@ -67,7 +69,9 @@ func MapPrompt(root string, s Settings, card, acceptCommand string) (string, err
 }
 
 // InvariantPrompt is the second pass's prompt: the package's prompt with the card's name and its present text after its
-// last heading.
+// last heading, then the list's lines as the check numbers them. A bullet that only introduces nested ones counts as a
+// line there; a model counting by its own reading skipped it, and every number after it was off by one, so the check
+// refused the whole list.
 func InvariantPrompt(root string, s Settings, card string) (string, error) {
 	text, err := readPrompt(root, s.InvariantPrompt)
 	if err != nil {
@@ -77,7 +81,25 @@ func InvariantPrompt(root string, s Settings, card string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("%s is not a file of the clone", s.CardPath(card))
 	}
-	return text + cardsHeading + "\n" + s.CardPath(card) + "\n\n" + body, nil
+	return text + cardsHeading + "\n" + s.CardPath(card) + "\n\n" + body + numberedLines(body), nil
+}
+
+// numberedLines is the card's invariant lines, each with its number and first words, or nothing for a card with none.
+func numberedLines(body string) string {
+	lines := cardtext.Invariants(body)
+	if len(lines) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n\n## Numbered lines\n\nThe check numbers the lines of the invariant list as below, a line that only introduces nested ones included. Decide each number.\n\n")
+	for i, line := range lines {
+		words := strings.Fields(line)
+		if len(words) > 8 {
+			words = append(words[:8], "...")
+		}
+		fmt.Fprintf(&b, "%d. %s\n", i+1, strings.Join(words, " "))
+	}
+	return b.String()
 }
 
 // readPrompt is a prompt file's text, which ends with the heading the card goes under; the heading and what follows it
