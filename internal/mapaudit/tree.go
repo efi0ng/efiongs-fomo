@@ -62,19 +62,7 @@ func Settle(root string, s Settings, card, report string) (Verdict, error) {
 	if err != nil || len(verdict.Failures) == 0 {
 		return verdict, err
 	}
-	paths := []string{s.CardPath(card)}
-	if len(verdict.NewCards) > 0 {
-		paths = append(paths, s.IndexPath())
-	}
-	if _, err := gitOut(root, append([]string{"checkout", "HEAD", "--"}, paths...)...); err != nil {
-		return verdict, err
-	}
-	if len(verdict.NewCards) > 0 {
-		if _, err := gitOut(root, append([]string{"clean", "-fq", "--"}, verdict.NewCards...)...); err != nil {
-			return verdict, err
-		}
-	}
-	return verdict, nil
+	return verdict, Restore(root, s, card, verdict.NewCards)
 }
 
 // readFile is the text of a regular file inside root: a path that leaves root, by `..` or a link, is not one.
@@ -99,12 +87,38 @@ func readFile(root, file string) (string, bool) {
 	return strings.ReplaceAll(string(data), "\r\n", "\n"), err == nil
 }
 
-func gitOut(root string, args ...string) (string, error) {
+func gitOut(root string, args ...string) (string, error) { return gitEnv(root, nil, args...) }
+
+// gitEnv is gitOut with more variables in the command's environment; the last of a name wins.
+func gitEnv(root string, env []string, args ...string) (string, error) {
 	var out, errs bytes.Buffer
 	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+	cmd.Env = append(os.Environ(), env...)
 	cmd.Stdout, cmd.Stderr = &out, &errs
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("git %s failed: %w", args[0], errors.New(strings.TrimSpace(errs.String())))
 	}
 	return strings.ReplaceAll(out.String(), "\r\n", "\n"), nil
+}
+
+// Restore puts card back to the audited head, and with it its split: the index and the new cards.
+func Restore(root string, s Settings, card string, newCards []string) error {
+	paths := []string{s.CardPath(card)}
+	if len(newCards) > 0 {
+		paths = append(paths, s.IndexPath())
+	}
+	if _, err := gitOut(root, append([]string{"checkout", "HEAD", "--"}, paths...)...); err != nil {
+		return err
+	}
+	if len(newCards) > 0 {
+		_, err := gitOut(root, append([]string{"clean", "-fq", "--"}, newCards...)...)
+		return err
+	}
+	return nil
+}
+
+// Head is the clone's head commit.
+func Head(root string) (string, error) {
+	out, err := gitOut(root, "rev-parse", "HEAD")
+	return strings.TrimSpace(out), err
 }
