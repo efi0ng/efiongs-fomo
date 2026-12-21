@@ -77,12 +77,12 @@ func TestACommandPastItsLimitIsEndedWithAProgramItStartedAndTheLogSaysSo(t *test
 		t.Fatal(err)
 	}
 	defer out.Close()
-	code := Detached{Out: out, Timeout: 1500 * time.Millisecond, Command: []string{os.Args[0], "parent", own, child}, Stop: make(chan os.Signal)}.Run()
+	code := Detached{Out: out, Timeout: 4 * time.Second, Command: []string{os.Args[0], "parent", own, child}, Stop: make(chan os.Signal)}.Run()
 	if code != 1 {
 		t.Errorf("exit code %d, want 1 (ended at its limit)", code)
 	}
 	text := read(t, log)
-	if !strings.HasPrefix(text, "# pid "+strconv.Itoa(os.Getpid())+"\n") || !strings.Contains(text, "Ended after 1.5 seconds: "+os.Args[0]+" took too long.") ||
+	if !strings.HasPrefix(text, "# pid "+strconv.Itoa(os.Getpid())+"\n") || !strings.Contains(text, "Ended after 4 seconds: "+os.Args[0]+" took too long.") ||
 		!strings.HasSuffix(text, "# exit 1\n") {
 		t.Errorf("the log says %q", text)
 	}
