@@ -34,6 +34,8 @@ The settings file `monitor.toml` and the state folder (`switches.json`, the wind
 * Go back checks the kept program's sha256 against its release's manifest in that run before it swaps, and refuses otherwise.
 * No Remove button for a machine whose removal runs.
 * Matching today's window by design: Stop while the Droplet starts still runs the forced stop when the start could not be ended, and says so; the Pods count counts every row, a pod only the pool lists included.
+* The Droplet's update indicator reads only the release lines of the Droplet's own project; another project that cannot be read hides nothing.
+* Update and Go back say a line when the desktop entry could not be repointed at the running release; they do not pass it over.
 * A build with no release tag never updates, and only a released build installs.
 
 ## Avoid
