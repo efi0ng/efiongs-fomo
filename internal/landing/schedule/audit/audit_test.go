@@ -2,9 +2,11 @@ package audit
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule/suite"
@@ -315,5 +317,107 @@ func TestAReasonOfAnOldHeadDoesNotCloseThePullRequestPushedSince(t *testing.T) {
 	r.tick()
 	if len(r.forge.closed) != 0 {
 		t.Fatalf("closed %q on the reason of the head before", r.forge.closed)
+	}
+}
+
+func TestTheInactivityIssueIsFiledWhileGitHubCannotBeRead(t *testing.T) {
+	r := newRig(t)
+	r.task.NoOKDays = 3
+	r.forge.down = errors.New("unavailable")
+	r.task.Look(context.Background(), day1)
+	r.task.Look(context.Background(), day1.AddDate(0, 0, 3))
+	if got := r.tracker.titles(); !reflect.DeepEqual(got, []string{"Map audit has had no good run for 3 days"}) {
+		t.Fatalf("filed %v", got)
+	}
+	if r.task.Due(context.Background(), day1.AddDate(0, 0, 3)) {
+		t.Error("the audit started with GitHub unread")
+	}
+}
+
+func TestAnOpenStopIssueHoldsTheAuditWhenItsRecordWasNeverWritten(t *testing.T) {
+	r := newRig(t)
+	r.tracker.open = []suite.Issue{{Identifier: "FOMO-X", Title: stoppedTitle}}
+	r.task.Look(context.Background(), day1)
+	if r.task.Due(context.Background(), day1) {
+		t.Fatal("the audit is due with its stop issue open")
+	}
+	r.tracker.close("FOMO-X")
+	r.at(1, 3, 20)
+	r.task.Look(context.Background(), r.now)
+	if !r.task.Due(context.Background(), r.now) {
+		t.Error("the audit stayed held after the stop issue closed")
+	}
+}
+
+func TestTheInactivityDaysCountFromWhenTheLastGoodAuditEndedNotStarted(t *testing.T) {
+	r := newRig(t)
+	r.task.NoOKDays = 3
+	r.at(1, 23, 59)
+	r.tick()
+	r.at(2, 0, 2) // the run crosses midnight
+	r.finish(1, &Answer{Card: "a.md", CostUSD: ptr(0.5), Result: pass(41)})
+	r.task.Look(context.Background(), day1.AddDate(0, 0, 3).Add(-3*time.Hour)) // three days after it started, two after it ended
+	if got := r.tracker.titles(); len(got) != 0 {
+		t.Fatalf("filed %v before three days since the audit ended", got)
+	}
+}
+
+func TestAPullRequestChangedSinceItWasReadIsNotClosed(t *testing.T) {
+	for name, change := range map[string]func(*Pull){
+		"the owner asked changes": func(p *Pull) { p.ChangesRequested = true },
+		"it was pushed to":        func(p *Pull) { p.Head = "h2" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.forge.pulls = []Pull{{Number: 7, Branch: "wip/audit-a", Head: "h7", Mergeable: ptr(false)}}
+			r.forge.afterRead = func() { change(&r.forge.pulls[0]) }
+			r.at(1, 3, 0)
+			r.tick()
+			if len(r.forge.closed) != 0 || len(r.store.records()) != 0 {
+				t.Fatalf("closed %q, records %v", r.forge.closed, r.store.results())
+			}
+		})
+	}
+}
+
+func TestAFailedCloseAfterTheRecordIsRetriedAfterARestartWithoutCountingTwice(t *testing.T) {
+	r := newRig(t)
+	r.run(1, &Answer{Card: "a.md", CostUSD: ptr(0.5), Result: pass(41)})
+	r.forge.pulls = []Pull{{Number: 41, Branch: "wip/audit-x", Head: "h", Mergeable: ptr(false)}}
+	r.forge.closeErr = errors.New("GitHub is down")
+	r.at(1, 3, 30)
+	r.tick()
+	if want := []string{"ok", "failed"}; !reflect.DeepEqual(r.store.results(), want) || len(r.forge.pulls) != 1 {
+		t.Fatalf("results %v, open %v", r.store.results(), r.forge.pulls)
+	}
+	r.forge.closeErr = nil
+	r.restart()
+	r.at(1, 3, 45)
+	r.tick()
+	if want := []string{"ok", "failed"}; !reflect.DeepEqual(r.store.results(), want) || len(r.forge.closed) != 1 {
+		t.Fatalf("results %v, closed %v", r.store.results(), r.forge.closed)
+	}
+}
+
+func TestAPullRequestWhoseFailedRunCannotBeRecordedStaysOpenUntilItCan(t *testing.T) {
+	r := newRig(t)
+	r.run(1, &Answer{Card: "a.md", CostUSD: ptr(0.5), Result: pass(41)})
+	r.forge.pulls = []Pull{{Number: 41, Branch: "wip/audit-x", Head: "h", Mergeable: ptr(false)}}
+	r.store.failPut = true
+	r.at(1, 3, 30)
+	r.tick()
+	if len(r.forge.closed) != 0 {
+		t.Fatalf("closed %q with no record of it", r.forge.closed)
+	}
+}
+
+func TestAnAuditScheduleOfNoDaysClosesAndFilesNothing(t *testing.T) {
+	r := newRig(t)
+	r.task.Days, r.task.NoOKDays = 0, 3
+	r.forge.pulls = []Pull{{Number: 7, Branch: "wip/audit-a", Head: "h7", Mergeable: ptr(false)}}
+	r.task.Look(context.Background(), day1)
+	r.task.Look(context.Background(), day1.AddDate(0, 0, 3))
+	if len(r.forge.closed) != 0 || len(r.tracker.created) != 0 {
+		t.Fatalf("closed %q, filed %v", r.forge.closed, r.tracker.titles())
 	}
 }

@@ -124,6 +124,11 @@ func (c *Client) Pull(ctx context.Context, number int) (Pull, error) {
 	return pr, err
 }
 
+// PullReviews is the pull request's reviews as GitHub has them now.
+func (c *Client) PullReviews(ctx context.Context, number int) ([]Review, error) {
+	return getAll[Review](ctx, c, fmt.Sprintf("/repos/%s/pulls/%d/reviews", c.Repo, number))
+}
+
 // ClosePull closes the pull request with its branch left alone.
 func (c *Client) ClosePull(ctx context.Context, number int) error {
 	return c.call(ctx, "PATCH", fmt.Sprintf("/repos/%s/pulls/%d", c.Repo, number), map[string]string{"state": "closed"}, nil)

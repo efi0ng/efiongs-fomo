@@ -229,8 +229,9 @@ func (l *Loop) candidates(ctx context.Context, prs []githubapp.Pull, base string
 		label := queue.OwnerLabelTime(pr, l.Facts.AcceptLabel, l.Facts.Owner)
 		if audit.Recorded {
 			c, err := l.auditCandidate(ctx, pr, audit, history, base)
-			if err != nil {
-				return nil, nil, err
+			if err != nil { // a read of this one audit failing must not stop the other pull requests
+				l.Say(fmt.Sprintf("PR #%d (the map audit) could not be read, so it waits: %v", pr.Number, err))
+				continue
 			}
 			c.LabelAt = label
 			candidates = append(candidates, c)
@@ -344,6 +345,10 @@ func (l *Loop) commentsOf(ctx context.Context) func(int) ([]githubapp.Comment, e
 func (l *Loop) chooseNext(ctx context.Context, prs []githubapp.Pull, candidates []queue.Candidate, waiting *held, base string) error {
 	for _, c := range queue.Ordered(candidates) { // approved work first: a stale audit's test is not recovered ahead of it
 		if len(c.Statuses) > 0 && c.Statuses[0].State == "pending" {
+			if _, _, ok := l.pendingKey(c.Statuses[0]); !ok && c.Audit {
+				waiting.add(c.PR.Number, "the pending PR test status does not name its base and try") // said once; it must not stop the others
+				continue
+			}
 			return l.recover(ctx, c)
 		}
 	}

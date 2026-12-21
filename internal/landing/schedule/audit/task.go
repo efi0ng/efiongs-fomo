@@ -41,8 +41,7 @@ type Task struct {
 	Say      func(string)
 
 	mu      sync.Mutex
-	reports map[int]report   // pull request -> why the merge side says it cannot land
-	owed    []map[string]any // failed runs closed pull requests left, whose records the log store has not taken yet
+	reports map[int]report // pull request -> why the merge side says it cannot land
 
 	history    []schedule.Record // the schedule's records, newest first
 	loaded     bool              // history was read
@@ -50,6 +49,8 @@ type Task struct {
 	recordsAt  time.Time
 	remoteAt   time.Time // when GitHub and the tracker were last asked, whatever came of it
 	remoteOK   bool      // the last ask of both answered
+	pullsOK    bool      // the last ask of GitHub answered
+	trackerOK  bool      // the last ask of the tracker answered
 	pulls      []Pull    // the audit's open pull requests as last read
 	issues     []suite.Issue
 	card       string // the card chosen for the next run; "" when none
@@ -94,6 +95,9 @@ func (t *Task) tell(text string) {
 
 // Look is called every pass: it reads what changed and acts on it. A line, or "".
 func (t *Task) Look(ctx context.Context, now time.Time) string {
+	if t.Days <= 0 { // a schedule of no days is off: it starts nothing, and closes and files nothing either
+		return ""
+	}
 	now = now.UTC()
 	changed := !t.loaded || t.dirty // a run began or ended: what its record says is acted on now, not at the next read
 	if changed || now.Sub(t.recordsAt) >= Recheck {
@@ -104,7 +108,7 @@ func (t *Task) Look(ctx context.Context, now time.Time) string {
 		t.asked, t.remoteAt = true, now
 		t.remote(ctx)
 	}
-	if !t.loaded || !t.remoteOK || !refreshed && !changed {
+	if !t.loaded || !refreshed && !changed {
 		return ""
 	}
 	var lines []string
@@ -113,9 +117,13 @@ func (t *Task) Look(ctx context.Context, now time.Time) string {
 			lines = append(lines, line)
 		}
 	}
-	add(t.replace(ctx, now))
-	add(t.stop(ctx, now))
-	add(t.noGood(ctx, now))
+	if t.pullsOK {
+		add(t.replace(ctx, now))
+	}
+	if t.trackerOK { // the inactivity issue is the safety net for a broken audit: it needs the tracker, not GitHub
+		add(t.stop(ctx, now))
+		add(t.noGood(ctx, now))
+	}
 	return strings.Join(lines, "; ")
 }
 
@@ -129,20 +137,26 @@ func (t *Task) load(ctx context.Context, now time.Time) {
 	t.history, t.loaded, t.dirty = schedule.ReadRecords(t.Folder, t.Name, scan), true, false
 }
 
-// remote reads the open audit pull requests and the tracker's open issues; both must answer or nothing starts.
+// remote reads the open audit pull requests and the tracker's open issues; both must answer or nothing starts, but each
+// one that answers is acted on without the other.
 func (t *Task) remote(ctx context.Context) {
-	t.remoteOK = false
+	t.pullsOK, t.trackerOK = false, false
 	pulls, err := schedule.Within(ctx, t.Forge.Pulls)
 	if err != nil {
 		t.Say(fmt.Sprintf("%s: the open pull requests could not be read, so no audit starts: %v", t.Name, err))
-		return
+	} else {
+		t.pulls, t.pullsOK = pulls, true
 	}
 	issues, err := schedule.Within(ctx, t.Tracker.Open)
 	if err != nil {
 		t.Say(fmt.Sprintf("%s: the open issues could not be read, so no audit starts: %v", t.Name, err))
+	} else {
+		t.issues, t.issuesRead, t.trackerOK = issues, true, true
+	}
+	t.remoteOK = t.pullsOK && t.trackerOK
+	if !t.pullsOK {
 		return
 	}
-	t.pulls, t.issues, t.issuesRead, t.remoteOK = pulls, issues, true, true
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for number := range t.reports { // a report of a pull request that is no longer open has nothing left to do
@@ -168,7 +182,6 @@ func (t *Task) write(ctx context.Context, now time.Time, result string, extra ma
 
 // replace closes each audit pull request that cannot land and counts it as a failed run. One the owner asked changes on waits.
 func (t *Task) replace(ctx context.Context, now time.Time) string {
-	t.settleOwed(ctx, now)
 	var lines []string
 	for _, p := range slices.Clone(t.pulls) {
 		t.mu.Lock()
@@ -184,6 +197,21 @@ func (t *Task) replace(ctx context.Context, now time.Time) string {
 		case !reported:
 			continue
 		}
+		fresh, found := t.current(ctx, p)
+		if !found || !reported && (fresh.Mergeable == nil || *fresh.Mergeable) { // pushed to, changed on or mergeable since it was read
+			continue
+		}
+		p = fresh
+		extra := map[string]any{"cost_usd": 0.0, "ref": p.Branch, "branch": p.Branch, "head": p.Head, "pr": p.Number,
+			"cause": fmt.Sprintf("pull request #%d could not land: %s", p.Number, why)}
+		// The failed run is recorded before the close, so that a restart finds it and a close that failed is only retried: a
+		// closed pull request whose record was lost would never be counted.
+		if !t.recorded(p) {
+			if err := t.write(ctx, now, resultFailed, extra); err != nil {
+				t.tell(fmt.Sprintf("%s: pull request #%d cannot land (%s); its failed run could not be recorded, so it stays open for now: %v", t.Name, p.Number, why, err))
+				continue
+			}
+		}
 		comment := "Replaced by the next audit: it could not land (" + why + ")."
 		if err := within(ctx, func(ctx context.Context) error { return t.Forge.Close(ctx, p, comment) }); err != nil {
 			t.Say(fmt.Sprintf("%s: pull request #%d cannot land (%s) and could not be closed: %v", t.Name, p.Number, why, err))
@@ -194,27 +222,31 @@ func (t *Task) replace(ctx context.Context, now time.Time) string {
 		t.mu.Unlock()
 		t.pulls = slices.DeleteFunc(t.pulls, func(q Pull) bool { return q.Number == p.Number })
 		line := fmt.Sprintf("%s: pull request #%d closed and its branch deleted: it could not land (%s)", t.Name, p.Number, why)
-		extra := map[string]any{"cost_usd": 0.0, "ref": p.Branch, "branch": p.Branch, "head": p.Head, "pr": p.Number,
-			"cause": fmt.Sprintf("pull request #%d could not land: %s", p.Number, why)}
-		if err := t.write(ctx, now, resultFailed, extra); err != nil {
-			t.owed = append(t.owed, extra)
-			line += fmt.Sprintf("; its failed run could not be recorded yet, it is tried again: %v", err)
-		}
 		lines = append(lines, line)
 	}
 	return strings.Join(lines, "; ")
 }
 
-// settleOwed writes the failed runs of closed pull requests whose records the log store refused, so the closed pull
-// request still counts. A restart of the daemon forgets them.
-func (t *Task) settleOwed(ctx context.Context, now time.Time) {
-	var left []map[string]any
-	for _, extra := range t.owed {
-		if err := t.write(ctx, now, resultFailed, extra); err != nil {
-			left = append(left, extra)
-		}
+// current is the pull request as GitHub has it now, found only when it is still open at the head and the owner has not
+// asked changes: the snapshot Look holds is up to ten minutes old, and a close cannot be taken back.
+func (t *Task) current(ctx context.Context, p Pull) (Pull, bool) {
+	pulls, err := schedule.Within(ctx, t.Forge.Pulls)
+	if err != nil {
+		t.tell(fmt.Sprintf("%s: pull request #%d cannot land but could not be read again to close it: %v", t.Name, p.Number, err))
+		return Pull{}, false
 	}
-	t.owed = left
+	i := slices.IndexFunc(pulls, func(q Pull) bool { return q.Number == p.Number && q.Head == p.Head && !q.ChangesRequested })
+	if i < 0 {
+		return Pull{}, false
+	}
+	return pulls[i], true
+}
+
+// recorded says a failed run for this head of the pull request is already in the records.
+func (t *Task) recorded(p Pull) bool {
+	return slices.ContainsFunc(t.history, func(r schedule.Record) bool {
+		return r.Str("result") == resultFailed && r.Str("head") == p.Head && fmt.Sprint(r["pr"]) == fmt.Sprint(p.Number)
+	})
 }
 
 // openIssue is the open issue with the title, "" when there is none.
@@ -283,6 +315,9 @@ func (t *Task) noGood(ctx context.Context, now time.Time) string {
 		}
 		if last.Str("result") == resultOK {
 			since = day(last)
+			if ended, found := schedule.EndedDay(last); found { // the good audit counts from when it ended: a run over midnight ends a day later
+				from = ended
+			}
 		}
 	}
 	if int(now.Truncate(24*time.Hour).Sub(from).Hours()/24) < t.NoOKDays {
@@ -314,8 +349,8 @@ func (t *Task) Due(ctx context.Context, now time.Time) bool {
 		return false
 	}
 	failed, stopped := tally(t.history)
-	if len(failed) >= FailedInARow || stopped != nil && t.isOpen(stopped.Str("issue")) {
-		return false
+	if len(failed) >= FailedInARow || stopped != nil && t.isOpen(stopped.Str("issue")) || t.openIssue(stoppedTitle) != "" {
+		return false // the open stop issue holds the audit, whether or not its record was written
 	}
 	return len(t.pulls) == 0 && t.pick(ctx, now) != ""
 }

@@ -36,20 +36,21 @@ var errCrash = errors.New("the daemon was killed here")
 // fakeGitHub is a GitHub in memory: what it holds, and the calls made to it. fail says the next call of an operation
 // returns the error (once).
 type fakeGitHub struct {
-	open      []githubapp.Pull
-	merged    []githubapp.Pull
-	target    string
-	behind    bool
-	comments  map[int][]githubapp.Comment
-	statuses  map[string][]githubapp.Status // newest first
-	fail      map[string]error
-	failRead  map[int]error // ListComments of this number fails (always)
-	hang      bool
-	nextID    int64
-	updates   []int
-	posted    []int // the pull requests commented on, in the order
-	updateErr error
-	mergeable *bool
+	open         []githubapp.Pull
+	merged       []githubapp.Pull
+	target       string
+	behind       bool
+	comments     map[int][]githubapp.Comment
+	statuses     map[string][]githubapp.Status // newest first
+	fail         map[string]error
+	freshReviews []githubapp.Review // what PullReviews answers, when set: reviews that came after the list
+	failRead     map[int]error      // ListComments of this number fails (always)
+	hang         bool
+	nextID       int64
+	updates      []int
+	posted       []int // the pull requests commented on, in the order
+	updateErr    error
+	mergeable    *bool
 }
 
 func newGitHub() *fakeGitHub {
@@ -91,6 +92,13 @@ func (g *fakeGitHub) Pull(ctx context.Context, n int) (githubapp.Pull, error) {
 		}
 	}
 	return githubapp.Pull{}, errors.New("no such pull request")
+}
+func (g *fakeGitHub) PullReviews(ctx context.Context, n int) ([]githubapp.Review, error) {
+	if g.freshReviews != nil {
+		return g.freshReviews, nil
+	}
+	p, err := g.Pull(ctx, n)
+	return p.Reviews, err
 }
 func (g *fakeGitHub) ListComments(ctx context.Context, n int) ([]githubapp.Comment, error) {
 	if err := g.failRead[n]; err != nil {

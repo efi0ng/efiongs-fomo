@@ -43,8 +43,10 @@ func auditFor(c Candidate) (string, string) {
 		return ActionTest, ""
 	case history[0].State == "pending":
 		return ActionWait, ""
-	case IsUpdateError(history[0]):
+	case IsUpdateError(history[0]) && c.Behind:
 		return ActionUpdate, ""
+	case IsUpdateError(history[0]): // the branch is current again: the refused update is obsolete, the tests are what is owed
+		return ActionTest, ""
 	case history[0].State == "failure" || history[0].State == "error":
 		return ActionTest, "" // CannotLand left a try
 	case c.Behind:

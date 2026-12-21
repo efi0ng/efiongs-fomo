@@ -113,6 +113,16 @@ func StartedDay(r Record) (time.Time, bool) {
 	return d, err == nil
 }
 
+// EndedDay is the UTC day a record says its attempt ended; ok is false when it does not say.
+func EndedDay(r Record) (time.Time, bool) {
+	s := r.Str("ended")
+	if len(s) < 10 {
+		return time.Time{}, false
+	}
+	d, err := time.Parse("2006-01-02", s[:10])
+	return d, err == nil
+}
+
 // Counts says whether a record uses up its sweep's period: a lost or refused one leaves it free.
 func Counts(r Record) bool {
 	res := r.Str("result")

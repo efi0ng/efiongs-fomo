@@ -287,3 +287,14 @@ func TestTheStaticRetestReadsTheTextTheDaemonWrites(t *testing.T) {
 		t.Error("a failure is a success by its words")
 	}
 }
+
+func TestAnAuditAlreadyUpToDateAfterARefusedUpdateIsTestedNotUpdatedAgain(t *testing.T) {
+	c := Candidate{Audit: true, Statuses: []githubapp.Status{{State: "error", Description: UpdateError}}}
+	if action, _ := ActionFor(c, t0); action != ActionTest {
+		t.Fatalf("up to date: %s, want %s", action, ActionTest)
+	}
+	c.Behind = true
+	if action, _ := ActionFor(c, t0); action != ActionUpdate {
+		t.Fatalf("behind: %s, want %s", action, ActionUpdate)
+	}
+}
