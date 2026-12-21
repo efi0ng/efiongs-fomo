@@ -65,6 +65,7 @@ type Options struct {
 	PoolLogin   string
 	DeployKey   string // the file of the repository's deploy key
 	Program     string // the audit tool as the pod runs it, for the pass's own prompt
+	Trial       bool   // the submit commits in the pod and pushes and opens nothing
 }
 
 // Deps are the seams of the job: nothing here touches the network or a pod except through them.
@@ -274,8 +275,10 @@ func (r *runner) load(clone string) (mapaudit.Settings, config.Config, string) {
 		return settings, cfg, fmt.Sprintf("the session settings' base_branch is %q, not the target %q", cfg.BaseBranch, o.Target)
 	case !have[AppKeyEnv] || !have[ClientIDEnv]:
 		return settings, cfg, fmt.Sprintf("the session settings upload no [[secret_files]] for %s and %s: the pod could not publish", AppKeyEnv, ClientIDEnv)
-	case !strings.Contains(cfg.Commands.After, CardMark) || (cfg.Commands.SecondPrompt != "" && !strings.Contains(cfg.Commands.SecondPrompt, CardMark)):
-		return settings, cfg, "the session settings' after and second_prompt commands do not name the card (" + CardMark + ")"
+	case !strings.Contains(cfg.Commands.After, CardMark) || !strings.Contains(cfg.Commands.SecondPrompt, CardMark):
+		return settings, cfg, "the session settings' after and second_prompt commands do not name the card (" + CardMark + "), and the audit is two passes: both are needed"
+	case cfg.Model == "":
+		return settings, cfg, "the session settings name no model: the audit runs the model the project approved"
 	case cfg.HarnessName() != harness.OpenCode:
 		return settings, cfg, "the session settings do not name the " + harness.OpenCode + " harness"
 	}
@@ -326,6 +329,9 @@ func (r *runner) prepare(run, clone string, settings mapaudit.Settings, pod, mod
 	for _, name := range []string{"after", "second_prompt"} {
 		if text, ok := commands[name].(string); ok {
 			commands[name] = strings.ReplaceAll(text, CardMark, r.o.Card)
+			if name == "after" && r.o.Trial {
+				commands[name] = commands[name].(string) + " --trial"
+			}
 		}
 	}
 	var text strings.Builder

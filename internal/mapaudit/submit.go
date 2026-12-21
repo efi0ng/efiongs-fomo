@@ -79,6 +79,9 @@ func Submit(ctx context.Context, o Options) (Result, error) {
 	if err := f.applyInvariants(o, cardPath); err != nil {
 		return end(StatusFailed, CauseJudge, err.Error())
 	}
+	if err := f.keepWithinWords(o, before); err != nil {
+		return end(StatusFailed, CauseJudge, err.Error())
+	}
 	if why, err := f.settleChecks(o, before); err != nil {
 		return end(StatusFailed, CauseJudge, err.Error())
 	} else if why != "" {
@@ -129,6 +132,25 @@ func (f *prFacts) applyInvariants(o Options, cardPath string) error {
 	}
 	if f.invWhy != "" {
 		f.left = append(f.left, LeftOut{"invariants", f.invWhy})
+	}
+	return nil
+}
+
+// keepWithinWords drops the invariant edit when it left the card or a new card over the word limit: the first pass's
+// count was taken before the invariants were rewritten.
+func (f *prFacts) keepWithinWords(o Options, before string) error {
+	if !f.judged && len(f.inv.Entries) == 0 {
+		return nil
+	}
+	paths := append([]string{f.card}, f.newCards...)
+	counts, err := Counts(o.Root, o.Settings, paths)
+	if err != nil {
+		return err
+	}
+	for _, p := range paths {
+		if c := counts[p]; c.Over() {
+			return f.dropInvariants(o, before, fmt.Sprintf("the invariant edit left %s over the word limit (%d body words; the limit is %d)", p, c.Words, c.Limit))
+		}
 	}
 	return nil
 }
@@ -232,6 +254,8 @@ func (f *prFacts) finish(ctx context.Context, o Options, r *Result) (Result, err
 		return *r, nil
 	}
 	if !f.pass.Reviewed() && !f.judged {
+		// the daemon files the card's issue from Dropped, and skips the card until it closes
+		r.Dropped = []string{f.card}
 		return fail(StatusStopped, CauseNothing, "no card was reviewed in full and no invariant list was judged: "+leftWhy(f.left))
 	}
 	author := trialAuthor

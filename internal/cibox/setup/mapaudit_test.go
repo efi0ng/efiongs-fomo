@@ -108,3 +108,19 @@ func jobsAllow(k jobs.Kind, args []string) (string, bool) {
 	}
 	return "", true
 }
+
+// A box file that lists the audit's job has the pinned audit program, or the set-up fails before the job file is written: the job would name a program the box lacks.
+func TestABoxListingTheAuditsJobFailsWithoutThePinnedProgram(t *testing.T) {
+	w := newWorld(t)
+	w.inUse()
+	w.withDaemon()
+	w.withAudit()
+	delete(w.fetch.Programs, "map-audit")
+	err := w.run(master)
+	if err == nil || !strings.Contains(err.Error(), "map-audit") {
+		t.Fatalf("the set-up went on without the audit program: %v", err)
+	}
+	if text := w.host.Text(jobConfig); strings.Contains(text, "map-audit") {
+		t.Errorf("the job file names the audit though its program is missing:\n%s", text)
+	}
+}

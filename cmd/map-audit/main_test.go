@@ -145,6 +145,10 @@ func TestATrialRunsByHandThroughThePromptsAndTheSubmit(t *testing.T) {
 	write(t, root, "docs/map/a.md", strings.Replace(cardText, "* Never start two copies of `LEASE_SECONDS`.\n", "", 1))
 	final := filepath.Join(tools, "first.final.md")
 	write(t, tools, "first.final.md", "docs/map/a.md: reviewed in full\n")
+	// a run inside a branch review has these set: the trial must not read them
+	for _, name := range []string{"REVIEW_HEAD", "REVIEW_BASE", "REVIEW_MODEL", "REVIEW_SECOND_FINAL"} {
+		t.Setenv(name, "")
+	}
 	t.Setenv("REVIEW_FIRST_FINAL", final)
 	t.Setenv("REVIEW_OUT", tools)
 	code, out, errs = call(t, "", append([]string{"invariant-prompt", "--map-check", mapCheck}, common...)...)

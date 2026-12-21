@@ -116,4 +116,4 @@ The prompt and after commands are the project's own text; the pod needs `map-aud
 
 ### A trial of the job
 
-On a box, as its job user, run the command the job service file gives for the kind (`job-runner.toml`, `[kinds.NAME] command`) with a run id and a card, with the caps lowered in the box's settings for the trial (a trial may spend up to $3 in all): `map-audit run ... 20261221-030000 a.md`. Then read `<dir>/map-audit/job.json` and `run/tool-output.log`. The first full run on the box is the owner's watched one.
+On a box, as its job user, run the command the job service file gives for the kind (`job-runner.toml`, `[kinds.NAME] command`) with `--trial` and a run id and a card, with the caps lowered in the box's settings for the trial (a trial may spend up to $3 in all): `map-audit run ... --trial 20261221-030000 a.md`. `--trial` makes the pod's submit commit in the pod and push and open nothing; without it the run publishes a real pull request. Then read `<dir>/map-audit/job.json` and `run/tool-output.log`. The first full run on the box is the owner's watched one.

@@ -111,7 +111,8 @@ func OpenCodeFinal(out string) (string, bool) {
 		var e struct {
 			Type string `json:"type"`
 			Part *struct {
-				Text string `json:"text"`
+				Text   string `json:"text"`
+				Reason string `json:"reason"`
 			} `json:"part"`
 		}
 		if json.Unmarshal([]byte(strings.TrimSpace(l)), &e) != nil {
@@ -125,7 +126,10 @@ func OpenCodeFinal(out string) (string, bool) {
 				texts = append(texts, e.Part.Text)
 			}
 		case "step_finish":
-			finished = true
+			// a step that ended on a tool call has more to come: its text is commentary
+			finished = e.Part == nil || e.Part.Reason != "tool-calls"
+		case "error":
+			texts, finished = nil, false
 		}
 	}
 	if !finished || len(texts) == 0 {

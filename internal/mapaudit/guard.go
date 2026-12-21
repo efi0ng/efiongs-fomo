@@ -18,6 +18,7 @@ func Guard(raw, untracked string, s Settings, card string, read func(path string
 	cardPath, index := s.CardPath(card), s.IndexPath()
 	newCard := regexp.MustCompile("^" + regexp.QuoteMeta(s.CardDir) + `/[a-z0-9][a-z0-9-]*\.md$`)
 	var problems, added []string
+	indexChanged := false
 	if s.IsProtected(card) {
 		problems = append(problems, fmt.Sprintf("%s is a protected card", cardPath))
 	}
@@ -46,7 +47,12 @@ func Guard(raw, untracked string, s Settings, card string, read func(path string
 			problems = append(problems, fmt.Sprintf("%s is not a plain modification (status %s, mode %s -> %s)", file, fields[4], fields[0], fields[1]))
 		case file == index && len(added) == 0:
 			problems = append(problems, index+" changed without a new card")
+		default:
+			indexChanged = indexChanged || file == index
 		}
+	}
+	if len(added) > 0 && !indexChanged {
+		problems = append(problems, index+" is not changed for the new card: a split adds its index line")
 	}
 	for _, file := range added {
 		link := "](" + path.Base(file) + ")"

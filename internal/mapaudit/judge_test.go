@@ -194,3 +194,20 @@ func TestReportGrammarAndVerdicts(t *testing.T) {
 		t.Fatalf("an earlier line counted: %v", v)
 	}
 }
+
+// Claim: a new card of a split holds only invariants the old card had, each as often as it had it, even when the card's own text is unchanged.
+func TestASplitsNewCardNeverHoldsAnInvariantTheCardLackedOrHeldOnce(t *testing.T) {
+	list := "\n## Quality\n\n* **Invariants:**\n  * Polling stops before shutdown.\n"
+	base := "# Polling\n" + list + "  * Startup waits for configuration.\n"
+	fresh := "# Details\n" + list
+	if got := Check(Edit{Old: "# Polling\n\nSee [d](d.md).\n", New: "# Polling\n\nSee [d](d.md).\n", NewCards: []string{fresh}}); len(got) == 0 {
+		t.Error("an unjudged invariant in a new card was accepted beside an unchanged card")
+	}
+	moved := strings.Replace(base, "  * Polling stops before shutdown.\n", "", 1)
+	if got := Check(Edit{Old: base, New: moved, NewCards: []string{fresh}}); len(got) != 0 {
+		t.Errorf("a whole-line move was refused: %v", got)
+	}
+	if got := Check(Edit{Old: base, New: moved, NewCards: []string{fresh, fresh}}); len(got) == 0 {
+		t.Error("two copies of one invariant were accepted as a move")
+	}
+}

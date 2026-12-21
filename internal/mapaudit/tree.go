@@ -34,6 +34,16 @@ func Verify(root string, s Settings, card, report string) (Verdict, error) {
 	if stop := Guard(raw, untracked, s, card, disk); len(stop) > 0 {
 		return Verdict{Stop: stop}, nil
 	}
+	if strings.Trim(untracked, "\x00") != "" {
+		// a split adds one index line; the guard only knows the index changed
+		diff, err := gitOut(root, "diff", "-U0", "HEAD", "--", s.IndexPath())
+		if err != nil {
+			return Verdict{}, err
+		}
+		if why := indexEditWhy(diff); why != "" {
+			return Verdict{Stop: []string{s.IndexPath() + " " + why}}, nil
+		}
+	}
 	cardPath := s.CardPath(card)
 	old, err := gitOut(root, "show", "HEAD:"+cardPath)
 	if err != nil {
@@ -121,4 +131,32 @@ func Restore(root string, s Settings, card string, newCards []string) error {
 func Head(root string) (string, error) {
 	out, err := gitOut(root, "rev-parse", "HEAD")
 	return strings.TrimSpace(out), err
+}
+
+// indexEditWhy is why a diff of the index is more than one added entry, "" when it is not: at most one line more, and
+// every line it removes is still in a line it adds (an entry added to a line).
+func indexEditWhy(diff string) string {
+	var added, removed []string
+	for _, line := range strings.Split(diff, "\n") {
+		switch {
+		case strings.HasPrefix(line, "+++"), strings.HasPrefix(line, "---"):
+		case strings.HasPrefix(line, "+"):
+			added = append(added, line[1:])
+		case strings.HasPrefix(line, "-"):
+			removed = append(removed, line[1:])
+		}
+	}
+	if len(added)-len(removed) != 1 && !(len(added) == len(removed) && len(added) > 0) {
+		return fmt.Sprintf("changed by %d added and %d removed lines: a split adds one entry for its new card", len(added), len(removed))
+	}
+	for _, r := range removed {
+		kept := false
+		for _, a := range added {
+			kept = kept || strings.Contains(a, strings.TrimSpace(r))
+		}
+		if !kept {
+			return fmt.Sprintf("lost the line %q: a split adds one entry for its new card and keeps the rest", clip(strings.TrimSpace(r), 70))
+		}
+	}
+	return ""
 }

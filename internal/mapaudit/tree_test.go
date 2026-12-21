@@ -185,3 +185,30 @@ command = "c"
 		}
 	}
 }
+
+func TestASplitMustChangeTheIndexForItsNewCard(t *testing.T) {
+	raw := ":100644 100644 1111111 0000000 M\x00docs/map/a.md\x00"
+	read := func(string) string { return "[Details](d.md)\n" }
+	s := Settings{CardDir: "docs/map"}
+	if got := Guard(raw, "docs/map/d.md\x00", s, "a.md", read); len(got) == 0 {
+		t.Fatal("a split with no index change was accepted")
+	}
+	both := raw + ":100644 100644 1111111 0000000 M\x00" + s.IndexPath() + "\x00"
+	if got := Guard(both, "docs/map/d.md\x00", s, "a.md", read); len(got) != 0 {
+		t.Fatalf("a split with its index line was stopped: %v", got)
+	}
+}
+
+func TestASplitsIndexEditIsOneAddedEntry(t *testing.T) {
+	for name, c := range map[string]struct{ diff, want string }{
+		"a new line":       {"+[d](d.md)\n", ""},
+		"a link added":     {"-[a](a.md)\n+[a](a.md) [d](d.md)\n", ""},
+		"two new lines":    {"+[d](d.md)\n+[e](e.md)\n", "added"},
+		"another line cut": {"-[b](b.md)\n+[d](d.md)\n", "lost the line"},
+		"an entry dropped": {"-[b](b.md)\n", "removed"},
+	} {
+		if got := indexEditWhy(c.diff); (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}

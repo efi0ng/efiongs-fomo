@@ -428,3 +428,20 @@ func TestTheSessionIsStartedForTheRunsCardAtTheTargetsHeadWithTheSettingsCaps(t 
 		t.Errorf("the prompt: %v\n%s", err, prompt)
 	}
 }
+
+// Claim: a trial run's after command is told it is a trial, so the pod publishes nothing; an ordinary run's is not.
+func TestATrialRunsSubmitIsToldItIsATrial(t *testing.T) {
+	for _, trial := range []bool{false, true} {
+		r := newRig(t)
+		r.opts.Trial = trial
+		r.review = func(r *rig, argv []string, _ func(string)) (int, error) {
+			session(r, argv, result.Result{Ran: true}, nil)
+			return 0, nil
+		}
+		r.run()
+		cfg, err := config.LoadSession(arg(r.argv, "--config"))
+		if err != nil || strings.HasSuffix(cfg.Commands.After, " --trial") != trial {
+			t.Errorf("trial %v: after is %q, %v", trial, cfg.Commands.After, err)
+		}
+	}
+}

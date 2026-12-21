@@ -15,7 +15,7 @@ import (
 
 const runUsage = `       map-audit run --dir DIR --target BRANCH --repo URL --settings FILE --session FILE --secrets FILE --client-id-secret NAME --key-file-secret NAME
                      [--model-key-secret NAME] [--pod-cap-env NAME] [--model-cap-env NAME] --review PROGRAM --pool-login DIR [--deploy-key-file FILE]
-                     [--program NAME] RUN_ID CARD`
+                     [--program NAME] [--trial] RUN_ID CARD`
 
 // runJob is the job the box's job service starts for each audit: it never fails for a refusal or a failed audit, which it writes
 // to its answer instead, and exits 2 only when it could not write the answer.
@@ -38,6 +38,7 @@ func runJob(argv []string, out, errs io.Writer) int {
 	flags.StringVar(&o.PoolLogin, "pool-login", "", "the pod pool login folder")
 	flags.StringVar(&o.DeployKey, "deploy-key-file", "", "the repository's deploy key file")
 	flags.StringVar(&o.Program, "program", "map-audit", "the audit tool as the pod runs it")
+	flags.BoolVar(&o.Trial, "trial", false, "the pod's submit commits and publishes nothing")
 	if err := flags.Parse(argv); err != nil {
 		return 2
 	}

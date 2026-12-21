@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -128,6 +129,8 @@ ok) grep -v 'Never copy the vault' "$card" > "$card.new"; mv "$card.new" "$card"
     printf 'invariants: line 1 removed\n  was: Never copy the vault.\n  rule 1 COVERED: **Vault**\ninvariants: 0 problem(s)\n';;
 bad) sed 's/Never copy the vault\./BADWORD./' "$card" > "$card.new"; mv "$card.new" "$card"
     printf 'invariants: line 1 rewritten, now: BADWORD.\ninvariants: 0 problem(s)\n';;
+grow) printf '* one two three four five six seven eight nine ten\n' >> "$card"
+    printf 'invariants: line 1 rewritten, now: long\ninvariants: 0 problem(s)\n';;
 fail) grep -v 'Never copy the vault' "$card" > "$card.new"; mv "$card.new" "$card"
     printf 'invariants: line 1 removed\ninvariants: rule 2 stays (KEEP): its first words are not those of line 2\ninvariants: 1 problem(s)\n'; exit 1;;
 esac`)
@@ -320,7 +323,7 @@ func TestACardOverTheWordLimitIsUndoneWithItsSplit(t *testing.T) {
 	gitfixture.Write(t, a.tools, "limit", "10")
 	a.write("docs/map/a.md", cardEdit)
 	got := a.submit()
-	if got.Status != StatusStopped || got.Cause != CauseNothing || !strings.Contains(leftWhy(got.LeftOut), "over the word limit") || a.git("status", "--porcelain") != "" {
+	if got.Status != StatusStopped || got.Cause != CauseNothing || len(got.Dropped) != 1 || !strings.Contains(leftWhy(got.LeftOut), "over the word limit") || a.git("status", "--porcelain") != "" {
 		t.Fatalf("over the limit: %+v", got)
 	}
 }
@@ -361,5 +364,18 @@ func TestAFailureNeverCarriesTheKeysText(t *testing.T) {
 	text, _ := os.ReadFile(file)
 	if strings.Contains(string(text), keyText) || strings.Contains(got.Reason, keyText) || a.git("log", "-1", "--format=%s") != "start" {
 		t.Fatalf("the key's text is in %q, or a commit was made", got.Reason)
+	}
+}
+
+func TestAnInvariantEditThatLeavesTheCardOverTheWordLimitIsDropped(t *testing.T) {
+	a := newAudit(t)
+	a.opts.Trial = true
+	gitfixture.Write(t, a.tools, "mode", "grow")
+	gitfixture.Write(t, a.tools, "limit", strconv.Itoa(len(strings.Fields(cardEdit))+2))
+	a.write("docs/map/a.md", cardEdit)
+	got := a.submit()
+	if got.Status != StatusTrial || len(got.Judged) != 0 || len(got.Reviewed) != 1 || strings.Contains(a.git("show", "HEAD:docs/map/a.md"), "ten") ||
+		len(got.LeftOut) == 0 || !strings.Contains(got.LeftOut[0].Why, "over the word limit") {
+		t.Fatalf("the invariant edit stayed: %+v", got)
 	}
 }

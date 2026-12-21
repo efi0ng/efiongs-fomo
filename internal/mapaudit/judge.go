@@ -34,7 +34,7 @@ const fix = "declare it as corrected with the code place that contradicts it, re
 //	C. every place a `removed` or `corrected` line cites names a file that exists and, when it also names something in
 //	   backticks or brackets, a name in it. The card's own invariant list is not such a place.
 func Check(e Edit) []string {
-	if e.Old == e.New {
+	if e.Old == e.New && len(e.NewCards) == 0 {
 		return nil
 	}
 	moved, failures := invariantFailures(e)
@@ -59,24 +59,26 @@ func Check(e Edit) []string {
 func invariantFailures(e Edit) (moved map[string]bool, failures []string) {
 	_, oldItems := cardtext.InvariantList(e.Old)
 	oldLines := strings.Split(e.Old, "\n")
-	had, held := map[string]bool{}, map[string]bool{}
+	had, held := map[string]int{}, map[string]int{}
 	for _, item := range oldItems {
-		had[item.Text] = true
+		had[item.Text]++
 	}
 	for _, text := range e.NewCards {
 		for _, line := range cardtext.Invariants(text) {
-			held[line] = true
-			if !had[line] {
+			// a line may be moved as often as the old list had it: a copy is a new invariant
+			held[line]++
+			if held[line] > had[line] {
 				failures = append(failures, fmt.Sprintf("%s: a new card holds the invariant %q, which the card did not have: an invariant is changed only by the invariant pass", e.Card, clip(line, 70)))
 			}
 		}
 	}
 	moved, kept := map[string]bool{}, []string{}
 	for _, item := range oldItems {
-		if !held[item.Text] {
+		if held[item.Text] == 0 {
 			kept = append(kept, item.Text)
 			continue
 		}
+		held[item.Text]--
 		for _, line := range oldLines[item.First : item.Last+1] {
 			moved[line] = true
 		}
