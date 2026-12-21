@@ -24,7 +24,6 @@ import (
 	"fmt"
 	"os"
 	"path"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -141,10 +140,7 @@ func (s *Scheduler) guarded(label string, step func() string) (line string) {
 
 // read syncs a schedule's records into folder and gives its newest, newest first.
 func (s *Scheduler) read(ctx context.Context, folder, name string, limit int) ([]Record, error) {
-	_, err := Within(ctx, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, s.Store.Sync(ctx, path.Join(s.Prefix, recordsFolder, name), filepath.Join(folder, recordsFolder, name), "*.json")
-	})
-	if err != nil { // an old copy must not say a schedule has not run
+	if err := SyncRecords(ctx, s.Store, s.Prefix, folder, name); err != nil { // an old copy must not say a schedule has not run
 		return nil, fmt.Errorf("the records of %s could not be read: %w", name, err)
 	}
 	return ReadRecords(folder, name, limit), nil
@@ -283,23 +279,12 @@ func (s *Scheduler) ready(ctx context.Context, sw daemon.Schedule, now time.Time
 }
 
 func (s *Scheduler) document(sw daemon.Schedule, started time.Time, ended *time.Time, result string, extra map[string]any) Record {
-	r := Record{"sweep": sw.Name, "run_id": runID(started), "started": stamp(started), "ended": nil, "result": result,
-		"cost_usd": nil, "link": nil, "ref": nil, "period_days": sw.Days}
-	if ended != nil {
-		r["ended"] = stamp(*ended)
-	}
-	for k, v := range extra {
-		r[k] = v
-	}
-	return r
+	return NewRecord(sw.Name, sw.Days, started, ended, result, extra)
 }
 
 // write puts the record in the log store; false (said) when it cannot be.
 func (s *Scheduler) write(ctx context.Context, sw daemon.Schedule, r Record) bool {
-	_, err := Within(ctx, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, s.Store.Put(ctx, recordKey(s.Prefix, sw.Name, r.Str("run_id")), r.text())
-	})
-	if err != nil {
+	if err := PutRecord(ctx, s.Store, s.Prefix, sw.Name, r); err != nil {
 		s.Say(fmt.Sprintf("%s: its record could not be written: %v", sw.Name, err))
 		return false
 	}

@@ -20,6 +20,7 @@ const usage = `usage: map-audit accept --settings FILE --card CARD --report FILE
        map-audit prompt --settings FILE --card CARD [--program NAME]
        map-audit invariant-prompt --settings FILE --card CARD [--map-check PROGRAM] [--state FILE]
        map-audit submit --settings FILE --card CARD [--trial] [--base BRANCH] [--repo OWNER/NAME --client-id ID --key-file FILE] [--map-check PROGRAM] [--state FILE] [--out DIR] [--result FILE]
+       map-audit run [flags] RUN_ID CARD  (the box's job; see the README)
        map-audit --version
    (each takes --root DIR; the pass's files come from the review session's REVIEW_* variables)`
 
@@ -57,6 +58,9 @@ func run(argv []string, stdin io.Reader, out, errs io.Writer) int {
 	if argv[0] == "--version" {
 		fmt.Fprintln(out, versionLine())
 		return 0
+	}
+	if argv[0] == "run" {
+		return runJob(argv[1:], out, errs)
 	}
 	flags := flag.NewFlagSet("map-audit", flag.ContinueOnError)
 	flags.SetOutput(errs)

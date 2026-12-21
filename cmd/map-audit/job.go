@@ -1,0 +1,66 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/mapaudit/job"
+)
+
+const runUsage = `       map-audit run --dir DIR --target BRANCH --repo URL --settings FILE --session FILE --secrets FILE --client-id-secret NAME --key-file-secret NAME
+                     [--model-key-secret NAME] [--pod-cap-env NAME] [--model-cap-env NAME] --review PROGRAM --pool-login DIR [--deploy-key-file FILE]
+                     [--program NAME] RUN_ID CARD`
+
+// runJob is the job the box's job service starts for each audit: it never fails for a refusal or a failed audit, which it writes
+// to its answer instead, and exits 2 only when it could not write the answer.
+func runJob(argv []string, out, errs io.Writer) int {
+	flags := flag.NewFlagSet("map-audit run", flag.ContinueOnError)
+	flags.SetOutput(errs)
+	var o job.Options
+	flags.StringVar(&o.Dir, "dir", "", "the daemon's folder: the answer is left in its map-audit folder")
+	flags.StringVar(&o.Target, "target", "", "the branch audited")
+	flags.StringVar(&o.Repo, "repo", "", "where the box clones the project from")
+	flags.StringVar(&o.Settings, "settings", "", "the map audit settings file, a path in the repository at the target's head")
+	flags.StringVar(&o.Session, "session", "", "the review session settings, a path in the repository at the target's head")
+	flags.StringVar(&o.SecretsFile, "secrets", "", "the box's secrets file")
+	flags.StringVar(&o.Names.ClientID, "client-id-secret", "", "the secret that holds the GitHub App's client id")
+	flags.StringVar(&o.Names.KeyFile, "key-file-secret", "", "the secret that holds the path of the App's key file")
+	flags.StringVar(&o.Names.ModelKey, "model-key-secret", "", "the secret that holds the model's paid key; left out, the subscription is the only route")
+	flags.StringVar(&o.PodCapEnv, "pod-cap-env", "", "the setting that holds the pod's cap in dollars, at most the session settings' own")
+	flags.StringVar(&o.ModelCapEnv, "model-cap-env", "", "the setting that holds the model's cap in dollars, at most the session settings' own")
+	flags.StringVar(&o.Review, "review", "", "the review program")
+	flags.StringVar(&o.PoolLogin, "pool-login", "", "the pod pool login folder")
+	flags.StringVar(&o.DeployKey, "deploy-key-file", "", "the repository's deploy key file")
+	flags.StringVar(&o.Program, "program", "map-audit", "the audit tool as the pod runs it")
+	if err := flags.Parse(argv); err != nil {
+		return 2
+	}
+	if flags.NArg() != 2 {
+		fmt.Fprintf(errs, "map-audit run needs the run id and the card\n%s\n", runUsage)
+		return 2
+	}
+	o.RunID, o.Card = flags.Arg(0), flags.Arg(1)
+	for _, f := range []struct{ name, v string }{{"--dir", o.Dir}, {"--target", o.Target}, {"--repo", o.Repo}, {"--settings", o.Settings}, {"--session", o.Session},
+		{"--secrets", o.SecretsFile}, {"--client-id-secret", o.Names.ClientID}, {"--key-file-secret", o.Names.KeyFile}, {"--review", o.Review}, {"--pool-login", o.PoolLogin}} {
+		if f.v == "" {
+			fmt.Fprintf(errs, "map-audit run needs %s\n", f.name)
+			return 2
+		}
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	say := func(line string) { fmt.Fprintln(out, line) }
+	a, err := job.Run(ctx, o, job.Deps{Getenv: os.Getenv, Environ: os.Environ, Now: time.Now, Git: job.ExecGit, Launch: job.ExecLaunch, Say: say})
+	if err != nil {
+		fmt.Fprintf(errs, "map-audit run: the answer could not be written: %v\n", err)
+		return 2
+	}
+	say(job.Summary(a))
+	return 0
+}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -180,13 +181,19 @@ func projectBuilder(service daemon.JobService, every time.Duration, up *selfupda
 			store := landing.Cistore{Program: host.LogStore.Program, Config: host.LogStore.Config, Secrets: host.LogStore.Secrets, Run: landing.ExecRunner}
 			records := filepath.Join(e.Dir, daemon.SweepRecords)
 			sched := schedule.New(e.Schedule, e.LogPrefix, records, store, service)
-			tasks, err := scheduleTasks(e, facts, store, records, func(line string) { loop.Say(line) })
+			tasks, err := scheduleTasks(e, facts, store, records, githubClients{read: gh, write: pusher}, func(line string) { loop.Say(line) })
 			if err != nil {
 				return daemon.Wiring{}, err
 			}
 			sched.Tasks = tasks
+			if err := landAudits(loop, e, facts, tasks, gh, pusher); err != nil {
+				return daemon.Wiring{}, err
+			}
 			sched.Hold, sched.Now, sched.Say = loop.Hold, func() time.Time { return loop.Now() }, func(line string) { loop.Say(line) }
 			loop.Hooks.Sweeps, schedules = sched.Tick, sched.Status
+		}
+		if facts.Audit != nil && facts.Audit.Land && loop.Merger == nil {
+			return daemon.Wiring{}, errors.New("[daemon.audit] land needs a schedule with the map audit task and the file's [logstore]")
 		}
 		loop.Landed = daemon.LandedBranch{GitHub: gh, Pusher: pusher, Work: e.Work, Sleep: sleepCtx}.After
 		if len(facts.Releases) > 0 {

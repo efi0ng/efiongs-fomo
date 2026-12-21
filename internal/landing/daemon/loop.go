@@ -33,6 +33,11 @@ type Hooks struct {
 	Reviews func(ctx context.Context, prs []githubapp.Pull, comments func(number int) ([]githubapp.Comment, error)) (string, error)
 	// Prepare holds a pull request back before its test.
 	Prepare func(ctx context.Context, pr githubapp.Pull) (*Held, error)
+	// Audit says whether a pull request is a recorded audit of the daemon's own schedule and inside its limits. A recorded
+	// one lands with no approval, and Prepare is not asked of it; with no Audit, no pull request lands unapproved.
+	Audit func(ctx context.Context, pr githubapp.Pull) (AuditCheck, error)
+	// CannotLand is told of a recorded audit's pull request that will not land, with the reason, every pass it stays open.
+	CannotLand func(number int, why string)
 	// Release makes the release a merge asks for (the commit it merged as), or gives the one already covering it.
 	Release func(ctx context.Context, commit string) (*queue.ReleaseEntry, error)
 	// ServeRequest answers a release the project asked for by hand: the line to say and whether a release was made.
@@ -51,6 +56,7 @@ type Loop struct {
 	Project
 	Hooks    Hooks
 	Jobs     JobService
+	Merger   Merger                                              // merges a recorded audit's pull request; nil where none lands unapproved
 	Landed   func(ctx context.Context, pr githubapp.Pull) string // after a merge settles: a landed branch's deletion
 	Now      func() time.Time
 	Sleep    func(ctx context.Context, d time.Duration)
@@ -60,6 +66,7 @@ type Loop struct {
 	gh          GitHub
 	updater     Updater
 	forceUpdate bool
+	refused     map[string]string // a refused audit merge, by number, head and target: not tried again until one changes
 }
 
 // New is the loop of the project, every call of it to GitHub limited to CallLimit.
@@ -186,7 +193,17 @@ func (l *Loop) candidates(ctx context.Context, prs []githubapp.Pull, base string
 	waiting := &held{why: map[int]string{}}
 	for _, pr := range prs {
 		eligible, reason := queue.Eligible(pr, l.Repo, l.Facts.Target, l.Facts.DraftMarker)
-		if eligible && l.Hooks.Prepare != nil {
+		var audit AuditCheck
+		if eligible && l.Hooks.Audit != nil {
+			var err error
+			if audit, err = l.Hooks.Audit(ctx, pr); err != nil {
+				return nil, nil, err
+			}
+			if audit.Held != nil {
+				eligible, reason = false, ""
+			}
+		}
+		if eligible && !audit.Recorded && l.Hooks.Prepare != nil {
 			back, err := l.Hooks.Prepare(ctx, pr)
 			if err != nil {
 				return nil, nil, err
@@ -208,6 +225,16 @@ func (l *Loop) candidates(ctx context.Context, prs []githubapp.Pull, base string
 		if err != nil {
 			return nil, nil, err
 		}
+		label := queue.OwnerLabelTime(pr, l.Facts.AcceptLabel, l.Facts.Owner)
+		if audit.Recorded {
+			c, err := l.auditCandidate(ctx, pr, audit, history, base)
+			if err != nil {
+				return nil, nil, err
+			}
+			c.LabelAt = label
+			candidates = append(candidates, c)
+			continue
+		}
 		approval, err := queue.ApprovalAt(ctx, pr, l.Facts.Owner, l.gh.ApprovalPreserved)
 		if err != nil {
 			return nil, nil, err
@@ -218,10 +245,27 @@ func (l *Loop) candidates(ctx context.Context, prs []githubapp.Pull, base string
 				return nil, nil, err
 			}
 		}
-		candidates = append(candidates, queue.Candidate{PR: pr, Statuses: history, Approval: approval, Behind: behind,
-			LabelAt: queue.OwnerLabelTime(pr, l.Facts.AcceptLabel, l.Facts.Owner)})
+		candidates = append(candidates, queue.Candidate{PR: pr, Statuses: history, Approval: approval, Behind: behind, LabelAt: label})
 	}
 	return candidates, waiting, nil
+}
+
+// auditCandidate is a recorded audit's pull request: the owner's approval counts for nothing, a change request makes it
+// wait, and it is read for being behind the target whatever its auto-merge.
+func (l *Loop) auditCandidate(ctx context.Context, pr githubapp.Pull, audit AuditCheck, history []githubapp.Status, base string) (queue.Candidate, error) {
+	c := queue.Candidate{PR: pr, Statuses: history, Audit: true, Broken: audit.Broken}
+	if review := queue.LatestReview(pr, l.Facts.Owner); review != nil && review.State == "CHANGES_REQUESTED" {
+		c.ChangesRequested = true
+	}
+	if why, ok := l.refused[queue.RefusedKey(pr.Number, pr.Head.SHA, base)]; ok && c.Broken == "" {
+		c.Broken = why
+	}
+	if c.Broken != "" {
+		return c, nil
+	}
+	var err error
+	c.Behind, err = l.gh.Behind(ctx, pr.Head.SHA, base)
+	return c, err
 }
 
 // settleAndSweep settles merges (unless one is about to merge by itself), then runs the other desks. It says whether a
@@ -309,8 +353,15 @@ func (l *Loop) chooseNext(ctx context.Context, prs []githubapp.Pull, candidates 
 	if err := l.sayWhyWaiting(ctx, waiting, prs); err != nil {
 		return err
 	}
+	l.reportStuck(candidates)
 	if choice.Candidate == nil || choice.Action == queue.ActionWait || l.Stopping() {
 		return nil
+	}
+	if choice.Action == queue.ActionMerge { // starts no job either
+		if l.holding() {
+			return nil
+		}
+		return l.mergeAudit(ctx, *choice.Candidate)
 	}
 	if choice.Action == queue.ActionUpdate { // starts no job: it asks only whether the projects are held, and keeps no lock through its calls
 		if l.holding() {

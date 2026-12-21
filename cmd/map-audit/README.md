@@ -9,10 +9,14 @@ map-audit prompt          --settings FILE --card CARD [--program NAME]
 map-audit invariant-prompt --settings FILE --card CARD [--map-check PROGRAM] [--state FILE]
 map-audit submit          --settings FILE --card CARD [--trial] [--base BRANCH] [--repo OWNER/NAME --client-id ID --key-file FILE]
                           [--map-check PROGRAM] [--state FILE] [--out DIR] [--result FILE]
+map-audit run             --dir DIR --target BRANCH --repo URL --settings FILE --session FILE --secrets FILE
+                          --client-id-secret NAME --key-file-secret NAME [--model-key-secret NAME]
+                          [--pod-cap-env NAME] [--model-cap-env NAME] --review PROGRAM --pool-login DIR
+                          [--deploy-key-file FILE] [--program NAME] RUN_ID CARD
 map-audit --version
 ```
 
-Every command takes `--root DIR` (the clone, default the current folder). `CARD` is a card's file name.
+Every command except `run` takes `--root DIR` (the clone, default the current folder). `CARD` is a card's file name.
 
 `accept` is what the first pass runs before it finishes. It checks the clone: only the named card changed in place (a split may add one new card linked from the index and from the card); a protected card never changed; then the card's edit against the report lines. It prints `acceptance check: ok` (exit 0), or one line for each failure (exit 1); exit 2 means it could not run, and a failed git command is always that. The rules are in the package comment of `internal/mapaudit` (`Check`). An invariant list is left as it was: a `corrected` line never excuses an edit of it. Each changed rule line needs its own `removed` or `corrected` line.
 
@@ -69,3 +73,47 @@ word_limit_command = "count-words"                   # run with sh in the root w
 name = "map"
 command = "map-check check"
 ```
+
+## run: the job on the box
+
+`run` is what the box's job service starts for each audit (`ci-box` writes the kind: a job of kind `map-audit`, which takes only a run id and a card file name). It runs as the box's own user, never root, and does no git or pod work of its own beyond what is below.
+
+1. It reads the App's client id, the path of the App's key file and, when `--model-key-secret` is given, the model's key, from the box's secrets file (`--secrets`). Each one missing is named, never shown.
+2. It makes a clone of its own in `<dir>/map-audit/clone` at the head of `--target` (a shallow fetch; an ssh `--repo` uses `--deploy-key-file`) and reads `--settings` and `--session` from it, so a branch can never change what the audit may spend or edit. It refuses when the settings protect no card, the card is protected or missing, the session settings' `base_branch` is not the target, the harness is not OpenCode, or the session settings do not upload `MAP_AUDIT_APP_KEY` and `MAP_AUDIT_CLIENT_ID` as `[[secret_files]]` (the pod could not publish).
+3. The caps are the settings' `--pod-cap-env` and `--model-cap-env` (the job service's environment is the box's settings file), each above 0 and at most the session settings' own `pod_cap_usd` and `model_cap_usd`; a setting left out or empty is the session settings' value, and a bad value is a refusal, never the default.
+4. It writes the filled session settings (`run/session.toml`: the caps and `record_dir`) and the first pass's prompt (`run/prompt.md`) and starts `review session --plan map-audit --branch TARGET --head HEAD --asked-by schedule --asked-for "map-audit RUN_ID"`, once. The keys go to it in its environment (`MAP_AUDIT_APP_KEY` and `MAP_AUDIT_CLIENT_ID`, the model key under the session settings' `model_key_env`), never on its command line; every line it prints is scrubbed of them again before it is said or kept (`run/tool-output.log`).
+5. It writes `<dir>/map-audit/job.json` (the type `audit.Answer`): when it started, the card, then either the audit's result with the session's harness, model and model dollars, or why there is none. Its cost is the pod's charge, plus the model's only on the paid route (a subscription's figure is an estimate and stays out of the sum).
+
+How a run ends, as the answer says it: a result; `no_pod` (the pool had none: exit 3 and "no pod", nothing paid); `refused` (nothing leased: a missing key, a bad cap, the model login unavailable, the settings); `cause` with the cost when the session did not run or left no result of the audit (the after command's exit and the tail of its output); `cause` with no cost when the session ended with no result, since a pod may have been paid for. The job's own exit status is 0 whenever the answer was written.
+
+The session's record is in `<dir>/map-audit/run/record/<run id>/`, scrubbed by `review`, and stays on the box.
+
+### The session settings
+
+A `review session` file as `cmd/review/README.md` describes it, with `commands.second_prompt` and `limits.second_seconds` for the invariant pass, `base_branch` the target, no `[pool]` or `ssh_key_file` (the pool login is `--pool-login`), and:
+
+```toml
+[[secret_files]]
+env = "MAP_AUDIT_APP_KEY"
+file = "/work/review/keys/app.pem"
+
+[[secret_files]]
+env = "MAP_AUDIT_CLIENT_ID"
+file = "/work/review/keys/client_id"
+
+[commands]
+second_prompt = 'map-audit invariant-prompt --settings tools/audit.toml --card @CARD@'
+after = 'map-audit submit --settings tools/audit.toml --card @CARD@ --client-id "$(cat /work/review/keys/client_id)" --key-file /work/review/keys/app.pem'
+```
+
+The prompt and after commands are the project's own text; the pod needs `map-audit` and `map-check` from `setup` or `install`. The review gives only the after command an argument, so the job writes the card's file name (held to a plain `*.md` name) in place of `@CARD@` in both commands, and refuses settings whose commands lack the mark. `record_dir`, `pod_cap_usd` and `model_cap_usd` are replaced by the job.
+
+### A project's set-up
+
+* The box file (`ci-box`) lists a `[[job]]` of kind `map-audit` whose `time_limit_seconds` covers the session settings' longest run (the wait for a pod, each stage, the second pass, the after command and two minutes; `ci-box` refuses a shorter limit), a `[[sweep]]` whose `task` is `map-audit` (its period is the setting `SWEEP_..._DAYS` names), and a `[map_audit]` table naming the two files and the secrets and settings above.
+* The project's `factory.toml` has the `[daemon.audit]` table the schedule reads (labels, priority, and `program` and `map_check` when they are not on the daemon's path).
+* The App's key file and client id are sent with `ci-box secrets push`.
+
+### A trial of the job
+
+On a box, as its job user, run the command the job service file gives for the kind (`job-runner.toml`, `[kinds.NAME] command`) with a run id and a card, with the caps lowered in the box's settings for the trial (a trial may spend up to $3 in all): `map-audit run ... 20261221-030000 a.md`. Then read `<dir>/map-audit/job.json` and `run/tool-output.log`. The first full run on the box is the owner's watched one.

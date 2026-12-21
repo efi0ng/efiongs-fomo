@@ -38,6 +38,9 @@ type Pull struct {
 	Labels []struct {
 		Name string `json:"name"`
 	} `json:"labels"`
+	User struct {
+		Login string `json:"login"`
+	} `json:"user"`
 
 	Reviews []Review `json:"-"`
 	Events  []Event  `json:"-"`
@@ -119,6 +122,11 @@ func (c *Client) Pull(ctx context.Context, number int) (Pull, error) {
 	var pr Pull
 	err := c.call(ctx, "GET", fmt.Sprintf("/repos/%s/pulls/%d", c.Repo, number), nil, &pr)
 	return pr, err
+}
+
+// ClosePull closes the pull request with its branch left alone.
+func (c *Client) ClosePull(ctx context.Context, number int) error {
+	return c.call(ctx, "PATCH", fmt.Sprintf("/repos/%s/pulls/%d", c.Repo, number), map[string]string{"state": "closed"}, nil)
 }
 
 // Mergeable says whether GitHub can merge the pull request; nil when it has still not worked it out after tries looks,

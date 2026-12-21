@@ -2,6 +2,7 @@ package schedule
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -117,6 +118,39 @@ func Counts(r Record) bool {
 	res := r.Str("result")
 	return res != ResultLost && res != ResultRefused
 }
+
+// NewRecord is an attempt's document: the fields every attempt has, then the extras a run adds.
+func NewRecord(name string, days int, started time.Time, ended *time.Time, result string, extra map[string]any) Record {
+	r := Record{"sweep": name, "run_id": runID(started), "started": stamp(started), "ended": nil, "result": result,
+		"cost_usd": nil, "link": nil, "ref": nil, "period_days": days}
+	if ended != nil {
+		r["ended"] = stamp(*ended)
+	}
+	for k, v := range extra {
+		r[k] = v
+	}
+	return r
+}
+
+// SyncRecords fills folder with the schedule's records from the log store, for ReadRecords; the call is made under the
+// daemon's limit.
+func SyncRecords(ctx context.Context, store Store, prefix, folder, name string) error {
+	_, err := Within(ctx, func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, store.Sync(ctx, path.Join(prefix, recordsFolder, name), filepath.Join(folder, recordsFolder, name), "*.json")
+	})
+	return err
+}
+
+// PutRecord writes an attempt's record, under the daemon's limit.
+func PutRecord(ctx context.Context, store Store, prefix, name string, r Record) error {
+	_, err := Within(ctx, func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, store.Put(ctx, recordKey(prefix, name, r.Str("run_id")), r.text())
+	})
+	return err
+}
+
+// RunID is the run id of an attempt that started at t.
+func RunID(t time.Time) string { return runID(t) }
 
 func recordKey(prefix, name, id string) string {
 	return path.Join(prefix, recordsFolder, name, id+".json")
