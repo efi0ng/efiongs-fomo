@@ -14,9 +14,10 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/review/run"
 )
 
-// A whole run over real SSH to a real shell, git and tar (the pod's sshd and image stood in by a local bash): the
-// record comes back whole, so the tool's own harness.txt, the findings and the verdicts are in the result.
-func TestARealShellRunBringsBackTheRecordWithItsOwnFilesFindingsAndVerdicts(t *testing.T) {
+// realRig is a rig whose pod is a real shell behind real SSH, git and tar (the pod's sshd and image stood in by a local
+// bash), with a two-commit repository to review. The commands that run the harness, the report and the tests are the caller's.
+func realRig(t *testing.T) (*rig, run.Deps) {
+	t.Helper()
 	for _, tool := range []string{"bash", "git", "tar", "timeout"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Fatalf("this test needs %s on the PATH: %v", tool, err)
@@ -63,6 +64,18 @@ func TestARealShellRunBringsBackTheRecordWithItsOwnFilesFindingsAndVerdicts(t *t
 	cfg := &r.job.Config
 	cfg.WorkDir, cfg.BaseBranch, cfg.Git.RepoURL = slash(filepath.Join(dir, "work")), "main", slash(origin)
 	cfg.Commands.Setup, cfg.Commands.Install, cfg.Commands.Check = "true", "true", "true"
+	deps := r.deps()
+	deps.Dial = func(pool.PodAccess) run.Pod {
+		return podssh.Pod{Client: client, Target: podssh.Target{Address: server.Address, Port: server.Port, User: "root"}, HostKey: server.HostKey}
+	}
+	return r, deps
+}
+
+// A whole run over real SSH to a real shell, git and tar: the record comes back whole, so the tool's own harness.txt, the
+// findings and the verdicts are in the result.
+func TestARealShellRunBringsBackTheRecordWithItsOwnFilesFindingsAndVerdicts(t *testing.T) {
+	r, deps := realRig(t)
+	cfg := &r.job.Config
 	cfg.Commands.Report = "echo harness-1.2.3; echo more"
 	cfg.Commands.Test = `printf '=== short test summary info ===\nFAILED t::bug - x\n=== 1 failed, 1 passed in 1.00s ===\n'; exit 1`
 	cfg.Commands.Run = `in=$(cat)
@@ -72,10 +85,6 @@ case "$in" in
    mkdir -p "$REVIEW_CATCH_DIR"; echo 'def test_a(): pass' > "$REVIEW_CATCH_DIR/test_a.py" ;;
 esac
 echo '{"type":"message_end","message":{"role":"assistant","usage":{"input":10,"output":5,"cost":{"total":0.01}}}}'`
-	deps := r.deps()
-	deps.Dial = func(pool.PodAccess) run.Pod {
-		return podssh.Pod{Client: client, Target: podssh.Target{Address: server.Address, Port: server.Port, User: "root"}, HostKey: server.HostKey}
-	}
 	if code := run.Run(context.Background(), deps, r.job); code != run.ExitRan {
 		t.Fatalf("exit %d: %s", code, r.output())
 	}

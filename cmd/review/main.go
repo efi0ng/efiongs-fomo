@@ -1,11 +1,11 @@
 // review runs a code review of a branch on a leased pod and keeps its record. See README.md for the config and the
 // result.
 //
-//	review run --config F --plan P --branch B --head SHA --prompt FILE --triage-prompt FILE --result FILE [--heartbeat FILE] [--trial] [--pr N]
+//	review run --config F --plan P --branch B --head SHA --prompt FILE --triage-prompt FILE --result FILE [--heartbeat FILE] [--trial] [--pr N] [--pod-tools DIR]
 //	review ask --config F --pr N --plan P --head SHA --result FILE [--settings-from CHECKOUT]
 //	review ask --config F --fetch RUN_ID --result FILE [--settings-from CHECKOUT]
 //	review answer --daemon-file FILE [--settings-from CHECKOUT] [--pool-login DIR] [--deploy-key-file FILE]
-//	review session --config F --plan P --branch B --head SHA --prompt FILE --result FILE [--heartbeat FILE] [--trial] [--after-arg ARG]...
+//	review session --config F --plan P --branch B --head SHA --prompt FILE --result FILE [--heartbeat FILE] [--trial] [--pod-tools DIR] [--after-arg ARG]...
 //	review needed --base REF --exclude GLOBS --min-lines N [--count-deleted] [--repo DIR]
 //	review rate --records DIR
 package main
@@ -16,16 +16,15 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"runtime/debug"
 
 	"github.com/efi0ng/efiongs-fomo/internal/review/run"
 )
 
-const usage = `usage: review run --config F --plan P --branch B --head SHA --prompt FILE --triage-prompt FILE --result FILE [--heartbeat FILE] [--trial] [--pr N]
+const usage = `usage: review run --config F --plan P --branch B --head SHA --prompt FILE --triage-prompt FILE --result FILE [--heartbeat FILE] [--trial] [--pr N] [--pod-tools DIR]
        review ask --config F --pr N --plan P --head SHA --result FILE [--settings-from CHECKOUT]
        review ask --config F --fetch RUN_ID --result FILE [--settings-from CHECKOUT]
        review answer --daemon-file FILE [--settings-from CHECKOUT] [--pool-login DIR] [--deploy-key-file FILE]
-       review session --config F --plan P --branch B --head SHA --prompt FILE --result FILE [--heartbeat FILE] [--trial] [--after-arg ARG]...
+       review session --config F --plan P --branch B --head SHA --prompt FILE --result FILE [--heartbeat FILE] [--trial] [--pod-tools DIR] [--after-arg ARG]...
        review needed --base REF --exclude GLOBS --min-lines N [--count-deleted] [--repo DIR]
        review rate --records DIR
        review --version`
@@ -68,12 +67,7 @@ type usageError string
 func (e usageError) Error() string { return string(e) }
 
 func versionLine() string {
-	info, ok := debug.ReadBuildInfo()
-	suite := "(devel)"
-	if ok && info.Main.Version != "" {
-		suite = info.Main.Version
-	}
-	return fmt.Sprintf("review v%s (efiongs-fomo %s)", Version, suite)
+	return fmt.Sprintf("review v%s (efiongs-fomo %s)", Version, suiteVersion())
 }
 
 // parse reads a command's flags; every name in required must be given.

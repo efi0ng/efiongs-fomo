@@ -96,7 +96,7 @@ func (p *Pool) Release(ctx context.Context, in LeaseIn) Reply {
 		if remove {
 			pd.Reason = firstOf(pd.Reason, WhyReleased)
 		}
-		l.Ran, l.Trial = in.Ran, in.Trial
+		l.Ran, l.Trial = in.Ran.trimmed(), in.Trial
 		p.endLeaseLocked(hash, p.now())
 		p.dispatchLocked()
 	}
