@@ -20,7 +20,7 @@ A code review of a branch on a leased pod, with the project's own commands for t
 * The `harness` key (`pi` when left out, or `opencode`; an empty value is refused) picks the reader of the harness's output and the name the result, the lease record and the cost marker carry (`internal/review/harness`, `config`).
 * `needed`: `yes N` or `no N`: whether the branch adds at least `--min-lines` lines of code outside `--exclude` (`internal/review/needed`); with `--count-deleted`, deleted lines count too, so a branch that only deletes code needs a review. The recipe's test for "a branch that changes any code" is `--min-lines 1 --count-deleted` with the prose paths excluded.
 * `rate`: summarises a folder of records: findings by kind, confirmed code bugs, the wrong-test rate (`internal/review/rate`).
-* Parts of the run: `findings` (the harness's `findings.json`; a correctness finding is confirmed only when its test failed and was judged a code bug), `triage`, `testrun` with `pytest` and `gotest` (output readers for the two test formats), `harness` (the model's usage and spend, the plan's limit and a failure's reason read from its JSON event stream by the reader the key picks; steps priced by `internal/prices`, [model-use](model-use.md)), `scrub` (removes secrets' text from everything kept), `publish` (pushes a record to a branch with git), `result` (the result JSON and record layout), `config`.
+* Parts of the run: `findings` (the harness's `findings.json`; a correctness finding is confirmed only when its test failed and was judged a code bug), `triage`, `testrun` with `pytest` and `gotest` (output readers for the two test formats), `harness` (the model's usage and spend, the plan's limit and a failure's reason read from its JSON event stream by the reader the key picks; steps priced by `internal/prices`; an OpenCode pass's database read by `model-use pass` on the pod, [model-use](model-use.md)), `scrub` (removes secrets' text from everything kept), `publish` (pushes a record to a branch with git), `result` (the result JSON and record layout), `config`.
 
 ## Runs on
 The caller's machine (any OS; `git` and `ssh` on the path for pushing a record); the review itself runs on the leased pod, whose image must hold `git` and an ssh client.
@@ -39,7 +39,7 @@ The pool's broker (requests, renews and releases a lease), the pod over SSH ([po
 * A record that cannot be scrubbed is not pushed; only its outcome is.
 * `answer`'s child `run` gets absolute paths only (its folder is the job's own checkout, reused only when its `origin` is the repository's URL). A result that cannot be scrubbed is removed and the head's claim file is kept, so the head is not run again. `ask` waits on the one request it pinned, not the latest.
 * PI's spend is read from `message_end` events, and a model PI gives no cost for is marked unpriced, so the cap cannot apply to it. OpenCode's is read from `step_finish` events and priced from the list when it reports 0 (always, on a ChatGPT login); a pass's spend is the larger of its latest whole reading of OpenCode's database (`model-use pass`) and its printed steps, and passes add up; a pass whose spend cannot be read or priced is never stopped for it (the time limits hold it) and the result's `model_spend.known`, the comment and the lease's `ran` say it.
-* A subagent's or a summary's spend is in the database reading, not in the printed steps; with no reading only the main session is counted, and the comment says so. The cap may be passed by the steps under way (the reader looks every two seconds). Cache writes with no price count at the input price, in `review` only.
+* A subagent's or a summary's spend is in the database reading, not in the printed steps; with no reading only the main session is counted, and the comment says so. The reading is made on the pod by `model-use` (placed in `<root>/bin` from the suite release, sha256 checked, or from `--pod-tools`; a failed download only means no reading), live inside the pass and once after OpenCode has ended, before the pass's folder `REVIEW_PASS_DIR` (`keys/pass-<pass>`) is deleted. The result's top-level tokens follow the whole reading when it holds more than the printed steps. The cap may be passed by the steps under way (the reader looks every two seconds). Cache writes with no price count at the input price, in `review` only.
 * The run removes `<root>/keys` on the pod (both keys and OpenCode's private login folder, for PI too) before it fetches the record, so a killed pass leaves nothing; only an interrupted job or a lost connection leaves it on the pod.
 * A pass that spends exactly the cap is stopped only at the next step.
 * A stop (inactivity, pod cap, spend cap, refused renewal, interrupt, SIGTERM, SIGHUP) releases the lease within a minute whether or not the stuck command returns; SIGPIPE is ignored.
@@ -54,6 +54,8 @@ The pool's broker (requests, renews and releases a lease), the pod over SSH ([po
 * A config with `[model_login]` needs a `review` release that knows the table; an older `review` refuses it, so the agents package's `review.toml` moves its pin first.
 
 ## Avoid
+* Stopping a pass because its spend cannot be read or priced: the time limits hold it, and the result and comment say the spend is not known in full.
+* Leaving a review's session title to the model: naming a session is a paid call nobody needs.
 * A key's or token's text on a command line, in the result, in a record or in an error: keys and the ChatGPT token go up as mode-600 files and are scrubbed from everything kept.
 * A `run` command for OpenCode that ignores `REVIEW_PASS_DIR` (its data not under `$REVIEW_PASS_DIR/data`): the database cannot be read, so subagents' spend is not counted and the comment says so.
 * A cap raised in a branch's own `review.toml`: the paid run uses the branch's own file but refuses caps above those of `origin/<base>`'s file, and a dropped `[model_login]` where that file has it, so a raise is a pull request the owner approves; with no such file on the base nothing is compared.
@@ -64,5 +66,7 @@ The pool's broker (requests, renews and releases a lease), the pod over SSH ([po
 None known.
 
 ## Quality
-* A review spends on the paid key only when the subscription is unavailable and the owner's paid-key switch is on, chosen once before the lease (FOMO-116).
-* With no answer from the login service, review uses the paid key only if the last switch value received on this machine was on (FOMO-116).
+* **Invariants:**
+  * The model cap counts every session of a pass, subagents included, and passes add up.
+  * A review spends on the paid key only when the subscription is unavailable and the owner's paid-key switch is on, chosen once before the lease (FOMO-116).
+  * With no answer from the login service, review uses the paid key only if the last switch value received on this machine was on (FOMO-116).
