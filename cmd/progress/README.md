@@ -28,7 +28,7 @@ Where it writes, in this order: the spool folder the dev-pod settings name (`[pr
 
 ## Settings
 
-The `[progress]` table of the project's `factory.toml` (`--config`, else the nearest one upward from the checkout or the working folder). Every path is inside the project.
+The `[progress]` table of the project's `factory.toml` (`--config`, else the nearest one upward from the working folder; never the `--checkout`'s, which gives only the branch and the head). Every path is inside the project.
 
 | Key | Meaning |
 | --- | --- |

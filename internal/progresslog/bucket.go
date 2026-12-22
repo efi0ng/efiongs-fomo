@@ -21,7 +21,7 @@ import (
 // Bucket is the few calls on the log's bucket that this package makes; *s3.Client is one.
 type Bucket interface {
 	Head(ctx context.Context, key string) (s3.Object, error)
-	Put(ctx context.Context, key string, body io.Reader, size int64, sha, md5 string) error
+	PutIfAbsent(ctx context.Context, key string, body io.Reader, size int64, sha, md5 string) (bool, error)
 	List(ctx context.Context, prefix string) ([]s3.Object, error)
 	Get(ctx context.Context, key string, w io.Writer) (s3.Download, error)
 	Presign(method, key string, ttl time.Duration, signed map[string]string) string
@@ -41,21 +41,47 @@ func (s Store) key(k string) string {
 	return strings.TrimRight(s.Folder, "/") + "/" + k
 }
 
+// BucketError is a failed bucket call as this package shows it: the operation and the HTTP status, never the response's
+// text, which the bucket's operator wrote (cistore's rule: no response body in output, logs or errors).
+type BucketError struct {
+	Op     string
+	Status int // 0 when no response came
+}
+
+func (e BucketError) Error() string {
+	if e.Status == 0 {
+		return "the bucket could not be reached for " + e.Op
+	}
+	return "the bucket refused " + e.Op + ": HTTP " + strconv.Itoa(e.Status)
+}
+
+// Is makes a 404 match s3.ErrNotFound, as the client's error does.
+func (e BucketError) Is(target error) bool { return target == s3.ErrNotFound && e.Status == 404 }
+
+// plain is err as a BucketError when the bucket's client made it.
+func plain(err error) error {
+	var e *s3.Error
+	if errors.As(err, &e) {
+		return BucketError{Op: e.Op, Status: e.Status}
+	}
+	return err
+}
+
 // PutNew stores text under key unless the key holds an object already (false then, and nothing is written). A Head error
-// other than "not found" is an error: it never goes on to write. The bucket has no conditional create, so this is safe
-// with one writer.
+// other than "not found" is an error: it never goes on to write. The write itself is a conditional create, so a writer
+// that raced this one's Head cannot replace the object that won.
 func (s Store) PutNew(ctx context.Context, key, text string) (bool, error) {
 	key = s.key(key)
 	switch _, err := s.Bucket.Head(ctx, key); {
 	case err == nil:
 		return false, nil
 	case !errors.Is(err, s3.ErrNotFound):
-		return false, err
+		return false, plain(err)
 	}
 	data := []byte(text)
 	sha, sum := sha256.Sum256(data), md5.Sum(data)
-	err := s.Bucket.Put(ctx, key, bytes.NewReader(data), int64(len(data)), hex.EncodeToString(sha[:]), base64.StdEncoding.EncodeToString(sum[:]))
-	return err == nil, err
+	put, err := s.Bucket.PutIfAbsent(ctx, key, bytes.NewReader(data), int64(len(data)), hex.EncodeToString(sha[:]), base64.StdEncoding.EncodeToString(sum[:]))
+	return put, plain(err)
 }
 
 var sessionLine = regexp.MustCompile(`^session (\S+) \|`)
@@ -66,7 +92,7 @@ func (s Store) Compose(ctx context.Context, slug, session string) ([]byte, error
 	prefix := s.key("progress/" + slug + "/entries/")
 	objects, err := s.Bucket.List(ctx, prefix)
 	if err != nil {
-		return nil, err
+		return nil, plain(err)
 	}
 	names := make([]string, 0, len(objects))
 	for _, o := range objects {
@@ -80,7 +106,7 @@ func (s Store) Compose(ctx context.Context, slug, session string) ([]byte, error
 		var buf bytes.Buffer
 		got, err := s.Bucket.Get(ctx, prefix+name, &buf)
 		if err != nil {
-			return nil, err
+			return nil, plain(err)
 		}
 		if got.Stored != "" && got.Stored != got.SHA256 {
 			return nil, errors.New("an entry's content does not match its stored hash")
@@ -100,15 +126,21 @@ func (s Store) Compose(ctx context.Context, slug, session string) ([]byte, error
 const LinkTTL = 24 * time.Hour
 
 // Snapshot stores the composed log once, under snapshots/<ms>.md, and returns its signed link; "" when the plan has no
-// entries.
+// entries. A key another snapshot holds is never signed: the next millisecond's key is tried, as append does.
 func (s Store) Snapshot(ctx context.Context, slug string, nowMS func() int64) (string, error) {
 	text, err := s.Compose(ctx, slug, "")
 	if err != nil || len(text) == 0 {
 		return "", err
 	}
-	key := "progress/" + slug + "/snapshots/" + strconv.FormatInt(nowMS(), 10) + ".md"
-	if _, err := s.PutNew(ctx, key, string(text)); err != nil {
-		return "", err
+	for range 3 {
+		key := "progress/" + slug + "/snapshots/" + strconv.FormatInt(nowMS(), 10) + ".md"
+		put, err := s.PutNew(ctx, key, string(text))
+		if err != nil {
+			return "", err
+		}
+		if put {
+			return s.Bucket.Presign("GET", s.key(key), LinkTTL, nil), nil
+		}
 	}
-	return s.Bucket.Presign("GET", s.key(key), LinkTTL, nil), nil
+	return "", errors.New("no free snapshot name after several tries: nothing was signed")
 }

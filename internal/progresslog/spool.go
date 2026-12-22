@@ -27,7 +27,8 @@ func fileName(key string) string {
 	return strings.TrimSuffix(key[strings.LastIndexByte(key, '/')+1:], ".md") + ".json"
 }
 
-// PutNew writes the file aside and renames it, so a reader sees it whole or not at all.
+// PutNew writes the file aside and links it into place, so a reader sees it whole or not at all and a file that is there
+// already is never replaced.
 func (s Spool) PutNew(_ context.Context, key, text string) (bool, error) {
 	final := filepath.Join(s.Folder, fileName(key))
 	if _, err := os.Lstat(final); err == nil {
@@ -40,10 +41,7 @@ func (s Spool) PutNew(_ context.Context, key, text string) (bool, error) {
 	if err := os.MkdirAll(s.Folder, 0o755); err != nil {
 		return false, errors.New("the spool folder cannot be made")
 	}
-	if err := replace(final, data); err != nil {
-		return false, err
-	}
-	return true, nil
+	return create(final, data)
 }
 
 // Queued is the files waiting in the spool, oldest first (a name starts with its UTC ms).
@@ -122,8 +120,13 @@ func (r Relay) Send(ctx context.Context) Outcome {
 			_ = os.MkdirAll(filepath.Join(spool.Folder, RefusedFolder), 0o755)
 			if os.Rename(file, filepath.Join(spool.Folder, RefusedFolder, filepath.Base(file))) == nil || !fileExists(file) {
 				out.Refused++
+			} else {
+				// Still queued and refused for good: it stays counted, and a caller whose note it is hears of it.
+				out.Reason = "a file the relay refused could not be moved to refused/"
 				out.RefusedNames = append(out.RefusedNames, filepath.Base(file))
+				continue
 			}
+			out.RefusedNames = append(out.RefusedNames, filepath.Base(file))
 		case code == 1:
 			out.Reason = "the relay did not take it (the token may have expired, or the broker is out of reach)"
 			return out
@@ -187,15 +190,47 @@ func encode(e Entry) []byte {
 	return bytes.TrimRight(body.Bytes(), "\n")
 }
 
-// replace puts data at final whole or not at all: written aside, then renamed.
+// aside writes data to a file of its own beside final, named for no other writer's.
+func aside(final string, data []byte) (string, error) {
+	f, err := os.CreateTemp(filepath.Dir(final), "."+filepath.Base(final)+".*.part")
+	if err != nil {
+		return "", errors.New("a spool file cannot be written")
+	}
+	part := f.Name()
+	_, werr := f.Write(data)
+	if cerr := f.Close(); werr != nil || cerr != nil {
+		os.Remove(part)
+		return "", errors.New("a spool file cannot be written")
+	}
+	return part, nil
+}
+
+// replace puts data at final whole or not at all: written aside, then renamed over the file there.
 func replace(final string, data []byte) error {
-	part := filepath.Join(filepath.Dir(final), "."+filepath.Base(final)+".part")
-	if err := os.WriteFile(part, data, 0o600); err != nil {
-		return errors.New("a spool file cannot be written")
+	part, err := aside(final, data)
+	if err != nil {
+		return err
 	}
 	if err := os.Rename(part, final); err != nil {
 		os.Remove(part)
 		return errors.New("a spool file cannot be put in place")
 	}
 	return nil
+}
+
+// create puts data at final whole, unless a file is there: false then, and that file is untouched.
+func create(final string, data []byte) (bool, error) {
+	part, err := aside(final, data)
+	if err != nil {
+		return false, err
+	}
+	defer os.Remove(part)
+	switch err := os.Link(part, final); {
+	case err == nil:
+		return true, nil
+	case fileExists(final):
+		return false, nil
+	default:
+		return false, errors.New("a spool file cannot be put in place")
+	}
 }

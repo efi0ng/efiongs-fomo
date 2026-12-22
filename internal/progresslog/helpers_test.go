@@ -27,7 +27,7 @@ func TestMain(m *testing.M) {
 
 var fakeSecret = regexp.MustCompile(`AKIAFAKE[A-Z0-9]+`)
 
-// fakeGitleaks finds every AKIAFAKE... word. FAKE_GITLEAKS=fail makes it fail, =garbled makes it report a finding it cannot show.
+// fakeGitleaks finds every AKIAFAKE... word. FAKE_GITLEAKS=fail makes it fail, =garbled makes it report a finding it cannot show, =empty-secret and =unfound-secret one with nothing to remove.
 func fakeGitleaks(args []string) int {
 	want := "--no-banner --ignore-gitleaks-allow --report-format json --report-path - --exit-code 2"
 	if strings.Join(args, " ") != want {
@@ -39,6 +39,12 @@ func fakeGitleaks(args []string) int {
 		return 1
 	case "garbled":
 		fmt.Print("not json")
+		return 2
+	case "empty-secret":
+		fmt.Print(`[{"Secret":""}]`)
+		return 2
+	case "unfound-secret":
+		fmt.Print(`[{"Secret":"not in the text"}]`)
 		return 2
 	}
 	found := fakeSecret.FindAllString(string(text), -1)

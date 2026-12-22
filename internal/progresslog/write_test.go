@@ -95,7 +95,7 @@ func TestASecretIsRedactedEverywhereAndAScanThatCannotRunRefusesTheEntry(t *test
 	if res.Redacted != 4 || strings.Contains(text, "AKIAFAKE") || strings.Count(text, Redacted) != 4 || !strings.Contains(text, "model [REDACTED] |") {
 		t.Errorf("redacted %d, entry %q", res.Redacted, text)
 	}
-	for name, program := range map[string]string{"fail": os.Args[0], "garbled": os.Args[0], "absent": filepath.Join(t.TempDir(), "gitleaks")} {
+	for name, program := range map[string]string{"fail": os.Args[0], "garbled": os.Args[0], "empty-secret": os.Args[0], "unfound-secret": os.Args[0], "absent": filepath.Join(t.TempDir(), "gitleaks")} {
 		t.Setenv("FAKE_GITLEAKS", name)
 		sink := memSink{}
 		_, err := writerFor(sink, Gitleaks{Program: program}, env(), "abcdef").Append(context.Background(), Request{Step: "STEP-1", Role: "executor", Text: "AKIAFAKESECRET"})

@@ -62,9 +62,11 @@ func (g Gitleaks) Scan(ctx context.Context, text string) (string, int, error) {
 	}
 	var secrets []string
 	for _, f := range findings {
-		if f.Secret != "" {
-			secrets = append(secrets, f.Secret)
+		// A finding that names nothing to remove, or something not in the text, is a scan whose result cannot be applied.
+		if f.Secret == "" || !strings.Contains(text, f.Secret) {
+			return "", 0, Refused{"gitleaks found something that could not be redacted, so the entry was not written"}
 		}
+		secrets = append(secrets, f.Secret)
 	}
 	found := len(secrets)
 	// Longest first: a secret inside another is gone with it.

@@ -30,6 +30,13 @@ func TestTheSpoolFileIsTheRelaysJSONWholeAndNeverReplaced(t *testing.T) {
 	if after, _ := os.ReadFile(name); string(after) != string(data) {
 		t.Error("a taken name was written over")
 	}
+	// a writer that passed the check above before the file existed still cannot replace it
+	if put, err := create(name, []byte("late")); put || err != nil {
+		t.Errorf("a name taken meanwhile: %v, %v", put, err)
+	}
+	if after, _ := os.ReadFile(name); string(after) != string(data) {
+		t.Error("a name taken meanwhile was written over")
+	}
 	// 6 bytes of escape for each control character: the relay's 32 KB message is passed before the text's 16 KB
 	if _, err := spool.PutNew(context.Background(), strings.Replace(demoKey, "67c523", "000000", 1), strings.Repeat("\x01", 6000)); err == nil {
 		t.Error("a message the relay would refuse was written")
@@ -64,6 +71,15 @@ func TestTheRelaySendsOldestFirstAndKeepsWhatItCannotSend(t *testing.T) {
 	left := names(relay.Spool().Queued())
 	if strings.Join(left, " ") != "3-S-r-c.json 4-S-r-d.json" || !exists(filepath.Join(relay.Spool().Folder, RefusedFolder, "2-S-r-b.json")) {
 		t.Errorf("left %v", left)
+	}
+	// a refused file that cannot be moved to refused/ stays queued and counted, and is the writer's to hear of
+	stuck := Relay{TokenFile: filepath.Join(t.TempDir(), "token.json"), Cistore: []string{os.Args[0]}, Scanner: clean{}}
+	os.WriteFile(stuck.TokenFile, []byte("{}"), 0o600)
+	put(t, stuck.Spool().Folder, "5-S-r-e.json", "five")
+	os.WriteFile(filepath.Join(stuck.Spool().Folder, RefusedFolder), []byte("a file, not a folder"), 0o600)
+	t.Setenv("FAKE_CODES", "5-S-r-e.json=3")
+	if o := stuck.Send(context.Background()); o.Waiting != 1 || o.Refused != 0 || len(o.RefusedNames) != 1 || o.Reason == "" || len(names(stuck.Spool().Queued())) != 1 {
+		t.Errorf("a refused file that cannot move: %+v", o)
 	}
 	// the writer's own entry, refused for good
 	t.Setenv("FAKE_CODES", "1797178599972-STEP-1-executor-000000.json=3")

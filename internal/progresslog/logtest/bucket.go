@@ -36,13 +36,16 @@ func (b *Bucket) Head(_ context.Context, key string) (s3.Object, error) {
 	return s3.Object{Key: key}, nil
 }
 
-func (b *Bucket) Put(_ context.Context, key string, body io.Reader, _ int64, _, _ string) error {
+func (b *Bucket) PutIfAbsent(_ context.Context, key string, body io.Reader, _ int64, _, _ string) (bool, error) {
 	if b.FailPut {
-		return &s3.Error{Op: "put", Key: key, Status: 500, Code: "InternalError"}
+		return false, &s3.Error{Op: "put", Key: key, Status: 500, Code: "InternalError"}
+	}
+	if _, taken := b.Objects[key]; taken {
+		return false, nil
 	}
 	data, _ := io.ReadAll(body)
 	b.Objects[key] = string(data)
-	return nil
+	return true, nil
 }
 
 func (b *Bucket) List(_ context.Context, prefix string) ([]s3.Object, error) {

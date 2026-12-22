@@ -50,6 +50,7 @@ func (r *run) app(stdin string, environ ...string) *app {
 // bucket key) and claim 3 at the writer: the count is told, never the text.
 func TestANoteGoesToTheSpoolElseTheTokensSpoolElseTheBucket(t *testing.T) {
 	dir := project(t, tableText)
+	t.Chdir(dir) // the settings are the working folder's project; --checkout gives the branch and head only
 	spool := filepath.Join(t.TempDir(), "spool")
 	os.WriteFile(filepath.Join(dir, "pod.toml"), []byte("[progress]\nspool = \""+filepath.ToSlash(spool)+"\"\n"), 0o600)
 	args := []string{"append", "--step", "STEP-1", "--role", "executor", "--plan", "demo-1-sample", "--checkout", dir}
@@ -88,6 +89,7 @@ func TestANoteGoesToTheSpoolElseTheTokensSpoolElseTheBucket(t *testing.T) {
 // thing on stdout, and not in any error; --version ends in the suite's version.
 func TestExitCodesAndWhereTheLinkGoes(t *testing.T) {
 	dir := project(t, tableText)
+	t.Chdir(dir)
 	good := []string{"--step", "STEP-1", "--role", "executor", "--plan", "demo-1-sample", "--checkout", dir}
 	for name, c := range map[string]struct {
 		args  []string
@@ -113,8 +115,12 @@ func TestExitCodesAndWhereTheLinkGoes(t *testing.T) {
 		}
 	}
 	noTable := project(t, "[plan]\nbase = \"main\"\n")
-	if r := (&run{bucket: logtest.New()}); r.app("x").run(append([]string{"append", "--checkout", noTable}, good[:6]...)) != 2 {
+	if r := (&run{bucket: logtest.New()}); r.app("x").run(append([]string{"append", "--config", filepath.Join(noTable, "factory.toml")}, good[:6]...)) != 2 {
 		t.Errorf("a factory.toml with no [progress] table: %q", r.errs.String())
+	}
+	// a checkout whose own factory.toml has no [progress] table does not decide the settings
+	if r := (&run{bucket: logtest.New()}); r.app("x").run(append([]string{"append", "--checkout", noTable}, good[:6]...)) != 0 {
+		t.Errorf("the checkout's factory.toml decided the settings: %q", r.errs.String())
 	}
 
 	const link = "https://bucket.invalid/records/progress/demo-1-sample/snapshots/1797178599972.md?"

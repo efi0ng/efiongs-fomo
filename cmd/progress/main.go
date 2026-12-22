@@ -179,7 +179,8 @@ func (a *app) append(args []string) error {
 	if r.Step == "" || r.Role == "" {
 		return progresslog.UsageError{Msg: "append: --step and --role are needed\n" + usage}
 	}
-	settings, err := f.settings(r.Checkout)
+	// The settings are the working folder's project, not the checkout's: a Factory plan's worktree is another project's.
+	settings, err := f.settings(".")
 	if err != nil {
 		return err
 	}
@@ -209,7 +210,7 @@ func (a *app) append(args []string) error {
 		}
 	}
 	if res.RefusedForGood {
-		return progresslog.Refused{Why: "the relay refused this entry for good: it is in the spool's refused/ folder, not in the log"}
+		return progresslog.Refused{Why: "the relay refused this entry for good: it is not in the log"}
 	}
 	return nil
 }
