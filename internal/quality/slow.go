@@ -4,13 +4,15 @@ import (
 	"errors"
 	"math"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 )
 
-// The slow list is worked out from the timing logs the landings keep (runs/<id>/*.jsonl): of the newest HistoryRuns
-// logs by name, those of one host and scope family; a test is listed when its median call time over them is over its limit
-// and it appears in at least MinRuns of them. A rerun's log is kept one folder deeper, so no pattern here reaches it.
+// The slow list is worked out from the suite timing logs the landings keep (runs/<id>/, SuiteLog): for a host, the
+// newest HistoryRuns of the runs in the scope family that were whole-suite runs, oldest to newest by the run's folder
+// name (the run id, which starts with the time). A test is listed when its median call time over them is over its limit
+// and it appears in at least MinRuns of them. A rerun's log is no run: SuiteLog never names it.
 const (
 	HistoryRuns = 50
 	MinRuns     = 3
@@ -30,38 +32,45 @@ type HostSlow struct {
 	Tests []SlowTest
 }
 
-// SlowTests is the slow list of each host seen among the scope family's runs in the ci-logs copy (only host's when it is
-// given), hosts in name order. A log that does not parse is left out.
-func (s *Settings) SlowTests(root, ciLogs, host, scope string) ([]HostSlow, error) {
+// SlowTests is the slow list of each host seen among the scope family's whole-suite runs in the ci-logs copy (only host's
+// when it is given), hosts in name order; with until (YYYY-MM-DD), the runs of that day and before. A log that does not
+// parse is left out.
+func (s *Settings) SlowTests(root, ciLogs, host, scope, until string) ([]HostSlow, error) {
 	limits, err := s.LoadLimits(root)
 	if err != nil {
 		return nil, err
 	}
-	paths, _ := filepath.Glob(filepath.Join(ciLogs, "runs", "*", "*.jsonl"))
-	if len(paths) == 0 && !isDir(filepath.Join(ciLogs, "runs")) {
+	base := filepath.Join(ciLogs, "runs")
+	if !isDir(base) {
 		return nil, errors.New("there is no runs folder in " + ciLogs)
 	}
-	sort.SliceStable(paths, func(i, j int) bool {
-		if a, b := filepath.Base(paths[i]), filepath.Base(paths[j]); a != b {
-			return a < b
-		}
-		return paths[i] < paths[j]
-	})
-	paths = paths[max(len(paths)-HistoryRuns, 0):]
-	byHost := map[string][]*TimingLog{}
-	for _, p := range paths {
-		log, err := ReadTiming(p)
-		if err != nil || !s.SameScope(RunScope(log.Run), scope) {
+	folders, _ := filepath.Glob(filepath.Join(base, "*"))
+	sort.Strings(folders)
+	byHost := map[string][]*TimingLog{} // newest first, until each host has HistoryRuns
+	for i := len(folders) - 1; i >= 0; i-- {
+		name := filepath.Base(folders[i])
+		if !isDir(folders[i]) || (until != "" && runID.MatchString(name) && dateOf(name) > until) {
 			continue
 		}
-		h := RunHost(log.Run, resultHost(p))
-		byHost[h] = append(byHost[h], log)
+		path := SuiteLog(folders[i])
+		if path == "" {
+			continue
+		}
+		log, err := ReadTiming(path)
+		if err != nil || !s.SameScope(RunScope(log.Run), scope) || notFull(log.Run) {
+			continue
+		}
+		h := RunHost(log.Run, resultHost(path))
+		if len(byHost[h]) < HistoryRuns {
+			byHost[h] = append(byHost[h], log)
+		}
 	}
 	if host != "" {
 		byHost = map[string][]*TimingLog{host: byHost[host]}
 	}
 	hosts := make([]string, 0, len(byHost))
-	for h := range byHost {
+	for h, logs := range byHost {
+		slices.Reverse(logs) // oldest first, as slowOf reads them
 		hosts = append(hosts, h)
 	}
 	sort.Strings(hosts)
@@ -70,6 +79,12 @@ func (s *Settings) SlowTests(root, ciLogs, host, scope string) ([]HostSlow, erro
 		out = append(out, HostSlow{Host: h, Tests: slowOf(byHost[h], limits)})
 	}
 	return out, nil
+}
+
+// notFull is a run of scope full whose log says it was not the whole suite. A scoped run is its family's whole run, so its
+// own `full` (false by nature) is no mark against it; a log that does not say is read by its scope.
+func notFull(run *RunLine) bool {
+	return run != nil && run.Full != nil && !*run.Full && RunScope(run) == "full"
 }
 
 // slowOf is the slow list over logs, oldest first.

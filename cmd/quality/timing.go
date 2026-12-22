@@ -112,7 +112,7 @@ func times(args []string, out, errs io.Writer) int {
 		return c.failf(1, "%v", err)
 	}
 	if ciLogs != "" {
-		hosts, err := s.SlowTests(c.root, ciLogs, "", "full")
+		hosts, err := s.SlowTests(c.root, ciLogs, "", "full", "")
 		if err != nil {
 			return c.failf(1, "%v", err)
 		}
@@ -146,7 +146,7 @@ func slow(args []string, out, errs io.Writer) int {
 	if !ok {
 		return code
 	}
-	hosts, err := s.SlowTests(c.root, ciLogs, host, scope)
+	hosts, err := s.SlowTests(c.root, ciLogs, host, scope, "")
 	if err != nil {
 		return c.failf(1, "%v", err)
 	}
@@ -195,7 +195,12 @@ func newTests(args []string, out, errs io.Writer) int {
 	if err != nil {
 		return c.failf(1, "%v", err)
 	}
-	ids := strings.Fields(string(text))
+	var ids []string // one id per line: an id may hold spaces
+	for _, line := range strings.Split(string(text), "\n") {
+		if id := strings.TrimSpace(line); id != "" {
+			ids = append(ids, id)
+		}
+	}
 	if len(ids) == 0 {
 		fmt.Fprintln(out, "no new tests")
 		return 0
@@ -240,6 +245,9 @@ func rerunIDs(args []string, out, errs io.Writer) int {
 	}
 	if logFile == "" || !c.given()["status"] {
 		return c.failf(exitUsage, "--log and --status are required")
+	}
+	if limit > quality.RerunCap { // the landing's verdict uses the one maximum: a larger one here would rerun what it would not excuse
+		return c.failf(exitUsage, "--cap may lower the most failures to rerun (%d), never raise it", quality.RerunCap)
 	}
 	s, code, ok := c.settings()
 	if !ok {

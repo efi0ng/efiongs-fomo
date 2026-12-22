@@ -46,7 +46,7 @@ type spec struct {
 // logText is a timing log in the shape of a runner that writes more than the contract needs.
 func logText(host, scope, selection string, run int, tests []spec) string {
 	head := map[string]any{"type": "run", "started": "2026-12-01T10:00:00", "wall": 120.5, "workers": 4, "mark_expr": selection,
-		"full_suite": false, "commit": "abc", "dirty": false, "host": host, "landing": true}
+		"full_suite": true, "commit": "abc", "dirty": false, "host": host, "landing": true}
 	if scope != "" {
 		head["scope"] = scope
 	}
@@ -86,6 +86,10 @@ func landings(t *testing.T) string {
 		gitfixture.Write(t, ci, "runs/"+id+"/result.json", fmt.Sprintf(`{"outcome":"tested","run_id":%q,"host":%q}`, id, r.host))
 		gitfixture.Write(t, ci, "runs/"+id+fmt.Sprintf("/2026120%d-100000-1.jsonl", n+1), logText("", r.scope, "sel", min(n, 3), timedSuite))
 	}
+	// a landing's sibling rerun log, and a run whose log says it was not the whole suite, are no runs of the history
+	gitfixture.Write(t, ci, "runs/20261204-100000-d/rerun.jsonl", logText("pod-a", "", "", 0, timedSuite[:1]))
+	gitfixture.Write(t, ci, "runs/20261207-100000-g/suite.jsonl", `{"type":"run","host":"pod-a","full":false}`+"\n"+
+		`{"type":"test","id":"suite/test_a.py::test_encode","outcome":"passed","setup":0,"call":99,"teardown":0,"markers":["media"]}`+"\n")
 	gitfixture.Write(t, ci, "runs/20261204-100000-d/rerun-timings/20261204-110000-9.jsonl", logText("pod-a", "", "", 0, timedSuite[:1]))
 	return ci
 }
@@ -93,7 +97,7 @@ func landings(t *testing.T) string {
 func TestSlowListMatchesThePythonChecksFiguresOnARunnersOwnLogShape(t *testing.T) {
 	s, root := project(t, approvedEntry("suite/test_c.py::test_plain", 5, "lean-tests"))
 	ci := landings(t)
-	hosts, err := s.SlowTests(root, ci, "", "full")
+	hosts, err := s.SlowTests(root, ci, "", "full", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,14 +110,18 @@ func TestSlowListMatchesThePythonChecksFiguresOnARunnersOwnLogShape(t *testing.T
 	if len(hosts) != 2 || hosts[1].Host != "pod-b" || len(hosts[1].Tests) != 0 {
 		t.Errorf("one list per host seen, the scoped run left out: %+v", hosts)
 	}
-	if only, _ := s.SlowTests(root, ci, "pod-a", "full"); len(only) != 1 || len(only[0].Tests) != 2 {
+	if only, _ := s.SlowTests(root, ci, "pod-a", "full", ""); len(only) != 1 || len(only[0].Tests) != 2 {
 		t.Errorf("--host: %+v", only)
 	}
+	// --until cuts the history at that day: two runs are under the minimum
+	if cut, _ := s.SlowTests(root, ci, "pod-a", "full", "2026-12-02"); len(cut) != 1 || len(cut[0].Tests) != 0 {
+		t.Errorf("until: %+v", cut)
+	}
 	// Scopes of one family compare with each other; a scoped run is never a full one.
-	if scoped, _ := s.SlowTests(root, ci, "", "picked+y"); len(scoped) != 1 || scoped[0].Host != "pod-a" || len(scoped[0].Tests) != 0 {
+	if scoped, _ := s.SlowTests(root, ci, "", "picked+y", ""); len(scoped) != 1 || scoped[0].Host != "pod-a" || len(scoped[0].Tests) != 0 {
 		t.Errorf("the family's own run, one run, is under the minimum: %+v", scoped)
 	}
-	if loose, err := s.SlowTests(root, ci, "", "full"); err != nil || len(loose[0].Tests) != 2 {
+	if loose, err := s.SlowTests(root, ci, "", "full", ""); err != nil || len(loose[0].Tests) != 2 {
 		t.Errorf("%v %+v", err, loose)
 	}
 }
@@ -160,6 +168,12 @@ func TestEveryLogItReadsTodayStillParses(t *testing.T) {
 	}
 	if _, err := ParseLog(`{"type":"test","id":"a","outcome":"passed"}`); err == nil {
 		t.Error("a test line without its times is still refused")
+	}
+	for name, line := range map[string]string{"an outcome nobody knows": `{"type":"test","id":"a","setup":0,"call":1,"teardown":0,"outcome":"xfailed"}`,
+		"a call time of null": `{"type":"test","id":"a","setup":0,"call":null,"teardown":0,"outcome":"passed"}`} {
+		if _, err := ParseLog(line); err == nil {
+			t.Errorf("%s passes as a record", name)
+		}
 	}
 }
 
@@ -258,7 +272,7 @@ func TestListsNameTheFileAndEntryOfAMalformedEntryInEachList(t *testing.T) {
 
 func TestTheReportsSlowSectionAgreesWithTheSlowList(t *testing.T) {
 	s, root := project(t, approvedEntry("suite/test_c.py::test_plain", 5, "lean-tests"))
-	hosts, err := s.SlowTests(root, landings(t), "", "full")
+	hosts, err := s.SlowTests(root, landings(t), "", "full", "")
 	if err != nil {
 		t.Fatal(err)
 	}

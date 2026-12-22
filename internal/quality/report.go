@@ -47,7 +47,7 @@ func (s *Settings) Collect(o Options) (*Report, error) {
 		Flaky: LastDays(entries), Labels: labels, Until: o.Until, Defects: s.FetchDefects(o.Env, o.Until), Scope: o.Scope,
 		MasterTests: s.MasterTests(o.Root, o.Target, o.Until, PeriodEnds(dates, o.Today)), Today: o.Today})
 	if s.TimeBudgets != "" {
-		if r.Slow, err = s.SlowTests(o.Root, o.CILogs, "", o.Scope); err != nil {
+		if r.Slow, err = s.SlowTests(o.Root, o.CILogs, "", o.Scope, o.Until); err != nil {
 			return nil, err
 		}
 		r.SlowOn = true

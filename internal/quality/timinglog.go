@@ -20,6 +20,7 @@ type RunLine struct {
 	Host      string // empty: local
 	Scope     string // empty: full
 	Selection string // the project's words for a run that chose its tests by mark
+	Full      *bool  // `full` (else `full_suite`): false marks a run that was not the whole suite; nil when the log does not say
 }
 
 // TestRecord is one `test` line.
@@ -82,6 +83,10 @@ func runLine(rec map[string]json.RawMessage) *RunLine {
 	}
 	field(rec, "host", &run.Host)
 	field(rec, "scope", &run.Scope)
+	var full bool
+	if field(rec, "full", &full) || field(rec, "full_suite", &full) {
+		run.Full = &full
+	}
 	// A log from before `selection` named the run's mark expression as mark_expr.
 	if !field(rec, "selection", &run.Selection) {
 		field(rec, "mark_expr", &run.Selection)
@@ -94,13 +99,18 @@ func testRecord(rec map[string]json.RawMessage) (TestRecord, error) {
 	if err := json.Unmarshal(rec["outcome"], &t.Outcome); err != nil {
 		return t, fmt.Errorf("a test record without an outcome")
 	}
+	switch t.Outcome {
+	case TestPassed, TestFailed, TestError, TestSkipped:
+	default:
+		return t, fmt.Errorf("a test record with the outcome %q, which is none of %s, %s, %s, %s", t.Outcome, TestPassed, TestFailed, TestError, TestSkipped)
+	}
 	field(rec, "markers", &t.Markers)
 	if t.Outcome == TestSkipped {
 		field(rec, "id", &t.ID)
 		return t, nil
 	}
 	for key, into := range map[string]any{"id": &t.ID, "setup": &t.Setup, "call": &t.Call, "teardown": &t.Teardown} {
-		if err := json.Unmarshal(rec[key], into); err != nil {
+		if err := json.Unmarshal(rec[key], into); err != nil || string(rec[key]) == "null" { // null decodes as 0: a time nobody measured
 			return t, fmt.Errorf("a test record without %s", key)
 		}
 	}

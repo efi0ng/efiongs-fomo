@@ -28,6 +28,12 @@ func TestANewTestOverItsCapStopsAFinalSubmitAndOnlyADraftReportsIt(t *testing.T)
 	if code, out, _ := runWith(args...); code != 0 || !strings.Contains(out, "new test ok        3.50 s of 5 s") {
 		t.Errorf("an approved time is the cap: exit %d\n%s", code, out)
 	}
+	// an id is a line, and may hold spaces
+	gitfixture.Write(t, root, "log.jsonl", `{"type":"run","failures":0}`+"\n"+strings.NewReplacer("t.t::slow", "t.t::slow[a b]", "3.5", "1").Replace(slowRecord))
+	gitfixture.Write(t, root, "ids", "\n t.t::slow[a b] \n")
+	if code, out, _ := runWith(args...); code != 0 || !strings.Contains(out, "t.t::slow[a b]") {
+		t.Errorf("an id with a space: exit %d\n%s", code, out)
+	}
 }
 
 func TestRerunIDsListTheFailedTestsOnlyAfterTheFailedStatusAndListsExitOneOnAFault(t *testing.T) {
@@ -40,6 +46,9 @@ func TestRerunIDsListTheFailedTestsOnlyAfterTheFailedStatusAndListsExitOneOnAFau
 	}
 	if code, out, _ := runWith("rerun-ids", "--root", root, "--log", root+"/log.jsonl", "--status", "1"); code != 1 || out != "" {
 		t.Errorf("another status: %d %q", code, out)
+	}
+	if code, _, _ := runWith("rerun-ids", "--root", root, "--log", root+"/log.jsonl", "--status", "7", "--cap", "16"); code != exitUsage {
+		t.Errorf("a cap above the shared maximum: %d", code)
 	}
 	if code, out, _ := runWith("lists", "--root", root); code != 0 || out != "lists: all parse\n" {
 		t.Errorf("%d %q", code, out)

@@ -103,6 +103,34 @@ func readText(path string) (string, error) {
 	return strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n"), nil
 }
 
+// The suite's timing log and the rerun's, by name, in a run's folder.
+const (
+	SuiteLogFile = "suite.jsonl"
+	RerunLogFile = "rerun.jsonl"
+)
+
+// SuiteLog is the suite's timing log in a run's folder: SuiteLogFile, else (a pod from before it) the last log of the
+// folder by name that is not the rerun's. "" when there is none. A rerun's log, and a file in a folder below, is never
+// the run's: the slow history, the run's figures and the landing all ask this.
+func SuiteLog(folder string) string {
+	if path := filepath.Join(folder, SuiteLogFile); isFile(path) {
+		return path
+	}
+	logs, _ := filepath.Glob(filepath.Join(folder, "*.jsonl"))
+	sort.Strings(logs)
+	for i := len(logs) - 1; i >= 0; i-- {
+		if filepath.Base(logs[i]) != RerunLogFile && isFile(logs[i]) {
+			return logs[i]
+		}
+	}
+	return ""
+}
+
+func isFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
 // ResultFolders are the folders under base (the copy's runs folder) that hold a result.json: <id> and a soak's <id>/rNN.
 func ResultFolders(base string) []string {
 	found := map[string]bool{}
@@ -141,9 +169,7 @@ func (s *Settings) ReadFolder(base, name string) (run *Run, skipped []string) {
 	}
 	id, _ := result.Get("run_id").(string)
 	run = &Run{ID: id, Folder: name, Result: result}
-	if logs, _ := filepath.Glob(filepath.Join(folder, "*.jsonl")); len(logs) > 0 {
-		sort.Strings(logs)
-		last := logs[len(logs)-1]
+	if last := SuiteLog(folder); last != "" {
 		text, err := readText(last)
 		if err == nil {
 			run.Log, err = ParseLog(text)
