@@ -65,6 +65,25 @@ func TestChangeFilesNamesTheMissingFileAndTheMalformedOneAndPassesWhenBothAreRig
 	if code, got := check(repo, "main", "p1"); code != 0 || got != "" {
 		t.Errorf("a complete branch: exit %d, %q", code, got)
 	}
+	// the commit is read, not the worktree; a deleted change file satisfies nothing; a name git would quote is read exactly
+	put("ship/p1.md", "SOMETIMES\nuncommitted\n")
+	if code, got := check(repo, "main", "p1"); code != 0 || got != "" {
+		t.Errorf("an uncommitted edit was read: exit %d, %q", code, got)
+	}
+	gitIn(t, repo, "checkout", "-q", "--", "ship/p1.md")
+	put("app/é.go", "package app\n")
+	put("ship/é.md", "SOMETIMES\nnotes\n")
+	gitIn(t, repo, "add", "-A")
+	gitIn(t, repo, "commit", "-q", "-m", "odd names")
+	if code, got := check(repo, "main", "p1"); code != 1 || !strings.Contains(got, "ship/é.md: the first line") {
+		t.Errorf("a non-ASCII change file: exit %d, %q", code, got)
+	}
+	gitIn(t, repo, "rm", "-q", "ship/p1.md", "ship/é.md")
+	gitIn(t, repo, "commit", "-q", "-m", "delete the change files")
+	if code, got := check(repo, "main", "p1"); code != 1 || !strings.Contains(got, "has no change file: add ship/p1.md ") {
+		t.Errorf("a deleted change file satisfied the check: exit %d, %q", code, got)
+	}
+	put("ship/p1.md", "MINOR\nnotes\n")
 	put("ship/empty.md", "PATCH\n")
 	if code, got := check("--check", filepath.Join(repo, "ship", "p1.md"), filepath.Join(repo, "ship", "empty.md")); code != 1 || !strings.Contains(got, "empty.md: no notes below the PATCH line.") || strings.Contains(got, "p1.md") {
 		t.Errorf("--check: exit %d, %q", code, got)

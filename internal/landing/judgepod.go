@@ -25,21 +25,6 @@ func readTiming(path string) *quality.TimingLog {
 	return log
 }
 
-// suiteLogPath is the suite's timing log in a results folder: SuiteLogName, else (a pod from before it) the first log
-// that is not the rerun's. "" when there is none. The rerun's log is never taken for the run's.
-func suiteLogPath(results string) string {
-	if path := filepath.Join(results, SuiteLogName); fileExists(path) {
-		return path
-	}
-	logs, _ := filepath.Glob(filepath.Join(results, "*.jsonl"))
-	for _, log := range logs {
-		if filepath.Base(log) != RerunLogName {
-			return log
-		}
-	}
-	return ""
-}
-
 func fileExists(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.Mode().IsRegular()
@@ -76,21 +61,20 @@ func (j Job) judgeByLanding(ctx context.Context, d Document, p Prepared, results
 	j.readProject(ctx, p, &facts)
 	v := judgeSuite(facts)
 
-	named := result.text("outcome")
+	// The exit status and the pod's own outcome are checked as the pod gave them: only the two agreed ends are judged, and
+	// no other disagreement is made to agree (PodOutcome leaves a green status with a different result uncounted).
+	own, exit := result.text("outcome"), result.text("outcome")
 	if code != nil {
-		named = outcomeOf(*code)
+		exit = outcomeOf(*code)
 	}
-	want := named
-	switch {
-	case !slices.Contains(append([]string{"suite_red"}, GreenOutcomes...), named):
-	case !v.Green:
-		want = "suite_red"
-	case named == "suite_red": // the pod's own outcome is the one it gave for a clean suite
-		if own := result.text("outcome"); slices.Contains(GreenOutcomes, own) {
-			want = own
+	want, judged := own, false
+	if slices.Contains(GreenOutcomes, own) && (exit == "suite_red" || exit == own) { // the handshake, or a clean end
+		judged = true
+		if !v.Green {
+			want = "suite_red"
 		}
 	}
-	if code != nil && want != named {
+	if judged && code != nil && want != exit {
 		code = ptr(ExitCodes[want])
 	}
 	set := func(name string, value any) { result[name], _ = json.Marshal(value) }
@@ -108,6 +92,29 @@ func (j Job) judgeByLanding(ctx context.Context, d Document, p Prepared, results
 	}
 	out, _ := json.Marshal(result)
 	return code, out
+}
+
+// storeJudged puts the judged result.json in the run's folder on ci-logs over the pod's own, which names the outcome the
+// pod gave for a clean suite: what reads runs/<id>/result.json (the baseline, the reports, the slow-test history) sees
+// the landing's verdict and its members. A failure is one line; the job record is saved either way.
+func (j Job) storeJudged(ctx context.Context, d *Document, raw json.RawMessage) {
+	if j.Store == nil || d.RunID == nil || !json.Valid(raw) {
+		return
+	}
+	err := func() error {
+		tmp, err := os.MkdirTemp(j.Env.Dir, "judged-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(tmp)
+		if err := os.WriteFile(filepath.Join(tmp, "result.json"), raw, 0o644); err != nil {
+			return err
+		}
+		return j.Store.PutDir(ctx, RecordPath(j.LogPrefix, *d.RunID, d.VerifyOnly), tmp)
+	}()
+	if err != nil {
+		j.Env.Say(fmt.Sprintf("The judged result could not be stored on ci-logs (%v); it holds the pod's own.", err))
+	}
 }
 
 // readProject fills what the project's settings and the merged commit's known-flaky list give. What cannot be read

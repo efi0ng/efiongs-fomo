@@ -78,6 +78,10 @@ func TestTheSuiteIsJudgedByTheRuleAndNoRunThePodCallsRedIsGreen(t *testing.T) {
 			map[string]any{"suite_rc": 1, "failed_tests": []string{"a"}, "rerun_passed": []string{"a"}, "rerun_failed": []string{"b"}, "rerun_rc": 1}},
 		{"no status", suiteFacts{Suite: logOf(ip(0), nil, "a")}, false, nil, nil},
 		{"a rerun log with no status", suiteFacts{SuiteRC: ip(1), Suite: logOf(ip(1), []string{"a"}), RerunLogPresent: true, Rerun: logOf(ip(0), nil, "a")}, false, nil, nil},
+		{"a rerun with status 0 whose log records a failure the suite did not", suiteFacts{SuiteRC: ip(1), Suite: logOf(ip(1), []string{"a"}), RerunRC: ip(0), RerunLogPresent: true,
+			Rerun: logOf(ip(1), []string{"b"}, "a"), Flaky: flakyA, Accept: true}, false, nil, nil},
+		{"a rerun with status 0 whose log records the test as failed", suiteFacts{SuiteRC: ip(1), Suite: logOf(ip(1), []string{"a"}), RerunRC: ip(0), RerunLogPresent: true,
+			Rerun: logOf(ip(1), []string{"a"})}, false, nil, nil},
 		{"a rerun that says it passed with no log", suiteFacts{SuiteRC: ip(1), Suite: logOf(ip(1), []string{"a"}), RerunRC: ip(0), RerunLogPresent: false}, false, nil, nil},
 		{"the suite's log is missing", suiteFacts{SuiteRC: ip(1), Flaky: flakyA, Accept: true}, false, nil, nil},
 	}
@@ -175,7 +179,10 @@ func TestTheLandingWritesTheMembersFromThePodsFilesAndAnUnreadableListExcusesNot
 	files := map[string]string{SuiteLogName: suite, RerunLogName: rerun}
 	got := func(keys map[string]json.RawMessage, name string) string { return string(keys[name]) }
 
-	_, doc, keys := newPod(t, "", files, 10, map[string]any{"suite_rc": 1, "rerun_rc": 0, "rerun_s": 4.5})
+	h, doc, keys := newPod(t, "", files, 10, map[string]any{"suite_rc": 1, "rerun_rc": 0, "rerun_s": 4.5})
+	if stored := h.store.files["runs/"+*doc.RunID+"/result.json"]; !strings.Contains(stored, `"rerun_passed":["a","b"]`) {
+		t.Errorf("the judged result is not what ci-logs holds under runs/: %s", stored)
+	}
 	if doc.Outcome != "tested" || doc.ExitStatus != 0 || got(keys, "result_read") != "true" {
 		t.Fatalf("a failure that passed its rerun: %s %d %s (%s)", doc.Outcome, doc.ExitStatus, got(keys, "result_read"), doc.Message)
 	}
@@ -200,9 +207,16 @@ func TestTheLandingWritesTheMembersFromThePodsFilesAndAnUnreadableListExcusesNot
 	}
 
 	// A list that cannot be read excuses nothing (claim 5): a line that is no TOML in the merged commit.
-	h, doc, _ := newPod(t, "[[flaky]\n", files, 10, map[string]any{"suite_rc": 1, "rerun_rc": 1})
+	h, doc, _ = newPod(t, "[[flaky]\n", files, 10, map[string]any{"suite_rc": 1, "rerun_rc": 1})
 	if doc.Outcome != "suite_red" || !strings.Contains(strings.Join(h.said, "\n"), "known-flaky list could not be read") {
 		t.Fatalf("an unreadable list: %s %q", doc.Outcome, h.said)
+	}
+
+	// A green status with a result of another outcome is never made to agree: it is not counted (the exit status of a clean
+	// suite is the suite's own, and the result says gate_red).
+	_, doc, _ = newPod(t, "", map[string]string{SuiteLogName: timingText(0, nil)}, ExitCodes["tested"], map[string]any{"suite_rc": 0, "outcome": "gate_red"})
+	if doc.Outcome == "tested" {
+		t.Fatalf("a result that disagrees with its green status counted: %s", doc.Outcome)
 	}
 
 	// A status that is missing is red, never 0 (claim 4), and a pod's own suite_excused is no excuse.
@@ -234,12 +248,12 @@ func TestTheSuiteLogIsTakenByItsNameNeverTheRerunsForTheFiguresAndAfterPass(t *t
 	for _, name := range []string{"a-first.jsonl", RerunLogName, SuiteLogName} {
 		os.WriteFile(filepath.Join(dir, name), []byte("{}\n"), 0o644)
 	}
-	if got := filepath.Base(suiteLogPath(dir)); got != SuiteLogName {
+	if got := filepath.Base(quality.SuiteLog(dir)); got != SuiteLogName {
 		t.Fatalf("the suite's log is %s", got)
 	}
 	os.Remove(filepath.Join(dir, SuiteLogName))
 	os.Remove(filepath.Join(dir, "a-first.jsonl"))
-	if got := suiteLogPath(dir); got != "" {
+	if got := quality.SuiteLog(dir); got != "" {
 		t.Fatalf("with only the rerun's log the run has none, got %s", got)
 	}
 

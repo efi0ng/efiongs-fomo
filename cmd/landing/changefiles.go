@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
@@ -46,23 +47,32 @@ func runChangeFiles(args []string, out, errs io.Writer) int {
 		fmt.Fprintln(errs, err)
 		return landing.ExitUsage
 	}
-	changed, err := changedPaths(context.Background(), worktree, target)
+	changed, deleted, err := changedPaths(context.Background(), worktree, target)
 	if err != nil {
 		fmt.Fprintf(out, "change files: %v\n", err)
 		return 1
 	}
+	// A deleted change file is neither a file the branch has nor a file to read.
+	present := slices.DeleteFunc(slices.Clone(changed), func(p string) bool {
+		return slices.Contains(deleted, p) && release.IsChangeFile(lines, p)
+	})
 	bad := 0
-	for _, want := range release.MissingChangeFiles(lines, changed, plan) {
+	for _, want := range release.MissingChangeFiles(lines, present, plan) {
 		fmt.Fprintf(out, "change files: wip/%s changes what a release ships and has no change file: add %s (a MAJOR, MINOR or PATCH line, then the notes; see the README beside it).\n", plan, want)
 		bad++
 	}
-	for _, p := range changed {
-		p = filepath.ToSlash(strings.TrimSpace(p))
-		disk := filepath.Join(worktree, filepath.FromSlash(p))
-		if !release.IsChangeFile(lines, p) || !fileExists(disk) {
-			continue // a deleted change file has no format to refuse
+	for _, p := range present {
+		if !release.IsChangeFile(lines, p) {
+			continue
 		}
-		if err := release.ReadChangeFile(disk, p); err != nil {
+		// What is committed, not what the worktree holds: the release reads the commit.
+		code, text := landing.ExecGit(context.Background(), worktree, "show", "HEAD:"+p)
+		if code != 0 {
+			fmt.Fprintf(out, "change files: %s cannot be read at HEAD: %s\n", p, text)
+			bad++
+			continue
+		}
+		if err := release.CheckChangeFile(p, text); err != nil {
 			fmt.Fprintln(out, err.Error()+".")
 			bad++
 		}
@@ -77,21 +87,33 @@ func exitFor(bad int) int {
 	return 0
 }
 
-// changedPaths are the paths the branch changes since its merge base with origin/target, which is fetched first.
-func changedPaths(ctx context.Context, worktree, target string) ([]string, error) {
+// changedPaths are the paths the branch changes since its merge base with origin/target, which is fetched first, and
+// those of them it deletes. Git's -z output is exact: a name with a quote or a non-ASCII letter is not escaped.
+func changedPaths(ctx context.Context, worktree, target string) (changed, deleted []string, err error) {
 	if code, text := landing.ExecGit(ctx, worktree, "fetch", "--quiet", "origin", target); code != 0 {
-		return nil, fmt.Errorf("could not fetch origin/%s: %s", target, text)
+		return nil, nil, fmt.Errorf("could not fetch origin/%s: %s", target, text)
 	}
 	code, base := landing.ExecGit(ctx, worktree, "merge-base", "origin/"+target, "HEAD")
 	if code != 0 {
-		return nil, fmt.Errorf("no merge base with origin/%s: %s", target, base)
+		return nil, nil, fmt.Errorf("no merge base with origin/%s: %s", target, base)
 	}
-	code, text := landing.ExecGit(ctx, worktree, "diff", "--name-only", "--no-renames", base+"..HEAD")
-	if code != 0 {
-		return nil, fmt.Errorf("could not read the changed files: %s", text)
+	list := func(extra ...string) ([]string, error) {
+		args := append([]string{"diff", "-z", "--name-only", "--no-renames"}, extra...)
+		code, text := landing.ExecGit(ctx, worktree, append(args, base+"..HEAD")...)
+		if code != 0 {
+			return nil, fmt.Errorf("could not read the changed files: %s", text)
+		}
+		var paths []string
+		for _, p := range strings.Split(text, "\x00") {
+			if p != "" {
+				paths = append(paths, p)
+			}
+		}
+		return paths, nil
 	}
-	if text == "" {
-		return nil, nil
+	if changed, err = list(); err != nil {
+		return nil, nil, err
 	}
-	return strings.Split(text, "\n"), nil
+	deleted, err = list("--diff-filter=D")
+	return changed, deleted, err
 }

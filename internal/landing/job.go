@@ -181,6 +181,9 @@ func (j Job) judge(ctx context.Context, d *Document, p Prepared, leased Leased) 
 	for _, note := range rep.Notes {
 		say(note)
 	}
+	if result.text(judgedBy) == judgedByLanding {
+		j.storeJudged(ctx, d, raw)
+	}
 	d.ResultRead = ptr(problem == "")
 	if commit := result.text("commit"); commit != "" {
 		d.Commit = ptr(commit)
@@ -205,7 +208,7 @@ func (j Job) judge(ctx context.Context, d *Document, p Prepared, leased Leased) 
 		args.ResultFile = filepath.Join(leased.Results, "result.json")
 		_ = os.WriteFile(args.ResultFile, raw, 0o644) // the figures read what the verdict judged
 	}
-	args.LogFile = suiteLogPath(leased.Results)
+	args.LogFile = quality.SuiteLog(leased.Results)
 	if contains(RedOutcomes, outcome) {
 		name := "pytest.out"
 		if outcome == "static_red" {
@@ -270,7 +273,7 @@ func (j Job) figures(d *Document, p Prepared, args quality.LandingArgs) {
 // afterPass runs the project's own command after a counted test: it reports and files, and never changes the verdict.
 // True when it ended well. It is given the run's facts as LANDING_* variables.
 func (j Job) afterPass(ctx context.Context, d Document, p Prepared, leased Leased) bool {
-	logFile := suiteLogPath(leased.Results)
+	logFile := quality.SuiteLog(leased.Results)
 	env := append(append([]string{}, j.Env.Environ...), "LANDING_RUN_ID="+*d.RunID, "LANDING_PLAN="+d.Plan, "LANDING_BRANCH="+d.Branch,
 		"LANDING_TARGET="+d.Target, "LANDING_HEAD="+p.Head, "LANDING_BASE="+p.Base, "LANDING_WORK="+p.Work,
 		"LANDING_RESULTS="+leased.Results, "LANDING_LOG="+logFile)

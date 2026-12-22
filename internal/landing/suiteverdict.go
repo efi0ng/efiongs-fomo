@@ -17,8 +17,8 @@ import (
 // time limit, a crash, a failure the runner counted and the log does not name. This mirrors what the pods judged
 // before, never loosening it.
 const (
-	SuiteLogName = "suite.jsonl"
-	RerunLogName = "rerun.jsonl"
+	SuiteLogName = quality.SuiteLogFile
+	RerunLogName = quality.RerunLogFile
 	// judgedBy is the member a pod writes when it leaves the verdict to the landing; judgedByLanding is its value.
 	judgedBy        = "judged_by"
 	judgedByLanding = "landing"
@@ -85,13 +85,13 @@ func judgeSuite(f suiteFacts) suiteVerdict {
 		return v
 	}
 	rrc := *f.RerunRC
+	// The failures the rerun's log records are read whatever its status: a status of 0 does not clear a failed record.
 	var named []string
-	namedKnown := false
-	if rrc == f.TestsFailed && f.Rerun != nil {
-		var ok bool
-		if named, _, ok = f.Rerun.Failures(); ok {
-			namedKnown = true
-		}
+	namedKnown := false // every failure the status counts is recorded: the one case a failed rerun can be excused
+	if f.Rerun != nil {
+		var complete bool
+		named, _, complete = f.Rerun.Failures()
+		namedKnown = rrc == f.TestsFailed && complete
 	}
 	var passed, twice []string
 	if (rrc == 0 && f.Rerun != nil) || namedKnown {
@@ -104,12 +104,12 @@ func judgeSuite(f suiteFacts) suiteVerdict {
 			}
 		}
 	}
+	unknown := slices.DeleteFunc(slices.Clone(named), func(t string) bool { return slices.Contains(rerun, t) }) // a failure only the rerun has is nobody's to excuse
 	v.RerunPassed = passed
-	green := rrc == 0 && len(passed) == len(rerun)
+	green := rrc == 0 && len(passed) == len(rerun) && len(unknown) == 0
 	if !green {
 		blocking, expired := f.split(twice)
 		v.Expired = expired
-		unknown := slices.DeleteFunc(slices.Clone(named), func(t string) bool { return slices.Contains(rerun, t) }) // a failure only the rerun has is nobody's to excuse
 		twice = append(twice, unknown...)
 		if f.Accept && namedKnown && len(twice) > 0 && len(blocking) == 0 && len(unknown) == 0 {
 			green, v.Accepted = true, twice
