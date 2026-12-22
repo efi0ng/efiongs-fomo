@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // StatusLimit is how long the local client has: it answers from its own service in well under a second.
@@ -95,7 +97,7 @@ func (l Local) Status(ctx context.Context) (Status, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, StatusLimit)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, program, "status", "--json").Output()
+	out, err := command.Context(ctx, program, "status", "--json").Output()
 	if err != nil {
 		return Status{}, errors.New("tailscale status did not answer")
 	}
