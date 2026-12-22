@@ -36,6 +36,7 @@ The settings file `monitor.toml` and the state folder (`switches.json`, the wind
 * Matching today's window by design: Stop while the Droplet starts still runs the forced stop when the start could not be ended, and says so; the Pods count counts every row, a pod only the pool lists included.
 * The Droplet's update indicator reads only the release lines of the Droplet's own project; another project that cannot be read hides nothing.
 * Update and Go back say a line when the desktop entry could not be repointed at the running release; they do not pass it over.
+* The page's browser tests draw the model's JSON files: a change to the model changes them ([monitor page tests](monitor-page-tests.md)).
 * A build with no release tag never updates, and only a released build installs.
 
 ## Avoid
@@ -50,4 +51,5 @@ None known.
 ## Quality
 * **What matters most:** reliability first (a reading that fails says "can't tell" and never shows a wrong figure; no request loop), then compatibility (Windows, Mac and Linux), maintainability, performance.
 * Tests hold the number of GitHub requests of each reading, cold and warm (`internal/monitor/sources`).
+* The page is also drawn in Chromium and WebKit from models these Go tests make and keep equal to testdata ([monitor page tests](monitor-page-tests.md)).
 * Only the owner can check the window's look on the machine and the real release install.
