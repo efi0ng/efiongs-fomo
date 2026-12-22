@@ -37,6 +37,9 @@ func (d drawn) balance(t *testing.T, where string) {
 	if want := strings.Split(d.view.Balance, " · "); !reflect.DeepEqual(parts, want) {
 		t.Errorf("%s: the balance is drawn as %q, want the model's parts %q", where, parts, want)
 	}
+	if drawn := eval(t, d.page, `(() => { const b = document.querySelector("#balance"), r = b.getBoundingClientRect(), s = getComputedStyle(b); return r.width > 0 && r.height > 0 && s.display !== "none" && s.visibility !== "hidden" })()`); drawn != true {
+		t.Errorf("%s: the balance line is not drawn (hidden or without size)", where)
+	}
 	d.above(t, "#balance", ".foot")
 	if bottom := number(t, d.page, `document.querySelector(".foot").getBoundingClientRect().bottom`); bottom > height {
 		t.Errorf("%s: the status bar ends at %v, below the window", where, bottom)

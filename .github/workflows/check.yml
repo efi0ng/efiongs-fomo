@@ -183,9 +183,9 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           browser=yes
-          if [ -n "$BASE" ] && git fetch --no-tags --depth=1 origin "$BASE" && files=$(git diff --name-only --no-renames "$BASE" HEAD); then
-            echo "changed:"; echo "$files"
-            if grep -Eq '^(internal/monitor/window/page\.html|\.github/workflows/check\.yml|(internal/monitor/model|browsertest)/.*)$' <<< "$files"; then
+          if [ -n "$BASE" ] && git fetch --no-tags --depth=1 origin "$BASE" && git diff -z --name-only --no-renames "$BASE" HEAD > "$RUNNER_TEMP/changed"; then
+            echo "changed:"; tr "\0" "\n" < "$RUNNER_TEMP/changed"
+            if grep -Ezq '^(internal/monitor/window/page\.html|\.github/workflows/check\.yml|(internal/monitor/model|browsertest)/.*)$' "$RUNNER_TEMP/changed"; then
               browser=yes
             else
               browser=no
@@ -199,7 +199,7 @@ jobs:
   # The browsers are the image's; only the driver is fetched, and only on a cache miss. A test never downloads.
   browser:
     needs: scope
-    if: ${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.browser == 'yes') }}
+    if: ${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.browser != 'no') }}
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f

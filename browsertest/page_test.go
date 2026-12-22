@@ -5,6 +5,7 @@ package browsertest
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -104,7 +105,7 @@ func open(t *testing.T, engine, modelFile string) drawn {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := page.Goto("file://" + filepath.ToSlash(abs)); err != nil {
+	if _, err := page.Goto((&url.URL{Scheme: "file", Path: filepath.ToSlash(abs)}).String()); err != nil {
 		t.Fatal(err)
 	}
 	if err := page.Locator("#rate:not(:empty)").WaitFor(); err != nil {
@@ -160,6 +161,9 @@ func TestPodsTableFitsTheWindow(t *testing.T) {
 				// The window scrolls sideways when the page is wider than it; a figure runs out of its column when its text is wider than its box.
 				if wide := number(t, d.page, `document.documentElement.scrollWidth - document.documentElement.clientWidth`); wide > 0 {
 					t.Errorf("the window scrolls sideways by %v px", wide)
+				}
+				if wide := number(t, d.page, `document.getElementById("main").scrollWidth - document.getElementById("main").clientWidth`); wide > 0 {
+					t.Errorf("the scrolling pane scrolls sideways by %v px", wide)
 				}
 				if out := eval(t, d.page, `[...document.querySelectorAll(".ptab .c")].filter(c => c.scrollWidth > c.clientWidth || c.getBoundingClientRect().right > c.closest(".prow").getBoundingClientRect().right + 0.5).map(c => c.textContent)`).([]any); len(out) > 0 {
 					t.Errorf("figures run out of their column: %v", out)
