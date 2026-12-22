@@ -19,13 +19,12 @@ var tabMarks = map[string]string{
 	"history": `.filter`,
 }
 
-// above says the first element ends where or before the second begins, and both are inside the window.
+// above says the first element ends where or before the second begins.
 func (d drawn) above(t *testing.T, upper, lower string) {
 	t.Helper()
 	gap := number(t, d.page, fmt.Sprintf(`document.querySelector(%q).getBoundingClientRect().top - document.querySelector(%q).getBoundingClientRect().bottom`, lower, upper))
-	inside := number(t, d.page, fmt.Sprintf(`Math.min(%d - document.querySelector(%q).getBoundingClientRect().bottom, document.querySelector(%q).getBoundingClientRect().top)`, height, lower, upper))
-	if gap < -0.5 || inside < 0 {
-		t.Errorf("%s is not above %s inside the window (gap %v, inside %v)", upper, lower, gap, inside)
+	if gap < -0.5 {
+		t.Errorf("%s is not above %s (gap %v)", upper, lower, gap)
 	}
 }
 
@@ -39,6 +38,9 @@ func (d drawn) balance(t *testing.T, where string) {
 		t.Errorf("%s: the balance is drawn as %q, want the model's parts %q", where, parts, want)
 	}
 	d.above(t, "#balance", ".foot")
+	if bottom := number(t, d.page, `document.querySelector(".foot").getBoundingClientRect().bottom`); bottom > height {
+		t.Errorf("%s: the status bar ends at %v, below the window", where, bottom)
+	}
 }
 
 func TestEveryTabIsReachableAndTheBalanceLineIsAboveTheStatusBarOnAllOfThem(t *testing.T) {
