@@ -8,6 +8,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
+	"github.com/efi0ng/efiongs-fomo/internal/review/config"
 )
 
 // FillMarks is text (a review settings file) with each mark of marks (`@NAME@`) replaced by its value: a project may keep a
@@ -21,15 +22,22 @@ func FillMarks(text string, marks map[string]string) string {
 
 // ReadAnswering is the exchange a repository's own review settings (its default branch's file, marks filled) describe: the
 // marker, and the logins, of which the App's own login bot answers and the others make requests. An error says why the
-// repository cannot be answered; it holds no text of the file.
-func ReadAnswering(text string, marks map[string]string, bot string) (Answering, error) {
+// repository cannot be answered; it holds no text of the file. When the settings give a marker and no logins, the logins are
+// the session bot and the landing bot of factory, the default branch's factory.toml ("" for none).
+func ReadAnswering(text string, marks map[string]string, bot, factory string) (Answering, error) {
 	var file struct {
 		GitHub struct {
 			Marker string   `toml:"marker"`
 			Logins []string `toml:"logins"`
 		} `toml:"github"`
 	}
-	if _, err := toml.Decode(FillMarks(text, marks), &file); err != nil || strings.TrimSpace(file.GitHub.Marker) == "" || len(file.GitHub.Logins) == 0 {
+	_, err := toml.Decode(FillMarks(text, marks), &file)
+	if err == nil && strings.TrimSpace(file.GitHub.Marker) != "" && len(file.GitHub.Logins) == 0 && factory != "" {
+		if bots, berr := config.ReadBots(factory); berr == nil {
+			file.GitHub.Logins = bots.Logins()
+		}
+	}
+	if err != nil || strings.TrimSpace(file.GitHub.Marker) == "" || len(file.GitHub.Logins) == 0 {
 		return Answering{}, fmt.Errorf("its review settings have no [github] marker and logins")
 	}
 	if !slices.Contains(file.GitHub.Logins, bot) {

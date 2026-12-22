@@ -21,6 +21,7 @@ import (
 // prepared is what the review needs, all of it in the job's own folder and none of it from the request or the branch.
 type prepared struct {
 	config, review, triage string // files
+	factory                string // the default branch's factory.toml, where the config's bots come from; "" for none
 	checkout               string // the folder `review run` runs in: its origin is the repository, for the head check
 	recordDir              string // the config's record_dir, as the config says it
 	recordPrefix           string // where the record goes in the log store: the config's [store] prefix, where `review ask --fetch` reads it
@@ -52,7 +53,8 @@ func (j *Job) prepare(ctx context.Context, it item, secrets *secretSet, say func
 	if _, err := toml.Decode(config, &settings); err != nil {
 		return prepared{}, notRun{public: reasonSettings, log: "the review settings are not TOML"}
 	}
-	if again, err := prmarker.ReadAnswering(config, nil, it.set.Service); err != nil || again.Name != it.set.Name {
+	factory, _ := repo.GitHub.DefaultBranchFile(ctx, "factory.toml") // none: the settings give their own logins
+	if again, err := prmarker.ReadAnswering(config, nil, it.set.Service, factory); err != nil || again.Name != it.set.Name {
 		return prepared{}, notRun{public: reasonSettings, log: "the review settings changed while the request waited"}
 	}
 	if j.Keys != nil {
@@ -79,8 +81,8 @@ func (j *Job) prepare(ctx context.Context, it item, secrets *secretSet, say func
 	if err := mkdir(folder); err != nil {
 		return prepared{}, err
 	}
-	p := prepared{recordDir: settings.RecordDir, recordPrefix: recordPrefix(settings.Store.Prefix), config: filepath.Join(folder, "review.toml"), review: filepath.Join(folder, "review.md"), triage: filepath.Join(folder, "triage.md")}
-	for path, text := range map[string]string{p.config: config, p.review: review, p.triage: triage} {
+	p := prepared{recordDir: settings.RecordDir, recordPrefix: recordPrefix(settings.Store.Prefix), config: filepath.Join(folder, "review.toml"), review: filepath.Join(folder, "review.md"), triage: filepath.Join(folder, "triage.md"), factory: filepath.Join(folder, "factory.toml")}
+	for path, text := range map[string]string{p.config: config, p.review: review, p.triage: triage, p.factory: factory} {
 		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 			return prepared{}, err
 		}

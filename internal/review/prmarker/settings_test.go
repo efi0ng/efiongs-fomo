@@ -11,14 +11,18 @@ import (
 const settingsFile = "[github]\nmarker = \"m-review\"\nlogins = [\"@DEV@\", \"svc[bot]\"]\n"
 
 func TestAnsweringIsReadFromTheSettingsWithMarksFilled(t *testing.T) {
-	a, err := ReadAnswering(settingsFile, map[string]string{"DEV": "sess[bot]"}, "svc[bot]")
+	a, err := ReadAnswering(settingsFile, map[string]string{"DEV": "sess[bot]"}, "svc[bot]", "")
 	if err != nil || a.Name != "m-review" || a.Service != "svc[bot]" || len(a.Sessions) != 1 || a.Sessions[0] != "sess[bot]" {
 		t.Fatalf("read %+v, %v", a, err)
 	}
-	if _, err := ReadAnswering(settingsFile, nil, "other[bot]"); err == nil || !strings.Contains(err.Error(), "other[bot]") {
+	if _, err := ReadAnswering(settingsFile, nil, "other[bot]", ""); err == nil || !strings.Contains(err.Error(), "other[bot]") {
 		t.Errorf("an App not in the logins answers: %v", err)
 	}
-	if _, err := ReadAnswering("[github]\nmarker = \"\"\n", nil, "svc[bot]"); err == nil {
+	a, err = ReadAnswering("[github]\nmarker = \"m-review\"\n", nil, "svc[bot]", "dev_bot = \"sess[bot]\"\nlanding_bot = \"svc[bot]\"\n")
+	if err != nil || len(a.Sessions) != 1 || a.Sessions[0] != "sess[bot]" {
+		t.Errorf("logins from the default branch's factory.toml: %+v, %v", a, err)
+	}
+	if _, err := ReadAnswering("[github]\nmarker = \"\"\n", nil, "svc[bot]", ""); err == nil {
 		t.Error("settings with no marker were read")
 	}
 }

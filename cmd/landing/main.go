@@ -49,6 +49,7 @@ const usage = `usage: landing test --dir DIR --target BRANCH [options]
        landing daemon run --file FILE [--interval SECONDS] [--once]
        landing daemon check [--dir DIR]
        landing request-release LINE [--repo DIR]
+       landing change-files WORKTREE TARGET PLAN | --check PATH...
        landing --version
 
 test    the pull request in DIR/landing.json, pinned to its head and base; the result goes to DIR/<job id>.json
@@ -57,6 +58,7 @@ run     one of them by hand: the request on the command line, the result printed
 scheduled-check  a project's own check: the command of its [[daemon.check]] NAME, run in the release; the answer is DIR/NAME/job.json
 pod     the lease's command: it runs the pod's steps and is never typed
 watch   the test result of a pull request's head: one line, exit 0 landed, 1 closed or not landed, 2 still waiting, 3 stopped (landing watch --help)
+change-files  a submit step: the change files a branch needs and lacks, and their format (landing change-files --help)
 daemon  the landing loops of a daemon file (run), or what every daemon file on the host would do (check, writes nothing; landing daemon --help)
 
 options (each also from the environment variable named after it):
@@ -101,6 +103,8 @@ func run(args []string, out, errs io.Writer, getenv func(string) string) int {
 		return runDaemon(args[1:], out, errs, getenv)
 	case "request-release":
 		return runRequestRelease(args[1:], out, errs)
+	case "change-files":
+		return runChangeFiles(args[1:], out, errs)
 	}
 	fmt.Fprintf(errs, "landing: unknown command %q\n%s\n", args[0], usage)
 	return landing.ExitUsage
