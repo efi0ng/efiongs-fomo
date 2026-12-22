@@ -386,7 +386,7 @@ func TestOwnerAndMeResolveAsThePythonClientDid(t *testing.T) {
 		t.Errorf("owner: %q %v", id, err)
 	}
 	_, err := c.ResolveUser("owner", NewEnv(nil, dir, dir))
-	want := "LINEAR_OWNER is not set (environment, the files SECRETS_FILES names, the file SETTINGS_FILE names, or .env in the current directory)"
+	want := "LINEAR_OWNER is not set (environment, the files SECRETS_FILES or SETTINGS_FILE names, .env in the current directory, or the Factory's secrets folder)"
 	if err == nil || err.Error() != want {
 		t.Errorf("unset owner: %v", err)
 	}

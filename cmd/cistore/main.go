@@ -214,26 +214,10 @@ func tomlReason(err error) string {
 	return "cannot be read"
 }
 
-// secrets reads the secrets files now (each call, so a key written later is seen).
-func (a *app) secrets(c *common) (map[string]string, error) {
-	var paths []string
-	if len(c.secrets) > 0 {
-		for _, p := range c.secrets {
-			paths = append(paths, secretfile.Paths(p, a.environ, a.home)...)
-		}
-	} else {
-		pointer := ""
-		for _, kv := range a.environ {
-			if k, v, ok := strings.Cut(kv, "="); ok && strings.EqualFold(k, "SECRETS_FILES") {
-				pointer = v
-			}
-		}
-		paths = secretfile.Paths(pointer, a.environ, a.home)
-	}
-	if len(paths) == 0 {
-		return nil, usageErr("no secrets files: give --secrets-file or set SECRETS_FILES")
-	}
-	values, err := secretfile.Load(paths)
+// secrets reads the Factory's and the project's secrets now (each call, so a key written later is seen); --secrets-file
+// replaces only the project's SECRETS_FILES.
+func (a *app) secrets(c *common) (*secretfile.Values, error) {
+	values, err := secretfile.Resolve(secretfile.Source{Environ: a.environ, Home: a.home, Given: c.secrets})
 	if err != nil {
 		return nil, usageErr("%v", err)
 	}
@@ -241,13 +225,13 @@ func (a *app) secrets(c *common) (map[string]string, error) {
 }
 
 // secretValues returns the values of the named keys, each of which must be set.
-func secretValues(values map[string]string, names ...string) ([]string, error) {
+func secretValues(values *secretfile.Values, names ...string) ([]string, error) {
 	out := make([]string, len(names))
 	for i, name := range names {
-		if values[name] == "" {
+		if values.Get(name) == "" {
 			return nil, usageErr("%s is missing from the secrets files", name)
 		}
-		out[i] = values[name]
+		out[i] = values.Get(name)
 	}
 	return out, nil
 }

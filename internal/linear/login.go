@@ -11,12 +11,6 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
 )
 
-const (
-	secretsPointer  = "SECRETS_FILES"
-	settingsPointer = "SETTINGS_FILE"
-	envFile         = ".env"
-)
-
 // Env is the process environment and the folder `.env` is read from. Tests build their own.
 type Env struct {
 	vars map[string]string
@@ -62,61 +56,17 @@ func (e *Env) Get(name string) string {
 	return v
 }
 
-func (e *Env) dotEnv() string { return filepath.Join(e.dir, envFile) }
-
-// readEnvFile returns a file's pairs; none when it cannot be read. A line outside the subset is refused by its
-// number, never its text (a line may be a secret).
-func readEnvFile(path string) (map[string]string, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return map[string]string{}, nil
-	}
-	return secretfile.Parse(string(data), path)
-}
-
-// namedFiles are the files the key `pointer` names: from the environment, else from `.env`. Later wins.
-func (e *Env) namedFiles(pointer string) ([]string, error) {
-	value, ok := e.Lookup(pointer)
-	if !ok {
-		pairs, err := readEnvFile(e.dotEnv())
-		if err != nil {
-			return nil, err
-		}
-		value = pairs[pointer]
-	}
-	return secretfile.Paths(value, e.list, e.home), nil
-}
-
-// FindSetting is the environment's value of name, else the last SECRETS_FILES file that holds it, else the
-// SETTINGS_FILE's, else `.env`'s. An empty value is the same as none and falls through. "" when none.
+// FindSetting is the value of name through the one lookup (secretfile.Resolve): the environment, else the project's
+// files, else .env, else the Factory's files. An empty value is the same as none. "" when none.
 func (e *Env) FindSetting(name string) (string, error) {
-	if v := e.Get(name); v != "" {
-		return v, nil
+	v, err := secretfile.Resolve(secretfile.Source{Checkout: e.dir, Environ: e.list, Home: e.home})
+	if err != nil {
+		return "", err
 	}
-	var files []string
-	for _, pointer := range []string{secretsPointer, settingsPointer} {
-		named, err := e.namedFiles(pointer)
-		if err != nil {
-			return "", err
-		}
-		for i := len(named) - 1; i >= 0; i-- {
-			files = append(files, named[i])
-		}
-	}
-	files = append(files, e.dotEnv())
-	for _, path := range files {
-		pairs, err := readEnvFile(path)
-		if err != nil {
-			return "", err
-		}
-		if v := pairs[name]; v != "" {
-			return v, nil
-		}
-	}
-	return "", nil
+	return v.Get(name), nil
 }
 
-const missingSource = "(environment, the files SECRETS_FILES names, the file SETTINGS_FILE names, or .env in the current directory)"
+const missingSource = "(environment, the files SECRETS_FILES or SETTINGS_FILE names, .env in the current directory, or the Factory's secrets folder)"
 
 // FindLogin is the app login when LINEAR_CLIENT_ID and LINEAR_CLIENT_SECRET are both set, else the personal key.
 func (e *Env) FindLogin() (Login, error) {

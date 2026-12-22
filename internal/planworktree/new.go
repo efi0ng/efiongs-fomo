@@ -22,8 +22,9 @@ import (
 // planName is the only form of a plan name.
 var planName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
-// Pointers are the keys that name the secrets and settings files: always kept in a worktree's .env, never a secret.
-var Pointers = []string{"SECRETS_FILES", "SETTINGS_FILE"}
+// Pointers are the keys that name the secrets and settings files, and the identity (a name, never a secret) that
+// picks the Factory's per-identity file: always kept in a worktree's .env.
+var Pointers = []string{"SECRETS_FILES", "SETTINGS_FILE", "FOMO_IDENTITY"}
 
 // Options is one `new`.
 type Options struct {

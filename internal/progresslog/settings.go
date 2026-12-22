@@ -121,17 +121,13 @@ func OpenBucket(configFile string, given, environ []string, home string) (*s3.Cl
 	if k.Endpoint == "" || k.Bucket == "" || k.KeyID == "" || k.Secret == "" {
 		return nil, usagef("config %s: [keys] needs endpoint, bucket, key_id and secret", configFile)
 	}
-	paths := secretFiles(given, environ, home)
-	if len(paths) == 0 {
-		return nil, usagef("no secrets files: give --secrets-file or set SECRETS_FILES")
-	}
-	values, err := secretfile.Load(paths)
+	values, err := secretfile.Resolve(secretfile.Source{Environ: environ, Home: home, Given: given})
 	if err != nil {
 		return nil, usagef("%v", err)
 	}
 	var v [4]string
 	for i, name := range []string{k.Endpoint, k.Bucket, k.KeyID, k.Secret} {
-		if v[i] = values[name]; v[i] == "" {
+		if v[i] = values.Get(name); v[i] == "" {
 			return nil, usagef("%s is missing from the secrets files", name)
 		}
 	}
@@ -140,23 +136,4 @@ func OpenBucket(configFile string, given, environ []string, home string) (*s3.Cl
 		return nil, usagef("the bucket's endpoint is not a host name or a URL")
 	}
 	return client, nil
-}
-
-// secretFiles is the secrets files to read: the ones given on the command line, else the ones the SECRETS_FILES pointer in
-// the environment names, as cistore chooses them. The values themselves are read only by internal/secretfile.
-func secretFiles(given, environ []string, home string) []string {
-	var paths []string
-	for _, p := range given {
-		paths = append(paths, secretfile.Paths(p, environ, home)...)
-	}
-	if len(given) > 0 {
-		return paths
-	}
-	pointer := ""
-	for _, kv := range environ {
-		if k, v, ok := strings.Cut(kv, "="); ok && strings.EqualFold(k, "SECRETS_FILES") {
-			pointer = v
-		}
-	}
-	return secretfile.Paths(pointer, environ, home)
 }

@@ -469,3 +469,15 @@ func TestARefusalsTextIsCutAtCharactersNotBytes(t *testing.T) {
 		t.Errorf("the refusal reads %q, want %q", err, want)
 	}
 }
+
+// The App's keys are found in the Factory's secrets folder with no pointer anywhere.
+func TestLoadSettingsFindsTheFactorysSecretsFolderAlone(t *testing.T) {
+	dir := t.TempDir()
+	folder := filepath.Join(dir, ".config", "efiongs-fomo", "secrets")
+	os.MkdirAll(folder, 0o755)
+	os.WriteFile(filepath.Join(folder, "secrets.env"), []byte("GITHUB_AGENT_CLIENT_ID=Iv1.fake\nGITHUB_AGENT_APP_KEY_FILE=/k/app.pem\nGITHUB_OWNER_LOGIN=owner-x\n"), 0o600)
+	got, err := LoadSettings(t.TempDir(), []string{"XDG_CONFIG_HOME="}, dir)
+	if want := (Settings{"Iv1.fake", "/k/app.pem", "owner-x"}); got != want || err != nil {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
