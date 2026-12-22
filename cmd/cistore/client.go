@@ -9,11 +9,12 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"syscall"
 	"time"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // sessionConn connects to the job's session, starting it first when none is running.
@@ -47,8 +48,8 @@ func spawnSession(jobPath string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(exe, "session", "--job-file", jobPath)
-	cmd.SysProcAttr = detached()
+	cmd := command.New(exe, "session", "--job-file", jobPath)
+	detach(cmd)
 	if err := cmd.Start(); err != nil {
 		return err
 	}

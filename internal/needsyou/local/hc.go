@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // Runner runs a program and reports what it wrote and its exit code. An error is only a program that could not be run.
@@ -29,7 +31,7 @@ type Result struct {
 type ExecRunner struct{}
 
 func (ExecRunner) Run(ctx context.Context, name string, args ...string) (Result, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := command.Context(ctx, name, args...)
 	noWindow(cmd)
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "HC_TERMINAL_ID=") {

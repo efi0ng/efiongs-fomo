@@ -10,13 +10,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 )
 
 func gitIn(root string, args ...string) (string, int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)
+	cmd := command.Context(ctx, "git", append([]string{"-C", root}, args...)...)
 	out, err := cmd.Output()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {

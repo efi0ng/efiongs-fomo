@@ -5,7 +5,6 @@ package jobs
 import (
 	"os/exec"
 	"sync"
-	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -18,15 +17,15 @@ type jobObject struct {
 	pid    uint32
 }
 
-// startTree starts cmd as the leader of a new process group and puts it in a job object that kills its members when the
-// service lets go of it. hide gives it a console of its own that shows no window (never DETACHED_PROCESS: every console program
-// that process ran would open a visible window).
+// startTree starts cmd (made by the command starter) as the leader of a new process group and puts it in a job object that
+// kills its members when the service lets go of it. hide gives it a console of its own that shows no window even when this
+// process has one (never DETACHED_PROCESS: every console program that process ran would open a visible window). The flags
+// are added to the starter's, never replacing them.
 func startTree(cmd *exec.Cmd, hide bool) (tree, error) {
-	flags := uint32(windows.CREATE_NEW_PROCESS_GROUP)
+	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NEW_PROCESS_GROUP
 	if hide {
-		flags |= windows.CREATE_NO_WINDOW
+		cmd.SysProcAttr.CreationFlags |= windows.CREATE_NO_WINDOW
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: flags}
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}

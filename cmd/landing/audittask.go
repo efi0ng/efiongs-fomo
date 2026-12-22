@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
@@ -123,7 +124,7 @@ func (c auditCards) Next(ctx context.Context, skip []string) (string, bool, erro
 		return "", false, fmt.Errorf("git worktree add failed: %s", text)
 	}
 	defer landing.ExecGit(context.WithoutCancel(ctx), c.Work, "worktree", "remove", "--force", dir)
-	out, err := exec.CommandContext(ctx, c.Program, "next", "--settings", c.Settings, "--root", dir, "--map-check", c.MapCheck, "--skip", strings.Join(skip, ",")).Output()
+	out, err := command.Context(ctx, c.Program, "next", "--settings", c.Settings, "--root", dir, "--map-check", c.MapCheck, "--skip", strings.Join(skip, ",")).Output()
 	var exit *exec.ExitError
 	switch {
 	case errors.As(err, &exit) && exit.ExitCode() == 1: // its answer is no: no card is left

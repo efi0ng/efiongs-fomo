@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/poolfile"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
@@ -246,7 +247,7 @@ func (p PoolLogin) withLandingCopy(file, landing string, reserve int) (string, e
 }
 
 func execProgram(ctx context.Context, program string, args, env []string) (string, int) {
-	cmd := exec.CommandContext(ctx, program, args...)
+	cmd := command.Context(ctx, program, args...)
 	cmd.Env = append(os.Environ(), env...)
 	out, err := cmd.CombinedOutput()
 	var exit *exec.ExitError

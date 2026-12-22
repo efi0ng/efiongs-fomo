@@ -4,10 +4,10 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
+	"github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/planconf"
 	"github.com/efi0ng/efiongs-fomo/internal/plansubmit"
@@ -99,11 +99,11 @@ func connect(ctx context.Context, e env, main, settings string, draft bool) (pla
 
 // planTree is the top of the worktree holding dir when its branch is wip/<plan>, else "".
 func planTree(dir, plan string) string {
-	branch, err := exec.Command("git", "-C", dir, "symbolic-ref", "--quiet", "--short", "HEAD").Output()
+	branch, err := command.New("git", "-C", dir, "symbolic-ref", "--quiet", "--short", "HEAD").Output()
 	if err != nil || strings.TrimSpace(string(branch)) != "wip/"+plan {
 		return ""
 	}
-	top, err := exec.Command("git", "-C", dir, "rev-parse", "--show-toplevel").Output()
+	top, err := command.New("git", "-C", dir, "rev-parse", "--show-toplevel").Output()
 	if err != nil {
 		return ""
 	}

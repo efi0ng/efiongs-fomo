@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // runLimit is the longest any one command of the set-up may take (the packages and pip are the project script's).
@@ -25,7 +27,7 @@ func (r Root) Run(argv []string) (int, string) { return r.RunWithin(argv, runLim
 
 // RunWithin runs argv with no shell; one that overruns the limit is killed and is 124.
 func (Root) RunWithin(argv []string, limit time.Duration) (int, string) {
-	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd := command.New(argv[0], argv[1:]...)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Start(); err != nil {

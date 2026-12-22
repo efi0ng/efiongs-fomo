@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 type gitResult struct {
@@ -24,7 +26,7 @@ func git(s *Settings, dir string, args ...string) (gitResult, error) {
 	if s.Helper != "" {
 		full = append(full, "-c", "credential.helper=!"+s.Helper)
 	}
-	cmd := exec.Command("git", append(full, args...)...)
+	cmd := command.New("git", append(full, args...)...)
 	cmd.Dir = dir
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(strings.ToUpper(kv), "GIT_") {

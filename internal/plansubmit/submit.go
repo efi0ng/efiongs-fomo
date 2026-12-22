@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	starter "github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/planconf"
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
@@ -107,7 +108,7 @@ func (o Options) run(ctx context.Context) error {
 		}
 	}
 	for _, argv := range commands {
-		cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+		cmd := starter.Context(ctx, argv[0], argv[1:]...)
 		cmd.Dir, cmd.Stdout, cmd.Stderr = tree, o.Stdout, o.Stderr
 		if err := cmd.Run(); err != nil {
 			var exit *exec.ExitError
@@ -215,6 +216,6 @@ func (o Options) expand(tree, branch string) ([][]string, error) {
 }
 
 func git(dir string, args ...string) (string, error) {
-	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	out, err := starter.New("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/jobs"
 )
 
@@ -200,7 +201,7 @@ func lastReply(text string) (jobs.Reply, bool) {
 
 func execProgram(ctx context.Context, name string, args ...string) (string, string, int, error) {
 	var out, errs bytes.Buffer
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := command.Context(ctx, name, args...)
 	cmd.Stdout, cmd.Stderr = &out, &errs
 	err := cmd.Run()
 	if exit, ok := err.(*exec.ExitError); ok {

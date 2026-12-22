@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/jobs"
 )
 
@@ -39,7 +39,7 @@ func (d Detached) Run() int {
 }
 
 func (d Detached) run() int {
-	cmd := exec.Command(d.Command[0], d.Command[1:]...)
+	cmd := command.New(d.Command[0], d.Command[1:]...)
 	cmd.Stdout, cmd.Stderr = d.Out, d.Out
 	tree, err := jobs.StartHidden(cmd)
 	if err != nil {

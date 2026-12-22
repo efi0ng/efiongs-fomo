@@ -6,15 +6,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os/exec"
 	"path"
 	"strconv"
 	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // git runs git in root and returns its output without the final newline.
 func git(root string, args ...string) (string, error) {
-	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+	cmd := command.New("git", append([]string{"-C", root}, args...)...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -105,7 +106,7 @@ func readRecords(root, ref, glob string) ([]record, error) {
 	if len(names) == 0 {
 		return nil, nil
 	}
-	cmd := exec.Command("git", "-C", root, "cat-file", "--batch")
+	cmd := command.New("git", "-C", root, "cat-file", "--batch")
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

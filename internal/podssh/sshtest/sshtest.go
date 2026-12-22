@@ -20,6 +20,8 @@ import (
 	"testing"
 
 	"golang.org/x/crypto/ssh"
+
+	starter "github.com/efi0ng/efiongs-fomo/command"
 )
 
 // Command is one command a client ran, and the input it sent.
@@ -174,7 +176,7 @@ func (s *Server) session(ch ssh.Channel, requests <-chan *ssh.Request) {
 			_, _ = io.WriteString(ch, out)
 			code = c
 		} else if shell != "" {
-			cmd := exec.Command(shell, "-c", line)
+			cmd := starter.New(shell, "-c", line)
 			cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(stdin), ch, ch.Stderr()
 			if err := cmd.Run(); err != nil {
 				code = 255

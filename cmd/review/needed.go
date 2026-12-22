@@ -4,9 +4,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os/exec"
 	"strings"
 
+	"github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/review/needed"
 )
 
@@ -25,7 +25,7 @@ func neededCommand(args []string, out, errs io.Writer) (int, error) {
 	}, "base", "min-lines"); err != nil {
 		return 0, err
 	}
-	stat, err := exec.Command("git", "-C", repo, "diff", "--numstat", base+"...HEAD").Output()
+	stat, err := command.New("git", "-C", repo, "diff", "--numstat", base+"...HEAD").Output()
 	if err != nil {
 		return 1, fmt.Errorf("git diff against %s failed: %w", base, err)
 	}

@@ -4,11 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/agentcheck"
 	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
 	"github.com/efi0ng/efiongs-fomo/internal/agentpkg"
@@ -28,7 +28,7 @@ func (k keepable) Unwrap() error { return k.error }
 // is refused: the ignore entries and the lock file are per repository.
 func projectRoot(dir string, e env) (string, error) {
 	if dir == "" {
-		out, err := exec.Command("git", "-C", e.cwd, "rev-parse", "--show-toplevel").Output()
+		out, err := command.New("git", "-C", e.cwd, "rev-parse", "--show-toplevel").Output()
 		if err != nil {
 			return "", fmt.Errorf("%s is not in a git repository; give the project's folder", e.cwd)
 		}
@@ -42,7 +42,7 @@ func projectRoot(dir string, e env) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	out, err := exec.Command("git", "-C", root, "rev-parse", "--show-toplevel").Output()
+	out, err := command.New("git", "-C", root, "rev-parse", "--show-toplevel").Output()
 	if err != nil {
 		return root, nil // not in a repository: placed all the same, with a note
 	}

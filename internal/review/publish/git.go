@@ -6,9 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // Git pushes records. DeployKey is the repository's deploy key (its text; empty for an https repository, which is
@@ -41,14 +42,14 @@ func (g Git) Publish(ctx context.Context, folder string, files map[string][]byte
 	env := append(os.Environ(), "GIT_SSH_COMMAND="+SSHCommand(keyFile))
 	repo := filepath.Join(work, "repo")
 	git := func(args ...string) error {
-		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", repo, "-c", "user.name=" + g.AuthorName, "-c", "user.email=" + g.AuthorEmail}, args...)...)
+		cmd := command.Context(ctx, "git", append([]string{"-C", repo, "-c", "user.name=" + g.AuthorName, "-c", "user.email=" + g.AuthorEmail}, args...)...)
 		cmd.Env = env
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(string(out)))
 		}
 		return nil
 	}
-	clone := exec.CommandContext(ctx, "git", "clone", "-q", "--depth", "1", "--branch", g.Ref, g.RepoURL, repo)
+	clone := command.Context(ctx, "git", "clone", "-q", "--depth", "1", "--branch", g.Ref, g.RepoURL, repo)
 	clone.Env = env
 	if out, err := clone.CombinedOutput(); err != nil {
 		return fmt.Errorf("git clone: %w: %s", err, strings.TrimSpace(string(out)))

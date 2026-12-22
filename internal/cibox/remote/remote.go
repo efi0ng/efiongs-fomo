@@ -14,10 +14,12 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+
 	"path/filepath"
 	"strings"
 	"time"
 
+	starter "github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/privatefile"
 )
 
@@ -69,7 +71,7 @@ func (s SSH) Run(ctx context.Context, ip, command string, stdin []byte, limit ti
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, program, s.Args(ip, command)...)
+	cmd := starter.Context(ctx, program, s.Args(ip, command)...)
 	cmd.Stdin = bytes.NewReader(stdin)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out

@@ -2,7 +2,8 @@ package commands
 
 import (
 	"os"
-	"os/exec"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // Spawn starts program with args apart from this process: in dir, no input, its output appended to the log. It leads a session or a
@@ -13,7 +14,7 @@ func Spawn(program string, args []string, dir, log string) error {
 		return err
 	}
 	defer out.Close()
-	cmd := exec.Command(program, args...)
+	cmd := command.New(program, args...)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, out, out
 	detach(cmd, false)
 	if err := cmd.Start(); err != nil {
@@ -27,10 +28,10 @@ func Spawn(program string, args []string, dir, log string) error {
 // It also leaves the job object of the command that runs it (a button's command ends with its tree), so a window started by an update
 // outlives the update; where the job does not allow that, it starts in the job as any other.
 func Start(program string, args ...string) (int, error) {
-	cmd := exec.Command(program, args...)
+	cmd := command.New(program, args...)
 	detach(cmd, true)
 	if err := cmd.Start(); err != nil {
-		cmd = exec.Command(program, args...)
+		cmd = command.New(program, args...)
 		detach(cmd, false)
 		if err := cmd.Start(); err != nil {
 			return 0, err

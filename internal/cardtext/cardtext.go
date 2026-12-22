@@ -7,12 +7,13 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // Dir is the folder of cards, relative to the repository root.
@@ -83,7 +84,7 @@ func Read(root, ref string) ([]File, error) {
 }
 
 func git(root string, args ...string) (string, error) {
-	out, err := exec.Command("git", append([]string{"-C", root}, args...)...).Output()
+	out, err := command.New("git", append([]string{"-C", root}, args...)...).Output()
 	if err != nil {
 		return "", fmt.Errorf("git %s failed: %w", args[0], err)
 	}

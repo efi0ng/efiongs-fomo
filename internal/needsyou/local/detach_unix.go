@@ -2,12 +2,9 @@
 
 package local
 
-import (
-	"os/exec"
-	"syscall"
-)
+import "os/exec"
 
-func detach(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} }
+func detach(cmd *exec.Cmd) { cmd.SysProcAttr.Setsid = true }
 
 // noWindow is for Windows only: elsewhere a program it runs opens no window.
 func noWindow(*exec.Cmd) {}

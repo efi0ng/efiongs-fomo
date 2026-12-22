@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // Options are what a Manager needs.
@@ -191,7 +193,7 @@ func (m *Manager) spawn(in StartIn, kind Kind) (Job, *liveJob, *exec.Cmd, error)
 		return Job{}, nil, nil, err
 	}
 	defer logFile.Close()
-	cmd := exec.Command(kind.Command[0], append(append([]string(nil), kind.Command[1:]...), in.Args...)...)
+	cmd := command.New(kind.Command[0], append(append([]string(nil), kind.Command[1:]...), in.Args...)...)
 	cmd.Dir = kind.Dir
 	cmd.Stdout, cmd.Stderr = logFile, logFile
 	t, err := startTree(cmd, false)

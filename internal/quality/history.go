@@ -2,9 +2,10 @@ package quality
 
 import (
 	"bytes"
-	"os/exec"
 	"sort"
 	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // Landed is one plan landed on the target: a merge the settings' merge titles name, with the branch's diff.
@@ -21,7 +22,7 @@ const header = "--format=%x01%H %P%x01%cs%x01%s"
 
 // gitStdin is Git with stdin; the revisions of a long list do not fit a command line.
 func gitStdin(root, stdin string, args ...string) (string, bool) {
-	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+	cmd := command.New("git", append([]string{"-C", root}, args...)...)
 	cmd.Stdin = strings.NewReader(stdin)
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout

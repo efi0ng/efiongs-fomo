@@ -14,7 +14,7 @@ type tree interface {
 // Started is a command started as a tree by StartHidden: the command and everything it starts.
 type Started struct{ t tree }
 
-// StartHidden starts cmd as the head of a tree of its own, on Windows with a hidden console of its own, and returns what ends the tree:
+// StartHidden starts cmd (made by the command starter) as the head of a tree of its own, on Windows with a hidden console of its own, and returns what ends the tree:
 // on Windows the job object that holds the command and what it starts, elsewhere the command's process group.
 func StartHidden(cmd *exec.Cmd) (Started, error) {
 	t, err := startTree(cmd, true)

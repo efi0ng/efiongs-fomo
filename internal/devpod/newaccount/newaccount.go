@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/config"
 )
 
@@ -122,7 +123,7 @@ func writeScript() (string, error) {
 // runScript runs the script, passing its output on as it comes, except the lines that are the entry's facts, which it returns.
 func runScript(ctx context.Context, pwsh string, args []string, out io.Writer) (map[string]string, error) {
 	out = &lockedWriter{w: out} // the program's own stderr copy runs beside this loop
-	cmd := exec.CommandContext(ctx, pwsh, args...)
+	cmd := command.Context(ctx, pwsh, args...)
 	cmd.Stderr = out
 	cmd.Dir = filepath.Dir(pwsh)
 	pipe, err := cmd.StdoutPipe()

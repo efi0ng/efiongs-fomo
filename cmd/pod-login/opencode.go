@@ -16,6 +16,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite" // pure Go, no cgo: the tool builds for Windows, Mac and Linux alike
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // The Factory's own row: a login the target's OpenCode made itself is never overwritten, only made inactive.
@@ -188,6 +190,6 @@ func exitReason(err error) error {
 }
 
 func runOpenCode(ctx context.Context, name string, args ...string) error {
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := command.Context(ctx, name, args...)
 	return cmd.Run() // output discarded
 }

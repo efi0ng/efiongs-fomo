@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 
+	starter "github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/manifest"
 	"github.com/efi0ng/efiongs-fomo/internal/sourcehash"
 )
@@ -88,7 +88,7 @@ func build(root, dist string, mac bool) error {
 			return err
 		}
 		args, env := s.command(out)
-		cmd := exec.Command("go", args...)
+		cmd := starter.New("go", args...)
 		cmd.Dir = root
 		cmd.Env = append(os.Environ(), env...)
 		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr

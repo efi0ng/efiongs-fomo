@@ -4,9 +4,10 @@ import (
 	"context"
 	"encoding/base64"
 	"os"
-	"os/exec"
 	"regexp"
 	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // Push runs "git push origin <branch>" from checkout as the App. The token travels in the child's environment as
@@ -29,7 +30,7 @@ func (r RefPush) spec() string { return r.Src + ":" + r.Dst }
 // PushRefs pushes the refs of checkout's origin as the App, to the https form of its url (the clone may fetch over
 // ssh). With atomic, all of them are updated or none is.
 func (c *Client) PushRefs(ctx context.Context, checkout string, atomic bool, refs ...RefPush) (string, error) {
-	out, err := exec.CommandContext(ctx, "git", "-C", checkout, "remote", "get-url", "origin").Output()
+	out, err := command.Context(ctx, "git", "-C", checkout, "remote", "get-url", "origin").Output()
 	if err != nil {
 		return "", &APIError{Message: "origin has no url in " + checkout}
 	}
@@ -55,7 +56,7 @@ func (c *Client) gitPush(ctx context.Context, checkout string, args []string) (s
 		return "", err
 	}
 	auth := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", checkout, "push"}, args...)...)
+	cmd := command.Context(ctx, "git", append([]string{"-C", checkout, "push"}, args...)...)
 	cmd.Env = append(os.Environ(),
 		"GIT_CONFIG_COUNT=2",
 		"GIT_CONFIG_KEY_0=http.https://github.com/.extraheader", "GIT_CONFIG_VALUE_0=AUTHORIZATION: basic "+auth,
@@ -81,7 +82,7 @@ func HTTPSURL(url string) string {
 
 // OriginRepo is "owner/name" of checkout's origin remote.
 func OriginRepo(ctx context.Context, checkout string) (string, error) {
-	out, err := exec.CommandContext(ctx, "git", "-C", checkout, "config", "--get", "remote.origin.url").Output()
+	out, err := command.Context(ctx, "git", "-C", checkout, "config", "--get", "remote.origin.url").Output()
 	if err != nil {
 		return "", &APIError{Message: "origin has no url in " + checkout}
 	}

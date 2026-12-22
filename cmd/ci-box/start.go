@@ -9,13 +9,13 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"time"
 
+	starter "github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/cloud"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/live"
@@ -125,14 +125,14 @@ func sleep(ctx context.Context, d time.Duration) error {
 func gitArchive(ctx context.Context, root, ref string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	return exec.CommandContext(ctx, "git", "-C", root, "archive", "--format=tar", ref).Output()
+	return starter.Context(ctx, "git", "-C", root, "archive", "--format=tar", ref).Output()
 }
 
 // newestRelease is the newest annotated tag of the project's tooling release line (the [landing] release_tags pattern) on its origin.
 func newestRelease(ctx context.Context, box *cibox.Box) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	listing, err := exec.CommandContext(ctx, "git", "-C", box.Root, "ls-remote", "--tags", "origin", box.Landing.ReleaseTags).Output()
+	listing, err := starter.Context(ctx, "git", "-C", box.Root, "ls-remote", "--tags", "origin", box.Landing.ReleaseTags).Output()
 	if err != nil {
 		return "", err
 	}

@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
@@ -67,7 +67,7 @@ type watchHost struct {
 
 // gitTop is the checkout the process was started in (its git top level, else the working folder): whose .env names the App.
 func gitTop(ctx context.Context, cwd string) string {
-	out, err := exec.CommandContext(ctx, "git", "-C", cwd, "rev-parse", "--show-toplevel").Output()
+	out, err := command.Context(ctx, "git", "-C", cwd, "rev-parse", "--show-toplevel").Output()
 	if top := strings.TrimSpace(string(out)); err == nil && top != "" {
 		return top
 	}

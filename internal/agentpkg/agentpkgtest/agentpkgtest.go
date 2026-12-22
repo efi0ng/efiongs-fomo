@@ -4,9 +4,10 @@ package agentpkgtest
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // Commit is one commit: the whole tree (Files, by path), and the tag and branch to put on it, either may be empty.
@@ -22,7 +23,7 @@ func NewRepo(t testing.TB, commits ...Commit) string {
 	work, bare := filepath.Join(root, "work"), filepath.Join(root, "bare.git")
 	git := func(dir string, args ...string) {
 		t.Helper()
-		cmd := exec.Command("git", append([]string{"-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd := command.New("git", append([]string{"-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false"}, args...)...)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
 		if out, err := cmd.CombinedOutput(); err != nil {

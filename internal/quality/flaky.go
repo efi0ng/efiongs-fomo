@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os/exec"
 	"strings"
 	"time"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // FlakyLifetime is how long an entry of the known-flaky list excuses a failure after its date.
@@ -90,7 +91,7 @@ func LastDays(entries []Flaky) map[string]string {
 
 // gitText is a git command's output, trimmed; on failure the error carries git's own message.
 func gitText(ctx context.Context, root string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)
+	cmd := command.Context(ctx, "git", append([]string{"-C", root}, args...)...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {

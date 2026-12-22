@@ -46,7 +46,7 @@ The settings file `monitor.toml` and the state folder (`switches.json`, the wind
 * Writing to a project's checkout or a provider from a reading; only a pressed button acts.
 
 ## Removed
-None known.
+* `internal/monitor/podfeed/hide_*.go`, the Monitor's own hiding helper: every program it starts goes through the starter ([program starts](program-starts.md)).
 
 ## Quality
 * **What matters most:** reliability first (a reading that fails says "can't tell" and never shows a wrong figure; no request loop), then compatibility (Windows, Mac and Linux), maintainability, performance.

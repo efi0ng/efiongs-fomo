@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // Git runs git in dir and says how it ended: the exit code and the output (the output only on success; the error
@@ -17,7 +19,7 @@ type Git func(ctx context.Context, dir string, args ...string) (int, string)
 
 // ExecGit is the real git.
 func ExecGit(ctx context.Context, dir string, args ...string) (int, string) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	cmd := command.Context(ctx, "git", append([]string{"-C", dir}, args...)...)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	var out, errs bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errs
@@ -59,7 +61,7 @@ type Runner func(ctx context.Context, c Command) Result
 func ExecRunner(ctx context.Context, c Command) Result {
 	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, c.Argv[0], c.Argv[1:]...)
+	cmd := command.Context(ctx, c.Argv[0], c.Argv[1:]...)
 	cmd.Dir, cmd.Env = c.Dir, c.Env
 	cmd.WaitDelay = time.Second // a child that outlives the kill must not hold the run
 	cmd.Stdin = strings.NewReader(c.Stdin)
