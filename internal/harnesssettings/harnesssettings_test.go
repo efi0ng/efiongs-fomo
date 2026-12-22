@@ -340,10 +340,24 @@ func machineOf(goos, home string, env map[string]string) machinedir.System {
 func TestTheFactoryAddsItsDenyRulesAndKeepsThePersonsOwn(t *testing.T) {
 	r := newRig(t)
 	c := r.clone("a", "")
+	// The person's rules are in an order that sorting would change; the last matching rule wins.
 	r.put(r.file(".claude", "settings.json"), `{"model":"x","permissions":{"deny":["Read(~/mine/**)"],"allow":["Bash(ls)"]}}`)
-	r.put(r.file(".config", "opencode", "opencode.json"), `{"permission":{"read":{"*":"allow","~/mine/**":"deny"},"edit":"ask"}}`)
-	if _, err := Write(r.in(c)); err != nil {
+	r.put(r.file(".config", "opencode", "opencode.json"), `{"permission":{"read":{"~/mine/**":"deny","*":"allow"},"edit":"ask"}}`)
+	in := r.in(c)
+	if _, err := Write(in); err != nil {
 		t.Fatal(err)
+	}
+	// Each rule as the harness writes it: under the home folder, `~/` and the base's own path from the system's folders.
+	secrets, _ := in.Machine.Secrets()
+	state, _ := in.Machine.State("")
+	ci, _ := in.Machine.CI()
+	keys, _ := in.Machine.Keys()
+	under := func(dir string) string {
+		rel, err := filepath.Rel(r.home, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return "~/" + filepath.ToSlash(rel) + "/**"
 	}
 	claude := r.read(".claude", "settings.json")
 	perms, _ := claude["permissions"].(map[string]any)
@@ -351,7 +365,7 @@ func TestTheFactoryAddsItsDenyRulesAndKeepsThePersonsOwn(t *testing.T) {
 	if len(deny) != 1+12 || deny[0] != "Read(~/mine/**)" || claude["model"] != "x" || perms["allow"] == nil {
 		t.Fatalf("claude settings = %v, want the person's rule and keys kept beside 12 of the Factory's", claude)
 	}
-	for _, rule := range []string{"Read(~/.config/efiongs-fomo/secrets/**)", "Edit(~/.config/efiongs-fomo/state/**)"} {
+	for _, rule := range []string{"Read(" + under(secrets) + ")", "Edit(" + under(state) + ")"} {
 		if !slices.Contains(deny, any(rule)) {
 			t.Errorf("deny lacks %s: %v", rule, deny)
 		}
@@ -359,11 +373,19 @@ func TestTheFactoryAddsItsDenyRulesAndKeepsThePersonsOwn(t *testing.T) {
 	perm, _ := r.read(".config", "opencode", "opencode.json")["permission"].(map[string]any)
 	read, _ := perm["read"].(map[string]any)
 	edit, _ := perm["edit"].(map[string]any)
-	if read["*"] != "allow" || read["~/mine/**"] != "deny" || read["~/.config/efiongs-fomo/keys/**"] != "deny" || len(read) != 2+6 {
+	if read["*"] != "allow" || read["~/mine/**"] != "deny" || read[under(keys)] != "deny" || len(read) != 2+6 {
 		t.Errorf("read rules = %v", read)
 	}
-	if edit["*"] != "ask" || edit["~/.config/efiongs-fomo/ci/**"] != "deny" || len(edit) != 1+6 {
+	if edit["*"] != "ask" || edit[under(ci)] != "deny" || len(edit) != 1+6 {
 		t.Errorf("edit rules = %v", edit)
+	}
+	text, err := os.ReadFile(r.file(".config", "opencode", "opencode.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, readText, _ := strings.Cut(string(text), `"read": {`)
+	if mine, wild, ours := strings.Index(readText, `"~/mine/**"`), strings.Index(readText, `"*": "allow"`), strings.Index(readText, `"`+under(keys)+`"`); !(mine >= 0 && mine < wild && wild < ours) {
+		t.Errorf("the person's rules were reordered or the Factory's do not come last (%d, %d, %d):\n%s", mine, wild, ours, readText)
 	}
 	if again, err := Write(r.in(c)); err != nil || len(again) != 0 {
 		t.Fatalf("a second run = %v, %v; want nothing", again, err)

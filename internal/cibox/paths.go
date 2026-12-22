@@ -31,8 +31,9 @@ const (
 	DefaultPCFolder      = "efiongs-fomo-ci"
 	DefaultSudoers       = "/etc/sudoers.d/efiongs-fomo-ci"
 	DefaultDeployKeyFile = ".ssh/efiongs-fomo-ci-deploy"
-	// DefaultClaudeTokenFile is the Claude token's file in the Factory's logins folder, for a `[dev_pod]` that names a token field and no file.
-	DefaultClaudeTokenFile = "claude-token.json"
+	// DefaultClaudeTokenFile is the Claude token's file in the Factory's logins folder (the Monitor writes it, internal/monitor/logins),
+	// for a `[dev_pod]` that names a model and no file. Its field is the pod's DefaultClaudeTokenField when the project names none.
+	DefaultClaudeTokenFile = "claude.json"
 )
 
 // withDefaults is the settings with the three optional names filled in where the file left them out.
