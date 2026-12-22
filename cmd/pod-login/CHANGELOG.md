@@ -1,5 +1,9 @@
 # pod-login changelog
 
+## 0.2.1
+
+The suite's shared dependency list changed (the Monitor's window libraries were added), which gives every tool a new version number. What this tool does has not changed.
+
 ## 0.2.0
 
 `pod-login has pi|opencode` prints `present` or `missing`: whether the harness's own store holds an `openai` login (PI's `auth.json` entry, OpenCode's active credential row), never a value. `dev-pod target session` asks it. An older `pod-login` without the command counts as missing.

@@ -1,5 +1,9 @@
 # review changelog
 
+## 0.13.1
+
+The suite's shared dependency list changed (the Monitor's window libraries were added), which gives every tool a new version number. What this tool does has not changed.
+
 ## 0.13.0
 
 `review session` takes an optional second pass (OpenCode only): `commands.second_prompt` prints the second pass's prompt after a first pass that ended well, with `limits.second_seconds`. Both passes spend from one model cap. The after command still runs when the second pass fails or is cut, and reads each pass's final message from `$REVIEW_FIRST_FINAL` and `$REVIEW_SECOND_FINAL` and how it ended from `$REVIEW_SECOND_END`. Settings without the key behave as before; an older `review` refuses the new keys, so move the pin first.

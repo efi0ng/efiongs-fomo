@@ -1,5 +1,9 @@
 # fomo-agents changelog
 
+## 1.6.1
+
+The suite's shared dependency list changed (the Monitor's window libraries were added), which gives every tool a new version number. What this tool does has not changed.
+
 ## 1.6.0
 
 `hook setup` prints the product's `[account.setup]` command for this system. `[account]` takes `folders = { linux = [...], windows = [...] }`, the product's extra allowed folders (absolute plain paths, refused by name otherwise).

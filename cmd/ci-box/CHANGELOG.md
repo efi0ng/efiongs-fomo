@@ -1,5 +1,9 @@
 # ci-box changelog
 
+## 0.4.1
+
+The suite's shared dependency list changed (the Monitor's window libraries were added), which gives every tool a new version number. What this tool does has not changed.
+
 ## 0.4.0
 
 The box file may list a job of kind `map-audit`, with a `[map_audit]` table and a schedule whose task is `map-audit`.

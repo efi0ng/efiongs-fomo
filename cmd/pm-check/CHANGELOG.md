@@ -1,5 +1,9 @@
 # pm-check changelog
 
+## 0.1.2
+
+The suite's shared dependency list changed (the Monitor's window libraries were added), which gives every tool a new version number. What this tool does has not changed.
+
 ## 0.1.1
 
 A failed program's `FAILED` reason is its first `fatal:` or `error:` line when stderr has one, not git's closing advice ("and the repository exists.").

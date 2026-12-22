@@ -1,5 +1,9 @@
 # linear changelog
 
+## 0.3.1
+
+The suite's shared dependency list changed (the Monitor's window libraries were added), which gives every tool a new version number. What this tool does has not changed.
+
 ## 0.3.0
 
 A Go program can ask whether a priority name is one of Linear's (`linear.ValidPriority`), so a project's settings are refused when it is loaded, not when an issue is filed. No command changes.

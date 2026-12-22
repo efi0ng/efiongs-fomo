@@ -1,5 +1,9 @@
 # quality changelog
 
+## 0.2.1
+
+The suite's shared dependency list changed (the Monitor's window libraries were added), which gives every tool a new version number. What this tool does has not changed.
+
 ## 0.2.0
 
 Reading the known-flaky list at a commit can be given a limit (`KnownFlakyAtCtx`): a git call that outlives its context fails, and so does the read. `quality report` and the landing job read it as before, with no limit.

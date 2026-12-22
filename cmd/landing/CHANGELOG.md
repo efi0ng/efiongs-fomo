@@ -1,5 +1,9 @@
 # landing changelog
 
+## 0.5.1
+
+The suite's shared dependency list changed (the Monitor's window libraries were added), which gives every tool a new version number. What this tool does has not changed.
+
 ## 0.5.0
 
 A schedule's task may start its job with arguments, add named fields to the run's record, and say why a due run cannot start now; that run is recorded once as refused and the period stays free. Schedules that exist keep their records.

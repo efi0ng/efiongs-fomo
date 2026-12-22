@@ -1,5 +1,9 @@
 # needs-you changelog
 
+## 0.3.17
+
+The suite's shared dependency list changed (the Monitor's window libraries were added), which gives every tool a new version number. What this tool does has not changed.
+
 ## 0.3.16
 
 No change in what it does: it shares the job service and schedule packages, whose start now carries optional arguments.
