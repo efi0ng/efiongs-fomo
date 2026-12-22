@@ -82,7 +82,7 @@ func dispatch(args []string, out, errs io.Writer, e env) (int, error) {
 		fmt.Fprintln(out, versionLine(e.exe))
 		return exitDone, nil
 	case "pin":
-		return pinCommand(args[1:], out, e)
+		return pinCommand(args[1:], out, errs, e)
 	}
 	return runTool(args[0], args[1:], errs, e)
 }
@@ -90,11 +90,11 @@ func dispatch(args []string, out, errs io.Writer, e env) (int, error) {
 // pinCommand is `fomo pin [--manifest FILE] [--change-dir DIR] [--message FILE] latest|<tag>`: it rewrites the pin from a
 // release's manifest.json and prints what moved. The flags also write the pin's change file and commit message, the
 // text `fomo pin check` accepts. `pin check` and `pin release-bot` are the pin pull request's judge (internal/pin).
-func pinCommand(args []string, out io.Writer, e env) (int, error) {
+func pinCommand(args []string, out, errs io.Writer, e env) (int, error) {
 	if len(args) > 0 {
 		switch args[0] {
 		case "check":
-			return pinCheck(args[1:], out, e)
+			return pinCheck(args[1:], out, errs, e)
 		case "release-bot":
 			if len(args) != 1 {
 				return 0, launcher.Refusal{Msg: usage}
@@ -136,8 +136,9 @@ func pinCommand(args []string, out io.Writer, e env) (int, error) {
 }
 
 // pinCheck is `fomo pin check --repo R --pr N --sha S`: exit 0 and "pincheck: pure pin" for a pure pin, else exit 1 and
-// one "pincheck: not pure: <reason>" line, errors included. GITHUB_TOKEN, when set, reads the repository's API.
-func pinCheck(args []string, out io.Writer, e env) (int, error) {
+// one "pincheck: not pure: <reason>" line, errors included. GITHUB_TOKEN, when set, goes with every request. The log
+// (each failed try, and the requests made) goes to errs: the workflow takes out as the reason.
+func pinCheck(args []string, out, errs io.Writer, e env) (int, error) {
 	flags := flag.NewFlagSet("pin check", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	repo := flags.String("repo", "", "the repository, owner/name")
@@ -148,6 +149,7 @@ func pinCheck(args []string, out io.Writer, e env) (int, error) {
 	}
 	checker := pin.NewChecker(e.getenv("GITHUB_TOKEN"))
 	checker.API = e.api
+	checker.Log = errs
 	if why := checker.Check(*repo, *number, *sha); why != "" {
 		fmt.Fprintf(out, "pincheck: not pure: %s\n", why)
 		return exitNotPure, nil

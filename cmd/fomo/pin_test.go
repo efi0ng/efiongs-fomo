@@ -90,8 +90,10 @@ func TestTheChangeFileAndMessagePinWritesArePureAndAPlainPinWritesOnlyThePin(t *
 		{[]string{"--repo", "o/r", "--pr", "7", "--sha", "h0"}, 1, "pincheck: not pure: the pull request head is h1, not the checked h0\n"},
 		{[]string{"--repo", "o/r", "--pr", "8", "--sha", "h1"}, 1, "pincheck: not pure: could not read the pull request: "},
 	} {
-		if out, _, code := runIn(t, e, append([]string{"pin", "check"}, c.args...)...); code != c.code || !strings.HasPrefix(out, c.out) {
-			t.Errorf("%v: exit %d\n%s", c.args, code, out)
+		// The reason is one line on stdout, which the workflow takes; the log is on stderr.
+		out, errs, code := runIn(t, e, append([]string{"pin", "check"}, c.args...)...)
+		if code != c.code || !strings.HasPrefix(out, c.out) || strings.Count(out, "\n") != 1 || !strings.Contains(errs, " requests to GitHub; allowance ") {
+			t.Errorf("%v: exit %d\n%s\nstderr:\n%s", c.args, code, out, errs)
 		}
 	}
 	if _, errs, code := runIn(t, e, "pin", "check", "--repo", "o/r"); code != 2 || !strings.Contains(errs, "usage") {

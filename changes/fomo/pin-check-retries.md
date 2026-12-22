@@ -1,0 +1,3 @@
+PATCH
+
+`fomo pin check` sends `GITHUB_TOKEN` with the release's `manifest.json` download too (Go drops it when GitHub redirects to its storage). A failed read is tried at most 3 times, never sooner than 5 seconds apart (5, then 10): after a network error or timeout, HTTP 5xx, a rate limit (waiting as GitHub says, and stopping at once past 2 minutes) or a release or manifest not yet found. Any other refusal stops at once. The reason names the request that failed and its real error; "has no published manifest.json" now means the release was read and has none. Each failed try, and at the end the requests made and the allowance left, are logged to standard error.
