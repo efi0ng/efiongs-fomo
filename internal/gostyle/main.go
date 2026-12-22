@@ -12,6 +12,8 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // Staticcheck is the pinned staticcheck module (2026.2.2). A new release is taken by changing this line and fixing
@@ -35,7 +37,7 @@ func run(root string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "gostyle: %s is not gofmt-formatted (gofmt -w %s)\n", f, f)
 	}
 	fmt.Fprintf(stdout, "gostyle: gofmt: %d file(s) to format\n", len(files))
-	cmd := exec.Command("go", "run", Staticcheck, "./...")
+	cmd := command.New("go", "run", Staticcheck, "./...")
 	cmd.Dir, cmd.Stdout, cmd.Stderr = root, stdout, stderr
 	if err := cmd.Run(); err != nil {
 		if _, ok := err.(*exec.ExitError); !ok {
@@ -55,7 +57,7 @@ func run(root string, stdout, stderr io.Writer) int {
 // unformatted is the Go files under root that gofmt would change, as `gofmt -l` names them.
 func unformatted(root string) ([]string, error) {
 	var out, errOut bytes.Buffer
-	cmd := exec.Command("gofmt", "-l", ".")
+	cmd := command.New("gofmt", "-l", ".")
 	cmd.Dir, cmd.Stdout, cmd.Stderr = root, &out, &errOut
 	if err := cmd.Run(); err != nil {
 		return nil, fmt.Errorf("gofmt -l failed: %v: %s", err, strings.TrimSpace(errOut.String()))
