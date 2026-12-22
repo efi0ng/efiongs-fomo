@@ -118,7 +118,7 @@ func Write(in Input) ([]string, error) {
 // (as the Factory's folders follow it), else under the home folder's .config.
 func opencodeFile(in Input) string {
 	if in.Machine.Getenv != nil {
-		if x := in.Machine.Getenv("XDG_CONFIG_HOME"); filepath.IsAbs(x) {
+		if x := in.Machine.Getenv("XDG_CONFIG_HOME"); in.Machine.IsAbs(x) {
 			return filepath.Join(x, "opencode", "opencode.json")
 		}
 	}

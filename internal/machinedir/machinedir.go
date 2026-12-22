@@ -55,7 +55,7 @@ func (s System) Base() (string, error) {
 	case "darwin":
 		return s.homeJoin("Library", "Application Support", name)
 	}
-	if x := s.Getenv("XDG_CONFIG_HOME"); filepath.IsAbs(x) {
+	if x := s.Getenv("XDG_CONFIG_HOME"); s.IsAbs(x) {
 		return filepath.Join(x, name), nil
 	}
 	return s.homeJoin(".config", name)
@@ -89,7 +89,7 @@ func (s System) Cache(sub string) (string, error) {
 	case "darwin":
 		dir, err = s.homeJoin("Library", "Caches", name)
 	default:
-		if x := s.Getenv("XDG_CACHE_HOME"); filepath.IsAbs(x) {
+		if x := s.Getenv("XDG_CACHE_HOME"); s.IsAbs(x) {
 			dir = filepath.Join(x, name)
 		} else {
 			dir, err = s.homeJoin(".cache", name)
@@ -139,4 +139,13 @@ func (s System) homeJoin(parts ...string) (string, error) {
 		return "", errors.New("no folder for the Factory's files: no home folder")
 	}
 	return filepath.Join(append([]string{h}, parts...)...), nil
+}
+
+// IsAbs says whether path is absolute on this System's GOOS, not the running one's: a fake Linux System on a Windows host still
+// takes "/srv" as absolute.
+func (s System) IsAbs(path string) bool {
+	if s.GOOS == "windows" {
+		return filepath.IsAbs(path)
+	}
+	return strings.HasPrefix(path, "/")
 }
