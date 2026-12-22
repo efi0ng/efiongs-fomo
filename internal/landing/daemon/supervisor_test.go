@@ -340,3 +340,15 @@ func TestADaemonWithNothingRunningEndsWithOneWhileAProjectWaitsToTryAgain(t *tes
 		t.Fatal("the daemon waited on a project with nothing running")
 	}
 }
+
+// A project's notes are said under its name when it starts.
+func TestAProjectsNotesAreSaidWhenItStarts(t *testing.T) {
+	log := &said{}
+	sup := daemonOf(t, log, map[string]func() (Wiring, error){repoA.Repo: func() (Wiring, error) {
+		return Wiring{Loop: newRig(t).loop, Notes: []string{"no audit lands"}}, nil
+	}})
+	sup.Host.Projects = sup.Host.Projects[:1]
+	if code := sup.Run(context.Background(), true); code != 0 || !log.has("acme/widgets: note: no audit lands") {
+		t.Fatalf("exit %d, said %v", code, log.lines)
+	}
+}

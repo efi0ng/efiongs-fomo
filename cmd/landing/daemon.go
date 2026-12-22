@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -178,6 +177,7 @@ func projectBuilder(service daemon.JobService, every time.Duration, up *selfupda
 		review := &daemon.CardReview{Commits: gh.CommitMessages}
 		loop.Hooks.Prepare = review.Prepare
 		var schedules func(context.Context) []string
+		var notes []string
 		if len(e.Schedule) > 0 && host.LogStore != nil { // the daemon file's load refuses a schedule with no [logstore]
 			store := landing.Cistore{Program: host.LogStore.Program, Config: host.LogStore.Config, Secrets: host.LogStore.Secrets, Run: landing.ExecRunner}
 			records := filepath.Join(e.Dir, daemon.SweepRecords)
@@ -194,7 +194,7 @@ func projectBuilder(service daemon.JobService, every time.Duration, up *selfupda
 			loop.Hooks.Sweeps, schedules = sched.Tick, sched.Status
 		}
 		if facts.Audit != nil && facts.Audit.Land && loop.Merger == nil {
-			return daemon.Wiring{}, errors.New("[daemon.audit] land needs a schedule with the map audit task and the file's [logstore]")
+			notes = append(notes, noAuditLands)
 		}
 		loop.Landed = daemon.LandedBranch{GitHub: gh, Pusher: pusher, Work: e.Work, Sleep: sleepCtx}.After
 		if len(facts.Releases) > 0 {
@@ -211,6 +211,6 @@ func projectBuilder(service daemon.JobService, every time.Duration, up *selfupda
 			_, err = gh.Token(ctx)
 			return err
 		}
-		return daemon.Wiring{Loop: loop, Verify: verify, Schedules: schedules}, nil
+		return daemon.Wiring{Loop: loop, Verify: verify, Schedules: schedules, Notes: notes}, nil
 	}
 }

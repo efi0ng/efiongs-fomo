@@ -3,8 +3,12 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/gitfixture"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
@@ -51,5 +55,42 @@ func TestAnAuditBranchPrefixThatTheQueueWouldNeverTakeIsRefused(t *testing.T) {
 		if err := checkAuditPrefix(prefix); (err == nil) != ok {
 			t.Errorf("%q: %v", prefix, err)
 		}
+	}
+}
+
+// A project whose [daemon.audit] turns `land` on while the daemon's file has no map-audit schedule yet runs with a note
+// and lands no audit: the self-update checks a release that adds both against the file its set-up has not yet rewritten.
+func TestLandWithNoAuditScheduleRunsWithANoteAndLandsNoAudit(t *testing.T) {
+	audit := "protected = [\"q.md\"]\nbranch_prefix = \"wip/map-audit-\"\ncard_dir = \"docs/map\"\nprinciples_card = \"principles.md\"\n" +
+		"map_prompt = \"a\"\ninvariant_prompt = \"b\"\nword_limit_command = \"c\"\n[[checks]]\nname = \"map\"\ncommand = \"d\"\n"
+	daemonTable := "\n[daemon]\nowner = \"the-owner\"\naccept_label = \"accept-flaky\"\nresult_marker = \"acme-landing\"\nsoak_marker = \"acme-soak\"\n" +
+		"review_marker = \"acme-review\"\nhead_result_marker = \"acme-head-result\"\nsession_bot = \"acme-dev[bot]\"\n" +
+		"\n[daemon.audit]\nsettings = \"audit.toml\"\npriority = \"low\"\nauthor = \"audit[bot]\"\n"
+	for name, c := range map[string]struct {
+		land  string
+		notes []string
+	}{
+		"land on":  {"land = true\n", []string{noAuditLands}},
+		"land off": {"", nil},
+	} {
+		checkout := t.TempDir()
+		keys := filepath.ToSlash(filepath.VolumeName(checkout)) + "/keys/"
+		toml := "[plan]\nworktrees = \"../trees\"\nbase = \"main\"\n\n" + strings.ReplaceAll(landingTOML, `"/keys/`, `"`+keys) + daemonTable + c.land
+		for file, text := range map[string]string{"factory.toml": toml, "audit.toml": audit} {
+			if err := os.WriteFile(filepath.Join(checkout, file), []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		e := daemon.Entry{Repo: "acme/widgets", Checkout: checkout, Dir: t.TempDir(), Work: t.TempDir(), JobKind: "w-test", LogPrefix: "w"}
+		w, err := projectBuilder(nil, time.Minute, nil)(context.Background(), daemon.Host{}, e)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !slices.Equal(w.Notes, c.notes) || w.Loop.Merger != nil || w.Loop.Hooks.Audit != nil {
+			t.Errorf("%s: notes %q, merger %v, audit hook set %v", name, w.Notes, w.Loop.Merger != nil, w.Loop.Hooks.Audit != nil)
+		}
+	}
+	if !strings.Contains(noAuditLands, `no schedule with the task "map-audit": no audit lands`) {
+		t.Errorf("the note says %q", noAuditLands)
 	}
 }
