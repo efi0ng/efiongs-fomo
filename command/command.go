@@ -1,7 +1,7 @@
 // Package command starts programs for the Factory's tools without a console window of their own. A program started by
-// one that has no console window (the Monitor, a detached watch) otherwise gets a new one, and it flashes on the
-// owner's screen. A program started from a terminal shares the terminal as before: its output, input and Ctrl-C are
-// unchanged.
+// one that has no console at all (the Monitor, a detached watch) otherwise gets a new, visible one, and it flashes on
+// the owner's screen. A program started from a process with a console, a terminal or a windowless one, shares that
+// console as before: its output, input, Ctrl-C and Ctrl-Break are unchanged.
 //
 // The returned command's SysProcAttr is never nil. A caller that needs more (a process group, breakaway) adds its
 // flags to the ones set here; it never replaces them.
