@@ -8,16 +8,16 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/sourcehash"
 )
 
 func git(root string, args ...string) (string, error) {
-	out, err := exec.Command("git", append([]string{"-C", root}, args...)...).Output()
+	out, err := command.New("git", append([]string{"-C", root}, args...)...).Output()
 	if err != nil {
 		return "", fmt.Errorf("git %s failed: %w", strings.Join(args, " "), err)
 	}

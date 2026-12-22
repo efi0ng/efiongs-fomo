@@ -7,10 +7,11 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os/exec"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // Entry is one model the project chose: Agent is empty for the orchestrator's (the harness's default model).
@@ -125,7 +126,7 @@ func Exec(timeout time.Duration) Lister {
 func run(timeout time.Duration, name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := command.Context(ctx, name, args...)
 	cmd.WaitDelay = time.Second
 	var out bytes.Buffer
 	cmd.Stdout = &out

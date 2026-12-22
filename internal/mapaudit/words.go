@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+
+	starter "github.com/efi0ng/efiongs-fomo/command"
 )
 
 // Count is a card's body words and the limit they are held to.
@@ -47,7 +49,7 @@ func Counts(root string, s Settings, paths []string) (map[string]Count, error) {
 // a command that could not start.
 func shell(root, script string, args ...string) (string, int, error) {
 	var out bytes.Buffer
-	cmd := exec.Command("sh", append([]string{"-c", script, "sh"}, args...)...)
+	cmd := starter.New("sh", append([]string{"-c", script, "sh"}, args...)...)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = root, &out, &out
 	err := cmd.Run()
 	var exit *exec.ExitError

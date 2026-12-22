@@ -6,8 +6,9 @@ import (
 	"context"
 	"io"
 	"os"
-	"os/exec"
 	"strconv"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // runClaude runs `claude setup-token` on a terminal made by script (a Mac has it; the width is set inside it), with no window.
@@ -27,7 +28,7 @@ func runOnTerminal(ctx context.Context, exe string) ([]byte, error) {
 	input, release := io.Pipe()
 	defer release.Close()
 	out := newTokenWatch()
-	cmd := exec.Command("script", "-q", "/dev/null", "sh", "-c", "stty cols "+strconv.Itoa(claudeWidth)+`; exec "$0" setup-token`, exe)
+	cmd := command.New("script", "-q", "/dev/null", "sh", "-c", "stty cols "+strconv.Itoa(claudeWidth)+`; exec "$0" setup-token`, exe)
 	cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.WaitDelay = cleanEnv(os.Environ()), input, out, out, releaseWait
 	if err := cmd.Start(); err != nil {
 		return nil, err

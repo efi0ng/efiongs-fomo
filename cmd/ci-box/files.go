@@ -8,11 +8,11 @@ import (
 	"io"
 	"math"
 	"os"
-	"os/exec"
 	"runtime"
 	"strings"
 	"time"
 
+	starter "github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/devpodsettings"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/files"
@@ -66,7 +66,7 @@ func approvedCeiling(ctx context.Context, box *cibox.Box, out io.Writer) (float6
 func defaultBranch(ctx context.Context, root string) string {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	ref, err := exec.CommandContext(ctx, "git", "-C", root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD").Output()
+	ref, err := starter.Context(ctx, "git", "-C", root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD").Output()
 	if branch, ok := strings.CutPrefix(strings.TrimSpace(string(ref)), "origin/"); err == nil && ok && branch != "" {
 		return branch
 	}
@@ -182,7 +182,7 @@ func globalGitSetting(name string) func() string {
 	return func() string {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		out, err := exec.CommandContext(ctx, "git", "config", "--global", "--includes", name).Output()
+		out, err := starter.Context(ctx, "git", "config", "--global", "--includes", name).Output()
 		if err != nil {
 			return ""
 		}

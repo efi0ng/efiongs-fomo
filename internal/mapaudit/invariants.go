@@ -8,12 +8,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // Pending asks map-check whether the card's invariant list is waiting to be judged.
 func Pending(root, mapCheck, cardPath string) (bool, error) {
 	var out, errs bytes.Buffer
-	cmd := exec.Command(mapCheck, "invariants", "pending", "--root", root, cardPath)
+	cmd := command.New(mapCheck, "invariants", "pending", "--root", root, cardPath)
 	cmd.Stdout, cmd.Stderr = &out, &errs
 	if err := cmd.Run(); err != nil {
 		return false, fmt.Errorf("%s invariants pending failed: %s", mapCheck, tail(errs.String()+out.String(), 300))
@@ -43,7 +45,7 @@ type Invariants struct {
 // whose decision fails stays as it is. A decision file map-check refuses as a whole changes nothing.
 func ApplyInvariants(root string, s Settings, mapCheck, card, decisions string) (Invariants, error) {
 	var out, errs bytes.Buffer
-	cmd := exec.Command(mapCheck, "invariants", "apply", "--root", root, "--card", filepath.Join(root, s.CardPath(card)),
+	cmd := command.New(mapCheck, "invariants", "apply", "--root", root, "--card", filepath.Join(root, s.CardPath(card)),
 		"--decisions", decisions, "--principles", filepath.Join(root, s.CardPath(s.PrinciplesCard)))
 	cmd.Stdout, cmd.Stderr = &out, &errs
 	err := cmd.Run()

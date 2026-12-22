@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // messageArgs are the arguments of `map-check message`. They are read by hand because `--commits` takes a
@@ -192,7 +194,7 @@ func stripComments(text string) string {
 
 // currentBranch is the checked-out branch, "" when HEAD is detached.
 func currentBranch(root string) (string, error) {
-	out, err := exec.Command("git", "-C", root, "symbolic-ref", "--short", "-q", "HEAD").Output()
+	out, err := command.New("git", "-C", root, "symbolic-ref", "--short", "-q", "HEAD").Output()
 	if err != nil {
 		if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() == 1 {
 			return "", nil
@@ -226,7 +228,7 @@ func identEmail(ident string) string {
 }
 
 func gitOutput(root string, args ...string) (string, error) {
-	out, err := exec.Command("git", append([]string{"-C", root}, args...)...).Output()
+	out, err := command.New("git", append([]string{"-C", root}, args...)...).Output()
 	if err != nil {
 		return "", fmt.Errorf("git %s failed: %w", strings.Join(args, " "), err)
 	}

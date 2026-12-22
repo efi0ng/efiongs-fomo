@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"time"
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 	"github.com/efi0ng/efiongs-fomo/internal/manifest"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/commands"
@@ -129,7 +129,7 @@ func realTool(out io.Writer) func(Project, ...string) error {
 	return func(p Project, args ...string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), toolLimit)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, filepath.Join(p.Checkout, launcher.BinDir, launcher.Name(runtime.GOOS)), args...)
+		cmd := command.Context(ctx, filepath.Join(p.Checkout, launcher.BinDir, launcher.Name(runtime.GOOS)), args...)
 		cmd.Dir, cmd.Stdout, cmd.Stderr = p.Checkout, out, out
 		if err := cmd.Run(); err != nil {
 			if ctx.Err() != nil {

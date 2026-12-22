@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // The time limits of the programs the check runs. `dev-pod list` prints only at the end: it allows the pool 30 s and
@@ -53,7 +55,7 @@ type ExecRunner struct{}
 func (ExecRunner) Run(ctx context.Context, c Call) Result {
 	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, c.Argv[0], c.Argv[1:]...)
+	cmd := command.Context(ctx, c.Argv[0], c.Argv[1:]...)
 	cmd.Dir = c.Dir
 	cmd.Env = childEnv(os.Environ())
 	cmd.WaitDelay = killWaitDelay

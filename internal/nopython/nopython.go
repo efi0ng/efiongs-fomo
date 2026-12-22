@@ -7,11 +7,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 const rule = "no Python in this repository (owner, 15 December 2026): the tools are Go"
@@ -25,7 +26,7 @@ var (
 
 // Violations names each tracked file of the git checkout at root that breaks the rule, with the rule.
 func Violations(root string) ([]string, error) {
-	cmd := exec.Command("git", "-C", root, "ls-files", "-z")
+	cmd := command.New("git", "-C", root, "ls-files", "-z")
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("git ls-files in %s: %w", root, err)

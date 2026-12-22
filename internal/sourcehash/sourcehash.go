@@ -18,11 +18,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // moduleFiles are the module's dependency files, hashed when present (go.sum is absent without dependencies).
@@ -102,7 +103,7 @@ func Hash(root string, files []string) (string, error) {
 
 // Tool is the source hash of cmd/<tool> in the module at root.
 func Tool(root, tool string) (string, error) {
-	cmd := exec.Command("go", "list", "-deps", "-json", "./cmd/"+tool)
+	cmd := command.New("go", "list", "-deps", "-json", "./cmd/"+tool)
 	cmd.Dir = root
 	var out, errs bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errs

@@ -2,16 +2,16 @@ package quality
 
 import (
 	"bytes"
-	"os/exec"
 	"strconv"
 	"strings"
 
+	"github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/linear"
 )
 
 // Git is the output of a git command in root; ok is false when it fails (a commit git lacks, say).
 func Git(root string, args ...string) (out string, ok bool) {
-	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+	cmd := command.New("git", append([]string{"-C", root}, args...)...)
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	if cmd.Run() != nil {

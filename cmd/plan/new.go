@@ -3,11 +3,11 @@ package main
 import (
 	"flag"
 	"fmt"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/planconf"
 	"github.com/efi0ng/efiongs-fomo/internal/planworktree"
 )
@@ -15,7 +15,7 @@ import (
 // mainCheckout is the main checkout of the repository that holds dir: the parent of the shared git folder, so a run
 // from one of its worktrees finds it too.
 func mainCheckout(dir string) (string, error) {
-	out, err := exec.Command("git", "-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
+	out, err := command.New("git", "-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
 	if err != nil {
 		return "", fmt.Errorf("%s is not in a git repository", dir)
 	}

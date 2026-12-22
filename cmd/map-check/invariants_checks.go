@@ -3,11 +3,11 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 
+	"github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/cardtext"
 )
 
@@ -311,7 +311,7 @@ func (r reasons) rated(risk string) ([]rating, string) {
 // the card's Removed or Gotchas section holds.
 func (r reasons) namesEarlierWork(risk string) bool {
 	for _, hash := range hashRe.FindAllString(risk, -1) {
-		if exec.Command("git", "-C", r.root, "rev-parse", "--verify", "--quiet", hash+"^{commit}").Run() == nil {
+		if command.New("git", "-C", r.root, "rev-parse", "--verify", "--quiet", hash+"^{commit}").Run() == nil {
 			return true
 		}
 	}

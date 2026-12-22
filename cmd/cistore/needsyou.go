@@ -6,13 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
 
+	starter "github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/needsyou"
 	"github.com/efi0ng/efiongs-fomo/internal/needsyou/relay"
 )
@@ -40,7 +40,7 @@ func (a *app) needsYou(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	cmd := exec.CommandContext(ctx, command[0], command[1:]...)
+	cmd := starter.Context(ctx, command[0], command[1:]...)
 	cmd.Stderr = a.errs
 	in, err := cmd.StdinPipe()
 	if err != nil {

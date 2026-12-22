@@ -6,6 +6,8 @@ import (
 	"errors"
 	"os/exec"
 	"time"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // Local is the caller's own machine: the programs it has (`hc`, Herdr's window) and a way to run one. A test gives its own.
@@ -25,7 +27,7 @@ func (System) Run(ctx context.Context, argv []string, within time.Duration) (int
 	ctx, cancel := context.WithTimeout(ctx, within)
 	defer cancel()
 	var out bytes.Buffer
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd := command.Context(ctx, argv[0], argv[1:]...)
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err := cmd.Run()
 	var exit *exec.ExitError

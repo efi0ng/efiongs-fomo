@@ -13,11 +13,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os/exec"
 	"runtime"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // LoginOptions are the test's stand-ins and the sign-in's limits.
@@ -98,11 +99,11 @@ func listen(port int) (net.Listener, error) {
 func openBrowser(address string) error {
 	switch runtime.GOOS {
 	case "windows":
-		return exec.Command("rundll32", "url.dll,FileProtocolHandler", address).Start()
+		return command.New("rundll32", "url.dll,FileProtocolHandler", address).Start()
 	case "darwin":
-		return exec.Command("open", address).Start()
+		return command.New("open", address).Start()
 	default:
-		return exec.Command("xdg-open", address).Start()
+		return command.New("xdg-open", address).Start()
 	}
 }
 

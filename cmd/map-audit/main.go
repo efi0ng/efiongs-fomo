@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"runtime/debug"
 	"strings"
 
+	starter "github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/mapaudit"
 )
 
@@ -142,7 +142,7 @@ func prefixed(prefix string, lines []string) []string {
 
 // next prints the first card of map-check's queue that is neither protected nor skipped.
 func next(a args, s mapaudit.Settings, _ io.Reader, out io.Writer) (int, error) {
-	listed, err := exec.Command(a.mapCheck, "queue", "--json", "--root", a.root).Output()
+	listed, err := starter.New(a.mapCheck, "queue", "--json", "--root", a.root).Output()
 	if err != nil {
 		return 0, fmt.Errorf("%s queue failed: %w", a.mapCheck, err)
 	}

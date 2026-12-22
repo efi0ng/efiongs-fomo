@@ -3,10 +3,11 @@ package gitfixture
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // Project is a main checkout cloned from a bare origin, both under one temporary folder.
@@ -17,7 +18,7 @@ type Project struct {
 // Git runs git in dir and fails the test on an error; it returns the trimmed output.
 func Git(t testing.TB, dir string, args ...string) string {
 	t.Helper()
-	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	out, err := command.New("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
 	}

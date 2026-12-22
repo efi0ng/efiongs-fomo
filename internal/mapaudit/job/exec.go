@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // stopGrace is how long `review` has to release its lease after the job is told to stop.
@@ -18,7 +20,7 @@ const stopGrace = time.Minute
 
 // ExecGit is Deps.Git on this machine.
 func ExecGit(ctx context.Context, dir string, env []string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := command.Context(ctx, "git", args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
 	out, err := cmd.CombinedOutput()
@@ -31,7 +33,7 @@ func ExecGit(ctx context.Context, dir string, env []string, args ...string) (str
 // ExecLaunch is Deps.Launch on this machine: the program's output, both streams, goes line by line to out. A stop of the job
 // asks the program to end (it then releases its pod) before it is killed.
 func ExecLaunch(ctx context.Context, dir string, argv, env []string, out func(string)) (int, error) {
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd := command.Context(ctx, argv[0], argv[1:]...)
 	cmd.Dir, cmd.Env = dir, env
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = stopGrace

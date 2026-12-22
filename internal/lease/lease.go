@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"time"
 
+	starter "github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 	"github.com/efi0ng/efiongs-fomo/internal/pool/rounds"
 )
@@ -258,7 +259,7 @@ func (r *run) fit(ctx context.Context, access pool.PodAccess, running time.Time,
 	if len(r.s.Check) == 0 {
 		return "", ""
 	}
-	cmd := exec.CommandContext(fctx, r.s.Check[0], r.s.Check[1:]...)
+	cmd := starter.Context(fctx, r.s.Check[0], r.s.Check[1:]...)
 	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = r.s.CheckDir, env, r.s.Stdout, r.s.Stderr
 	err := cmd.Run()
 	switch {
@@ -282,7 +283,7 @@ func (r *run) env(a pool.PodAccess, grant pool.Reply) []string {
 
 // command runs COMMAND until it ends, the cap comes, or the work is stopped, and releases the pod.
 func (r *run) command(ctx, work context.Context, grant pool.Reply, pod *PodReport, running time.Time, env []string) {
-	cmd := exec.Command(r.s.Command[0], r.s.Command[1:]...)
+	cmd := starter.New(r.s.Command[0], r.s.Command[1:]...)
 	cmd.Env, cmd.Stdout, cmd.Stderr = env, r.s.Stdout, r.s.Stderr
 	if err := cmd.Start(); err != nil {
 		r.end(ctx, grant, pod, running, EndDone)

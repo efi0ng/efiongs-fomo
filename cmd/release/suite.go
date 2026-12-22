@@ -3,9 +3,10 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // toolNames are the folders under cmd/.
@@ -76,7 +77,7 @@ func prepareSuite(root, date, messageFile, tagMessageFile string) (string, error
 	if err != nil {
 		return "", err
 	}
-	out, err := exec.Command("git", "-C", root, "tag", "--list", "v0.*").Output()
+	out, err := command.New("git", "-C", root, "tag", "--list", "v0.*").Output()
 	if err != nil {
 		return "", fmt.Errorf("git tag --list: %w", err)
 	}

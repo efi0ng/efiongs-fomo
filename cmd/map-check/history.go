@@ -2,11 +2,12 @@ package main
 
 import (
 	"fmt"
-	"os/exec"
 	"regexp"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // Review is the newest commit whose message has a `Card-reviewed:` line for a card: every claim of the card was
@@ -25,7 +26,7 @@ type commit struct {
 // commitLog is `git log` over args, newest first. An unreadable history is an error.
 func commitLog(root string, args ...string) ([]commit, error) {
 	full := append([]string{"-C", root, "log", "--format=%x1e%H%x1f%cI%x1f%B"}, args...)
-	out, err := exec.Command("git", full...).Output()
+	out, err := command.New("git", full...).Output()
 	if err != nil {
 		return nil, fmt.Errorf("git log %s failed: %w", strings.Join(args, " "), err)
 	}
@@ -94,7 +95,7 @@ func newestTrailer(root, key string) (map[string]Review, error) {
 // addedDates maps each map file name to the date of the commit that added it (the earliest, when it was added
 // more than once).
 func addedDates(root string) (map[string]time.Time, error) {
-	out, err := exec.Command("git", "-C", root, "log", "--diff-filter=A", "--no-renames", "--name-only",
+	out, err := command.New("git", "-C", root, "log", "--diff-filter=A", "--no-renames", "--name-only",
 		"--format=%x1e%cI", "HEAD", "--", mapDir).Output()
 	if err != nil {
 		return nil, fmt.Errorf("git log failed: %w", err)

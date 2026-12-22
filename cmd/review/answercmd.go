@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
@@ -126,7 +127,7 @@ func reviewProcess(ctx context.Context, dir string, args []string, log io.Writer
 		fmt.Fprintln(log, "review: this program's own path cannot be found:", err)
 		return run.ExitUsage
 	}
-	cmd := exec.CommandContext(ctx, self, append([]string{"run"}, args...)...)
+	cmd := command.Context(ctx, self, append([]string{"run"}, args...)...)
 	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, os.Environ(), log, log
 	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 	cmd.WaitDelay = 3 * time.Minute

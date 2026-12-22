@@ -7,9 +7,10 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"runtime/debug"
 	"strings"
+
+	starter "github.com/efi0ng/efiongs-fomo/command"
 )
 
 // suiteVersion is the efiongs-fomo version in build info: the release tag in a released or `go install`
@@ -128,7 +129,7 @@ func coupling(root, base string, out io.Writer) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	diff, err := exec.Command("git", "-C", root, "diff", "--name-only", "--no-renames", base+"...HEAD").Output()
+	diff, err := starter.New("git", "-C", root, "diff", "--name-only", "--no-renames", base+"...HEAD").Output()
 	if err != nil {
 		return 0, fmt.Errorf("git diff against %s failed: %w", base, err)
 	}

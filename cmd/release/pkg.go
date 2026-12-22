@@ -3,13 +3,14 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // The package's rule: one version for the whole package, vX.Y.Z, written to CHANGELOG.md; change files are
@@ -105,7 +106,7 @@ func preparePackage(root, messageFile, tagMessageFile string) (string, error) {
 	if err != nil && !os.IsNotExist(err) {
 		return "", err
 	}
-	out, err := exec.Command("git", "-C", root, "tag", "--list").Output()
+	out, err := command.New("git", "-C", root, "tag", "--list").Output()
 	if err != nil {
 		return "", fmt.Errorf("git tag --list: %w", err)
 	}

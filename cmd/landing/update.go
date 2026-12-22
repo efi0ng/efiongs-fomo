@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/queue"
@@ -54,7 +55,7 @@ func newUpdater(file daemon.File, service daemon.JobService, say func(string)) *
 
 // execIn runs a command in dir: its exit code, and its output with the error stream.
 func execIn(ctx context.Context, dir string, argv ...string) (int, string) {
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd := command.Context(ctx, argv[0], argv[1:]...)
 	cmd.Dir, cmd.WaitDelay = dir, time.Second
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out

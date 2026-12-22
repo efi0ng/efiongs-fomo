@@ -5,9 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // Verdict is what the judge finds in a clone. Stop is why the audit must end (the guard); Failures are the card's own
@@ -102,7 +103,7 @@ func gitOut(root string, args ...string) (string, error) { return gitEnv(root, n
 // gitEnv is gitOut with more variables in the command's environment; the last of a name wins.
 func gitEnv(root string, env []string, args ...string) (string, error) {
 	var out, errs bytes.Buffer
-	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+	cmd := command.New("git", append([]string{"-C", root}, args...)...)
 	cmd.Env = append(os.Environ(), env...)
 	cmd.Stdout, cmd.Stderr = &out, &errs
 	if err := cmd.Run(); err != nil {
