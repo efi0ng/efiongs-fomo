@@ -282,7 +282,7 @@ function podRow(r) {
   const cell = (text, title) => el("span", { className: "c", title: title || "" }, text);
   const open = openPod === r.key;
   const line = el("div", { className: "prow" + (r.tone ? " " + r.tone : ""), tabIndex: 0, role: "button" }, el("span", { className: "dot " + r.dot }),
-    el("span", { className: "what" }, Object.assign(el("b", { title: r.name }), { innerHTML: r.name })), cell(r.up), cell(r.rent), cell(r.model, r.modelHover),
+    el("span", { className: "what" }, el("b", { title: r.name }, r.name)), cell(r.up), cell(r.rent), cell(r.model, r.modelHover),
     el("span", { className: "sub" }, r.sub));
   line.setAttribute("aria-expanded", String(open));
   const toggle = () => { openPod = open ? null : r.key; draw(model); };
