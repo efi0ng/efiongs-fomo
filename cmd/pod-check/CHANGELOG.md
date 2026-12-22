@@ -1,5 +1,9 @@
 # pod-check changelog
 
+## 0.1.7
+
+Built with the dependency set that now includes golang.org/x/tools (the program-start check); no change in what the tool does.
+
 ## 0.1.6
 
 The suite's shared dependency list changed (the Monitor's window libraries were added), which gives every tool a new version number. What this tool does has not changed.

@@ -1,5 +1,9 @@
 # job-runner changelog
 
+## 0.2.2
+
+Its children never open a console window, and their process-group, breakaway and job-object flags are added to the starter's.
+
 ## 0.2.1
 
 The suite's shared dependency list changed (the Monitor's window libraries were added), which gives every tool a new version number. What this tool does has not changed.

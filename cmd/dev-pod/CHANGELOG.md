@@ -1,5 +1,9 @@
 # dev-pod changelog
 
+## 1.4.4
+
+Starts its programs through the Factory's command starter, so a program started by one with no console window opens none. Nothing else changes.
+
 ## 1.4.3
 
 The suite's shared dependency list changed (the Monitor's window libraries were added), which gives every tool a new version number. What this tool does has not changed.

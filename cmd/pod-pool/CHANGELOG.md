@@ -1,5 +1,9 @@
 # pod-pool changelog
 
+## 0.14.3
+
+Starts its programs through the Factory's command starter, so a program started by one with no console window opens none. Nothing else changes.
+
 ## 0.14.2
 
 The suite's shared dependency list changed (the Monitor's window libraries were added), which gives every tool a new version number. What this tool does has not changed.

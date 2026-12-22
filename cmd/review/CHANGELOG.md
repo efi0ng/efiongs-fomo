@@ -1,5 +1,9 @@
 # review changelog
 
+## 0.13.3
+
+Starts its programs through the Factory's command starter, so a program started by one with no console window opens none. Nothing else changes.
+
 ## 0.13.2
 
 Rebuilt with the landing daemon package, which now carries a project's notes (printed by `landing daemon check`, said by the daemon at start); nothing changes in `review`'s own behaviour.

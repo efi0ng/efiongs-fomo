@@ -1,5 +1,9 @@
 # monitor changelog
 
+## 0.1.2
+
+The Monitor no longer opens console windows when it reads the box over ssh and the tailnet, or checks the workflow package's tags with git.
+
 ## 0.1.1
 
 Rebuilt with the landing daemon package, which now carries a project's notes (printed by `landing daemon check`, said by the daemon at start); nothing changes in `monitor`'s own behaviour.

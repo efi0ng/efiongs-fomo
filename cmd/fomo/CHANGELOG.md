@@ -1,5 +1,9 @@
 # fomo changelog
 
+## 0.2.2
+
+The child it starts goes through the Factory's command starter: from a terminal it is unchanged (same console, standard handles and Ctrl-C handler); started by a GUI git client, it opens no console window.
+
 ## 0.2.1
 
 The suite's shared dependency list changed (the Monitor's window libraries were added), which gives every tool a new version number. What this tool does has not changed.

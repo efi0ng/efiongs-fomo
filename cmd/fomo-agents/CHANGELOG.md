@@ -1,5 +1,9 @@
 # fomo-agents changelog
 
+## 1.6.2
+
+The git program it starts to list the package tags gets no console window of its own when the tool runs without a console.
+
 ## 1.6.1
 
 The suite's shared dependency list changed (the Monitor's window libraries were added), which gives every tool a new version number. What this tool does has not changed.

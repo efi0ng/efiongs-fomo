@@ -1,5 +1,9 @@
 # landing changelog
 
+## 0.5.3
+
+Starts its programs through the Factory's command starter, so a program started by one with no console window opens none. Nothing else changes.
+
 ## 0.5.2
 
 `[daemon.audit] land = true` with no `map-audit` schedule in the daemon's file no longer refuses the project: `daemon check` passes with a note that no audit lands, and the daemon says it at start. A release that turns `land` on and adds the schedule now installs.

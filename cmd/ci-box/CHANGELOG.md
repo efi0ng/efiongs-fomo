@@ -1,5 +1,9 @@
 # ci-box changelog
 
+## 0.4.3
+
+The ssh and tailscale programs it starts get no console window of their own when ci-box runs without a console.
+
 ## 0.4.2
 
 Rebuilt with the landing daemon package, which now carries a project's notes (printed by `landing daemon check`, said by the daemon at start); nothing changes in `ci-box`'s own behaviour.

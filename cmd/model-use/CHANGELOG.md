@@ -1,5 +1,9 @@
 # model-use changelog
 
+## 0.3.2
+
+Built with the dependency set that now includes golang.org/x/tools (the program-start check); no change in what the tool does.
+
 ## 0.3.1
 
 The suite's shared dependency list changed (the Monitor's window libraries were added), which gives every tool a new version number. What this tool does has not changed.
