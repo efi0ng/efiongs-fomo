@@ -4,3 +4,5 @@ The default folders are the Factory's own, under one machine folder (`efiongs-fo
 Settings and secrets lookup: the Factory's base secrets folder is read first, then the project's files (one lookup, `secretfile.Resolve`); an empty value is unset.
 
 Box settings: `[pc] folder`, `[users] sudoers` and `[pc] deploy_key_file` are optional (the Factory's own names, `efiongs-fomo-ci`, `/etc/sudoers.d/efiongs-fomo-ci` and `.ssh/efiongs-fomo-ci-deploy`, when left out), and `[folders] credentials` names the box's credentials folder (default `<config>/<[pc] folder>`, so a settings file that names today's values sets up the same box). This computer's CI logins are in the base's `ci` folder; the older `<local folder>/<[pc] folder>` is used while it is there and `ci` is not. `[dev_pod] claude_token_field` with no `claude_token_file` names `claude-token.json` in the base's `logins` folder.
+
+An empty `[pc] folder`, `[users] sudoers` or `[pc] deploy_key_file` is refused; the default stands only for a key left out. Environment names match in any case on Windows.

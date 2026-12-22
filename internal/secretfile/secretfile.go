@@ -22,7 +22,7 @@ var (
 	variable       = regexp.MustCompile(`%([^%]+)%`)
 )
 
-// Parse returns the pairs of text; source names the file in a refusal.
+// Parse returns the pairs of text, an empty assignment never erasing an earlier nonempty one; source names the file in a refusal.
 func Parse(text, source string) (map[string]string, error) {
 	values := map[string]string{}
 	text = strings.TrimPrefix(text, "\ufeff")
@@ -40,7 +40,9 @@ func Parse(text, source string) (map[string]string, error) {
 		if !ok {
 			return nil, fmt.Errorf("%s, line %d: not KEY=VALUE (the line is not shown)", source, i+1)
 		}
-		values[m[1]] = value
+		if value != "" || values[m[1]] == "" {
+			values[m[1]] = value
+		}
 	}
 	return values, nil
 }
@@ -91,7 +93,7 @@ func Paths(pointer string, environ []string, home string) []string {
 	return out
 }
 
-// Load merges the files in order, a later file winning. A file that is not there adds no keys.
+// Load merges the files in order, a later file winning; an empty value replaces nothing. A file that is not there adds no keys.
 func Load(paths []string) (map[string]string, error) {
 	merged := map[string]string{}
 	for _, p := range paths {
@@ -107,7 +109,9 @@ func Load(paths []string) (map[string]string, error) {
 			return nil, err
 		}
 		for k, v := range values {
-			merged[k] = v
+			if v != "" || merged[k] == "" {
+				merged[k] = v
+			}
 		}
 	}
 	return merged, nil

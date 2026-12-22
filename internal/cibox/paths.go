@@ -1,8 +1,12 @@
 package cibox
 
 import (
+	"fmt"
 	"path"
 	"regexp"
+	"strings"
+
+	"github.com/BurntSushi/toml"
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
 )
@@ -35,18 +39,26 @@ const (
 	DefaultClaudeTokenFile = "claude-token.json"
 )
 
-// withDefaults is the settings with the three optional names filled in where the file left them out.
-func (s Settings) withDefaults() Settings {
-	if s.PC.Folder == "" {
-		s.PC.Folder = DefaultPCFolder
+// withDefaults is the settings with the three optional names filled in where the file left them out; a name the file
+// writes empty is refused, as it was when the keys were required.
+func (s Settings) withDefaults(md toml.MetaData) (Settings, error) {
+	for _, n := range []struct {
+		table, key string
+		value      *string
+		def        string
+	}{
+		{"pc", "folder", &s.PC.Folder, DefaultPCFolder},
+		{"users", "sudoers", &s.Users.Sudoers, DefaultSudoers},
+		{"pc", "deploy_key_file", &s.PC.DeployKeyFile, DefaultDeployKeyFile},
+	} {
+		switch {
+		case !md.IsDefined(n.table, n.key):
+			*n.value = n.def
+		case strings.TrimSpace(*n.value) == "":
+			return s, fmt.Errorf("%s.%s is empty", n.table, n.key)
+		}
 	}
-	if s.Users.Sudoers == "" {
-		s.Users.Sudoers = DefaultSudoers
-	}
-	if s.PC.DeployKeyFile == "" {
-		s.PC.DeployKeyFile = DefaultDeployKeyFile
-	}
-	return s
+	return s, nil
 }
 
 // SettingsFile is the box's own settings, which `settings set` changes.

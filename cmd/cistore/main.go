@@ -40,8 +40,9 @@ const usage = `usage: cistore <command> [args] [--config FILE] [--secrets-file F
   end                                     end the job's session (the pod script's last call); removes the job file
   --version
 --config: the file naming the four keys (default tools/cistore.toml under the current directory), see README.
---secrets-file: a file holding the key values (repeatable, a later one wins); else the files SECRETS_FILES names
-(";" separated, %NAME% and a leading ~ expanded). The process environment holds no key values.`
+--secrets-file: a file holding the key values (repeatable, a later one wins); it replaces only the files SECRETS_FILES names
+(";" separated, %NAME% and a leading ~ expanded). The key values come from the Factory's secrets folder, the current folder's
+.env, SETTINGS_FILE, those files and the process environment, a later one winning; an empty value is unset.`
 
 // suiteVersion is the efiongs-fomo version in build info, as the other tools say it.
 func suiteVersion(info *debug.BuildInfo, ok bool) string {

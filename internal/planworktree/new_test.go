@@ -123,8 +123,9 @@ func TestNewSettingsFromIsInTheWorktreeConfigOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if exists(filepath.Join(tree, ".env")) {
-		t.Error("a project with no key table got a .env")
+	// Without a key table the identity and the pointers are still kept, and nothing else.
+	if got := envKeys(t, filepath.Join(tree, ".env")); len(got) != 3 || got["FOMO_IDENTITY"] != "agent-one" || got["SECRETS_FILES"] != "/keys/a.env;/keys/b.env" || got["SETTINGS_FILE"] != "/keys/s.env" {
+		t.Errorf("a project with no key table got .env keys %v", got)
 	}
 	helper := gitfixture.Git(t, tree, "config", "--worktree", "--get-all", "credential.https://github.com.helper")
 	if !strings.Contains(helper, filepath.ToSlash(starting)+`/.fomo-bin/fomo.exe" plan credential --settings-from "`+filepath.ToSlash(starting)+`"`) {

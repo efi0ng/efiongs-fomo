@@ -3,8 +3,11 @@ package linear
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 )
 
 func writeFile(t *testing.T, path, text string) string {
@@ -19,7 +22,7 @@ func writeFile(t *testing.T, path, text string) string {
 // with nothing but the Factory's secrets folder.
 func TestLoginIsFoundInTheFactorysSecretsFolderAlone(t *testing.T) {
 	dir := isolate(t)
-	folder := filepath.Join(dir, ".config", "efiongs-fomo", "secrets")
+	folder, _ := machinedir.System{GOOS: runtime.GOOS, Getenv: machinedir.Lookup(runtime.GOOS, nil), Home: func() (string, error) { return dir, nil }}.Secrets()
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		t.Fatal(err)
 	}

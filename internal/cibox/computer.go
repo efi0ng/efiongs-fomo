@@ -3,7 +3,6 @@ package cibox
 import (
 	"fmt"
 	"path/filepath"
-	"strings"
 
 	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
@@ -30,24 +29,23 @@ type Computer struct{ found *secretfile.Values }
 // LocalFolder is the folder this user's tools keep their files in: %LOCALAPPDATA% on Windows, Application Support on a
 // Mac, the config folder elsewhere. "" when the environment does not say.
 func LocalFolder(w Where) string {
-	env := environ(w.Environ)
+	env := machinedir.Lookup(w.GOOS, w.Environ)
 	switch {
 	case w.GOOS == "windows":
-		return env["LOCALAPPDATA"]
+		return env("LOCALAPPDATA")
 	case w.Home == "":
 		return ""
 	case w.GOOS == "darwin":
 		return filepath.Join(w.Home, "Library", "Application Support")
-	case filepath.IsAbs(env["XDG_CONFIG_HOME"]):
-		return env["XDG_CONFIG_HOME"]
+	case filepath.IsAbs(env("XDG_CONFIG_HOME")):
+		return env("XDG_CONFIG_HOME")
 	}
 	return filepath.Join(w.Home, ".config")
 }
 
 // System is the Factory's machine folders on this computer, from the environment and home the commands were given.
 func (w Where) System() machinedir.System {
-	env := environ(w.Environ)
-	return machinedir.System{GOOS: w.GOOS, Getenv: func(k string) string { return env[k] }, Home: func() (string, error) { return w.Home, nil }}
+	return machinedir.System{GOOS: w.GOOS, Getenv: machinedir.Lookup(w.GOOS, w.Environ), Home: func() (string, error) { return w.Home, nil }}
 }
 
 // Credentials is this computer's folder for the box's logins and keys: the Factory's `ci` folder, or this project's older folder below the local folder
@@ -98,16 +96,6 @@ func (c *Computer) Get(name string) string { return c.found.Get(name) }
 
 // SecretsFiles are the secrets files' paths, for a program that reads them itself so no value passes through here.
 func (c *Computer) SecretsFiles() []string { return c.found.SecretsFiles() }
-
-func environ(list []string) map[string]string {
-	out := map[string]string{}
-	for _, kv := range list {
-		if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
-			out[k] = v
-		}
-	}
-	return out
-}
 
 // The computer's own secrets, which are the commands' and never the box's: names only, no value.
 const (

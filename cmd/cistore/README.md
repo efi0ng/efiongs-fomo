@@ -58,10 +58,11 @@ An unknown key in the file is refused. The region is read from an endpoint host 
 
 ## Secrets files
 
-The key values come from `--secrets-file` files (a later one wins), else from the files named by the `SECRETS_FILES`
-environment variable (`;` separated). In both, `%NAME%` (looked up case-insensitively in the environment, left as
-written when unset) and a leading `~` are expanded and empty parts dropped. A file that is not there adds no keys. The
-process environment is never a source of the four values. Format: `KEY=VALUE` lines, `#` comment lines, a trailing ` #`
+The key values come from the shared lookup, a later layer winning and an empty value counting as unset: the Factory's
+secrets folder (`settings.env`, `secrets.env`, `secrets.<FOMO_IDENTITY>.env`), the current folder's `.env`, the project's
+files (`SETTINGS_FILE`, then `SECRETS_FILES`, `;` separated) and the process environment. `--secrets-file` files (a later
+one wins) replace only the files `SECRETS_FILES` names. In the pointers, `%NAME%` (looked up case-insensitively in the environment, left as
+written when unset) and a leading `~` are expanded and empty parts dropped. A file that is not there adds no keys. Format: `KEY=VALUE` lines, `#` comment lines, a trailing ` #`
 comment on a bare value, one pair of matching quotes around a value; no `export`, no interpolation, no multi-line
 values; lines end at CR, CRLF or LF only. A line outside the format is refused by its number, never its text.
 

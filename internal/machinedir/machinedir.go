@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 // name is the Factory's folder in each of the user's folders.
@@ -26,7 +27,27 @@ func Current() System {
 	return System{GOOS: runtime.GOOS, Getenv: os.Getenv, Home: os.UserHomeDir}
 }
 
-// Base is the Factory's machine folder.
+// Lookup reads names from a KEY=VALUE list as a process environment is read: an empty value is unset, a later entry wins
+// and, on Windows, names match in any case. Every reader of an injected environment goes through it.
+func Lookup(goos string, environ []string) func(string) string {
+	values := map[string]string{}
+	for _, kv := range environ {
+		if k, v, ok := strings.Cut(kv, "="); ok && k != "" && v != "" {
+			values[Fold(goos, k)] = v
+		}
+	}
+	return func(name string) string { return values[Fold(goos, name)] }
+}
+
+// Fold makes an environment name comparable: Windows names are not case-sensitive.
+func Fold(goos, name string) string {
+	if goos == "windows" {
+		return strings.ToUpper(name)
+	}
+	return name
+}
+
+// Base is the Factory's machine folder. A relative XDG_CONFIG_HOME is ignored, as the XDG rules say.
 func (s System) Base() (string, error) {
 	switch s.GOOS {
 	case "windows":
@@ -34,7 +55,7 @@ func (s System) Base() (string, error) {
 	case "darwin":
 		return s.homeJoin("Library", "Application Support", name)
 	}
-	if x := s.Getenv("XDG_CONFIG_HOME"); x != "" {
+	if x := s.Getenv("XDG_CONFIG_HOME"); filepath.IsAbs(x) {
 		return filepath.Join(x, name), nil
 	}
 	return s.homeJoin(".config", name)
@@ -68,7 +89,7 @@ func (s System) Cache(sub string) (string, error) {
 	case "darwin":
 		dir, err = s.homeJoin("Library", "Caches", name)
 	default:
-		if x := s.Getenv("XDG_CACHE_HOME"); x != "" {
+		if x := s.Getenv("XDG_CACHE_HOME"); filepath.IsAbs(x) {
 			dir = filepath.Join(x, name)
 		} else {
 			dir, err = s.homeJoin(".cache", name)

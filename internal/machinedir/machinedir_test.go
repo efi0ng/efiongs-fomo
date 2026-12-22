@@ -12,6 +12,7 @@ func fake(goos string, env map[string]string) System {
 
 func TestEachSystemHasItsBaseSubfoldersAndCacheFolder(t *testing.T) {
 	j := filepath.Join
+	root := t.TempDir()
 	for _, c := range []struct {
 		name, goos  string
 		env         map[string]string
@@ -22,7 +23,8 @@ func TestEachSystemHasItsBaseSubfoldersAndCacheFolder(t *testing.T) {
 		{"windows without LOCALAPPDATA", "windows", nil, j("h", "me", "AppData", "Local", "efiongs-fomo"), j("h", "me", "AppData", "Local", "efiongs-fomo", "cache"), j("h", "me", "AppData", "Local", "efiongs-fomo", "cache", "agents")},
 		{"mac", "darwin", map[string]string{"LOCALAPPDATA": "l", "XDG_CONFIG_HOME": "x"}, j("h", "me", "Library", "Application Support", "efiongs-fomo"), j("h", "me", "Library", "Caches", "efiongs-fomo"), j("h", "me", "Library", "Caches", "efiongs-fomo", "agents")},
 		{"linux", "linux", nil, j("h", "me", ".config", "efiongs-fomo"), j("h", "me", ".cache", "efiongs-fomo"), j("h", "me", ".cache", "efiongs-fomo", "agents")},
-		{"linux with XDG", "linux", map[string]string{"XDG_CONFIG_HOME": "c", "XDG_CACHE_HOME": "k"}, j("c", "efiongs-fomo"), j("k", "efiongs-fomo"), j("k", "efiongs-fomo", "agents")},
+		{"linux with XDG", "linux", map[string]string{"XDG_CONFIG_HOME": j(root, "c"), "XDG_CACHE_HOME": j(root, "k")}, j(root, "c", "efiongs-fomo"), j(root, "k", "efiongs-fomo"), j(root, "k", "efiongs-fomo", "agents")},
+		{"linux with a relative XDG is ignored", "linux", map[string]string{"XDG_CONFIG_HOME": "c", "XDG_CACHE_HOME": "k"}, j("h", "me", ".config", "efiongs-fomo"), j("h", "me", ".cache", "efiongs-fomo"), j("h", "me", ".cache", "efiongs-fomo", "agents")},
 	} {
 		s := fake(c.goos, c.env)
 		got := map[string]func() (string, error){

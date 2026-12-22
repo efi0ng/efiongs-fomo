@@ -232,6 +232,12 @@ func TestASettingsFileMayLeaveOutTheNamesTheFactoryDefaultsAndNoOthers(t *testin
 			t.Errorf("%s is %q, want %q", name, got, want)
 		}
 	}
+	for _, line := range []string{"folder = \"example-ci\"\n", "sudoers = \"/etc/sudoers.d/example-ci\"\n", "deploy_key_file = \".ssh/example_deploy\"\n"} {
+		key, _, _ := strings.Cut(line, " ")
+		if _, err := cibox.Parse(strings.Replace(boxtest.Text, line, key+" = \"\"\n", 1), "box.toml"); err == nil {
+			t.Errorf("%s written empty was accepted", key)
+		}
+	}
 	named, err := cibox.Parse(boxtest.Text, "box.toml")
 	if err != nil || named.CredsDir() != "/srv/box/.config/example-ci" || named.Users.Sudoers != "/etc/sudoers.d/example-ci" || named.PC.DeployKeyFile != ".ssh/example_deploy" {
 		t.Errorf("a file naming today's values gave %+v (%v)", named.PC, err)

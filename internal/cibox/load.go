@@ -107,10 +107,13 @@ func (d *Daemon) fillDevBot(login, id any, factory string) error {
 // Parse reads the settings text, which source names in a refusal.
 func Parse(text, source string) (Settings, error) {
 	var s Settings
-	if err := tomlstrict.Decode(text, source, &s); err != nil {
+	md, err := tomlstrict.DecodeMeta(text, source, &s)
+	if err != nil {
 		return Settings{}, err
 	}
-	s = s.withDefaults()
+	if s, err = s.withDefaults(md); err != nil {
+		return Settings{}, fmt.Errorf("%s: %w", source, err)
+	}
 	if err := s.validate(); err != nil {
 		return Settings{}, fmt.Errorf("%s: %w", source, err)
 	}

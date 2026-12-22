@@ -31,12 +31,13 @@ type Source struct {
 
 // Values are the keys one lookup found. A value is never printed by anything here.
 type Values struct {
-	values  map[string]string
+	goos    string
+	values  map[string]string // by name as machinedir.Fold has it
 	secrets []string
 }
 
-// Get is the value of name, "" when it is nowhere.
-func (v *Values) Get(name string) string { return v.values[name] }
+// Get is the value of name, "" when it is nowhere. On Windows the name matches in any case.
+func (v *Values) Get(name string) string { return v.values[machinedir.Fold(v.goos, name)] }
 
 // SecretsFiles are the project's secrets files, for a program that reads them itself.
 func (v *Values) SecretsFiles() []string { return v.secrets }
@@ -54,38 +55,34 @@ func Resolve(src Source) (*Values, error) {
 	if goos == "" {
 		goos = runtime.GOOS
 	}
-	env := map[string]string{}
-	for _, kv := range src.Environ {
-		if k, v, ok := strings.Cut(kv, "="); ok && k != "" && v != "" {
-			env[fold(goos, k)] = v
-		}
-	}
+	getenv := machinedir.Lookup(goos, src.Environ)
 	own, err := loadFile(filepath.Join(src.Checkout, ".env"))
 	if err != nil {
 		return nil, err
 	}
 	pick := func(name string) string {
-		if v := env[fold(goos, name)]; v != "" {
+		if v := getenv(name); v != "" {
 			return v
 		}
 		return own[name]
 	}
 
-	identity := pick(IdentityKey)
-	if strings.ContainsAny(identity, `/\`) || identity == "." || identity == ".." {
-		return nil, fmt.Errorf("%s is a name, not a path (the value is not shown)", IdentityKey)
+	system := machinedir.System{GOOS: goos, Home: func() (string, error) { return src.Home, nil }, Getenv: getenv}
+	files, err := BaseFiles(system, pick(IdentityKey))
+	if err != nil {
+		return nil, err
 	}
-	system := machinedir.System{GOOS: goos, Home: func() (string, error) { return src.Home, nil },
-		Getenv: func(name string) string { return env[fold(goos, name)] }}
-	files := BaseFiles(system, identity)
 
 	merged := map[string]string{}
+	set := func(k, v string) {
+		if v != "" {
+			merged[machinedir.Fold(goos, k)] = v
+		}
+	}
 	overlay := func(path string) error {
 		values, err := loadFile(path)
 		for k, v := range values {
-			if v != "" {
-				merged[k] = v
-			}
+			set(k, v)
 		}
 		return err
 	}
@@ -95,9 +92,7 @@ func Resolve(src Source) (*Values, error) {
 		}
 	}
 	for k, v := range own {
-		if v != "" {
-			merged[k] = v
-		}
+		set(k, v)
 	}
 
 	var project, secrets []string
@@ -119,25 +114,29 @@ func Resolve(src Source) (*Values, error) {
 		}
 	}
 	for _, kv := range src.Environ {
-		if k, v, ok := strings.Cut(kv, "="); ok && k != "" && v != "" {
-			merged[k] = v
+		if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
+			set(k, v)
 		}
 	}
-	return &Values{values: merged, secrets: secrets}, nil
+	return &Values{goos: goos, values: merged, secrets: secrets}, nil
 }
 
 // BaseFiles are the Factory's own settings and secrets files in the base's secrets folder, in the order Resolve reads
-// them: settings.env, secrets.env and, with an identity, secrets.<identity>.env. None when the machine has no base folder.
-func BaseFiles(system machinedir.System, identity string) []string {
+// them: settings.env, secrets.env and, with an identity, secrets.<identity>.env. None when the machine has no base folder;
+// an identity that is a path is refused, its value not shown.
+func BaseFiles(system machinedir.System, identity string) ([]string, error) {
+	if strings.ContainsAny(identity, `/\`) || identity == "." || identity == ".." {
+		return nil, fmt.Errorf("%s is a name, not a path (the value is not shown)", IdentityKey)
+	}
 	dir, err := system.Secrets()
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	files := []string{filepath.Join(dir, "settings.env"), filepath.Join(dir, "secrets.env")}
 	if identity != "" {
 		files = append(files, filepath.Join(dir, "secrets."+identity+".env"))
 	}
-	return files
+	return files, nil
 }
 
 // Lookup is Resolve for a checkout with no project default and no given files: the function gives "" for a name that
@@ -148,14 +147,6 @@ func Lookup(checkout string, environ []string, home string) (func(name string) s
 		return nil, err
 	}
 	return v.Get, nil
-}
-
-// fold makes a name comparable: Windows names are not case-sensitive.
-func fold(goos, name string) string {
-	if goos == "windows" {
-		return strings.ToUpper(name)
-	}
-	return name
 }
 
 // loadFile is one file's pairs; none when it is not there.

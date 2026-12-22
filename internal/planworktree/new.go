@@ -121,7 +121,7 @@ func (o Options) stderr() io.Writer {
 
 // check refuses what would make `new` fail or half-succeed, before anything is made: a bad name, an existing branch or
 // folder, a missing .env (only when the table names keys), a missing required file, a settings checkout that is no
-// folder. It returns the settings checkout, the source .env's pairs (nil without a key table) and the key classes.
+// folder. It returns the settings checkout, the source .env's pairs (without a key table, only when it holds a pointer) and the key classes.
 func (o Options) check(goos, tree, branch string) (settings string, sourceEnv map[string]string, classes map[string]string, err error) {
 	if !planName.MatchString(o.Plan) {
 		return "", nil, nil, fmt.Errorf("plan name %q: use lower-case letters, digits and hyphens", o.Plan)
@@ -157,6 +157,8 @@ func (o Options) check(goos, tree, branch string) (settings string, sourceEnv ma
 		if sourceEnv, err = secretfile.Parse(string(data), file); err != nil {
 			return "", nil, nil, err
 		}
+	} else if sourceEnv, err = pointersOf(o.Main); err != nil {
+		return "", nil, nil, err
 	}
 	for _, c := range o.Config.Copy {
 		if !c.Required || !appliesTo(c, goos) {
@@ -167,6 +169,26 @@ func (o Options) check(goos, tree, branch string) (settings string, sourceEnv ma
 		}
 	}
 	return settings, sourceEnv, classes, nil
+}
+
+// pointersOf is the pointers of the main checkout's .env, for a project with no key table: nil when the file is not there or
+// holds none, so no .env is made for nothing.
+func pointersOf(main string) (map[string]string, error) {
+	file := filepath.Join(main, ".env")
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, nil
+	}
+	pairs, err := secretfile.Parse(string(data), file)
+	if err != nil {
+		return nil, err
+	}
+	for k := range pairs {
+		if slices.Contains(Pointers, k) && pairs[k] != "" {
+			return pairs, nil
+		}
+	}
+	return nil, nil
 }
 
 func appliesTo(c planconf.CopyFile, goos string) bool {
@@ -321,7 +343,7 @@ func writeEnv(tree string, p planconf.Plan, plan string, classes, source map[str
 func keep(p planconf.Plan, classes, source map[string]string) map[string]string {
 	kept := map[string]string{}
 	for k, v := range source {
-		if classes[k] == p.KeyClass || slices.Contains(Pointers, k) {
+		if (p.KeyTable != "" && classes[k] == p.KeyClass) || slices.Contains(Pointers, k) {
 			kept[k] = v
 		}
 	}

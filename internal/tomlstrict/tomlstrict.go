@@ -13,17 +13,24 @@ import (
 
 // Decode reads text, which source names in a refusal, into v, a pointer to a struct.
 func Decode(text, source string, v any) error {
+	_, err := DecodeMeta(text, source, v)
+	return err
+}
+
+// DecodeMeta is Decode that also gives the file's metadata, so a caller can tell a key that was left out from one
+// written empty (md.IsDefined).
+func DecodeMeta(text, source string, v any) (toml.MetaData, error) {
 	md, err := toml.Decode(text, v)
 	if err != nil {
-		return fmt.Errorf("%s: %w", source, err)
+		return md, fmt.Errorf("%s: %w", source, err)
 	}
 	if undecoded := md.Undecoded(); len(undecoded) > 0 {
-		return fmt.Errorf("%s: unknown key %s", source, undecoded[0])
+		return md, fmt.Errorf("%s: unknown key %s", source, undecoded[0])
 	}
 	if name := missing(md, nil, reflect.TypeOf(v).Elem()); name != "" {
-		return fmt.Errorf("%s: %s is missing", source, name)
+		return md, fmt.Errorf("%s: %s is missing", source, name)
 	}
-	return nil
+	return md, nil
 }
 
 // missing is the first required key of typ not defined under path, as the file spells it; "" when none is.
