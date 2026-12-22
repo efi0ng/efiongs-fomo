@@ -54,7 +54,7 @@ func pad(s string, width int, left bool) string {
 }
 
 // textTable is left-aligned text columns: the first column's header and rows flush left, the others flush right.
-func textTable(headers []string, rows [][]any) []string {
+func TextTable(headers []string, rows [][]any) []string {
 	grid := [][]string{headers}
 	for _, row := range rows {
 		line := make([]string, len(row))
@@ -273,11 +273,43 @@ func (r *Report) defects() []any {
 	return append(items, Table{Headers: []string{"month", "defects"}, Rows: rows}, fmt.Sprintf("total %d", r.Defects.Total))
 }
 
+// SlowRows are a slow list's table rows.
+func SlowRows(list []SlowTest) [][]any {
+	var rows [][]any
+	for _, x := range list {
+		rows = append(rows, []any{x.Test, fmt.Sprintf("%g", x.Median), fmt.Sprintf("%g", x.Limit), x.Runs})
+	}
+	return rows
+}
+
+// SlowHeaders are the columns of a slow list's table.
+var SlowHeaders = []string{"test", "median s", "limit s", "runs"}
+
+func (r *Report) slowTests() []any {
+	items := []any{"", Heading(fmt.Sprintf("6. Slow tests of scope %s (median call time over the last %d runs of a host is over the test's limit, in at least %d of them)",
+		r.Scope, HistoryRuns, MinRuns)), ""}
+	if len(r.Slow) == 0 {
+		return append(items, "none")
+	}
+	for _, h := range r.Slow {
+		items = append(items, Subheading("host "+h.Host))
+		if len(h.Tests) == 0 {
+			items = append(items, "none")
+		} else {
+			items = append(items, Table{Headers: SlowHeaders, Rows: SlowRows(h.Tests)})
+		}
+	}
+	return items
+}
+
 // Items are every measure's lines and tables, in the order they are shown.
 func (r *Report) Items() []any {
 	var items []any
 	for _, part := range [][]any{r.netTests(), r.untouched(), r.redLandings(), r.podTime(), r.defects()} {
 		items = append(items, part...)
+	}
+	if r.SlowOn {
+		items = append(items, r.slowTests()...)
 	}
 	return items
 }
@@ -287,7 +319,7 @@ func (r *Report) Text() string {
 	lines := r.Sources()
 	for _, item := range r.Items() {
 		if t, ok := item.(Table); ok {
-			lines = append(lines, textTable(t.Headers, t.Rows)...)
+			lines = append(lines, TextTable(t.Headers, t.Rows)...)
 		} else {
 			lines = append(lines, fmt.Sprint(item))
 		}

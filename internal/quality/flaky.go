@@ -53,7 +53,12 @@ func (s *Settings) KnownFlakyAtCtx(ctx context.Context, root, ref string) ([]Fla
 	if err != nil {
 		return nil, fmt.Errorf("could not read %s at %s: %v", s.KnownFlaky, ref, err)
 	}
-	source := ref + ":" + s.KnownFlaky
+	return ParseKnownFlaky(text, ref+":"+s.KnownFlaky)
+}
+
+// ParseKnownFlaky reads the text of a known-flaky list; source names it in a refusal. An entry missing a field, or not
+// signed approved_by = "owner", is refused by name.
+func ParseKnownFlaky(text, source string) ([]Flaky, error) {
 	var doc struct {
 		Flaky []Flaky `toml:"flaky"`
 	}

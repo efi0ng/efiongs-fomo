@@ -1,7 +1,6 @@
 package quality
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -81,35 +80,15 @@ func ParseResult(text string) (*linear.Object, error) {
 
 // ParseLog reads a timing log's text: the tests that were not skipped. A bad line is an error.
 func ParseLog(text string) ([]TestTime, error) {
+	log, err := ParseTiming(text)
+	if err != nil {
+		return nil, err
+	}
 	var tests []TestTime
-	for _, line := range strings.Split(text, "\n") {
-		if strings.TrimSpace(line) == "" {
-			continue
+	for _, t := range log.Tests {
+		if t.Outcome != TestSkipped {
+			tests = append(tests, TestTime{ID: t.ID, Setup: t.Setup, Call: t.Call, Teardown: t.Teardown})
 		}
-		var rec map[string]json.RawMessage
-		if err := json.Unmarshal([]byte(line), &rec); err != nil {
-			return nil, err
-		}
-		var kind, outcome string
-		if err := json.Unmarshal(rec["type"], &kind); err != nil {
-			return nil, fmt.Errorf("a record without a type")
-		}
-		if kind != "test" {
-			continue
-		}
-		if err := json.Unmarshal(rec["outcome"], &outcome); err != nil {
-			return nil, fmt.Errorf("a test record without an outcome")
-		}
-		if outcome == "skipped" {
-			continue
-		}
-		t := TestTime{}
-		for key, into := range map[string]any{"id": &t.ID, "setup": &t.Setup, "call": &t.Call, "teardown": &t.Teardown} {
-			if err := json.Unmarshal(rec[key], into); err != nil {
-				return nil, fmt.Errorf("a test record without %s", key)
-			}
-		}
-		tests = append(tests, t)
 	}
 	return tests, nil
 }

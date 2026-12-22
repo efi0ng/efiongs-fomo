@@ -91,6 +91,9 @@ type Report struct {
 	Pods                               []PodRow
 	Median                             Medians
 	Defects                            Defects
+	// Slow is the slow list of each host, made only when the settings name a budgets file (SlowOn).
+	Slow   []HostSlow
+	SlowOn bool
 	// Settings words that the text and the page print.
 	CausesLabels, DefectLabel string
 }

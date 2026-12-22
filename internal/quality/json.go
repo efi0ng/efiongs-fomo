@@ -100,7 +100,7 @@ func (r *Report) JSON() *linear.Object {
 	if r.Defects.Note == "" {
 		defects = obj("months", counts(r.Defects.Months), "total", r.Defects.Total)
 	}
-	return obj("until", optString(r.Until),
+	report := obj("until", optString(r.Until),
 		"sources", obj("runs", r.Runs, "landing_runs", r.LandingRuns, "soak_runs", r.SoakRuns, "outcomes", counts(r.Outcomes),
 			"landed_without_merge", strings_(r.LandedWithoutMerge), "skipped", strings_(r.Skipped), "last_run", optString(r.LastRun)),
 		"net_tests", obj("plans", plans, "weeks", weeks, "days", days,
@@ -111,4 +111,34 @@ func (r *Report) JSON() *linear.Object {
 			"tests", m.Tests.JSON(), "ms_per_test", m.MsPerTest.JSON(), "call_s", m.Call.JSON(), "fixture_s", m.Fixture.JSON(),
 			"fixture_share", m.FixtureShare.JSON(), "slowest_5pct_share", m.SlowestShare.JSON()), "not_seen", NotSeen),
 		"defects_after_landing", defects)
+	if r.SlowOn {
+		report.Set("slow_tests", obj("scope", r.Scope, "hosts", SlowJSON(r.Slow)))
+	}
+	return report
+}
+
+// SlowJSON is the slow lists as an object by host, each list as `quality slow --json` prints it.
+func SlowJSON(hosts []HostSlow) *linear.Object {
+	o := linear.NewObject()
+	for _, h := range hosts {
+		o.Set(h.Host, h.JSON())
+	}
+	return o
+}
+
+// JSON is one host's slow list: today's {"test","median","limit","runs"} entries, slowest first.
+func (h HostSlow) JSON() []any {
+	list := []any{}
+	for _, x := range h.Tests {
+		list = append(list, obj("test", x.Test, "median", FloatNum(x.Median).JSON(), "limit", wholeOrFloat(x.Limit).JSON(), "runs", x.Runs))
+	}
+	return list
+}
+
+// wholeOrFloat is a budget or approved time as the lists write it: a whole number stays whole.
+func wholeOrFloat(f float64) *Num {
+	if f == float64(int(f)) {
+		return IntNum(int(f))
+	}
+	return FloatNum(f)
 }
