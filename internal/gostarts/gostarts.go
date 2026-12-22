@@ -5,7 +5,7 @@
 // Mac (cgo off, so the Mac files that need cgo are not loaded), so every system's files are checked, and resolves
 // each identifier by its object: an alias, a dot import and a function value are the object they name. It refuses any
 // reference, not only a call, to a program start, a construction of exec.Cmd, a plain assignment to the process
-// attributes, and a DETACHED_PROCESS flag however the constant is written. Flags built at run time, third-party
+// attributes, and a DETACHED_PROCESS or CREATE_NEW_CONSOLE flag however the constant is written. Flags built at run time, third-party
 // modules and scripts are outside it.
 package gostarts
 
@@ -46,10 +46,14 @@ type Allow struct{ File, Form string }
 // ParseAllow reads "FILE:FORM" (the form is after the last colon).
 func ParseAllow(s string) (Allow, error) {
 	i := strings.LastIndex(s, ":")
-	if i <= 0 || i == len(s)-1 {
+	if i < 0 {
 		return Allow{}, fmt.Errorf("allow %q: want FILE:FORM", s)
 	}
-	return Allow{File: strings.TrimSpace(s[:i]), Form: strings.TrimSpace(s[i+1:])}, nil
+	a := Allow{File: strings.TrimSpace(s[:i]), Form: strings.TrimSpace(s[i+1:])}
+	if a.File == "" || a.Form == "" {
+		return Allow{}, fmt.Errorf("allow %q: want FILE:FORM", s)
+	}
+	return a, nil
 }
 
 // The forms. A Code is the package's last element and the name, as it reads in source.
@@ -58,18 +62,24 @@ const (
 	CodeSysProcAttr   = "exec.Cmd.SysProcAttr="
 	CodeCreationFlags = "syscall.SysProcAttr.CreationFlags="
 	CodeDetached      = "DETACHED_PROCESS"
+	CodeNewConsole    = "CREATE_NEW_CONSOLE"
 )
+
+// consoleFlags are the creation-flag bits refused, by form: DETACHED_PROCESS makes any console program the child
+// starts open a window; CREATE_NEW_CONSOLE makes Windows ignore CREATE_NO_WINDOW and shows one.
+var consoleFlags = []struct {
+	bit  uint64
+	code string
+}{{0x8, CodeDetached}, {0x10, CodeNewConsole}}
 
 // starts are the refused functions, by package path.
 var starts = map[string][]string{
 	"os/exec":                  {"Command", "CommandContext"},
 	"os":                       {"StartProcess"},
-	"syscall":                  {"StartProcess", "ForkExec", "Exec", "CreateProcess"},
+	"syscall":                  {"StartProcess", "ForkExec", "Exec", "CreateProcess", "CreateProcessAsUser"},
 	"golang.org/x/sys/unix":    {"Exec", "ForkExec"},
-	"golang.org/x/sys/windows": {"CreateProcess", "ShellExecute"},
+	"golang.org/x/sys/windows": {"CreateProcess", "CreateProcessAsUser", "ShellExecute"},
 }
-
-const detachedBit = 0x8
 
 // Check loads the packages under root for each system and returns what it refuses, sorted, minus the allowed forms.
 // Packages of the starter's import path are not checked: they are where the starts are. A package that does not load
@@ -99,7 +109,12 @@ func Check(root, starter string, allow []Allow) ([]Finding, error) {
 	}
 	seen := map[key]bool{}
 	var out []Finding
+	empty := 0
 	for i, r := range results {
+		if errors.Is(r.err, ErrNoPackages) {
+			empty++ // a system whose files are all for another one has nothing to check
+			continue
+		}
 		if r.err != nil {
 			return nil, fmt.Errorf("GOOS=%s: %w", Systems[i], r.err)
 		}
@@ -109,6 +124,9 @@ func Check(root, starter string, allow []Allow) ([]Finding, error) {
 				out = append(out, f)
 			}
 		}
+	}
+	if empty == len(Systems) {
+		return nil, ErrNoPackages
 	}
 	sort.Slice(out, func(i, j int) bool {
 		a, b := out[i], out[j]
@@ -172,9 +190,10 @@ func checkSystem(root, goos, starter string) ([]Finding, error) {
 	return out, nil
 }
 
-// envFor is the process environment for the load: the real one, then the system and cgo off.
+// envFor is the process environment for the load: the real one, then the system, amd64 (the releases build windows-amd64; another host
+// architecture would skip the _amd64 files) and cgo off.
 func envFor(goos string) []string {
-	return []string{"GOOS=" + goos, "CGO_ENABLED=0"}
+	return []string{"GOOS=" + goos, "GOARCH=amd64", "CGO_ENABLED=0"}
 }
 
 type checker struct {
@@ -184,7 +203,7 @@ type checker struct {
 }
 
 func (c *checker) add(pos token.Pos, code, format string, args ...any) {
-	p := c.pkg.Fset.Position(pos)
+	p := c.pkg.Fset.PositionFor(pos, false) // the physical place, whatever a //line directive says
 	rel, err := filepath.Rel(c.root, p.Filename)
 	if err != nil {
 		rel = p.Filename
@@ -228,8 +247,8 @@ func (c *checker) file(f *ast.File) {
 			}
 			c.flagsInLiteral(n)
 		case *ast.CallExpr:
-			if id, ok := n.Fun.(*ast.Ident); ok && len(n.Args) == 1 {
-				if _, builtin := info.Uses[id].(*types.Builtin); builtin && id.Name == "new" && isCmd(info.TypeOf(n.Args[0])) {
+			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok && len(n.Args) == 1 {
+				if _, builtin := info.Uses[id].(*types.Builtin); builtin && id.Name == "new" && isCmd(info.TypeOf(ast.Unparen(n.Args[0]))) {
 					c.add(n.Pos(), CodeCmd, "exec.Cmd constructed with new")
 				}
 			}
@@ -245,7 +264,7 @@ func (c *checker) file(f *ast.File) {
 // assignment refuses `=` to SysProcAttr or CreationFlags, and a DETACHED_PROCESS value on the right of any
 // assignment to CreationFlags.
 func (c *checker) assignment(n *ast.AssignStmt, lhs ast.Expr, i int) {
-	sel, ok := lhs.(*ast.SelectorExpr)
+	sel, ok := ast.Unparen(lhs).(*ast.SelectorExpr)
 	if !ok {
 		return
 	}
@@ -270,28 +289,40 @@ func (c *checker) assignment(n *ast.AssignStmt, lhs ast.Expr, i int) {
 	}
 }
 
-// flagsInLiteral looks for DETACHED_PROCESS in a CreationFlags key of a literal.
+// flagsInLiteral looks for the refused bits in the CreationFlags element of a literal, keyed or positional.
 func (c *checker) flagsInLiteral(lit *ast.CompositeLit) {
-	for _, el := range lit.Elts {
-		kv, ok := el.(*ast.KeyValueExpr)
-		if !ok {
-			continue
+	st, ok := types.Unalias(c.pkg.TypesInfo.TypeOf(lit)).Underlying().(*types.Struct)
+	if !ok {
+		return
+	}
+	for i, el := range lit.Elts {
+		value := el
+		var field *types.Var
+		if kv, ok := el.(*ast.KeyValueExpr); ok {
+			key, ok := kv.Key.(*ast.Ident)
+			if !ok {
+				continue
+			}
+			field, _ = c.pkg.TypesInfo.Uses[key].(*types.Var)
+			value = kv.Value
+		} else if i < st.NumFields() {
+			field = st.Field(i)
 		}
-		key, ok := kv.Key.(*ast.Ident)
-		if !ok {
-			continue
-		}
-		if f, ok := c.pkg.TypesInfo.Uses[key].(*types.Var); ok && f.IsField() && f.Pkg() != nil && f.Pkg().Path() == "syscall" && f.Name() == "CreationFlags" {
-			c.detached(kv.Value)
+		if field != nil && field.IsField() && field.Pkg() != nil && field.Pkg().Path() == "syscall" && field.Name() == "CreationFlags" {
+			c.detached(value)
 		}
 	}
 }
 
-// detached refuses each constant part of e whose value has the DETACHED_PROCESS bit.
+// detached refuses each constant part of e whose value has a refused console bit.
 func (c *checker) detached(e ast.Expr) {
 	if tv, ok := c.pkg.TypesInfo.Types[e]; ok && tv.Value != nil {
-		if v, exact := constant.Uint64Val(constant.ToInt(tv.Value)); exact && v&detachedBit != 0 {
-			c.add(e.Pos(), CodeDetached, "constant %#x has the DETACHED_PROCESS bit", v)
+		if v, exact := constant.Uint64Val(constant.ToInt(tv.Value)); exact {
+			for _, f := range consoleFlags {
+				if v&f.bit != 0 {
+					c.add(e.Pos(), f.code, "constant %#x has the %s bit", v, f.code)
+				}
+			}
 		}
 		return
 	}

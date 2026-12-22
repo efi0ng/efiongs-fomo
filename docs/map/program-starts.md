@@ -9,7 +9,7 @@ paths:
 ## What it is
 How the Factory's Go code starts programs without a console window on Windows, and the check that refuses any other start.
 
-* `command` (`command.New`, `command.Context`): the one starter. It returns an `*exec.Cmd` with `SysProcAttr` set (never nil). On Windows it adds `CREATE_NO_WINDOW` when the starting program has no console (the Monitor, a detached watch, a launcher started by a GUI git client); with a console the child shares it. Elsewhere it sets nothing.
+* `command` (`command.New`, `command.Context`): the one starter. It returns an `*exec.Cmd` with `SysProcAttr` set (never nil). On Windows it adds `CREATE_NO_WINDOW` when the starting program has no console attached at all (`GetConsoleProcessList` returns 0: the Monitor, a detached watch, a launcher started by a GUI git client); with a console, even one with no window (a CI runner's `CREATE_NO_WINDOW` console), the child shares it. Elsewhere it sets nothing.
 * A caller that needs more flags (a process group, breakaway, `Setsid`) adds them to the starter's with `|=`.
 * `internal/gostarts`: the rule, type-aware. It loads a module for Windows, Linux and Mac and refuses every program start and flag assignment that bypasses the starter. `internal/gostyle` runs it for the repository and `browsertest/`, so `check` and `plan submit` refuse a bad start; its reasoned exemptions are in `internal/gostyle/main.go`.
 * `cmd/go-starts check --root DIR --starter IMPORT [--allow FILE:FORM ...] [--json]`: the same rule as a released tool, for another project's Go module. Exit 0 clean, 1 findings, 2 could not run. Flags and output: `cmd/go-starts/README.md`.
@@ -30,7 +30,8 @@ Every tool that starts a program, including the [Monitor](monitor.md), [job-runn
 * `go-starts` refuses a module on a newer Go than the one it was built with, so a project moves to a newer Go only after the Factory's next release.
 
 ## Avoid
-* Hiding the window when the starting program has a console: a child of a terminal keeps its output, input and Ctrl-C.
+* Hiding the window when the starting program has a console, windowed or not: a child of a terminal keeps its output, input and Ctrl-C, and a child given a new console of its own (what `CREATE_NO_WINDOW` does) no longer receives the Ctrl-Break sent to its parent's console (the launcher's Ctrl-Break tests hung on `windows-latest`). `GetConsoleWindow` cannot tell a windowless console from none.
+* `DETACHED_PROCESS` and `CREATE_NEW_CONSOLE` in `CreationFlags`: the rule refuses both (the second makes Windows ignore `CREATE_NO_WINDOW`).
 
 ## Removed
 * The per-package hiding helpers (`internal/monitor/podfeed/hide_*.go`, and the copies in `commands`, `needsyou/local`, `jobs` and `cistore`, the last with `DETACHED_PROCESS`): the starter replaced them; those packages keep only the extra flags they add.

@@ -117,6 +117,39 @@ func winonly(a *syscall.SysProcAttr, flags uint32) {
 	_ = windows.ShellExecute
 }
 `,
+		"forms.go": `package p
+
+import "os/exec"
+
+func forms(c *exec.Cmd) {
+	(c.SysProcAttr) = nil
+	_ = (new)(exec.Cmd)
+	_ = new((exec.Cmd))
+}
+`,
+		"line.go": `package p
+
+import "os/exec"
+
+//line elsewhere.go:100
+var _ = exec.Command
+`,
+		"forms_windows.go": `package p
+
+import (
+	"syscall"
+
+	"golang.org/x/sys/windows"
+)
+
+func forms2(a *syscall.SysProcAttr) {
+	(a.CreationFlags) = 0x200
+	a.CreationFlags |= windows.CREATE_NEW_CONSOLE
+	_ = syscall.SysProcAttr{false, "", 0x8, 0, nil, nil, false, nil, 0}
+	_ = syscall.CreateProcessAsUser
+	_ = windows.CreateProcessAsUser
+}
+`,
 	})
 	found, err := Check(root, starter, nil)
 	if err != nil {
@@ -128,6 +161,15 @@ func winonly(a *syscall.SysProcAttr, flags uint32) {
 		"calls.go:12 os.StartProcess",
 		"calls.go:13 syscall.StartProcess",
 		"dot.go:5 exec.Command",
+		"forms.go:6 exec.Cmd.SysProcAttr=",
+		"forms.go:7 exec.Cmd",
+		"forms.go:8 exec.Cmd",
+		"forms_windows.go:10 syscall.SysProcAttr.CreationFlags=",
+		"forms_windows.go:11 CREATE_NEW_CONSOLE",
+		"forms_windows.go:12 DETACHED_PROCESS",
+		"forms_windows.go:13 syscall.CreateProcessAsUser",
+		"forms_windows.go:14 windows.CreateProcessAsUser",
+		"line.go:6 exec.Command",
 		"other_linux.go:10 unix.Exec",
 		"other_linux.go:11 syscall.Exec",
 		"other_linux.go:12 syscall.ForkExec",
@@ -169,6 +211,11 @@ func TestAnExemptionCoversOnlyItsFileAndForm(t *testing.T) {
 	if got := names(found); !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
+	for _, bad := range []string{"a.go: ", ":exec.Command", " :exec.Command", "a.go", "a.go:"} {
+		if _, err := ParseAllow(bad); err == nil {
+			t.Errorf("ParseAllow(%q) accepted a form with no file or no form", bad)
+		}
+	}
 }
 
 // Claim: code that starts nothing is clean: a *exec.Cmd parameter, field or result, and `|=` of other flags.
@@ -199,5 +246,16 @@ func TestAPackageThatDoesNotLoadIsAnError(t *testing.T) {
 	}
 	if _, err := Check(empty, starter, nil); !errors.Is(err, ErrNoPackages) {
 		t.Errorf("got %v, want ErrNoPackages", err)
+	}
+}
+
+// Claim: a system with no package to load does not hide what another system found.
+func TestASystemWithNoPackageDoesNotHideTheOthers(t *testing.T) {
+	root := module(t, map[string]string{
+		"only_windows.go": "package p\n\nimport \"os/exec\"\n\nvar _ = exec.Command\n",
+	})
+	found, err := Check(root, starter, nil)
+	if want := []string{"only_windows.go:5 exec.Command"}; err != nil || !slices.Equal(names(found), want) {
+		t.Errorf("got %q, %v; want %q", names(found), err, want)
 	}
 }
