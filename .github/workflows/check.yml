@@ -85,7 +85,9 @@ jobs:
           test "$(subsystem "$RUNNER_TEMP/dist/monitor-windows-amd64.exe")" = 2
           test "$(subsystem "$RUNNER_TEMP/dist/map-check-windows-amd64.exe")" = 3
 
-  check:
+  # What the pull request is held to: the one required status, `check`, is the last job below. This one is every other check.
+  checks:
+    name: checks
     runs-on: ubuntu-latest
     env:
       GITLEAKS_VERSION: 8.30.1
@@ -104,9 +106,17 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      # The browser tests are a module of their own, which ./... skips; they get the same checks with the root's Go and no image.
+      - name: Vet the browser tests
+        working-directory: browsertest
+        run: go vet ./...
+
       # gofmt names each file to format; staticcheck runs at the version internal/gostyle pins. plan submit runs it too.
       - name: Format and staticcheck
         run: go run ./internal/gostyle
+
+      - name: Format and staticcheck the browser tests
+        run: go run ./internal/gostyle -root browsertest
 
       - name: Test
         run: go test -race ./...
@@ -154,3 +164,89 @@ jobs:
           git log --all -p --format='%an <%ae>%n%cn <%ce>%n%B' > "$RUNNER_TEMP/history"
           git ls-files > "$RUNNER_TEMP/names"
           sh .github/scripts/denylist-scan.sh "$RUNNER_TEMP/history" "$RUNNER_TEMP/names"
+
+  # Whether the browser tests can be affected: the files the change touches, against its base (a push to main: the commit before).
+  # A change elsewhere that alters a model the tests draw must change the JSON files under internal/monitor/model/, so this list is enough.
+  # A base that cannot be read, or a listing that fails, says yes.
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      browser: ${{ steps.decide.outputs.browser }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Do the browser tests run
+        id: decide
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          browser=yes
+          if [ -n "$BASE" ] && git fetch --no-tags --depth=1 origin "$BASE" && files=$(git diff --name-only --no-renames "$BASE" HEAD); then
+            echo "changed:"; echo "$files"
+            if grep -Eq '^(internal/monitor/window/page\.html|\.github/workflows/check\.yml|(internal/monitor/model|browsertest)/.*)$' <<< "$files"; then
+              browser=yes
+            else
+              browser=no
+            fi
+          fi
+          echo "the browser tests run: $browser"
+          echo "browser=$browser" >> "$GITHUB_OUTPUT"
+
+  # The Monitor's page in Chromium (the Windows window's engine) and WebKit (the Mac window's), from Microsoft's Playwright image.
+  # The image tag and the playwright-go version in browsertest/go.mod move together (Playwright 1.64.1): bump both in one change.
+  # The browsers are the image's; only the driver is fetched, and only on a cache miss. A test never downloads.
+  browser:
+    needs: scope
+    if: ${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.browser == 'yes') }}
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: browsertest/go.sum
+
+      - name: Keep the driver out of the checkout
+        run: echo "PLAYWRIGHT_DRIVER_PATH=$RUNNER_TEMP/playwright-driver" >> "$GITHUB_ENV"
+
+      - name: Restore the driver
+        id: driver
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/playwright-driver
+          key: playwright-driver-${{ hashFiles('browsertest/go.sum') }}
+
+      # The driver only (its own Node and the Playwright package), never a browser.
+      - name: Install the driver
+        if: steps.driver.outputs.cache-hit != 'true'
+        working-directory: browsertest
+        run: go run github.com/mxschmitt/playwright-go/cmd/playwright --version
+
+      - name: Test the page
+        working-directory: browsertest
+        run: go test -count=1 -v ./...
+
+  # The one required status. A skipped job counts as a pass to GitHub, so this says what passes: checks green, and the browser job
+  # either green or out of scope on purpose (scope succeeded and said no, so the browser job was skipped).
+  check:
+    if: always()
+    needs: [checks, scope, browser]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Everything in scope passed
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          SCOPE: ${{ needs.scope.result }}
+          SAYS: ${{ needs.scope.outputs.browser }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          echo "checks=$CHECKS scope=$SCOPE (browser: $SAYS) browser=$BROWSER"
+          test "$CHECKS" = success
+          test "$BROWSER" = success || { test "$SCOPE" = success && test "$SAYS" = no && test "$BROWSER" = skipped; }

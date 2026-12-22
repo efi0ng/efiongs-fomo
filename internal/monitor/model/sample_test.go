@@ -21,6 +21,12 @@ import (
 // "not Factory" figure, the widest words the header has.
 const sampleFile = "testdata/sample_model.json"
 
+// hostileFile is the same readings with markup in the second pod's name and its second line; the page must draw it as text. Go puts the
+// markup in, so the file is never edited by hand.
+const hostileFile = "testdata/hostile_model.json"
+
+const hostileMarkup = `<img src=x onerror="runAction('drop:sample-dev-2')">`
+
 func fp(x float64) *float64 { return &x }
 
 func sampleSetup() words.Setup {
@@ -30,7 +36,11 @@ func sampleSetup() words.Setup {
 		Factory: words.Factory{Monitor: words.Release{Tag: "v0.1.0", Newest: "v0.1.0"}, Packages: []words.PackageRelease{{Project: "app", Release: words.Release{Tag: "v2.3.2", Newest: "v2.3.2"}}}}}
 }
 
-func sampleReadings(created time.Time) []sources.Result {
+func sampleReadings(created time.Time, markup string) []sources.Result {
+	secondPlan, secondDetail := "plan-817-pod-progress", []string(nil)
+	if markup != "" {
+		secondPlan, secondDetail = markup, []string{markup}
+	}
 	ok := func(name, label string, v any) sources.Result {
 		return sources.Result{Name: name, Label: label, Value: v}
 	}
@@ -54,8 +64,8 @@ func sampleReadings(created time.Time) []sources.Result {
 		return sources.Machine{Provider: "runpod", ID: id, Name: "sample-dev-" + id, Status: sources.Running, Project: "app", Kind: "session", AgeS: fp(age), CostPerHour: 0.13}
 	}
 	lease := func(plan string, since int64) *sources.Lease { return &sources.Lease{Plan: plan, SinceS: since} }
-	body := func(work bool, idleS int64, unpushed bool, turn string, usd float64) *sources.PodBody {
-		return &sources.PodBody{Working: work, IdleS: idleS, Unpushed: &unpushed, Turn: turn, ModelUSD: &usd}
+	body := func(work bool, idleS int64, unpushed bool, turn string, usd float64, detail ...string) *sources.PodBody {
+		return &sources.PodBody{Working: work, IdleS: idleS, Unpushed: &unpushed, Detail: detail, Turn: turn, ModelUSD: &usd}
 	}
 	return []sources.Result{
 		ok("droplet", "Droplet sample-ci", sources.Droplet{Up: true, UpSeconds: 5400, Place: "s-1vcpu-1gb · lon1", CostPerHour: 0.00893, CostSoFar: fp(0.0134), CreatedAt: created}),
@@ -68,12 +78,12 @@ func sampleReadings(created time.Time) []sources.Result {
 		ok("balance_vastai", "Vast.ai", sources.Balance{Amount: 6.1}),
 		ok("pool", "Review pool", sources.Pool{Box: "b", Pods: []sources.PoolPod{
 			{Name: "sample-dev-1", Provider: "runpod", AgeS: 11400, Lease: lease("plan-922-stats-page", 11400)},
-			{Name: "sample-dev-2", Provider: "runpod", AgeS: 18120, Lease: lease("plan-817-pod-progress", 18120)},
+			{Name: "sample-dev-2", Provider: "runpod", AgeS: 18120, Lease: lease(secondPlan, 18120)},
 			{Name: "sample-dev-3", Provider: "runpod", AgeS: 8100, Lease: lease("plan-930-prune-cards", 8100)},
 			{Name: "sample-dev-4", Provider: "runpod", AgeS: 600, Lease: lease("plan-940-no-report", 600)}}}),
 		ok("reports", "Pod reports", sources.Reports{Pods: []sources.PodReport{
 			{Job: "sample-dev-1", ReceivedS: 20, Body: body(true, 0, false, "running", 6.1)},
-			{Job: "sample-dev-2", ReceivedS: 20, Body: body(false, 4300, true, "asking", 11.4)},
+			{Job: "sample-dev-2", ReceivedS: 20, Body: body(false, 4300, true, "asking", 11.4, secondDetail...)},
 			{Job: "sample-dev-3", ReceivedS: 20, Body: body(false, 3100, false, "over", 4.2)}}}),
 		scoped("spend", "Today's pod runs", sources.SpendToday{Cap: 1000, ModelCap: 2000, Spent: 412.5, Kinds: []results.Spend{
 			{Kind: "merges", Cost: 150, Runs: 123}, {Kind: "tests", Cost: 100, Runs: 456}, {Kind: "soaks", Cost: 162.5, Runs: 789}}}),
@@ -90,7 +100,7 @@ func sampleReadings(created time.Time) []sources.Result {
 	}
 }
 
-func sampleModel(t *testing.T) []byte {
+func sampleModel(t *testing.T, markup string) []byte {
 	t.Helper()
 	at := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 	a := New(sampleSetup(), "v0.1.0")
@@ -98,7 +108,7 @@ func sampleModel(t *testing.T) []byte {
 	a.Logins = func() []words.LoginState {
 		return []words.LoginState{{ID: "chatgpt", Name: "ChatGPT"}, {ID: "claude", Name: "Claude", SignedIn: true, Saved: at.Add(-363 * 24 * time.Hour), Ends: at.Add(48 * time.Hour)}}
 	}
-	a.SetResults(sampleReadings(at.Add(-90 * time.Minute)))
+	a.SetResults(sampleReadings(at.Add(-90*time.Minute), markup))
 	got, err := json.MarshalIndent(a.Model(), "", "  ")
 	if err != nil {
 		t.Fatal(err)
@@ -106,20 +116,33 @@ func sampleModel(t *testing.T) []byte {
 	return append(got, '\n')
 }
 
-func TestTheModelTheHeadlessBrowserProbeDrawsIsTheOneGoProduces(t *testing.T) {
-	got := sampleModel(t)
+func keepEqual(t *testing.T, file string, got []byte) {
+	t.Helper()
 	if os.Getenv("UPDATE_SAMPLE") != "" {
-		if err := os.WriteFile(sampleFile, got, 0o644); err != nil {
+		if err := os.WriteFile(file, got, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	want, err := os.ReadFile(sampleFile)
+	want, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(bytes.ReplaceAll(want, []byte("\r\n"), []byte("\n")), got) {
-		t.Errorf("%s is not what the model is now; run the test with UPDATE_SAMPLE=1 to write it, then read the diff", sampleFile)
+		t.Errorf("%s is not what the model is now; run the test with UPDATE_SAMPLE=1 to write it, then read the diff", file)
 	}
+}
+
+func TestTheHostileModelTheBrowserTestsDrawIsTheOneGoProduces(t *testing.T) {
+	got := sampleModel(t, hostileMarkup)
+	keepEqual(t, hostileFile, got)
+	if !strings.Contains(string(got), "onerror") {
+		t.Error("the hostile model holds no markup")
+	}
+}
+
+func TestTheModelTheHeadlessBrowserProbeDrawsIsTheOneGoProduces(t *testing.T) {
+	got := sampleModel(t, "")
+	keepEqual(t, sampleFile, got)
 	for _, widest := range []string{"+ $123.45 not Factory", `"count": "789"`, `"balance": "RunPod $14.90 · Vast.ai $6.10"`} {
 		if !strings.Contains(string(got), widest) {
 			t.Errorf("the sample no longer holds %s", widest)
