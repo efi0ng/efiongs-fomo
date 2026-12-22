@@ -231,7 +231,7 @@ jobs:
 
       - name: Test the page
         working-directory: browsertest
-        run: go test -count=1 -v ./... && exit 1
+        run: go test -count=1 -v ./...
 
   # The one required status. A skipped job counts as a pass to GitHub, so this says what passes: checks green, and the browser job
   # either green or out of scope on purpose (scope succeeded and said no, so the browser job was skipped).
