@@ -191,7 +191,6 @@ jobs:
               browser=no
             fi
           fi
-          browser=no
           echo "the browser tests run: $browser"
           echo "browser=$browser" >> "$GITHUB_OUTPUT"
 
