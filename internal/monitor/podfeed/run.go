@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // RealRun is Run for the real program: input goes on its standard input (a token goes there, never in an argument). A program that ends
@@ -12,8 +14,7 @@ import (
 func RealRun(timeout time.Duration, input, name string, args ...string) (int, string) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, name, args...)
-	hideConsole(cmd)
+	cmd := command.Context(ctx, name, args...)
 	if input != "" {
 		cmd.Stdin = strings.NewReader(input)
 	}

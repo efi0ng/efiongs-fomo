@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"syscall"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 var setConsoleCtrlHandler = syscall.NewLazyDLL("kernel32.dll").NewProc("SetConsoleCtrlHandler")
@@ -47,7 +49,8 @@ func Start(program string, args, environ []string) (int, error) {
 	if setCtrlHandler(handler, true) == nil {
 		defer setCtrlHandler(handler, false)
 	}
-	cmd := exec.Command(program, args...)
+	// The starter hides the child only when this process has no console; with one it shares it, as before.
+	cmd := command.New(program, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.Env = environ
 	err := cmd.Run()

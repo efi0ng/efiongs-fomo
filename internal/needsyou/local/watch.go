@@ -4,10 +4,11 @@ import (
 	"context"
 	"log/slog"
 	"os"
-	"os/exec"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // WatchEvery is how often watch looks at the sessions.
@@ -92,7 +93,7 @@ func StartDetached(args []string, logPath string) (int, error) {
 		return 0, err
 	}
 	defer log.Close()
-	cmd := exec.Command(exe, args...)
+	cmd := command.New(exe, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, log, log
 	detach(cmd)
 	if err := cmd.Start(); err != nil {

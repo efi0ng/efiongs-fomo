@@ -4,8 +4,9 @@ package update
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
+
+	"github.com/efi0ng/efiongs-fomo/command"
 )
 
 // SystemEntry is the Start menu entry: a shortcut in the user's Programs folder, made through the shell's own shortcut object (PowerShell is
@@ -21,7 +22,7 @@ func SystemEntry() Entry {
 		},
 		Make: func(path, exe string) error {
 			script := "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:MONITOR_LINK);$s.TargetPath=$env:MONITOR_EXE;$s.WorkingDirectory=Split-Path $env:MONITOR_EXE;$s.Save()"
-			cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
+			cmd := command.New("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
 			cmd.Env = append(os.Environ(), "MONITOR_LINK="+path, "MONITOR_EXE="+exe)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				return &entryError{err, string(out)}

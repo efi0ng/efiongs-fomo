@@ -17,10 +17,12 @@ const roleVar = "COMMAND_TEST_ROLE"
 const (
 	rolePlain   = "parent-plain"
 	roleStarter = "parent-starter"
+	roleGrouped = "parent-starter-grouped"
 	roleProbe   = "probe"
 
 	detachedProcess  = 0x00000008
 	createNewConsole = 0x00000010
+	newProcessGroup  = 0x00000200
 )
 
 func consoleWindow() uintptr {
@@ -33,7 +35,7 @@ func TestMain(m *testing.M) {
 	case roleProbe:
 		fmt.Print(consoleWindow())
 		os.Exit(0)
-	case rolePlain, roleStarter:
+	case rolePlain, roleStarter, roleGrouped:
 		os.Setenv(roleVar, roleProbe)
 		var cmd *exec.Cmd
 		if os.Getenv("COMMAND_TEST_PARENT") == rolePlain {
@@ -42,6 +44,9 @@ func TestMain(m *testing.M) {
 			cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 		} else {
 			cmd = New(os.Args[0])
+			if os.Getenv("COMMAND_TEST_PARENT") == roleGrouped {
+				cmd.SysProcAttr.CreationFlags |= newProcessGroup // what a caller that needs a group adds
+			}
 		}
 		out, err := cmd.Output()
 		if err != nil {
@@ -56,13 +61,9 @@ func TestMain(m *testing.M) {
 
 // runParent runs this test binary again as a parent started with the given creation flags, which starts the probe the
 // given way, and returns the parent's own console window and the probe's.
-func runParent(t *testing.T, starter bool, flags uint32) (own, child string) {
+func runParent(t *testing.T, role string, flags uint32) (own, child string) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0])
-	role := rolePlain
-	if starter {
-		role = roleStarter
-	}
 	cmd.Env = append(os.Environ(), roleVar+"="+role, "COMMAND_TEST_PARENT="+role)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: flags, HideWindow: true}
 	out, err := cmd.Output()
@@ -78,7 +79,7 @@ func runParent(t *testing.T, starter bool, flags uint32) (own, child string) {
 
 // A program the starter starts from a parent with no console window gets none (the Monitor's flicker).
 func TestAChildOfAParentWithoutAConsoleHasNoConsoleWindow(t *testing.T) {
-	own, child := runParent(t, true, detachedProcess)
+	own, child := runParent(t, roleStarter, detachedProcess)
 	if own != "0" {
 		t.Fatalf("the parent has a console window (%s); the test needs one with none", own)
 	}
@@ -90,7 +91,7 @@ func TestAChildOfAParentWithoutAConsoleHasNoConsoleWindow(t *testing.T) {
 // The control: without the starter the same parent's child gets a console window of its own, so the test above fails
 // on code that does not hide it.
 func TestWithoutTheStarterTheChildGetsAConsoleWindow(t *testing.T) {
-	_, child := runParent(t, false, detachedProcess)
+	_, child := runParent(t, rolePlain, detachedProcess)
 	if child == "0" {
 		t.Fatal("the child has no console window: the control proves nothing")
 	}
@@ -98,8 +99,19 @@ func TestWithoutTheStarterTheChildGetsAConsoleWindow(t *testing.T) {
 
 // From a parent with a console the child shares it, so a terminal start keeps its output, input and Ctrl-C.
 func TestAChildOfAParentWithAConsoleSharesIt(t *testing.T) {
-	own, child := runParent(t, true, createNewConsole)
+	own, child := runParent(t, roleStarter, createNewConsole)
 	if own == "0" || child != own {
 		t.Fatalf("the parent's console window is %s, the child's is %s; they must be the same, not 0", own, child)
+	}
+}
+
+// A caller that adds flags (a process group) to the starter's keeps the hiding: a replaced flag would bring the flicker back.
+func TestAddedFlagsKeepTheHiding(t *testing.T) {
+	own, child := runParent(t, roleGrouped, detachedProcess)
+	if own != "0" {
+		t.Fatalf("the parent has a console window (%s); the test needs one with none", own)
+	}
+	if child != "0" {
+		t.Fatalf("the child has a console window (%s); added flags must not drop the hiding", child)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"sort"
 
+	"github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/sources"
 )
 
@@ -106,7 +107,7 @@ func (s StopStart) Run() int {
 // forceStop is `ci-box stop --force` through the project's launcher, its output passed on line by line.
 func forceStop(launcher, dir string) func(func(string)) (int, error) {
 	return func(say func(string)) (int, error) {
-		cmd := exec.Command(launcher, "ci-box", "stop", "--force")
+		cmd := command.New(launcher, "ci-box", "stop", "--force")
 		cmd.Dir = dir
 		read, write, err := os.Pipe() // one pipe for both streams, so the lines stay in the order they were said
 		if err != nil {
