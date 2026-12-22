@@ -100,15 +100,24 @@ func sampleReadings(created time.Time, markup string) []sources.Result {
 	}
 }
 
+// sampleAt is the moment the sample and every variant are made at.
+var sampleAt = time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+
 func sampleModel(t *testing.T, markup string) []byte {
 	t.Helper()
-	at := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
-	a := New(sampleSetup(), "v0.1.0")
+	return modelOf(t, sampleSetup(), sampleReadings(sampleAt.Add(-90*time.Minute), markup))
+}
+
+// modelOf is the model the code makes from the setup and readings, as the JSON the page is sent.
+func modelOf(t *testing.T, setup words.Setup, readings []sources.Result) []byte {
+	t.Helper()
+	at := sampleAt
+	a := New(setup, "v0.1.0")
 	a.Clock, a.Origin = func() time.Time { return at }, at
 	a.Logins = func() []words.LoginState {
 		return []words.LoginState{{ID: "chatgpt", Name: "ChatGPT"}, {ID: "claude", Name: "Claude", SignedIn: true, Saved: at.Add(-363 * 24 * time.Hour), Ends: at.Add(48 * time.Hour)}}
 	}
-	a.SetResults(sampleReadings(at.Add(-90*time.Minute), markup))
+	a.SetResults(readings)
 	got, err := json.MarshalIndent(a.Model(), "", "  ")
 	if err != nil {
 		t.Fatal(err)
