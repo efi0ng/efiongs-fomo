@@ -26,6 +26,7 @@ One card per mechanism this repository owns, each listing the files it describes
 * [pm-check](pm-check.md): the PM's check, one read-only reading of sessions, pull requests, branches, pods and Linear lists.
 * [quality](quality.md): the quality figures of a project's landings and its quality report, from the project's settings.
 * [monitor](monitor.md): the Factory Monitor window: costs, merges, pods and the buttons that run the Factory's commands, for every listed project.
+* [program starts](program-starts.md): the one starter that hides console windows on Windows, the rule that refuses any other start and its released tool `go-starts`.
 * [monitor page tests](monitor-page-tests.md): the Monitor's page drawn in Chromium and WebKit, the Go-made models it is drawn from and the `browser` job.
 
 ## Build and release
