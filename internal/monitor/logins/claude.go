@@ -13,13 +13,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/privatefile"
 )
 
 const (
-	claudeFile     = "claude.json"
-	claudeLifetime = 365 * 24 * time.Hour // `claude setup-token` makes a year-long token (the owner's trial, 2026-12-11)
-	claudeWidth    = 400                  // columns: a 108-character token must not wrap in the output the token is read from
+	claudeFile     = cibox.DefaultClaudeTokenFile // one name with dev-pod-settings' default
+	claudeLifetime = 365 * 24 * time.Hour         // `claude setup-token` makes a year-long token (the owner's trial, 2026-12-11)
+	claudeWidth    = 400                          // columns: a 108-character token must not wrap in the output the token is read from
 	outputLimit    = 1 << 20
 	// releaseWait bounds the end of a run once claude has stopped: closing its terminal and reading what is left of its output. A
 	// process left attached to the terminal cannot hold the sign-in longer.
