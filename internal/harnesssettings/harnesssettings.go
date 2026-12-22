@@ -21,14 +21,20 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/accounthooks"
 	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
+	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 	"github.com/efi0ng/efiongs-fomo/internal/privatefile"
 )
 
 // The keys the Factory writes, by file. A key not named here is never touched. Folders and instructions are replaced whole.
 //
 //	~/.claude.json:                 hasCompletedOnboarding, theme (only when none), projects.<clone>.{hasTrustDialogAccepted, hasCompletedProjectOnboarding}
-//	~/.claude/settings.json:        permissions.additionalDirectories, env.DISABLE_AUTOUPDATER
-//	~/.config/opencode/opencode.json: autoupdate, model (when the first clone names one), instructions, permission.question, permission.external_directory
+//	~/.claude/settings.json:        permissions.additionalDirectories, env.DISABLE_AUTOUPDATER, permissions.deny (the Factory's entries only)
+//	~/.config/opencode/opencode.json: autoupdate, model (when the first clone names one), instructions, permission.question, permission.external_directory,
+//	                                permission.read and permission.edit (the Factory's entries only)
+//
+// The deny rules keep both harnesses' read and edit tools out of the Factory's secret folders (a backstop: a shell can still open
+// them). The Factory adds its entries and never removes or changes one it did not write, so a person's own rules stay; a folder the
+// base once had and no longer has keeps its entry, which harms nothing.
 const (
 	// NeedsYouFormat is where, in a clone, the format an agent asks the owner in is kept; OpenCode reads it as an instruction.
 	NeedsYouFormat = ".fomo/skills/efiongs-fomo-linear/references/needs-you-format.md"
@@ -45,11 +51,18 @@ type Input struct {
 	GOOS   string // runtime.GOOS spelling: which of a product's folder lists is used
 	// FoldCase compares paths without case (Windows, macOS).
 	FoldCase bool
+	// Machine finds the Factory's folders for this account.
+	Machine machinedir.System
 }
 
 // System is Input for the machine this program runs on.
 func System(home, temp string, clones []string) Input {
-	return Input{Home: home, Temp: temp, Clones: clones, GOOS: runtime.GOOS, FoldCase: runtime.GOOS == "windows" || runtime.GOOS == "darwin"}
+	getenv := os.Getenv
+	if h, err := os.UserHomeDir(); err != nil || h != home {
+		getenv = func(string) string { return "" } // another account's folders do not follow this process's environment
+	}
+	machine := machinedir.System{GOOS: runtime.GOOS, Getenv: getenv, Home: func() (string, error) { return home, nil }}
+	return Input{Home: home, Temp: temp, Clones: clones, GOOS: runtime.GOOS, FoldCase: runtime.GOOS == "windows" || runtime.GOOS == "darwin", Machine: machine}
 }
 
 type object = map[string]any
@@ -65,6 +78,10 @@ func Write(in Input) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	denied, err := secretFolders(in)
+	if err != nil {
+		return nil, err
+	}
 	claude, claudeSettings := filepath.Join(in.Home, ".claude.json"), filepath.Join(in.Home, ".claude", "settings.json")
 	opencode := filepath.Join(in.Home, ".config", "opencode", "opencode.json")
 
@@ -74,8 +91,8 @@ func Write(in Input) ([]string, error) {
 		apply func(object)
 	}{
 		{claude, func(o object) { applyClaude(o, in.Clones) }},
-		{claudeSettings, func(o object) { applyClaudeSettings(o, folders) }},
-		{opencode, func(o object) { applyOpenCode(o, folders, model, in.Clones[0]) }},
+		{claudeSettings, func(o object) { applyClaudeSettings(o, folders, denied) }},
+		{opencode, func(o object) { applyOpenCode(o, folders, denied, model, in.Clones[0]) }},
 	} {
 		p, err := prepare(f.path, f.apply)
 		if err != nil {
@@ -250,12 +267,22 @@ func applyClaude(o object, clones []string) {
 	}
 }
 
-func applyClaudeSettings(o object, folders []string) {
-	sub(o, "permissions")["additionalDirectories"] = strings2any(folders)
+func applyClaudeSettings(o object, folders []string, denied []denial) {
+	permissions := sub(o, "permissions")
+	permissions["additionalDirectories"] = strings2any(folders)
+	list, _ := permissions["deny"].([]any)
+	for _, d := range denied {
+		for _, tool := range []string{"Read", "Edit"} {
+			if rule := tool + "(" + d.claude + ")"; !slices.Contains(list, any(rule)) {
+				list = append(list, rule)
+			}
+		}
+	}
+	permissions["deny"] = list
 	sub(o, "env")["DISABLE_AUTOUPDATER"] = "1" // the pinned version stays
 }
 
-func applyOpenCode(o object, folders []string, model, first string) {
+func applyOpenCode(o object, folders []string, denied []denial, model, first string) {
 	o["autoupdate"] = false
 	if model != "" {
 		o["model"] = model
@@ -271,4 +298,50 @@ func applyOpenCode(o object, folders []string, model, first string) {
 		allowed[f+"/**"] = "allow"
 	}
 	permission["external_directory"] = allowed
+	for _, tool := range []string{"read", "edit"} {
+		rules, ok := permission[tool].(object)
+		if scalar, isString := permission[tool].(string); isString {
+			rules, ok = object{"*": scalar}, true
+		}
+		if !ok {
+			rules = object{}
+		}
+		for _, d := range denied {
+			rules[d.opencode] = "deny"
+		}
+		permission[tool] = rules
+	}
+}
+
+// denial is one folder the harnesses' read and edit tools are kept out of, as each harness anchors a path.
+type denial struct{ claude, opencode string }
+
+// secretFolders are the base's folders that hold secrets: settings and secrets, model logins, the CI box logins, a move's
+// backups, the target accounts' keys, and the programs' state.
+func secretFolders(in Input) ([]denial, error) {
+	m := in.Machine
+	var out []denial
+	for _, f := range []func() (string, error){m.Secrets, m.Logins, m.CI, m.Backup, m.Keys, func() (string, error) { return m.State("") }} {
+		dir, err := f()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, anchor(dir, in.Home))
+	}
+	return out, nil
+}
+
+// anchor writes dir/** the way each harness anchors it to the account. Under the home folder both use `~/`, which Claude Code
+// already honours on Windows (`~/AppData/Local/...`). Elsewhere Claude Code needs `//` before the absolute path (a path with a
+// single `/` is relative to the settings file), and Windows drives are written as `//c/...`; OpenCode takes the absolute path.
+func anchor(dir, home string) denial {
+	d, h := filepath.ToSlash(dir), strings.TrimSuffix(filepath.ToSlash(home), "/")
+	if rest, ok := strings.CutPrefix(d, h+"/"); ok && h != "" {
+		p := "~/" + rest + "/**"
+		return denial{p, p}
+	}
+	if len(d) > 2 && d[1] == ':' { // a drive: Claude Code writes C:/x as //c/x
+		return denial{"//" + strings.ToLower(d[:1]) + d[2:] + "/**", d + "/**"}
+	}
+	return denial{"/" + d + "/**", d + "/**"}
 }

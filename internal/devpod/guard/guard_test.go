@@ -176,7 +176,7 @@ func TestTheLookNamesEveryKindOfUnpushedWorkAndAFailedLookCountsAsUnpushed(t *te
 	})
 }
 
-// VRL-1016: a worktree's uncommitted files are one line, named by the folder, counting files and lines added and removed
+// A worktree's uncommitted files are one line, named by the folder, counting files and lines added and removed
 // over tracked changes against HEAD and untracked files git does not ignore; no file is named. A count git cannot make
 // still prints a line and still exits 1.
 func TestTheLookSumsUpAWorktreesUncommittedFilesInOneLine(t *testing.T) {

@@ -373,7 +373,7 @@ func TestIssueAndCheckConfigPrefixes(t *testing.T) {
 			t.Errorf("%s: %q %v", slug, got, err)
 		}
 	}
-	for _, bad := range []string{"", "x", "toolong-1-a", "Abc-1-a", "abc-x-a", "1-vrl"} {
+	for _, bad := range []string{"", "x", "toolong-1-a", "Abc-1-a", "abc-x-a", "1-abc"} {
 		if _, err := Issue(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}

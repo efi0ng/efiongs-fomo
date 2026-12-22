@@ -170,7 +170,7 @@ func uniqueKeys(qs []Asked) {
 	}
 }
 
-// IssueOf is the issue a key starts with (`VRL-989` of `VRL-989-rules`), or "" when it starts with none.
+// IssueOf is the issue a key starts with (`ENG-989` of `ENG-989-rules`), or "" when it starts with none.
 func IssueOf(key string) string {
 	if loc := issueRe.FindStringIndex(key); loc != nil && loc[0] == 0 {
 		return key[:loc[1]]
@@ -179,8 +179,8 @@ func IssueOf(key string) string {
 }
 
 // DerivedKey is the key of a question its agent gave none: the issue the title names, else Q, then the first and last
-// words of the title, each cut to 5 lowercase letters (`Q-keep-rules`; `VRL-989-keep-rules` when the title says
-// VRL-989). A word with no letter is skipped; one word gives one part.
+// words of the title, each cut to 5 lowercase letters (`Q-keep-rules`; `ENG-989-keep-rules` when the title says
+// ENG-989). A word with no letter is skipped; one word gives one part.
 func DerivedKey(title string) string {
 	parts := []string{"Q"}
 	if id := issueRe.FindString(title); id != "" {

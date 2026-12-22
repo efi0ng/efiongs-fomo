@@ -24,7 +24,7 @@ func TestMain(m *testing.M) {
 }
 
 // A program needs-you runs (hc, gh) has no console window, whether the test runs in a console (the child would share
-// it) or without one (the child would get a visible one of its own): VRL-1052.
+// it) or without one (the child would get a visible one of its own).
 func TestAProgramItRunsHasNoConsoleWindow(t *testing.T) {
 	t.Setenv(consoleProbe, "1")
 	r, err := ExecRunner{}.Run(context.Background(), os.Args[0])

@@ -14,7 +14,7 @@ import (
 func TestAQuestionHasItsKeyAndTwoOfOneMessageNeverShareOne(t *testing.T) {
 	for _, c := range []struct{ title, want string }{
 		{"Keep the rules?", "Q-keep-rules"},
-		{"Keep the rules of VRL-1 and more?", "VRL-1-keep-more"},
+		{"Keep the rules of ENG-1 and more?", "ENG-1-keep-more"},
 		{"Keeping everything?", "Q-keepi-every"},
 		{"Rename?", "Q-renam"},
 		{"Do 42 now?", "Q-do-now"},
@@ -24,7 +24,7 @@ func TestAQuestionHasItsKeyAndTwoOfOneMessageNeverShareOne(t *testing.T) {
 			t.Errorf("DerivedKey(%q) = %q, want %q", c.title, got, c.want)
 		}
 	}
-	for key, want := range map[string]string{"VRL-989-rules": "VRL-989", "Q-rules": "", "rules-VRL-9": "", "VRL-12": "VRL-12"} {
+	for key, want := range map[string]string{"ENG-989-rules": "ENG-989", "Q-rules": "", "rules-ENG-9": "", "ENG-12": "ENG-12"} {
 		if got := IssueOf(key); got != want {
 			t.Errorf("IssueOf(%q) = %q, want %q", key, got, want)
 		}

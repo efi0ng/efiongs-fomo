@@ -253,7 +253,7 @@ func (s *Service) List(ctx context.Context) Reply {
 
 // Answer records the owner's answer to one open question. A question that has cleared or changed is refused, so an
 // answer is never kept for the next one. The same answer again is the one already kept. A dismissal of a question
-// whose source is out of reach also takes it off the list at once (VRL-1054).
+// whose source is out of reach also takes it off the list at once.
 func (s *Service) Answer(ctx context.Context, in AnswerIn) Reply {
 	s.mu.Lock()
 	defer s.mu.Unlock()
