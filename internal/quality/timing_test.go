@@ -3,6 +3,7 @@ package quality
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -121,7 +122,7 @@ func TestTimesReportsOverBudgetStaleApprovalsAndTheSelection(t *testing.T) {
 	approved := approvedEntry("suite/test_c.py::test_plain", 5, "lean-tests") + approvedEntry("suite/test_gone.py::test_removed", 8, "lean-tests") +
 		approvedEntry("suite/test_f.py::test_ok", 3, "other-work")
 	s, root := project(t, approved)
-	log := root + "/t/logs/20261204-100000-1.jsonl"
+	log := filepath.Join(root, "t", "logs", "20261204-100000-1.jsonl") // the system's own path, as LatestLog gives it
 	gitfixture.Write(t, root, "t/logs/20261204-100000-1.jsonl", logText("pod-a", "", "(not ops)", 3, timedSuite))
 	want := strings.Join([]string{"timing gate: 5 tests from " + log + ", host pod-a, scope full", "budgets (call seconds): ordinary 3, media 8, browser 13",
 		"  warning  over budget: suite/test_a.py::test_encode: 8.50 s, allowed 8.00 s",
