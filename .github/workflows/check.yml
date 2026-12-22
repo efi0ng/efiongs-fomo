@@ -221,11 +221,11 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/playwright-driver
-          key: playwright-driver-${{ hashFiles('browsertest/go.sum') }}
+          key: playwright-driver-none-${{ github.sha }}
 
       # The driver only (its own Node and the Playwright package), never a browser.
       - name: Install the driver
-        if: steps.driver.outputs.cache-hit != 'true'
+        if: false
         working-directory: browsertest
         run: go run github.com/mxschmitt/playwright-go/cmd/playwright --version
 
