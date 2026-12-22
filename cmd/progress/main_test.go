@@ -12,10 +12,6 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/progresslog/logtest"
 )
 
-type clean struct{}
-
-func (clean) Scan(_ context.Context, text string) (string, int, error) { return text, 0, nil }
-
 // secretScanner redacts "SECRET" and counts it.
 type secretScanner struct{}
 
