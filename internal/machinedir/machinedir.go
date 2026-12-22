@@ -141,11 +141,11 @@ func (s System) homeJoin(parts ...string) (string, error) {
 	return filepath.Join(append([]string{h}, parts...)...), nil
 }
 
-// IsAbs says whether path is absolute on this System's GOOS, not the running one's: a fake Linux System on a Windows host still
-// takes "/srv" as absolute.
+// IsAbs says whether path is absolute on this System's GOOS as well as the running one's: a fake Linux System on a Windows host
+// takes "/srv" and the host's own "C:\\x" as absolute (on Linux the two tests are one).
 func (s System) IsAbs(path string) bool {
 	if s.GOOS == "windows" {
 		return filepath.IsAbs(path)
 	}
-	return strings.HasPrefix(path, "/")
+	return strings.HasPrefix(path, "/") || filepath.IsAbs(path)
 }
