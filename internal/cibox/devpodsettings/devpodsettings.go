@@ -166,7 +166,7 @@ func (c Computer) addProject(m *machine, p *cibox.DevPod) error {
 		switch {
 		case p.ClaudeTokenFile != "":
 			m.ModelLogin.ClaudeTokenFile = below(p.ClaudeTokenFile)
-		case p.ClaudeTokenField != "": // the Factory's own login: nothing of the project's names it
+		default: // the Factory's own login, which the Monitor writes: nothing of the project's names it
 			logins, err := c.Where.System().Logins()
 			if err != nil {
 				return Refused("this machine has no folder for the Factory's logins, so the Claude token's file cannot be named")

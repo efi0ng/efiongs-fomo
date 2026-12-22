@@ -227,7 +227,7 @@ type DevPod struct {
 	PaidKey     string `toml:"paid_key" optional:"true"`
 	PaidKeyFile string `toml:"paid_key_file" optional:"true"`
 	// Model is the OpenAI model the one tiny check question goes to before a pod is rented; ClaudeTokenFile and ClaudeTokenField say where Claude's token is.
-	// A field without a file is the Factory's own login file, DefaultClaudeTokenFile in the base's logins folder.
+	// A model without a file is the Factory's own login file, DefaultClaudeTokenFile in the base's logins folder.
 	Model            string `toml:"model" optional:"true"`
 	ClaudeTokenFile  string `toml:"claude_token_file" optional:"true"`
 	ClaudeTokenField string `toml:"claude_token_field" optional:"true"`

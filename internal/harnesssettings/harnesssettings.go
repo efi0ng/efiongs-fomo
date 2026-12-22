@@ -83,18 +83,19 @@ func Write(in Input) ([]string, error) {
 		return nil, err
 	}
 	claude, claudeSettings := filepath.Join(in.Home, ".claude.json"), filepath.Join(in.Home, ".claude", "settings.json")
-	opencode := filepath.Join(in.Home, ".config", "opencode", "opencode.json")
+	opencode := opencodeFile(in)
 
 	var plan []planned
 	for _, f := range []struct {
 		path  string
 		apply func(object)
+		order [][]string // paths of the maps whose key order is kept
 	}{
-		{claude, func(o object) { applyClaude(o, in.Clones) }},
-		{claudeSettings, func(o object) { applyClaudeSettings(o, folders, denied) }},
-		{opencode, func(o object) { applyOpenCode(o, folders, denied, model, in.Clones[0]) }},
+		{claude, func(o object) { applyClaude(o, in.Clones) }, nil},
+		{claudeSettings, func(o object) { applyClaudeSettings(o, folders, denied) }, nil},
+		{opencode, func(o object) { applyOpenCode(o, folders, denied, model, in.Clones[0]) }, [][]string{{"permission", "read"}, {"permission", "edit"}}},
 	} {
-		p, err := prepare(f.path, f.apply)
+		p, err := prepare(f.path, f.apply, f.order)
 		if err != nil {
 			return nil, err
 		}
@@ -111,6 +112,17 @@ func Write(in Input) ([]string, error) {
 		changed = append(changed, p.path)
 	}
 	return changed, nil
+}
+
+// opencodeFile is OpenCode's settings file: under XDG_CONFIG_HOME when this process's own account sets it to an absolute folder
+// (as the Factory's folders follow it), else under the home folder's .config.
+func opencodeFile(in Input) string {
+	if in.Machine.Getenv != nil {
+		if x := in.Machine.Getenv("XDG_CONFIG_HOME"); filepath.IsAbs(x) {
+			return filepath.Join(x, "opencode", "opencode.json")
+		}
+	}
+	return filepath.Join(in.Home, ".config", "opencode", "opencode.json")
 }
 
 // gather reads each clone's factory.toml: the allowed folders and the first clone's OpenCode model without its level.
@@ -192,7 +204,8 @@ type planned struct {
 }
 
 // prepare reads path (a missing file is an empty object), lays the Factory's keys over it and says whether that changes it.
-func prepare(path string, apply func(object)) (planned, error) {
+// The maps at the paths in order keep their key order, which is their meaning.
+func prepare(path string, apply func(object), order [][]string) (planned, error) {
 	data, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return planned{}, fmt.Errorf("%s: cannot be read; left as it is", path)
@@ -204,6 +217,9 @@ func prepare(path string, apply func(object)) (planned, error) {
 		var extra json.RawMessage // data after the object (`{}]`) is not one JSON object either
 		if err := dec.Decode(&current); err != nil || current == nil || dec.Decode(&extra) != io.EOF {
 			return planned{}, fmt.Errorf("%s: not a JSON object; left as it is", path)
+		}
+		for _, p := range order {
+			keepOrder(data, current, p)
 		}
 	}
 	next := clone(current).(object)
@@ -220,6 +236,12 @@ func prepare(path string, apply func(object)) (planned, error) {
 
 func clone(v any) any {
 	switch v := v.(type) {
+	case *rules:
+		c := &rules{keys: slices.Clone(v.keys), vals: make(object, len(v.vals))}
+		for k, x := range v.vals {
+			c.vals[k] = clone(x)
+		}
+		return c
 	case object:
 		c := make(object, len(v))
 		for k, x := range v {
@@ -288,6 +310,10 @@ func applyOpenCode(o object, folders []string, denied []denial, model, first str
 		o["model"] = model
 	}
 	o["instructions"] = []any{filepath.ToSlash(filepath.Join(first, NeedsYouFormat))}
+	if list, ok := o["permissions"].([]any); ok {
+		o["permissions"] = nativeRules(list, folders, denied) // the current field wins over the superseded one
+		return
+	}
 	if scalar, ok := o["permission"].(string); ok {
 		o["permission"] = object{"*": scalar} // the owner's blanket rule stays, as the wildcard beside the Factory's
 	}
@@ -299,18 +325,137 @@ func applyOpenCode(o object, folders []string, denied []denial, model, first str
 	}
 	permission["external_directory"] = allowed
 	for _, tool := range []string{"read", "edit"} {
-		rules, ok := permission[tool].(object)
-		if scalar, isString := permission[tool].(string); isString {
-			rules, ok = object{"*": scalar}, true
-		}
-		if !ok {
-			rules = object{}
+		var r *rules
+		switch v := permission[tool].(type) {
+		case *rules:
+			r = v
+		case string:
+			r = newRules("*", v)
+		default:
+			r = newRules()
 		}
 		for _, d := range denied {
-			rules[d.opencode] = "deny"
+			r.last(d.opencode, "deny") // after the person's rules: the last match wins
 		}
-		permission[tool] = rules
+		permission[tool] = r
 	}
+}
+
+// nativeRules is list with the Factory's rules after the person's own (the last matching rule wins), each added once.
+func nativeRules(list []any, folders []string, denied []denial) []any {
+	add := func(action, resource, effect string) {
+		rule := object{"action": action, "resource": resource, "effect": effect}
+		if !slices.ContainsFunc(list, func(x any) bool { return reflect.DeepEqual(x, rule) }) {
+			list = append(list, rule)
+		}
+	}
+	add("question", "*", "deny")
+	for _, f := range folders {
+		add("external_directory", f+"/**", "allow")
+	}
+	for _, action := range []string{"read", "edit"} {
+		for _, d := range denied {
+			add(action, d.opencode, "deny")
+		}
+	}
+	return list
+}
+
+// rules is an OpenCode permission map that keeps its key order: the last matching rule wins, so the order is part of its meaning.
+type rules struct {
+	keys []string
+	vals object
+}
+
+func newRules(pairs ...string) *rules {
+	r := &rules{vals: object{}}
+	for i := 0; i+1 < len(pairs); i += 2 {
+		r.keys, r.vals[pairs[i]] = append(r.keys, pairs[i]), pairs[i+1]
+	}
+	return r
+}
+
+// last makes key hold value as the last rule; a rule already there as such stays where it is.
+func (r *rules) last(key, value string) {
+	if r.vals[key] == value && slices.Contains(r.keys, key) {
+		return
+	}
+	r.keys = append(slices.DeleteFunc(r.keys, func(k string) bool { return k == key }), key)
+	r.vals[key] = value
+}
+
+func (r *rules) MarshalJSON() ([]byte, error) {
+	var out bytes.Buffer
+	out.WriteByte('{')
+	for i, k := range r.keys {
+		if i > 0 {
+			out.WriteByte(',')
+		}
+		key, err := encode(k)
+		if err != nil {
+			return nil, err
+		}
+		val, err := encode(r.vals[k])
+		if err != nil {
+			return nil, err
+		}
+		out.Write(key)
+		out.WriteByte(':')
+		out.Write(val)
+	}
+	out.WriteByte('}')
+	return out.Bytes(), nil
+}
+
+func encode(v any) ([]byte, error) {
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	err := enc.Encode(v)
+	return bytes.TrimRight(out.Bytes(), "\n"), err
+}
+
+// keepOrder swaps the map at path in current for a rules that holds the keys in the order data has them.
+func keepOrder(data []byte, current object, path []string) {
+	parent := current
+	raw := json.RawMessage(data)
+	for _, k := range path[:len(path)-1] {
+		next, ok := parent[k].(object)
+		if !ok {
+			return
+		}
+		parent = next
+	}
+	m, ok := parent[path[len(path)-1]].(object)
+	if !ok {
+		return
+	}
+	for _, k := range path {
+		var level map[string]json.RawMessage
+		if json.Unmarshal(raw, &level) != nil {
+			return
+		}
+		raw = level[k]
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	r := &rules{vals: m}
+	if _, err := dec.Token(); err != nil {
+		return
+	}
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return
+		}
+		var skip json.RawMessage
+		if dec.Decode(&skip) != nil {
+			return
+		}
+		if k := key.(string); !slices.Contains(r.keys, k) {
+			r.keys = append(r.keys, k)
+		}
+	}
+	parent[path[len(path)-1]] = r
 }
 
 // denial is one folder the harnesses' read and edit tools are kept out of, as each harness anchors a path.
