@@ -10,7 +10,7 @@ paths:
 ## What it is
 The Factory's launcher, one Go program with no Python: `fomo <tool> [args...]` runs the tool the project's pin names, and `fomo pin` moves the pin. A project has it as `.fomo-bin/fomo` (`fomo.exe` on Windows), placed by `fomo-agents install` ([fomo-agents](fomo-agents.md)); the optional PATH install is not built (FOMO-108).
 
-* `fomo <tool> [args...]` (`cmd/fomo`): reads the pin, takes the tool's binary for this machine from the per-user cache (`AFT_CACHE`, else `%LOCALAPPDATA%\efiongs-fomo` on Windows, `~/.cache/efiongs-fomo`), downloads it from the suite's release when it is missing, checks its sha256 against the pin on every use, then starts it with the arguments unchanged (`internal/launcher`).
+* `fomo <tool> [args...]` (`cmd/fomo`): reads the pin, takes the tool's binary for this machine from the per-user cache (`AFT_CACHE`, else `suites` in the Factory's cache folder: `cache\suites` in the base folder on Windows, `~/Library/Caches/efiongs-fomo/suites` on a Mac, `efiongs-fomo/suites` in `$XDG_CACHE_HOME` or `~/.cache` elsewhere; [factory folders](factory-folders.md)), downloads it from the suite's release when it is missing, checks its sha256 against the pin on every use, then starts it with the arguments unchanged (`internal/launcher`).
 * The pin is the package's tools manifest, `.fomo/skills/efiongs-fomo-map/scripts/tools-manifest.json`, in the `.fomo/` beside the executable's folder (`<exe dir>/../.fomo/...`), never the current folder's: it works from a worktree or a clone with no `.fomo/`.
 * `fomo pin [--manifest FILE] [--change-dir DIR] [--message FILE] latest|<tag>`: rewrites the pin whole from that release's `manifest.json` (default file: the one beside the executable) and prints a line for the suite and one per tool, a MAJOR move marked. `--change-dir` and `--message` also write the pin's change file and commit message.
 * `fomo pin check --repo R --pr N --sha S` (`internal/pin`): the purity check of a pin pull request in `efiongs-fomo-agents`. Exit 0 prints `pincheck: pure pin`; exit 1 prints `pincheck: not pure: <reason>`, and anything it cannot read counts as not pure, the reason naming the request that failed and its error ("has no published manifest.json" only for a release read with none). `GITHUB_TOKEN` goes with every request, the manifest download included. A failed read is tried at most 3 times, never sooner than 5 seconds apart (5, then 10): a network error or timeout, HTTP 5xx, a rate limit (the wait GitHub names; past 2 minutes it stops with no further request) and a release or manifest not found; any other refusal stops at once. Each failed try (status, GitHub's message, rate-limit headers, request id, the wait) and the requests made with the allowance left go to stderr: the workflow takes stdout as the reason (FOMO-285). `fomo pin release-bot` prints the release bot's login.
@@ -42,7 +42,7 @@ The release assets on GitHub (read only), the per-user cache, and the pin file f
 * Logging the token, or a redirected asset address: its query is signed, and Go's errors carry it (`pin check` logs `networkError`'s text, never the address).
 
 ## Removed
-None known.
+The cache root `efiongs-fomo` (binaries directly in it): they are now in `suites` below the cache folder and fetched again once; the old folder is left in place.
 
 ## Quality
 * **What matters most:** a tool that runs is the one the pin names, checked on every use; an interrupt is the tool's, never the launcher's.

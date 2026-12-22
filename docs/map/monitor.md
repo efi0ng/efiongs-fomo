@@ -22,9 +22,10 @@ Windows and Mac with a window; Linux runs `check`, `install` and `--version` onl
 The owner at the machine; the Factory's other tools only through the commands its buttons run ([ci-box](ci-box.md), [dev-pod](dev-pod.md), [pod-pool](pod-pool.md)) and the login receiver [pod-login](pod-login.md). Releases of the Monitor go out with the suite ([release](release.md)).
 
 ## Touches
-The settings file `monitor.toml` and the state folder (`switches.json`, the window's place, `logs/`, the update state and kept releases); projects' checkouts and their `factory.toml`; GitHub, the pool's broker, the providers' APIs; the model login files. `internal/jobs` starts hidden command trees ([job-runner](job-runner.md)).
+The settings file `monitor.toml` and the state folder (`state/monitor` in the Factory's machine folder, or the older `efiongs-fomo-monitor` while it exists and the new one does not; `switches.json`, the window's place, `logs/`, the update state and kept releases); projects' checkouts and their `factory.toml`; GitHub, the pool's broker, the providers' APIs; the model login files. `internal/jobs` starts hidden command trees ([job-runner](job-runner.md)).
 
 ## Gotchas
+* `login_folder`, `secrets_files` and `broker_login_folder` left out of `monitor.toml` default to the base's `logins`, the base's secrets files (`secretfile.BaseFiles`) and `ci`; `monitor check` prints each with " (default)". A default folder that is missing is no error, and these three have no old-folder fallback ([factory folders](factory-folders.md)).
 * A project with no landing reads its review marker and bot logins from `review.toml` `[github]` at its checkout root; `factory.toml`'s bots win.
 * GitHub's matching-refs endpoint ignores paging and returns every tag. The Factory release reading is one conditional (ETag) GET of it: an unchanged answer is a 304 and costs none of the App installation's 5,000 an hour [off-repo]. A paging loop over it never ended and used the whole limit within the hour.
 * Paged readings stop with "can't tell" after 50 pages; a provider machine list (RunPod cursor, Vast.ai `next_token`) stops with an error on a repeated cursor or after 50 pages.

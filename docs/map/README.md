@@ -11,6 +11,7 @@ One card per mechanism this repository owns, each listing the files it describes
 * [linear](linear.md): the Linear client: reads and writes issues, projects and milestones through the GraphQL API.
 * [pages](pages.md): the pages client: publishes agent pages to a project's pages repository and prints their links.
 * [fomo-agents](fomo-agents.md): places the workflow package into a project's `.fomo/` and starts a harness on it.
+* [factory folders](factory-folders.md): the Factory's machine folder on every system, and the one lookup of its settings and secrets.
 * [pod-pool](pod-pool.md): rents pods and leases them one holder at a time; writes the broker's config and logins.
 * [landing](landing.md): tests a pull request, or the whole suite of a branch, on a leased pod and reports the result.
 * [landing daemon](landing-daemon.md): decides which pull request is tested next, settles merges, makes releases and updates itself.
