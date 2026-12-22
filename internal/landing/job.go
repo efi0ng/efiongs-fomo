@@ -125,7 +125,7 @@ func (j Job) execute(ctx context.Context, d Document, p Prepared, prepErr error)
 		j.stop(&d, p, err)
 		return d
 	}
-	j.judge(&d, p, leased)
+	j.judge(ctx, &d, p, leased)
 	if d.Outcome == "tested" && len(j.Env.Settings.AfterPass) > 0 {
 		d.SlowTestsFiled = ptr(j.afterPass(ctx, d, p, leased))
 	}
@@ -153,12 +153,12 @@ func (j Job) stop(d *Document, p Prepared, err error) {
 	}
 }
 
-// judge reads what the pod left: the exit status, the result and the pins decide the outcome, and the result's own
+// judge reads what the pod left (judgeByLanding first, for a pod that leaves the suite's verdict to it): the exit status, the result and the pins decide the outcome, and the result's own
 // figures fill the document.
-func (j Job) judge(d *Document, p Prepared, leased Leased) {
+func (j Job) judge(ctx context.Context, d *Document, p Prepared, leased Leased) {
 	say := j.Env.Say
-	raw := leased.Outcome.Result
-	outcome := PodOutcome(leased.Outcome.Code, raw)
+	code, raw := j.judgeByLanding(ctx, *d, p, leased.Results, leased.Outcome.Code, leased.Outcome.Result)
+	outcome := PodOutcome(code, raw)
 	pins := Pins{Head: p.Head, Target: p.Base, Alone: d.Branch == d.Target}
 	problem := Uncounted(outcome, raw, pins)
 	if parsePodResult(raw) != nil && problem != "" {
@@ -201,13 +201,11 @@ func (j Job) judge(d *Document, p Prepared, leased Leased) {
 	d.Finish(outcome, OutcomeWords(outcome, d.Target))
 
 	args := quality.LandingArgs{Root: p.Work, Base: rep.Base, Head: p.Head, Outcome: outcome, RunID: *d.RunID, FlakyRef: orElseText(p.Merge, p.Head)}
-	if len(leased.Outcome.Result) > 0 && json.Valid(raw) {
+	if len(raw) > 0 && json.Valid(raw) {
 		args.ResultFile = filepath.Join(leased.Results, "result.json")
 		_ = os.WriteFile(args.ResultFile, raw, 0o644) // the figures read what the verdict judged
 	}
-	if logs, _ := filepath.Glob(filepath.Join(leased.Results, "*.jsonl")); len(logs) > 0 {
-		args.LogFile = logs[0]
-	}
+	args.LogFile = suiteLogPath(leased.Results)
 	if contains(RedOutcomes, outcome) {
 		name := "pytest.out"
 		if outcome == "static_red" {
@@ -272,10 +270,7 @@ func (j Job) figures(d *Document, p Prepared, args quality.LandingArgs) {
 // afterPass runs the project's own command after a counted test: it reports and files, and never changes the verdict.
 // True when it ended well. It is given the run's facts as LANDING_* variables.
 func (j Job) afterPass(ctx context.Context, d Document, p Prepared, leased Leased) bool {
-	logFile := ""
-	if logs, _ := filepath.Glob(filepath.Join(leased.Results, "*.jsonl")); len(logs) > 0 {
-		logFile = logs[0]
-	}
+	logFile := suiteLogPath(leased.Results)
 	env := append(append([]string{}, j.Env.Environ...), "LANDING_RUN_ID="+*d.RunID, "LANDING_PLAN="+d.Plan, "LANDING_BRANCH="+d.Branch,
 		"LANDING_TARGET="+d.Target, "LANDING_HEAD="+p.Head, "LANDING_BASE="+p.Base, "LANDING_WORK="+p.Work,
 		"LANDING_RESULTS="+leased.Results, "LANDING_LOG="+logFile)
