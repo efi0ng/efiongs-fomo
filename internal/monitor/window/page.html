@@ -349,7 +349,7 @@ function controls(actions, note, at) {
   if (open) {
     const calm = open.tone === "accent";  // asks for something calm (an update, a step back): not shown as a danger
     const ask = (asking.step === 1 && open.then) || open.ask;  // the offer can lose its second question while it is asked
-    const yes = () => { if (false && open.then) { asking.step = 1; draw(model); } else run(open.id); };
+    const yes = () => { if (asking.step === 0 && open.then) { asking.step = 1; draw(model); } else run(open.id); };
     const sure = el("button", { type: "button", className: "wb " + (calm ? "accent" : "danger"), onclick: yes }, ask.confirm);
     const keep = el("button", { type: "button", className: "wb", onclick: () => { dismissed.add(open.id); asking = null; draw(model); } }, ask.keep);
     return el("div", { className: "confirm" + (calm ? " accent" : "") }, el("span", {}, el("b", {}, ask.question + " "), ask.detail), el("div", { className: "acts" }, sure, keep));
