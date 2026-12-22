@@ -38,6 +38,8 @@ The project's clone, read through `git` (the merge history, diffs, and the test 
 * Settings load ignores unknown top-level tables, since `factory.toml` is shared with other tools' tables: a `[[downloads]]` written at the top level instead of `[[quality.downloads]]` reads as no downloads and no error rules, with no error.
 * `--outcome` of `landing` overrides the result file's, so a caller that knows the outcome need not write `result.json`.
 * `landing` exits 2 only for usage or unusable settings; a caller treats any other state as data in the JSON.
+* `times`, `slow` and `lists` read the budgets and approved-slow files from the checkout (`--root`), not from a git ref; `report` does the same and ignores `--until` for its Slow tests section.
+* `lists` reads an absent known-flaky or approved-slow file as empty and an absent budgets file as a fault.
 * `test_definition` is matched in Go only, over the lines of one `git grep -h -e ""` of the test folder; it is no `git grep -P` pattern and has no fallback.
 
 ## Avoid
