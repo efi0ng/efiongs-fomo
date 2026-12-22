@@ -61,22 +61,22 @@ func (c *Client) FileAdvisories(file string, o AdvisoryOptions, env *Env) (*Resu
 		known.WriteString(issueText(asObject(i)))
 		known.WriteString("\n")
 	}
-	var lines, tools []string
+	var lines, languages []string // one issue per language, whatever tools found its advisories
 	fresh := map[string][]Advisory{}
 	for _, a := range found {
 		if named(a.ID, known.String()) {
 			lines = append(lines, fmt.Sprintf("%s (%s) already has an open issue", a.ID, a.Package))
 			continue
 		}
-		tool := o.tool(a)
-		if _, ok := fresh[tool]; !ok {
-			tools = append(tools, tool)
+		language := o.Languages[o.tool(a)]
+		if _, ok := fresh[language]; !ok {
+			languages = append(languages, language)
 		}
-		fresh[tool] = append(fresh[tool], a)
+		fresh[language] = append(fresh[language], a)
 		known.WriteString(a.ID + "\n")
 	}
-	for _, tool := range tools {
-		l, err := o.file(c, issues, tool, fresh[tool], env)
+	for _, language := range languages {
+		l, err := o.file(c, issues, language, fresh[language], env)
 		if err != nil {
 			return nil, err
 		}
@@ -95,16 +95,16 @@ func filingResult(lines []string) *Result {
 	return &Result{r, text}
 }
 
-func (o AdvisoryOptions) file(c *Client, issues []any, tool string, found []Advisory, env *Env) (string, error) {
-	start := titleStart(o.Languages[tool])
+func (o AdvisoryOptions) file(c *Client, issues []any, language string, found []Advisory, env *Env) (string, error) {
+	start := titleStart(language)
 	ids := make([]string, len(found))
 	for i, a := range found {
 		ids[i] = a.ID
 	}
-	list := advisoryList(tool, found)
+	list := o.advisoryList(found)
 	for _, i := range issues {
 		issue := asObject(i)
-		if strings.HasPrefix(text(issue.Get("title")), start) {
+		if isAdvisoryTitle(text(issue.Get("title")), start) {
 			body := "New advisories. " + list
 			if _, err := c.Comment(text(issue.Get("identifier")), &body, nil); err != nil {
 				return "", err
@@ -151,13 +151,22 @@ func (o AdvisoryOptions) title(a Advisory) (string, error) {
 
 func titleStart(language string) string { return "Deal with " + language + " dependency advisories" }
 
-func advisoryList(tool string, found []Advisory) string {
+// advisoryList says only what the records carry: the id, the package, the tool and its detail.
+func (o AdvisoryOptions) advisoryList(found []Advisory) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Found by the dependency check (%s) at submit; the branch that found them did not add or change those requirements, and the target branch still has them.\n", tool)
+	b.WriteString("Found by the dependency check at submit.\n")
 	for _, a := range found {
-		fmt.Fprintf(&b, "\n- %s: `%s` %s", a.ID, a.Package, a.Detail)
+		fmt.Fprintf(&b, "\n- %s: `%s` (%s) %s", a.ID, a.Package, o.tool(a), a.Detail)
 	}
 	return b.String()
+}
+
+var datedSuffix = regexp.MustCompile(`^ \d{4}-\d{2}-\d{2}$`)
+
+// isAdvisoryTitle is whether title is the advisory issue's own: start exactly, or start and a day.
+func isAdvisoryTitle(title, start string) bool {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(title), start)
+	return ok && (rest == "" || datedSuffix.MatchString(rest))
 }
 
 // issueText is what an issue says: title, description and the first 50 comments.
@@ -170,7 +179,7 @@ func issueText(issue *Object) string {
 	return strings.Join(parts, "\n")
 }
 
-// named is whether body names the advisory, not merely a longer id that starts with it.
+// named is whether body names the advisory, not merely a longer id that holds it: the id has no id character on either side.
 func named(id, body string) bool {
-	return regexp.MustCompile(regexp.QuoteMeta(id) + `(?:[^\w]|$)`).MatchString(body)
+	return regexp.MustCompile(`(?:^|[^\w-])` + regexp.QuoteMeta(id) + `(?:[^\w-]|$)`).MatchString(body)
 }

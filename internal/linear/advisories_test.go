@@ -58,6 +58,11 @@ func TestAnAdvisoryGoesAsACommentToTheOpenIssueOfAnotherDay(t *testing.T) {
 	if r.Text != "added GO-2026-0001 to ABC-4" {
 		t.Errorf("report %q", r.Text)
 	}
+	// a title that only starts with the expected one is another issue
+	_, writes = fileAdvisories(t, `{"identifier":"ABC-5","title":"Deal with Go dependency advisories for the tools","description":null,"comments":{"nodes":[]}}`, oneAdvisory)
+	if len(writes) != 1 || !strings.Contains(writes[0].query, "issueCreate") {
+		t.Errorf("an unrelated title took the comment: %v", writes)
+	}
 }
 
 // Claim: with no open issue of the title, one is created in Backlog with today's date and the label.
@@ -81,6 +86,10 @@ func TestAnAdvisoryAnOpenIssueNamesInACommentIsSkipped(t *testing.T) {
 	r, writes := fileAdvisories(t, issue, `[{"id":"GO-2026-0001","package":"p","tool":"govulncheck","detail":"d"}]`)
 	if len(writes) != 0 || r.Text != "GO-2026-0001 (p) already has an open issue" {
 		t.Errorf("writes %d, report %q", len(writes), r.Text)
+	}
+	_, writes = fileAdvisories(t, `{"identifier":"ABC-4","title":"Other","description":"XGO-2026-0001 and GO-2026-0001-2","comments":{"nodes":[]}}`, oneAdvisory)
+	if len(writes) != 1 {
+		t.Errorf("an id inside a longer one counted as named: %d writes", len(writes))
 	}
 	_, writes = fileAdvisories(t, issue, `[{"id":"GO-2026-0001","package":"p","tool":"govulncheck"},{"id":"GO-2026-0002","package":"p","tool":"govulncheck"}]`)
 	if len(writes) != 1 || strings.Contains(string(writes[0].body), "GO-2026-0001") {
