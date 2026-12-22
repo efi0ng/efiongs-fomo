@@ -1,5 +1,11 @@
 # landing changelog
 
+## 0.6.0
+
+`landing change-files WORKTREE TARGET PLAN` is a submit step: it names each change file the branch needs and lacks (from the `[[daemon.release]]` lines of the worktree's factory.toml, which is all it reads) and refuses a change file of the branch whose first line is not MAJOR, MINOR or PATCH or that has no notes; exit 1 with one line per fault, 0 when none, 2 for a wrong command line or settings. `landing change-files --check PATH...` checks only the format of the files named. `landing request-release` now signs the tag push in as the App when `.fomo-bin/fomo.exe` exists, as it does for `.fomo-bin/fomo`.
+
+The landing judges a suite's flaky verdict itself, after the pod, for a pod that leaves it to the landing: the pod's result.json carries `judged_by = "landing"` and the exit statuses (`suite_rc`, and `rerun_rc` and `rerun_s` when it reran), and its results folder holds the timing logs `suite.jsonl` and `rerun.jsonl`. The landing writes `failed_tests`, `flaky_accepted`, `flaky_expired`, `rerun_passed` and `rerun_failed` from them with the merged commit's known-flaky list and the project's `[quality] tests_failed_status`; a missing or unreadable status is red, never 0, and a list it cannot read excuses nothing. A pod that judges itself lands as before. The figures and `after_pass` (`LANDING_LOG`) take the suite's log by its name, never the rerun's.
+
 ## 0.5.3
 
 Starts its programs through the Factory's command starter, so a program started by one with no console window opens none. Nothing else changes.

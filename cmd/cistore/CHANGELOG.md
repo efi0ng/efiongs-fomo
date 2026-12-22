@@ -1,5 +1,9 @@
 # cistore changelog
 
+## 0.7.7
+
+The relay's check of a progress entry (the key pattern, the 16 KB text and 32 KB message limits) moved to a package the `progress` tool shares, so a note the tool writes passes the relay's check by construction. The relay and `cistore progress` behave as before.
+
 ## 0.7.6
 
 Starts its programs through the Factory's command starter, so a program started by one with no console window opens none. The session `cistore` starts in client mode is hidden in a process group of its own, no longer DETACHED_PROCESS.

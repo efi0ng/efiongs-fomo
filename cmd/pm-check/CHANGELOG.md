@@ -1,5 +1,9 @@
 # pm-check changelog
 
+## 0.1.4
+
+The Linear client this tool imports gained `file-advisories`. What this tool does has not changed.
+
 ## 0.1.3
 
 Starts its programs through the Factory's command starter, so a program started by one with no console window opens none. Nothing else changes.

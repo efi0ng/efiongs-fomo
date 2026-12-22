@@ -1,5 +1,9 @@
 # monitor changelog
 
+## 0.1.3
+
+The quality package this tool imports gained the timing-log commands. What this tool does has not changed.
+
 ## 0.1.2
 
 The Monitor no longer opens console windows when it reads the box over ssh and the tailnet, or checks the workflow package's tags with git.

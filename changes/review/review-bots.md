@@ -1,2 +1,0 @@
-MINOR
-`review` takes the commit author from the top-level `dev_bot` and `dev_bot_id` of the default branch's `factory.toml`, and the counted logins (with a `[github] marker` and no `logins`) from `dev_bot` and the new top-level `landing_bot`, when its own settings leave them out; settings that give them keep working. The branch's own `factory.toml` never changes them. `run`, `session` and `ask` read `origin/<base_branch>:factory.toml` of the config's repository, or the file `--factory-file` names; the review desk gives its job the default branch's file.

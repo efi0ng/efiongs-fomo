@@ -1,5 +1,11 @@
 # review changelog
 
+## 0.14.0
+
+`review` takes the commit author from the top-level `dev_bot` and `dev_bot_id` of the default branch's `factory.toml`, and the counted logins (with a `[github] marker` and no `logins`) from `dev_bot` and the new top-level `landing_bot`, when its own settings leave them out; settings that give them keep working. The branch's own `factory.toml` never changes them. `run`, `session` and `ask` read `origin/<base_branch>:factory.toml` of the config's repository, or the file `--factory-file` names; the review desk gives its job the default branch's file.
+
+The quality package this tool imports gained the timing-log commands. What this tool does has not changed.
+
 ## 0.13.3
 
 Starts its programs through the Factory's command starter, so a program started by one with no console window opens none. Nothing else changes.

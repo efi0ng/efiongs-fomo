@@ -1,5 +1,9 @@
 # linear changelog
 
+## 0.4.0
+
+`linear file-advisories FILE --team T` files a dependency check's advisories (a JSON list of `{id, package, tool, detail}`): an advisory an open issue of the team names in its title, description or first 50 comments is skipped; the rest go, per tool, as a comment on the open issue titled `Deal with <language> dependency advisories` (its date ignored), else into a new Backlog issue of that title and the day's date. `--label` gives a new issue its label and `--language TOOL=LANGUAGE` names a tool's language (`govulncheck=Go` is built in). Nothing is written when nothing is new.
+
 ## 0.3.2
 
 Built with the dependency set that now includes golang.org/x/tools (the program-start check); no change in what the tool does.
