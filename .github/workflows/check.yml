@@ -183,6 +183,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           browser=yes
+          exit 1
           if [ -n "$BASE" ] && git fetch --no-tags --depth=1 origin "$BASE" && files=$(git diff --name-only --no-renames "$BASE" HEAD); then
             echo "changed:"; echo "$files"
             if grep -Eq '^(internal/monitor/window/page\.html|\.github/workflows/check\.yml|(internal/monitor/model|browsertest)/.*)$' <<< "$files"; then
