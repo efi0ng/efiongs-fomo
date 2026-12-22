@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 )
 
 const okReply = `{"data":{"teams":{"nodes":[]}}}`
@@ -42,24 +45,15 @@ func cacheFor(env *Env, clientID string) string {
 	return filepath.Join(env.CacheDir(), "linear-token-"+sanitise(clientID)+".json")
 }
 
-func TestTokenCacheSharedWithPython(t *testing.T) {
+// The token file's own rules: reused with more than an hour left, fetched again within it, written with two fields.
+func TestTokenCacheReusedUntilAnHourIsLeft(t *testing.T) {
 	dir := isolate(t)
-	local, xdg := filepath.Join(dir, "local"), filepath.Join(dir, "xdg")
-	env := NewEnv([]string{"LOCALAPPDATA=" + local, "XDG_CACHE_HOME=" + xdg}, dir, dir)
-	if got, want := env.CacheDir(), filepath.Join(local, "efiongs-fomo-linear"); got != want {
-		t.Errorf("LOCALAPPDATA comes first on every system: %s, want %s", got, want)
-	}
-	if got := NewEnv([]string{"XDG_CACHE_HOME=" + xdg}, dir, dir).CacheDir(); got != filepath.Join(xdg, "efiongs-fomo-linear") {
-		t.Errorf("then XDG_CACHE_HOME: %s", got)
-	}
-	if got := NewEnv(nil, dir, dir).CacheDir(); got != filepath.Join(dir, ".cache", "efiongs-fomo-linear") {
-		t.Errorf("then ~/.cache: %s", got)
-	}
+	env := NewEnv(nil, dir, dir)
 
 	id := "my app/1"
 	file := cacheFor(env, id)
 	if !strings.HasSuffix(file, "linear-token-my_app_1.json") {
-		t.Errorf("the file name is sanitised as Python does: %s", file)
+		t.Errorf("the file name is sanitised: %s", file)
 	}
 	os.MkdirAll(filepath.Dir(file), 0o755)
 	f := newFake(t, func(r request) (int, string) { return 200, `{"access_token":"fresh","expires_in":2592000}` })
@@ -168,5 +162,23 @@ func TestErrorLines(t *testing.T) {
 	_, err := NewClient(url, StandInLogin).Query("query { x }", nil)
 	if err == nil || !strings.HasPrefix(err.Error(), "cannot reach Linear: ") || strings.Contains(err.Error(), url) {
 		t.Errorf("error %v", err)
+	}
+}
+
+func TestTokenFolderIsTheFactorysStateUnlessTheOldOneIsAllThereIs(t *testing.T) {
+	dir := isolate(t)
+	env := NewEnv([]string{"XDG_CACHE_HOME=" + filepath.Join(dir, "xdg")}, dir, dir)
+	state, _ := machinedir.System{GOOS: runtime.GOOS, Getenv: env.Get, Home: func() (string, error) { return dir, nil }}.State("linear")
+	if got := env.CacheDir(); got != state {
+		t.Errorf("default %q, want %q", got, state)
+	}
+	old := env.oldCacheDir()
+	os.MkdirAll(old, 0o700)
+	if got := env.CacheDir(); got != old {
+		t.Errorf("old folder present, new absent: %q, want %q", got, old)
+	}
+	os.MkdirAll(state, 0o700)
+	if got := env.CacheDir(); got != state {
+		t.Errorf("both present: %q, want %q", got, state)
 	}
 }

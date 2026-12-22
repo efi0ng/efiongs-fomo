@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 	"github.com/efi0ng/efiongs-fomo/internal/manifest"
 )
 
@@ -72,19 +73,16 @@ func (s Source) AssetURL(suite, name string) string {
 	return s.Releases + "/download/" + suite + "/" + name
 }
 
-// CacheRoot is the per-user cache: AFT_CACHE, else %LOCALAPPDATA%\efiongs-fomo on Windows, else ~/.cache/efiongs-fomo.
+// CacheRoot is where released binaries are kept: AFT_CACHE, else `suites` in the Factory's cache folder.
 func CacheRoot(getenv func(string) string, goos string, home func() (string, error)) (string, error) {
 	if c := getenv("AFT_CACHE"); c != "" {
 		return c, nil
 	}
-	if local := getenv("LOCALAPPDATA"); goos == "windows" && local != "" {
-		return filepath.Join(local, "efiongs-fomo"), nil
-	}
-	h, err := home()
+	root, err := machinedir.System{GOOS: goos, Getenv: getenv, Home: home}.Cache("suites")
 	if err != nil {
 		return "", refuse("fomo: no cache folder: %v", err)
 	}
-	return filepath.Join(h, ".cache", "efiongs-fomo"), nil
+	return root, nil
 }
 
 // PlatformKey is the manifest's name for a platform; ok is false for one the suite is not built for.

@@ -14,6 +14,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/callerkey"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/config"
 	"github.com/efi0ng/efiongs-fomo/internal/jobtoken"
+	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
 	"github.com/efi0ng/efiongs-fomo/internal/pool/client"
@@ -25,11 +26,14 @@ func stateDir(cfg config.Config) (string, error) {
 	if cfg.StateDir != "" {
 		return filepath.Join(config.Path(cfg.StateDir), "pods"), nil
 	}
-	base, err := os.UserConfigDir()
+	dir, err := machinedir.Current().State("dev-pod")
 	if err != nil {
 		return "", fmt.Errorf("this user has no folder for the record of its pods: %w", err)
 	}
-	return filepath.Join(base, "dev-pod", "pods"), nil
+	if old, err := os.UserConfigDir(); err == nil {
+		dir = machinedir.Prefer(dir, filepath.Join(old, "dev-pod"))
+	}
+	return filepath.Join(dir, "pods"), nil
 }
 
 // connection is what a command needs of the pool: the agents' login, the monitor's, or both. A login that cannot connect

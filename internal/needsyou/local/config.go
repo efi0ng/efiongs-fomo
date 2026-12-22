@@ -9,6 +9,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 	"github.com/efi0ng/efiongs-fomo/internal/needsyou"
 )
 
@@ -16,7 +17,7 @@ import (
 // different one; the broker login is the same kind.
 type Config struct {
 	Source   string          `toml:"source"`    // pc.<computer> or pod.<id>: the name the lists go under
-	StateDir string          `toml:"state_dir"` // where the locks and what was typed are kept; the user's cache folder when empty
+	StateDir string          `toml:"state_dir"` // where the locks and what was typed are kept; the Factory's state folder (state/needs-you) when empty
 	Broker   needsyou.Broker `toml:"broker"`
 	PRs      PRs             `toml:"prs"`
 }
@@ -39,11 +40,11 @@ func LoadComputerConfig(path string) (Config, error) {
 		return Config{}, fmt.Errorf("%s: prs.owner is needed with prs.repositories", path)
 	}
 	if c.StateDir == "" {
-		cache, err := os.UserCacheDir()
+		dir, err := machinedir.Current().State("needs-you")
 		if err != nil {
-			return Config{}, errors.New("state_dir is needed: this system has no cache folder")
+			return Config{}, errors.New("state_dir is needed: this system has no folder for the Factory's state")
 		}
-		c.StateDir = filepath.Join(cache, "needs-you", c.Source)
+		c.StateDir = machinedir.Prefer(filepath.Join(dir, c.Source), oldStateDir(c.Source))
 	}
 	return c, nil
 }
@@ -64,4 +65,13 @@ func Readers(run Runner) []Reader {
 		pi = filepath.Join(home, ".pi", "agent")
 	}
 	return []Reader{Claude{Dir: claude}, &OpenCode{Run: run}, Pi{Dir: pi}}
+}
+
+// oldStateDir is where a source's state was kept before the Factory had one machine folder; "" when this system has no cache folder.
+func oldStateDir(source string) string {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(cache, "needs-you", source)
 }

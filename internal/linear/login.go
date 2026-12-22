@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
 )
 
@@ -140,9 +141,24 @@ func (e *Env) FindLogin() (Login, error) {
 	return PersonalKey(key), nil
 }
 
-// CacheDir is the per-user cache folder outside any repository. The rule is the Python client's, which shares
-// the folder: LOCALAPPDATA first on every system, then XDG_CACHE_HOME, then ~/.cache.
+// CacheDir is the token's folder, `state/linear` in the Factory's machine folder, outside any repository; the older folder
+// is used while it exists and the new one does not.
 func (e *Env) CacheDir() string {
+	home := e.Get("HOME")
+	if home == "" {
+		home = e.home
+	}
+	sys := machinedir.System{GOOS: runtime.GOOS, Getenv: e.Get, Home: func() (string, error) { return home, nil }}
+	dir, err := sys.State("linear")
+	if err != nil {
+		return e.oldCacheDir()
+	}
+	return machinedir.Prefer(dir, e.oldCacheDir())
+}
+
+// oldCacheDir is where the token was kept before the Factory had one machine folder: LOCALAPPDATA first on every system,
+// then XDG_CACHE_HOME, then ~/.cache.
+func (e *Env) oldCacheDir() string {
 	base := e.Get("LOCALAPPDATA")
 	if base == "" {
 		base = e.Get("XDG_CACHE_HOME")

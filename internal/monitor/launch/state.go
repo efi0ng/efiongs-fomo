@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/model"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/rotatelog"
 	"github.com/efi0ng/efiongs-fomo/internal/privatefile"
@@ -19,15 +20,25 @@ const (
 	logBackups  = 2
 )
 
-// StateDir is the Monitor's state folder: under the user's local folder on Windows (the web view's profile is not for roaming), under
-// the settings folder on a Mac. A folder that cannot be found is the temporary one.
+// StateDir is the Monitor's state folder, `state/monitor` in the Factory's machine folder, which is in the user's local folder on
+// Windows (the web view's profile is not for roaming); the older folder beside it is used while it exists and the new one does not.
+// A folder that cannot be found is the temporary one.
 func StateDir() string {
+	dir, err := machinedir.Current().State("monitor")
+	if err != nil {
+		return filepath.Join(os.TempDir(), stateFolderName)
+	}
+	return machinedir.Prefer(dir, oldStateDir())
+}
+
+// oldStateDir is where the Monitor's state was before the Factory had one machine folder; "" when this system has none.
+func oldStateDir() string {
 	base, err := os.UserConfigDir()
 	if runtime.GOOS == "windows" {
 		base, err = os.UserCacheDir()
 	}
 	if err != nil || base == "" {
-		base = os.TempDir()
+		return ""
 	}
 	return filepath.Join(base, stateFolderName)
 }

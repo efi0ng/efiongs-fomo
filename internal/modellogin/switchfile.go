@@ -5,19 +5,22 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 )
 
 // SwitchFile keeps the last value of the Monitor's paid-key switch this machine received: the switch and the time, never
 // a token, in a small file so a new `review` process still has it. A machine that never received one counts as off.
 type SwitchFile struct{ Path string }
 
-// DefaultSwitchFile is the file in the user's cache folder; without one the switch is never kept.
+// DefaultSwitchFile is the file in the Factory's state folder; without one the switch is never kept. An older file in the
+// cache folder is not read: a missing file counts as off, the safe side.
 func DefaultSwitchFile() SwitchFile {
-	dir, err := os.UserCacheDir()
+	dir, err := machinedir.Current().State("")
 	if err != nil {
 		return SwitchFile{}
 	}
-	return SwitchFile{Path: filepath.Join(dir, "efiongs-fomo", "model-login-switch.json")}
+	return SwitchFile{Path: filepath.Join(dir, "model-login-switch.json")}
 }
 
 type switchRecord struct {

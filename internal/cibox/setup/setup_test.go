@@ -409,7 +409,7 @@ func TestATrialsDaemonIsNeverEnabledAndItKeepsItsLimits(t *testing.T) {
 // The set-up runs with an environment that has no HOME, as a service gives it: the cache is root's, and the service file it writes sets a HOME for the launcher.
 func TestTheSetUpRunsWithNoHomeAndItsServiceFileSetsOne(t *testing.T) {
 	none := func(string) string { return "" }
-	if got, err := setup.CacheRoot(none); err != nil || got != "/root/.cache/efiongs-fomo" {
+	if got, err := setup.CacheRoot(none); err != nil || got != "/root/.cache/efiongs-fomo/suites" {
 		t.Errorf("with no HOME the cache is %q, %v", got, err)
 	}
 	env := map[string]string{"AFT_CACHE": "/var/cache/x"}
