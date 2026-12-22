@@ -25,6 +25,7 @@ One card per mechanism this repository owns, each listing the files it describes
 * [pod-check and soak-check](pod-check.md): a host load reading, and a refusal of untested counted files.
 * [pm-check](pm-check.md): the PM's check, one read-only reading of sessions, pull requests, branches, pods and Linear lists.
 * [quality](quality.md): the quality figures of a project's landings and its quality report, from the project's settings.
+* [monitor](monitor.md): the Factory Monitor window: costs, merges, pods and the buttons that run the Factory's commands, for every listed project.
 
 ## Build and release
 

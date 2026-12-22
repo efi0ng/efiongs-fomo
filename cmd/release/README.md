@@ -5,7 +5,7 @@ Makes a release of a repository and checks that a pull request asks for one. The
 ```
 release prepare --date YYYYMMDD --message FILE --tag-message FILE
 release check --base REF
-release build --dist DIR
+release build --dist DIR [--mac]
 release manifest --suite TAG --dist DIR
 release --version
 ```

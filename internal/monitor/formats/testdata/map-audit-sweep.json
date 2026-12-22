@@ -1,0 +1,1 @@
+{"sweep": "map-audit", "run_id": "20261211-110000", "started": "2026-12-11T11:00:00+00:00", "ended": "2026-12-11T11:20:00+00:00", "result": "ok", "cost_usd": 0.5, "link": "https://github.com/example-org/sample-app/pull/12", "pr": 12, "cards": ["docs/map/a.md", "docs/map/b.md"], "model_usd": 0.3, "harness": "pi", "model": "gpt-6.2-sol"}

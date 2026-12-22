@@ -1,0 +1,153 @@
+// Package settings reads the Monitor's one settings file on the computer: the projects it watches (each with its repository, checkout
+// folder and whether it lands through the Factory's landing), the folders and files of logins and secrets, the daily limits and the
+// Droplet's name. A key the file does not know is refused by name. Nothing here is a project's own fact: pod name beginnings, bots and
+// markers are read from each project's checkout (package project), never written twice.
+package settings
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
+	"github.com/efi0ng/efiongs-fomo/internal/tomlstrict"
+)
+
+// FileName is the settings file's name in the Monitor's folder below the user's settings folder.
+const FileName = "monitor.toml"
+
+// DefaultPath is where the file is when no path is given: the user's settings folder on each system (the config folder of
+// os.UserConfigDir: AppData on Windows, Application Support on a Mac, ~/.config elsewhere).
+func DefaultPath() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", fmt.Errorf("this user has no settings folder for the Monitor's file: %w", err)
+	}
+	return filepath.Join(dir, "efiongs-fomo", "monitor", FileName), nil
+}
+
+// Project is one product line the Monitor shows.
+type Project struct {
+	Name       string `toml:"name"`       // what the window calls it; unique
+	Repository string `toml:"repository"` // owner/name on GitHub; unique
+	Checkout   string `toml:"checkout"`   // the project's main checkout, which holds its factory.toml
+	Landing    *bool  `toml:"landing"`    // whether the project lands through the Factory's landing
+}
+
+// Limits are the daily limits in US dollars; a limit left out is not set.
+type Limits struct {
+	Spend float64 `toml:"spend_usd" optional:"true"` // pods and everything but models
+	Model float64 `toml:"model_usd" optional:"true"` // model use
+}
+
+// File is the settings file as written. Every key is optional except the projects.
+type File struct {
+	// LoginFolder holds the ChatGPT and Claude logins where they are now; they are never copied.
+	LoginFolder string `toml:"login_folder" optional:"true"`
+	// SecretsFiles are dotenv files in order, a later one winning; `~` and %NAME% are expanded.
+	SecretsFiles []string `toml:"secrets_files" optional:"true"`
+	// BrokerLoginFolder holds the pool broker's login for the Monitor (monitor.json and pod-pool.toml) and, where `dev-pod` writes them
+	// (its feed_dir), the feed records of the pods and accounts whose ChatGPT login the Monitor renews. Not the login folder.
+	BrokerLoginFolder string `toml:"broker_login_folder" optional:"true"`
+	// Droplet is the CI box's name, read over SSH.
+	Droplet     string    `toml:"droplet" optional:"true"`
+	DailyLimits *Limits   `toml:"daily_limits"`
+	Projects    []Project `toml:"project"`
+}
+
+// Settings are the file with its paths expanded.
+type Settings struct {
+	File
+	// Path is the file they were read from.
+	Path string
+}
+
+// Env is the computer the paths are expanded for.
+type Env struct {
+	Environ []string // KEY=VALUE, as os.Environ
+	Home    string
+}
+
+// HostEnv is this process's.
+func HostEnv() Env {
+	home, _ := os.UserHomeDir()
+	return Env{Environ: os.Environ(), Home: home}
+}
+
+var repositoryName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$`)
+
+// Load reads and checks the file: an unknown key, a value of the wrong kind or a path that is not absolute is refused by name. What
+// is wrong with the projects themselves (a project twice, a missing checkout, prefixes that overlap) is for the check, which names
+// every one.
+func Load(path string, env Env) (Settings, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Settings{}, fmt.Errorf("the settings file %s cannot be read: %w", path, errors.Unwrap(err))
+	}
+	var f File
+	if err := tomlstrict.Decode(string(data), path, &f); err != nil {
+		return Settings{}, err
+	}
+	s := Settings{File: f, Path: path}
+	var problems []string
+	expand := func(key string, p *string) {
+		if *p == "" {
+			return
+		}
+		out, err := expandOne(*p, env)
+		if err != nil {
+			problems = append(problems, key+": "+err.Error())
+			return
+		}
+		*p = out
+	}
+	expand("login_folder", &s.LoginFolder)
+	expand("broker_login_folder", &s.BrokerLoginFolder)
+	for i := range s.SecretsFiles {
+		expand(fmt.Sprintf("secrets_files[%d]", i+1), &s.SecretsFiles[i])
+	}
+	for i := range s.Projects {
+		p := &s.Projects[i]
+		label := fmt.Sprintf("project %d", i+1)
+		if p.Name != "" {
+			label = "project " + p.Name
+		}
+		for key, empty := range map[string]bool{"name": p.Name == "", "repository": p.Repository == "", "checkout": p.Checkout == ""} {
+			if empty {
+				problems = append(problems, fmt.Sprintf("%s: %s is missing", label, key))
+			}
+		}
+		if p.Landing == nil {
+			problems = append(problems, fmt.Sprintf("%s: landing is missing (true or false)", label))
+		}
+		if p.Repository != "" && !repositoryName.MatchString(p.Repository) {
+			problems = append(problems, fmt.Sprintf("%s: repository %q is not owner/name", label, p.Repository))
+		}
+		expand(label+": checkout", &p.Checkout)
+	}
+	if len(s.Projects) == 0 {
+		problems = append(problems, "no [[project]] is listed")
+	}
+	if l := s.DailyLimits; l != nil && (l.Spend < 0 || l.Model < 0) {
+		problems = append(problems, "daily_limits: a limit is below 0")
+	}
+	if len(problems) > 0 {
+		return Settings{}, fmt.Errorf("%s: %s", path, strings.Join(problems, "; "))
+	}
+	return s, nil
+}
+
+// expandOne expands `~` and %NAME% in one path and holds the result to an absolute one.
+func expandOne(p string, env Env) (string, error) {
+	out := secretfile.Paths(p, env.Environ, env.Home)
+	if len(out) != 1 {
+		return "", errors.New("is not one path")
+	}
+	if !filepath.IsAbs(out[0]) {
+		return "", errors.New("is not an absolute path (a leading ~ and %NAME% are expanded)")
+	}
+	return out[0], nil
+}

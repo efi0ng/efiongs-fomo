@@ -1,0 +1,93 @@
+{
+  "_about": "What each sample file reads as, written by hand, never produced by a reader. `now` is the clock every reading uses.",
+  "now": "2026-12-04T10:08:00+00:00",
+  "step_words": {
+    "landing-no-stage.json": "",
+    "landing-waiting.json": "waiting for sample card (5 min) \u00b7 8 min",
+    "landing-testing.json": "running the tests, 45% \u00b7 8 min"
+  },
+  "tools_words": {
+    "tools-release.json": "tools v1.21.0",
+    "tools-updating.json": "updating to v1.21.0\u2026",
+    "tools-failed.json": "tools v1.20.1 \u00b7 v1.21.0 failed",
+    "tools-not-release.json": "not a release \u00b7 3f2a9c1"
+  },
+  "result_outcome": {
+    "result-landed.md": [
+      "landed",
+      null
+    ],
+    "result-not-landed.md": [
+      "tests_failed",
+      "test defect"
+    ],
+    "result-unknown.md": [
+      "unknown",
+      null
+    ],
+    "result-waiting.md": [
+      null,
+      null
+    ]
+  },
+  "day_spend": {
+    "sample": "spend-comments.json",
+    "day": "2026-12-04",
+    "expected": {
+      "merges": {
+        "cost": 0.39,
+        "runs": 2
+      },
+      "tests": {
+        "cost": 0.5,
+        "runs": 1
+      },
+      "soaks": {
+        "cost": 0.12,
+        "runs": 1
+      }
+    }
+  },
+  "command_logs": {
+    "commands/20261204-101500-123.log": {
+      "alive": false,
+      "age_s": 300,
+      "action": "stop:droplet",
+      "title": "Stop",
+      "running": false,
+      "exit_code": 0,
+      "pid": 4242,
+      "last_line": "The Droplet is stopped."
+    },
+    "commands/20261204-101600-456.log": {
+      "alive": true,
+      "age_s": 10,
+      "action": "start:daemon",
+      "title": "Start on this PC",
+      "running": true,
+      "exit_code": null,
+      "pid": 4243,
+      "last_line": "Daemon started (pid 5001) on main"
+    },
+    "commands/20261204-101700-789.log": {
+      "alive": false,
+      "age_s": 5,
+      "action": "release:production",
+      "title": "Release production",
+      "running": true,
+      "exit_code": null,
+      "pid": null,
+      "last_line": ""
+    },
+    "commands/20261204-101800-012.log": {
+      "alive": false,
+      "age_s": 100,
+      "action": "deploy:v1.4.0",
+      "title": "Deploy v1.4.0",
+      "running": false,
+      "exit_code": 1,
+      "pid": 4300,
+      "last_line": "Deploy refused: production still runs."
+    }
+  }
+}

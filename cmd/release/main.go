@@ -13,14 +13,17 @@
 //
 // names what a pull request changed without the change file the rule asks for; exit 1 when it names any.
 //
-//	release build --dist DIR
+//	release build --dist DIR [--mac]
 //
-// builds every tool for each platform (CGO_ENABLED=0, -trimpath) into DIR as <tool>-<os>-<arch>[.exe]. Run it in a
-// clean checkout of the tag with DIR outside it, so build info carries the tag as the suite version.
+// builds every tool for each platform (CGO_ENABLED=0, -trimpath) into DIR as <tool>-<os>-<arch>[.exe], except the Mac
+// Monitor, whose window is cgo code; the Windows Monitor is a window program. With --mac it builds only the Mac Monitor
+// (cgo), and only on a Mac. Run it in a clean checkout of the tag with DIR outside it, so build info carries the tag as the
+// suite version.
 //
 //	release manifest --suite TAG --dist DIR
 //
-// prints manifest.json for the binaries in DIR (internal/manifest). build and manifest are the suite's rule only.
+// prints manifest.json for the binaries in DIR (internal/manifest); it writes nothing and refuses while any binary is
+// missing, the Mac Monitor included. build and manifest are the suite's rule only.
 package main
 
 import (
@@ -84,12 +87,13 @@ func main() {
 		run = func() error { return checkCommand(*root, *base) }
 	case "build":
 		dist := flags.String("dist", "", "directory for the binaries, outside the checkout")
+		mac := flags.Bool("mac", false, "build only what needs a Mac runner (cgo), and only on a Mac")
 		flags.Parse(os.Args[2:])
 		run = func() error {
 			if err := needSuite(*root); err != nil {
 				return err
 			}
-			return build(*root, *dist)
+			return build(*root, *dist, *mac)
 		}
 	case "manifest":
 		suite := flags.String("suite", "", "the release tag")

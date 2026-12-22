@@ -19,9 +19,14 @@ type jobObject struct {
 }
 
 // startTree starts cmd as the leader of a new process group and puts it in a job object that kills its members when the
-// service lets go of it.
-func startTree(cmd *exec.Cmd) (tree, error) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
+// service lets go of it. hide gives it a console of its own that shows no window (never DETACHED_PROCESS: every console program
+// that process ran would open a visible window).
+func startTree(cmd *exec.Cmd, hide bool) (tree, error) {
+	flags := uint32(windows.CREATE_NEW_PROCESS_GROUP)
+	if hide {
+		flags |= windows.CREATE_NO_WINDOW
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: flags}
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
@@ -33,13 +38,15 @@ func startTree(cmd *exec.Cmd) (tree, error) {
 	return &jobObject{handle: handle, pid: uint32(cmd.Process.Pid)}, nil
 }
 
+// The object lets a member ask to leave it (CREATE_BREAKAWAY_FROM_JOB): the Monitor's update starts its new window that way, so the window does not
+// end with the command that started it. A process that does not ask stays in.
 func newJobObject(pid uint32) (windows.Handle, error) {
 	handle, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return 0, err
 	}
 	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{
-		BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{LimitFlags: windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE},
+		BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{LimitFlags: windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK},
 	}
 	if _, err := windows.SetInformationJobObject(handle, windows.JobObjectExtendedLimitInformation,
 		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {

@@ -1,0 +1,191 @@
+package sources
+
+import (
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"path"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// A button's command runs apart from the window, its output in one log under a monitor's logs folder, one file per run, so it
+// carries on if the window closes and the next window shows how it went. Go's own logs and the ones the Python `detached` wrapper
+// writes have the same format, and both folders are read, so a window never offers what a command in either is running.
+const (
+	keepLogs    = 20               // logs kept; also how many are looked at for a command still running (a log of any age: a command runs for hours)
+	startingFor = 20 * time.Second // a log with no pid line yet is a command just started, for this long
+	headerMark  = "# {"
+	pidMark     = "# pid "
+	exitMark    = "# exit "
+
+	// UnreadableID is the id of a command whose log cannot be read while it may still run: it blocks every conflicting action.
+	UnreadableID = "unreadable"
+)
+
+// Activity is one command's log read: its title, whether it still runs, how it ended.
+type Activity struct {
+	Log            string // the log file's name
+	Action         string // the id of the action that started it
+	Title          string
+	Running        bool
+	ExitCode       *int // nil: no exit line (still running, or it ended without saying how)
+	Pid            *int // the command's wrapper
+	Age            time.Duration
+	LastLine       string // the last line the command printed, not a "# " line of the wrapper
+	LastJSON       string // the last line that is one JSON object: a command that prints its result as JSON may print a stderr line after it
+	Found          bool   // false: there is no log
+	Previous       *Activity
+	RunningActions []string // every command still running in any folder asked, not only the newest: a Stop's log must not hide a Start's
+}
+
+// ParseLog is an Activity from a log's text; alive says whether the wrapper's pid still runs, age how old the file is.
+func ParseLog(text string, alive func(int) bool, age time.Duration) (Activity, error) {
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	a := Activity{Found: true, Age: age}
+	if strings.HasPrefix(lines[0], headerMark) {
+		var raw map[string]any
+		if err := json.Unmarshal([]byte(lines[0][2:]), &raw); err != nil { // half written: whose command it is is unknown, whether it runs is not
+			raw = map[string]any{"action": UnreadableID}
+		}
+		a.Action, _ = raw["action"].(string)
+		a.Title, _ = raw["title"].(string)
+	}
+	for _, line := range lines {
+		if rest, ok := strings.CutPrefix(line, pidMark); ok && a.Pid == nil {
+			n, err := strconv.Atoi(strings.TrimSpace(rest))
+			if err != nil {
+				return Activity{}, errors.New("a command log's pid line is not understood")
+			}
+			a.Pid = &n
+		}
+	}
+	for i := len(lines) - 1; i >= 0; i-- {
+		if rest, ok := strings.CutPrefix(lines[i], exitMark); ok {
+			n, err := strconv.Atoi(strings.TrimSpace(rest))
+			if err != nil {
+				return Activity{}, errors.New("a command log's exit line is not understood")
+			}
+			a.ExitCode = &n
+			break
+		}
+	}
+	if a.ExitCode == nil {
+		if a.Pid != nil && *a.Pid != 0 {
+			a.Running = alive(*a.Pid)
+		} else {
+			a.Running = age < startingFor
+		}
+	}
+	if !a.Running && a.Action == UnreadableID {
+		a.Action = ""
+	}
+	for i := len(lines) - 1; i >= 1; i-- {
+		if line := strings.TrimSpace(lines[i]); line != "" && !strings.HasPrefix(lines[i], "# ") {
+			a.LastLine = line
+			break
+		}
+	}
+	for i := len(lines) - 1; i >= 1; i-- {
+		if line := strings.TrimSpace(lines[i]); strings.HasPrefix(line, "{") && strings.HasSuffix(line, "}") {
+			a.LastJSON = line
+			break
+		}
+	}
+	return a, nil
+}
+
+// LogDir is one monitor's logs folder, as a read-only file system. The first one given is the monitor's own.
+type LogDir struct{ FS fs.FS }
+
+type logFile struct {
+	dir  fs.FS
+	name string
+	age  time.Duration
+}
+
+// logs are a folder's command logs, oldest first. They are named by their start time ("20261204-101500-123.log"); the folder
+// also holds monitor.log and the install notes, which are not command logs. A folder that is not there holds none.
+func logs(dir fs.FS, now time.Time) ([]logFile, error) {
+	entries, err := fs.ReadDir(dir, ".")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, unavailable("a command log folder can't be read")
+	}
+	var found []logFile
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || name[0] < '0' || name[0] > '9' || path.Ext(name) != ".log" {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			return nil, unavailable("a command log folder can't be read")
+		}
+		found = append(found, logFile{dir, name, now.Sub(info.ModTime())})
+	}
+	sort.Slice(found, func(i, j int) bool { return found[i].name < found[j].name })
+	return found, nil
+}
+
+func (f logFile) parse(alive func(int) bool) Activity {
+	a := Activity{Found: true, Age: f.age, Log: f.name}
+	data, err := fs.ReadFile(f.dir, f.name)
+	if err == nil {
+		a, err = ParseLog(string(data), alive, f.age)
+		a.Log = f.name
+	}
+	if err != nil {
+		// Only this log is lost. While it may still run (it is young) it is a running command of unknown kind, so no conflicting
+		// action is offered; an old one is skipped.
+		a = Activity{Found: true, Age: f.age, Log: f.name, Running: f.age < startingFor}
+		if a.Running {
+			a.Action = UnreadableID
+		}
+	}
+	return a
+}
+
+// ReadActivity is the newest command of the first (own) folder with the one before it, and the actions of every command still
+// running in any of the folders (the newest keepLogs of each, whatever their age: a wrapper that lives is running).
+func ReadActivity(dirs []LogDir, alive func(int) bool, now time.Time) (Activity, error) {
+	var own Activity
+	var running []string
+	for i, d := range dirs {
+		files, err := logs(d.FS, now)
+		if err != nil {
+			return Activity{}, err
+		}
+		if i == 0 && len(files) > 0 {
+			own = files[len(files)-1].parse(alive)
+			if len(files) > 1 {
+				before := files[len(files)-2].parse(alive)
+				own.Previous = &before
+			}
+		}
+		for _, f := range files[max(0, len(files)-keepLogs):] {
+			if a := f.parse(alive); a.Running {
+				running = append(running, a.Action)
+			}
+		}
+	}
+	own.RunningActions = running
+	return own, nil
+}
+
+// ActivitySource asks every 15 s, every 2 s while a command runs (ActivityPace).
+func ActivitySource(dirs []LogDir, alive func(int) bool, now func() time.Time) Source {
+	return Named{N: "activity", L: "Last command", Do: func() (any, error) { return ReadActivity(dirs, alive, now()) }}
+}
+
+// ActivityPace asks again quickly while a command runs.
+func ActivityPace(r Result) time.Duration {
+	if a, ok := Value[Activity](r); ok && a.Running {
+		return 2 * time.Second
+	}
+	return 15 * time.Second
+}

@@ -194,7 +194,7 @@ func (m *Manager) spawn(in StartIn, kind Kind) (Job, *liveJob, *exec.Cmd, error)
 	cmd := exec.Command(kind.Command[0], append(append([]string(nil), kind.Command[1:]...), in.Args...)...)
 	cmd.Dir = kind.Dir
 	cmd.Stdout, cmd.Stderr = logFile, logFile
-	t, err := startTree(cmd)
+	t, err := startTree(cmd, false)
 	if err != nil {
 		return Job{}, nil, nil, fmt.Errorf("could not start %q: %w", in.Kind, err)
 	}

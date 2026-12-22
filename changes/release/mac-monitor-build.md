@@ -1,0 +1,2 @@
+MINOR
+`release build` leaves out the Mac Monitor, whose window is cgo code, and `release build --mac` makes only that, with cgo, and only on a Mac. The Windows Monitor is built as a window program (no console of its own). `release manifest` names a missing binary, the Mac Monitor included, and writes nothing, so a release cannot be published without the Mac file. The release workflow builds the Mac Monitor on a Mac runner and adds it to the release before the manifest.

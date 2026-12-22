@@ -11,8 +11,8 @@ import (
 // group is a job's process group: the job leads it, and what it starts stays in it.
 type group struct{ pgid int }
 
-// startTree starts cmd as the leader of a new process group.
-func startTree(cmd *exec.Cmd) (tree, error) {
+// startTree starts cmd as the leader of a new process group; hide has no meaning here (only Windows has a console to hide).
+func startTree(cmd *exec.Cmd, _ bool) (tree, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		return nil, err

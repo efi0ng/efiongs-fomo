@@ -1,0 +1,50 @@
+package settings
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Claim: the file is read as written, with `~` and %NAME% expanded; an unknown key, a relative path or a project missing a key is
+// refused by name, and a key the file leaves out is allowed.
+func TestLoadReadsTheFileAndRefusesWhatIsWrongByName(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.ToSlash(home)
+	env := Env{Environ: []string{"DATA=" + root + "/data"}, Home: home}
+	const project = "[[project]]\nname = \"a\"\nrepository = \"example-org/a\"\ncheckout = \"~/a\"\nlanding = false\n"
+	load := func(text string) (Settings, error) {
+		path := filepath.Join(t.TempDir(), "monitor.toml")
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return Load(path, env)
+	}
+
+	s, err := load("login_folder = \"%DATA%/logins\"\nsecrets_files = [\"~/one.env\"]\n[daily_limits]\nspend_usd = 5\n" + project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.LoginFolder != root+"/data/logins" || s.SecretsFiles[0] != home+"/one.env" || s.Projects[0].Checkout != home+"/a" || s.DailyLimits.Spend != 5 || *s.Projects[0].Landing {
+		t.Errorf("read as %+v", s)
+	}
+	if _, err := load(project); err != nil {
+		t.Errorf("a file with only a project: %v", err)
+	}
+
+	for name, bad := range map[string]struct{ text, want string }{
+		"an unknown key":       {"login_folders = \"x\"\n" + project, "login_folders"},
+		"an unknown key below": {"[daily_limits]\nmodel_usdd = 1\n" + project, "model_usdd"},
+		"a relative path":      {"login_folder = \"logins\"\n" + project, "login_folder: is not an absolute path"},
+		"no projects":          {"droplet = \"x\"\n", "project"},
+		"no landing":           {strings.Replace(project, "landing = false\n", "", 1), "project a: landing is missing"},
+		"no checkout":          {strings.Replace(project, "checkout = \"~/a\"\n", "", 1), "project a: checkout is missing"},
+		"a bad repository":     {strings.Replace(project, "example-org/a", "example-org", 1), `repository "example-org" is not owner/name`},
+		"a negative limit":     {"[daily_limits]\nspend_usd = -1\n" + project, "daily_limits"},
+	} {
+		if _, err := load(bad.text); err == nil || !strings.Contains(err.Error(), bad.want) {
+			t.Errorf("%s: %v, want %q", name, err, bad.want)
+		}
+	}
+}

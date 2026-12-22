@@ -1,0 +1,84 @@
+{
+ "v": 1,
+ "kind": "account",
+ "every_s": 60,
+ "body": {
+  "state": "working",
+  "idle_s": 0,
+  "account": {
+   "now": 1796126500.0,
+   "partial": false,
+   "sessions": [
+    {
+     "harness": "pi",
+     "id": "pi1",
+     "folder": "C:\\Users\\example\\worktrees\\plan",
+     "first": 1796126400.0,
+     "last": 1796126403.0,
+     "providers": {
+      "openai": {
+       "usd": 0.5,
+       "unpriced": false,
+       "plan": true
+      }
+     },
+     "days": {
+      "2026-12-01": {
+       "openai": {
+        "usd": 0.5,
+        "unpriced": false,
+        "plan": true
+       }
+      }
+     }
+    },
+    {
+     "harness": "opencode",
+     "id": "top",
+     "folder": "C:\\Users\\example\\worktrees\\plan",
+     "first": 1796126400.0,
+     "last": 1796126407.0,
+     "providers": {
+      "openai": {
+       "usd": 0.25,
+       "unpriced": false,
+       "plan": true
+      }
+     },
+     "days": {
+      "2026-12-01": {
+       "openai": {
+        "usd": 0.25,
+        "unpriced": false,
+        "plan": true
+       }
+      }
+     }
+    },
+    {
+     "harness": "claude",
+     "id": "c1",
+     "folder": "C:\\Users\\caf\u00e9\\w",
+     "first": 1796126400.0,
+     "last": 1796126410.0,
+     "providers": {
+      "anthropic": {
+       "usd": 40.0,
+       "unpriced": false,
+       "plan": true
+      }
+     },
+     "days": {
+      "2026-12-01": {
+       "anthropic": {
+        "usd": 40.0,
+        "unpriced": false,
+        "plan": true
+       }
+      }
+     }
+    }
+   ]
+  }
+ }
+}
