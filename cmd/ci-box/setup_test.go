@@ -58,7 +58,7 @@ func TestTheProgramsAreFetchedWithNoHome(t *testing.T) {
 	if err != nil {
 		t.Fatalf("with no HOME: %v", err)
 	}
-	if got := fetch.(setup.Pinned).Cache; got != "/root/.cache/efiongs-fomo" {
+	if got := fetch.(setup.Pinned).Cache; got != "/root/.cache/efiongs-fomo/suites" {
 		t.Errorf("the cache is %q", got)
 	}
 }
