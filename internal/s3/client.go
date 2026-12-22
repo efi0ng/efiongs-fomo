@@ -168,11 +168,24 @@ func (c *Client) Put(ctx context.Context, key string, body io.Reader, size int64
 
 // PutIfAbsent is Put that the bucket refuses when the key holds an object (If-None-Match: *), so two writers of one key
 // cannot both succeed. It reports false, and writes nothing, for an object already there (412) or a write racing it (409).
+// A bucket that does not implement the condition (501, or the code NotImplemented) gets a plain Put instead: callers
+// check with Head first, so such a bucket is no worse off than before. body is rewound for that second try, so it must
+// be an io.ReadSeeker; anything else returns the first error.
 func (c *Client) PutIfAbsent(ctx context.Context, key string, body io.Reader, size int64, sha, md5 string) (bool, error) {
 	err := c.put(ctx, key, body, size, sha, md5, map[string]string{"If-None-Match": "*"})
 	var e *Error
 	if errors.As(err, &e) && (e.Status == http.StatusPreconditionFailed || e.Status == http.StatusConflict) {
 		return false, nil
+	}
+	if errors.As(err, &e) && (e.Status == http.StatusNotImplemented || e.Code == "NotImplemented") {
+		seeker, ok := body.(io.ReadSeeker)
+		if !ok {
+			return false, err
+		}
+		if _, serr := seeker.Seek(0, io.SeekStart); serr != nil {
+			return false, err
+		}
+		err = c.put(ctx, key, body, size, sha, md5, nil)
 	}
 	return err == nil, err
 }
