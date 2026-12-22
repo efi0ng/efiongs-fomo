@@ -134,6 +134,19 @@ func TestCheckSaysEachScheduleAndRefusesAProjectWhosePlaceDiffers(t *testing.T) 
 	}
 }
 
+// A project's notes are printed under it, and the check still passes.
+func TestCheckPrintsAProjectsNotesAndPasses(t *testing.T) {
+	r := newRig(t)
+	f := files(t, map[string]string{"a": projectToml("acme/widgets", "w")})[0]
+	build := func(context.Context, Host, Entry) (Wiring, error) {
+		return Wiring{Loop: r.loop, Notes: []string{"no audit lands"}}, nil
+	}
+	var out bytes.Buffer
+	if code := (Checker{Build: build, Out: &out}).Check(context.Background(), []File{f}); code != 0 || !strings.Contains(out.String(), "\n  note: no audit lands\n") {
+		t.Errorf("exit %d:\n%s", code, out.String())
+	}
+}
+
 func TestAScheduleTaskIsOptionalAndOnlyTheSuiteTaskIsKnownOncePerProject(t *testing.T) {
 	project := projectToml("acme/widgets", "w")
 	for name, c := range map[string]struct{ text, want string }{

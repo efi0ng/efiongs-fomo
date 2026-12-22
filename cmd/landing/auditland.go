@@ -15,9 +15,15 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/mapaudit"
 )
 
+// noAuditLands is the note for a project whose [daemon.audit] turns `land` on with no map-audit schedule in the daemon's
+// file (or no [logstore], which a schedule needs): there is no audit pull request, so none lands.
+var noAuditLands = fmt.Sprintf("[daemon.audit] land is on but the daemon's file has no schedule with the task %q: no audit lands", daemon.TaskAudit)
+
 // landAudits lets the loop land the pull requests of the project's own map audit with no approval, inside the limits of
 // daemon.AuditLanding, when the project's [daemon.audit] table turns `land` on. With it off, it only makes the card-review
-// rule accept the audit's own recorded pull requests, which then land by the owner's approval.
+// rule accept the audit's own recorded pull requests, which then land by the owner's approval. With no map-audit
+// schedule there is no audit to land, so it does nothing: the builder notes it (a release that turns `land` on and adds
+// the schedule is checked against the daemon's file before its set-up writes the schedule there).
 func landAudits(loop *daemon.Loop, review *daemon.CardReview, e daemon.Entry, facts queue.Facts, tasks map[string]schedule.Task, read, write *githubapp.Client) error {
 	a := facts.Audit
 	if a == nil {
@@ -29,11 +35,8 @@ func landAudits(loop *daemon.Loop, review *daemon.CardReview, e daemon.Entry, fa
 			task = at
 		}
 	}
-	if task == nil && !a.Land {
-		return nil
-	}
 	if task == nil {
-		return fmt.Errorf("[daemon.audit] land needs a schedule with the task %q", daemon.TaskAudit)
+		return nil
 	}
 	settings, err := mapaudit.LoadSettings(filepath.Join(e.Checkout, a.Settings))
 	if err != nil {
