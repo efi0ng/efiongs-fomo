@@ -5,7 +5,7 @@ const RerunCap = 15
 
 // RerunIDs are the ids of the failed and errored tests of a timing log that a project may rerun after its suite ended
 // with status. There are none unless the status is the tests-failed status, every failure is recorded (the failed and
-// error lines number the run line's failures; a log with no count says as many as it records) and there are at most
+// error lines number the run line's failures; a log with no run line or no count cannot show that, so it gives none) and there are at most
 // limit of them and at least one. The verdict and `quality rerun-ids` both ask this, so they cannot differ.
 func RerunIDs(log *TimingLog, status, testsFailedStatus, limit int) []string {
 	if status != testsFailedStatus {
@@ -23,7 +23,7 @@ func RerunIDs(log *TimingLog, status, testsFailedStatus, limit int) []string {
 			}
 		}
 	}
-	if log.Run != nil && log.Run.Failures != nil && *log.Run.Failures != recorded {
+	if log.Run == nil || log.Run.Failures == nil || *log.Run.Failures != recorded {
 		return nil
 	}
 	if recorded > limit {

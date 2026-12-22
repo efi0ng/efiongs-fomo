@@ -182,13 +182,14 @@ func TestRerunIDsNeedTheFailedStatusEveryFailureRecordedAndNoMoreThanTheCap(t *t
 		status int
 		want   int
 	}{
-		"recorded":                  {failedLog(n(2), "a", "b"), 1, 2},
-		"no count: as many as seen": {failedLog(nil, "a"), 1, 1},
-		"another status":            {failedLog(n(1), "a"), 2, 0},
-		"an unrecorded failure":     {failedLog(n(2), "a"), 1, 0},
-		"16 failures":               {failedLog(n(16), many...), 1, 0},
-		"15 failures":               {failedLog(n(15), many[:15]...), 1, 15},
-		"none":                      {failedLog(n(0)), 1, 0},
+		"recorded":                     {failedLog(n(2), "a", "b"), 1, 2},
+		"no count: not shown recorded": {failedLog(nil, "a"), 1, 0},
+		"no run line":                  {&TimingLog{Tests: []TestRecord{{ID: "a", Outcome: TestFailed}}}, 1, 0},
+		"another status":               {failedLog(n(1), "a"), 2, 0},
+		"an unrecorded failure":        {failedLog(n(2), "a"), 1, 0},
+		"16 failures":                  {failedLog(n(16), many...), 1, 0},
+		"15 failures":                  {failedLog(n(15), many[:15]...), 1, 15},
+		"none":                         {failedLog(n(0)), 1, 0},
 	} {
 		if got := RerunIDs(c.log, c.status, 1, RerunCap); len(got) != c.want {
 			t.Errorf("%s: %v", name, got)
