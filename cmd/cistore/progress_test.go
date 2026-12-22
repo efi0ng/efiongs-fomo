@@ -7,13 +7,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/progresslog"
 )
 
 const demoKey = "progress/demo-1-sample/entries/1797178599972-STEP-1-executor-67c523.md"
 
 // entry is a progress message as a sender writes it.
 func entry(key, text string) string {
-	data, _ := json.Marshal(progressEntry{key, text})
+	data, _ := json.Marshal(progresslog.Entry{Key: key, Text: text})
 	return string(data)
 }
 
@@ -51,14 +53,14 @@ func TestTheRelayStoresOnlyWellFormedEntriesOnceAndAnswersOkAfterThePut(t *testi
 		"a name with a space":  entry("progress/demo-1/entries/a b.md", "x"),
 		"not markdown":         entry("progress/demo-1/entries/a.txt", "x"),
 		"an empty text":        entry("progress/demo-1/entries/a.md", ""),
-		"text over 16 KB":      entry("progress/demo-1/entries/a.md", strings.Repeat("x", progressTextMax+1)),
-		"a message over 32 KB": `{"key":"progress/demo-1/entries/a.md","text":"x","pad":"` + strings.Repeat("x", progressMsgMax) + `"}`,
+		"text over 16 KB":      entry("progress/demo-1/entries/a.md", strings.Repeat("x", progresslog.TextMax+1)),
+		"a message over 32 KB": `{"key":"progress/demo-1/entries/a.md","text":"x","pad":"` + strings.Repeat("x", progresslog.MsgMax) + `"}`,
 	} {
 		if r := send(bad); r.OK || r.Error == "" {
 			t.Errorf("%s was taken: %+v", name, r)
 		}
 	}
-	if r := send(entry(demoKey, strings.Repeat("y", progressTextMax))); r.OK || string(e.s3.objects[stored].data) != "a clean note\n" {
+	if r := send(entry(demoKey, strings.Repeat("y", progresslog.TextMax))); r.OK || string(e.s3.objects[stored].data) != "a clean note\n" {
 		t.Errorf("an entry overwrote another: %+v", r)
 	}
 	if r := send(entry(demoKey, "a clean note\n")); !r.OK {

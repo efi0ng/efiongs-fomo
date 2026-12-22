@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/efi0ng/efiongs-fomo/internal/jobtoken"
+	"github.com/efi0ng/efiongs-fomo/internal/progresslog"
 )
 
 // exitRefused is the exit status of `progress` or `report` when the message was refused for good (not an entry or a
@@ -58,11 +59,11 @@ func readEntry(path string) ([]byte, error) {
 		return nil, errors.New("progress: cannot read " + path)
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, progressMsgMax+1))
+	data, err := io.ReadAll(io.LimitReader(f, progresslog.MsgMax+1))
 	if err != nil {
 		return nil, errors.New("progress: cannot read " + path)
 	}
-	if _, why := checkProgress(data); why != "" {
+	if _, why := progresslog.Check(data); why != "" {
 		return nil, refusedError{"progress: " + why}
 	}
 	return data, nil
