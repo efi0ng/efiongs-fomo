@@ -12,7 +12,7 @@ The Monitor's page (`internal/monitor/window/page.html`) drawn in real browsers:
 
 * `browsertest/`: a test-only Go module of its own, using `playwright-go`. `page_test.go` holds the helper and the stand-in for the window's bindings; `view_test.go`, `pods_test.go`, `page_views_test.go` and `spend_test.go` hold the tests.
 * `internal/monitor/model/testdata/*.json`: every model the tests draw. The Monitor's own Go tests make each from readings (`sample_test.go`, `variants_test.go`) and fail when a file differs from the code's output.
-* The `scope`, `browser` and `check` jobs of `.github/workflows/check.yml` run it ([quality profile](quality-profile.md), Test levels). `scope` decides from one list of paths in that file, and says yes when it cannot read the base.
+* The `scope`, `browser` and `check` jobs of `.github/workflows/check.yml` run it ([quality profile](quality-profile.md), Test levels). `scope` decides from one list of paths in that file, reads the changed paths NUL-separated (`git diff -z`) so a path Git would quote still matches, and says yes when it cannot read the base. `browser` runs unless `scope` succeeded and said exactly `no`.
 * Locally: set `PLAYWRIGHT_DRIVER_PATH` and `PLAYWRIGHT_BROWSERS_PATH`, then `go test -run '/chromium' .` in `browsertest/`.
 
 ## Runs on
@@ -25,7 +25,7 @@ The `check` workflow on a pull request that can change the page; the [Monitor](m
 The page and the model the [Monitor](monitor.md) sends it; the image's browsers; GitHub's cache for the driver; [release](release.md) only by not touching it: test code and testdata move no tool's source hash.
 
 ## Gotchas
-* The image tag and the `playwright-go` version in `browsertest/go.mod` are one version: change both in one commit.
+* The image tag and the `playwright-go` version in `browsertest/go.mod` are one version: change both in one commit. The image is pinned by tag and digest, and the digest decides which image runs: a bump changes the digest too.
 * A change anywhere that alters a model the tests draw changes the JSON files too: `UPDATE_SAMPLE=1 go test ./internal/monitor/model/` rewrites them, then read the diff. A variant that shows nothing of what it is for fails its own check.
 * The scope list leaves out the window's Go files: the tests stand in for the bindings, so a change there is not drawn.
 * The image has neither Segoe UI nor Consolas, so assertions read the model and the page's text, never pixels or fonts. A tab's content may lie below the fold there: check order, not "inside the window"; only the balance line and the status bar must be in it.
@@ -33,6 +33,7 @@ The page and the model the [Monitor](monitor.md) sends it; the image's browsers;
 * The driver cache is saved only when the browser job succeeds, so a failing first run leaves it cold.
 * A pull request that changes `check.yml` always runs the browser tests.
 * The driver returns integers as `int` and floats as `float64`.
+* No Go-made model carries `"warnings": null` (`words.Decide` makes it an empty list), so the page's guard for it is not drawn by any test.
 
 ## Avoid
 None known.
