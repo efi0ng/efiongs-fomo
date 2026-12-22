@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
 )
 
@@ -43,12 +44,24 @@ func LocalFolder(w Where) string {
 	return filepath.Join(w.Home, ".config")
 }
 
-// Credentials is this computer's folder for the box's logins and keys.
+// System is the Factory's machine folders on this computer, from the environment and home the commands were given.
+func (w Where) System() machinedir.System {
+	env := environ(w.Environ)
+	return machinedir.System{GOOS: w.GOOS, Getenv: func(k string) string { return env[k] }, Home: func() (string, error) { return w.Home, nil }}
+}
+
+// Credentials is this computer's folder for the box's logins and keys: the Factory's `ci` folder, or this project's older folder below the local folder
+// while that is there and the new one is not (nothing is moved, so no login lands outside the deny rules in force).
 func (s Settings) Credentials(w Where) string {
+	old := filepath.Join(w.Home, ".local", "share", s.PC.Folder)
 	if local := LocalFolder(w); local != "" {
-		return filepath.Join(local, s.PC.Folder)
+		old = filepath.Join(local, s.PC.Folder)
 	}
-	return filepath.Join(w.Home, ".local", "share", s.PC.Folder)
+	ci, err := w.System().CI()
+	if err != nil {
+		return old
+	}
+	return machinedir.Prefer(ci, old)
 }
 
 // CredentialsFor is the folder of the box named name: the live box's own folder, and a folder of its own for each trial

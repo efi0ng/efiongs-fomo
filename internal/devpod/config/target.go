@@ -2,9 +2,12 @@ package config
 
 import (
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 )
 
 // Operating systems a target may run.
@@ -20,7 +23,7 @@ type Target struct {
 	Address string `toml:"address"`
 	Port    int    `toml:"port"`
 	User    string `toml:"user"`
-	// KeyFile is the private key that logs in; the machine's ssh_key_file when empty.
+	// KeyFile is the private key that logs in; the machine's ssh_key_file when empty, and `keys/<name>` in the Factory's machine folder when both are.
 	KeyFile string `toml:"key_file"`
 	// HostKey is the target's host key as an authorized_keys line ("ssh-ed25519 AAAA..."): a login that meets another is refused
 	// before anything is sent.
@@ -46,6 +49,22 @@ func (c Config) Target(name string) (Target, error) {
 		}
 	}
 	return Target{}, fmt.Errorf("the machine file has no [[targets]] entry named %q", name)
+}
+
+// TargetKey is the private key that logs in to t: its own, else the machine's ssh_key_file, else the Factory's `keys/<target>` file. "" when no folder can be
+// worked out. The result is not yet expanded (see Path).
+func (c Config) TargetKey(t Target) string {
+	if t.KeyFile != "" {
+		return t.KeyFile
+	}
+	if c.SSHKeyFile != "" {
+		return c.SSHKeyFile
+	}
+	keys, err := machinedir.Current().Keys()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(keys, t.Name)
 }
 
 // ProductOrder is the target's products' repository names in the one fixed order, by name, wherever the Factory takes them

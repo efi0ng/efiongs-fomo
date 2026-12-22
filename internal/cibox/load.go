@@ -110,6 +110,7 @@ func Parse(text, source string) (Settings, error) {
 	if err := tomlstrict.Decode(text, source, &s); err != nil {
 		return Settings{}, err
 	}
+	s = s.withDefaults()
 	if err := s.validate(); err != nil {
 		return Settings{}, fmt.Errorf("%s: %w", source, err)
 	}
@@ -127,7 +128,9 @@ func (s Settings) validate() error {
 	}
 	boxPaths := map[string]string{"programs.dir": s.Programs.Dir, "pool.dir": s.Pool.Dir, "users.broker_home": s.Users.BrokerHome, "users.scope_home": s.Users.ScopeHome, "users.sudoers": s.Users.Sudoers}
 	for k, v := range pathFields("folders", reflect.ValueOf(s.Folders)) {
-		boxPaths[k] = v
+		if v != "" || k != "folders.credentials" { // the one optional folder
+			boxPaths[k] = v
+		}
 	}
 	if p := s.Pages; p != nil {
 		for k, v := range map[string]string{"pages.home": p.Home, "pages.root": p.Root, "pages.config_dir": p.ConfigDir, "pages.socket_dir": p.SocketDir, "pages.tools_dir": p.ToolsDir} {
@@ -296,9 +299,6 @@ func (p *DevPod) validate() error {
 	}
 	if (p.ClaudeTokenFile != "" || p.ClaudeTokenField != "") && p.Model == "" {
 		return errors.New("dev_pod.model is needed with the Claude token's file")
-	}
-	if p.ClaudeTokenField != "" && p.ClaudeTokenFile == "" {
-		return errors.New("dev_pod.claude_token_field needs dev_pod.claude_token_file")
 	}
 	return nil
 }

@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -89,5 +90,29 @@ clone_from = { alpha = "team/alpha" }`, 1)
 		if _, err := load(strings.Replace(text, `"team/alpha"`, bad, 1)); err == nil || !strings.Contains(err.Error(), "targets[0]: clone_from") {
 			t.Errorf("%s: %v", bad, err)
 		}
+	}
+}
+
+// A target logs in with its own key, else the machine's ssh_key_file; only when both are empty is it the Factory's keys/<target> file.
+func TestATargetsKeyIsItsOwnThenTheMachinesThenTheFactorys(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("LOCALAPPDATA", filepath.Join(home, "local"))
+	t.Setenv("USERPROFILE", home)
+	var c config.Config
+	target := config.Target{Name: "acct"}
+	own := config.Target{Name: "acct", KeyFile: "/k/own"}
+	c.SSHKeyFile = "/k/machine"
+	if got := c.TargetKey(own); got != "/k/own" {
+		t.Errorf("a target with a key gets %q", got)
+	}
+	if got := c.TargetKey(target); got != "/k/machine" {
+		t.Errorf("a target with no key gets %q", got)
+	}
+	c.SSHKeyFile = ""
+	got := c.TargetKey(target)
+	if dir := filepath.Dir(got); filepath.Base(dir) != "keys" || filepath.Base(got) != "acct" || !strings.HasPrefix(got, home) {
+		t.Errorf("a target and a machine with no key get %q, want keys/acct in the Factory's folder", got)
 	}
 }

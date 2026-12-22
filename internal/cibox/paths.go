@@ -26,6 +26,29 @@ const (
 	AppKeyEntry = "app_key"
 )
 
+// What a settings file that leaves out `[pc] folder`, `[users] sudoers` or `[pc] deploy_key_file` gets: the Factory's own names, never a project's.
+const (
+	DefaultPCFolder      = "efiongs-fomo-ci"
+	DefaultSudoers       = "/etc/sudoers.d/efiongs-fomo-ci"
+	DefaultDeployKeyFile = ".ssh/efiongs-fomo-ci-deploy"
+	// DefaultClaudeTokenFile is the Claude token's file in the Factory's logins folder, for a `[dev_pod]` that names a token field and no file.
+	DefaultClaudeTokenFile = "claude-token.json"
+)
+
+// withDefaults is the settings with the three optional names filled in where the file left them out.
+func (s Settings) withDefaults() Settings {
+	if s.PC.Folder == "" {
+		s.PC.Folder = DefaultPCFolder
+	}
+	if s.Users.Sudoers == "" {
+		s.Users.Sudoers = DefaultSudoers
+	}
+	if s.PC.DeployKeyFile == "" {
+		s.PC.DeployKeyFile = DefaultDeployKeyFile
+	}
+	return s
+}
+
 // SettingsFile is the box's own settings, which `settings set` changes.
 func (s Settings) SettingsFile() string { return path.Join(s.Folders.Home, SettingsName) }
 
@@ -72,8 +95,13 @@ func (s Settings) DaemonFile() string {
 	return path.Join("/etc/landing/daemons", s.Daemon.Name+".toml")
 }
 
-// CredsDir is the daemon user's credentials folder on the box.
-func (s Settings) CredsDir() string { return path.Join(s.Folders.Config, s.PC.Folder) }
+// CredsDir is the daemon user's credentials folder on the box: the setting, else `<config>/<[pc] folder>`, which is what every live box has.
+func (s Settings) CredsDir() string {
+	if s.Folders.Credentials != "" {
+		return s.Folders.Credentials
+	}
+	return path.Join(s.Folders.Config, s.PC.Folder)
+}
 
 // Program is where a pinned program is on the box.
 func (s Settings) Program(name string) string { return path.Join(s.Programs.Dir, name) }

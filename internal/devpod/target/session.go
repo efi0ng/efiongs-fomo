@@ -209,11 +209,7 @@ func (q SessionRequest) launcherLine(launcher, prompt, cwd, token string, report
 // sshArgv is the terminal's ssh command: the caller's key only, nothing asked, the target's host key held to the known-hosts
 // file it was pinned in.
 func (q SessionRequest) sshArgv(line string) []string {
-	key := q.Target.KeyFile
-	if key == "" {
-		key = q.Config.SSHKeyFile
-	}
-	return []string{"ssh", "-tt", "-i", config.Path(key), "-p", strconv.Itoa(q.Target.Port), "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
+	return []string{"ssh", "-tt", "-i", config.Path(q.Config.TargetKey(q.Target)), "-p", strconv.Itoa(q.Target.Port), "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
 		"-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=" + strings.ReplaceAll(config.Path(q.Config.KnownHostsFile), `\`, "/"),
 		q.Target.User + "@" + q.Target.Address, line}
 }

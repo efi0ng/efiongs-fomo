@@ -210,3 +210,39 @@ func TestTheDevBotComesFromTheFactoryTomlUnlessTheSettingsNameIt(t *testing.T) {
 		}
 	}
 }
+
+// A settings file may leave out the PC's folder name, the sudoers file and the deploy-key file, which are then the Factory's own names, and the box's credentials
+// folder, which is then `<config>/<[pc] folder>`; one that names them keeps them, and a file missing any other required key is still refused.
+func TestASettingsFileMayLeaveOutTheNamesTheFactoryDefaultsAndNoOthers(t *testing.T) {
+	without := strings.NewReplacer("folder = \"example-ci\"\n", "", "sudoers = \"/etc/sudoers.d/example-ci\"\n", "", "deploy_key_file = \".ssh/example_deploy\"\n", "")
+	text := without.Replace(boxtest.Text)
+	if text == boxtest.Text {
+		t.Fatal("nothing was left out")
+	}
+	s, err := cibox.Parse(text, "box.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, got := range map[string]string{
+		"pc.folder": s.PC.Folder, "users.sudoers": s.Users.Sudoers, "pc.deploy_key_file": s.PC.DeployKeyFile, "the box's credentials": s.CredsDir(),
+	} {
+		want := map[string]string{"pc.folder": cibox.DefaultPCFolder, "users.sudoers": cibox.DefaultSudoers, "pc.deploy_key_file": cibox.DefaultDeployKeyFile,
+			"the box's credentials": "/srv/box/.config/" + cibox.DefaultPCFolder}[name]
+		if got != want {
+			t.Errorf("%s is %q, want %q", name, got, want)
+		}
+	}
+	named, err := cibox.Parse(boxtest.Text, "box.toml")
+	if err != nil || named.CredsDir() != "/srv/box/.config/example-ci" || named.Users.Sudoers != "/etc/sudoers.d/example-ci" || named.PC.DeployKeyFile != ".ssh/example_deploy" {
+		t.Errorf("a file naming today's values gave %+v (%v)", named.PC, err)
+	}
+	own, err := cibox.Parse(strings.Replace(boxtest.Text, "config = \"/srv/box/.config\"\n", "config = \"/srv/box/.config\"\ncredentials = \"/srv/box/creds\"\n", 1), "box.toml")
+	if err != nil || own.CredsDir() != "/srv/box/creds" {
+		t.Errorf("a credentials folder of its own gave %q (%v)", own.CredsDir(), err)
+	}
+	for key, from := range map[string]string{"users.broker is missing": "broker = \"nats\"\n", "pc.settings_file is missing": "settings_file = \"example/settings.env\"\n", "pc.cistore_config is missing": "cistore_config = \"tools/cistore.toml\"\n"} {
+		if _, err := cibox.Parse(strings.Replace(text, from, "", 1), "box.toml"); err == nil || !strings.Contains(err.Error(), key) {
+			t.Errorf("a file without %q gave %v", key, err)
+		}
+	}
+}

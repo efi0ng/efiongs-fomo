@@ -268,3 +268,23 @@ func TestTheGitWordListNeedsNoDevPodTableAndNeverMovesTheModelCredential(t *test
 		t.Errorf("one alias for both: %v %q", err, text)
 	}
 }
+
+// A project that names a Claude token field and no file gets the Factory's own login file in the base's logins folder; one that names a file keeps its own.
+func TestAClaudeTokenFieldWithNoFileIsTheFactorysLoginFile(t *testing.T) {
+	p := newPC(t, "\n[dev_pod]\nmodel = \"example-model\"\nclaude_token_field = \"token\"\n")
+	text, err := p.computer().Text()
+	if err != nil {
+		t.Fatal(err)
+	}
+	logins, _ := p.where.System().Logins()
+	if want := `claude_token_file = "` + filepath.ToSlash(filepath.Join(logins, cibox.DefaultClaudeTokenFile)) + `"`; !strings.Contains(text, want) {
+		t.Errorf("want %s in:\n%s", want, text)
+	}
+	{
+		own := newPC(t, devPodTable)
+		got, err := own.computer().Text()
+		if err != nil || !strings.Contains(got, filepath.ToSlash(filepath.Join(own.local, "example/claude.json"))) {
+			t.Errorf("a named file: %v\n%s", err, got)
+		}
+	}
+}

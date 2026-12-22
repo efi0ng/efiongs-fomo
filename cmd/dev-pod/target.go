@@ -93,11 +93,7 @@ func opened(source *config.Source, name string) (config.Config, config.Target, t
 	if err != nil {
 		return cfg, t, target.Remote{}, usageError(err.Error())
 	}
-	key := t.KeyFile
-	if key == "" {
-		key = cfg.SSHKeyFile
-	}
-	data, err := os.ReadFile(config.Path(key))
+	data, err := os.ReadFile(config.Path(cfg.TargetKey(t)))
 	if err != nil {
 		return cfg, t, target.Remote{}, fmt.Errorf("the key for the target %s cannot be read: %w", name, err)
 	}
