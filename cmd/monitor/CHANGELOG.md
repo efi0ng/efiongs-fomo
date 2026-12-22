@@ -1,5 +1,9 @@
 # monitor changelog
 
+## 0.1.1
+
+Rebuilt with the landing daemon package, which now carries a project's notes (printed by `landing daemon check`, said by the daemon at start); nothing changes in `monitor`'s own behaviour.
+
 ## 0.1.0
 
 The Monitor's buttons run, with no Python. Each one runs the Factory's own command through the launcher (`.fomo-bin/fomo`) of the checkout of the project it belongs to: Start, Stop, Stop after this run and Stop now on the Droplet (`ci-box`), and Drop and the forced Drop of a session's pod (`dev-pod drop`). Stop while the Droplet starts ends the running Start and everything it started, then runs `ci-box stop --force` and says when something is left in DigitalOcean or that it is not known. Remove machine takes a review or landing pod a warning names off its provider, after looking it up again, and refuses any name that does not begin as a listed project's pods do.

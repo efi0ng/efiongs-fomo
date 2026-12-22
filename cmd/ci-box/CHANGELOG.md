@@ -1,5 +1,9 @@
 # ci-box changelog
 
+## 0.4.2
+
+Rebuilt with the landing daemon package, which now carries a project's notes (printed by `landing daemon check`, said by the daemon at start); nothing changes in `ci-box`'s own behaviour.
+
 ## 0.4.1
 
 The suite's shared dependency list changed (the Monitor's window libraries were added), which gives every tool a new version number. What this tool does has not changed.
