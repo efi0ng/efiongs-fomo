@@ -77,13 +77,7 @@ func Resolve(src Source) (*Values, error) {
 	}
 	system := machinedir.System{GOOS: goos, Home: func() (string, error) { return src.Home, nil },
 		Getenv: func(name string) string { return env[fold(goos, name)] }}
-	var files []string
-	if dir, err := system.Secrets(); err == nil {
-		files = []string{filepath.Join(dir, "settings.env"), filepath.Join(dir, "secrets.env")}
-		if identity != "" {
-			files = append(files, filepath.Join(dir, "secrets."+identity+".env"))
-		}
-	}
+	files := BaseFiles(system, identity)
 
 	merged := map[string]string{}
 	overlay := func(path string) error {
@@ -130,6 +124,20 @@ func Resolve(src Source) (*Values, error) {
 		}
 	}
 	return &Values{values: merged, secrets: secrets}, nil
+}
+
+// BaseFiles are the Factory's own settings and secrets files in the base's secrets folder, in the order Resolve reads
+// them: settings.env, secrets.env and, with an identity, secrets.<identity>.env. None when the machine has no base folder.
+func BaseFiles(system machinedir.System, identity string) []string {
+	dir, err := system.Secrets()
+	if err != nil {
+		return nil
+	}
+	files := []string{filepath.Join(dir, "settings.env"), filepath.Join(dir, "secrets.env")}
+	if identity != "" {
+		files = append(files, filepath.Join(dir, "secrets."+identity+".env"))
+	}
+	return files
 }
 
 // Lookup is Resolve for a checkout with no project default and no given files: the function gives "" for a name that

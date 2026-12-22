@@ -10,8 +10,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 
+	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
 	"github.com/efi0ng/efiongs-fomo/internal/tomlstrict"
 )
@@ -63,6 +65,13 @@ type Settings struct {
 	File
 	// Path is the file they were read from.
 	Path string
+	// Default says which of the three keys the file left out, so the Factory's default stands in its place.
+	Default Defaults
+}
+
+// Defaults marks each key whose value is the Factory's default folder or files, not one the file names.
+type Defaults struct {
+	LoginFolder, SecretsFiles, BrokerLoginFolder bool
 }
 
 // Env is the computer the paths are expanded for.
@@ -128,6 +137,7 @@ func Load(path string, env Env) (Settings, error) {
 		}
 		expand(label+": checkout", &p.Checkout)
 	}
+	s.applyDefaults(env)
 	if len(s.Projects) == 0 {
 		problems = append(problems, "no [[project]] is listed")
 	}
@@ -138,6 +148,35 @@ func Load(path string, env Env) (Settings, error) {
 		return Settings{}, fmt.Errorf("%s: %s", path, strings.Join(problems, "; "))
 	}
 	return s, nil
+}
+
+// applyDefaults fills each of the three keys the file left out from the Factory's folders on this computer: the logins folder, the
+// base's settings and secrets files, and the CI folder for the broker's login. A default folder that is not there is not a
+// mistake: the readings say there is no login. A computer with no base folder keeps the key empty.
+func (s *Settings) applyDefaults(env Env) {
+	system := machinedir.System{GOOS: runtime.GOOS, Home: func() (string, error) { return env.Home, nil }, Getenv: func(name string) string {
+		for _, kv := range env.Environ {
+			if k, v, ok := strings.Cut(kv, "="); ok && k == name {
+				return v
+			}
+		}
+		return ""
+	}}
+	if s.LoginFolder == "" {
+		if dir, err := system.Logins(); err == nil {
+			s.LoginFolder, s.Default.LoginFolder = dir, true
+		}
+	}
+	if len(s.SecretsFiles) == 0 {
+		if files := secretfile.BaseFiles(system, system.Getenv(secretfile.IdentityKey)); len(files) > 0 {
+			s.SecretsFiles, s.Default.SecretsFiles = files, true
+		}
+	}
+	if s.BrokerLoginFolder == "" {
+		if dir, err := system.CI(); err == nil {
+			s.BrokerLoginFolder, s.Default.BrokerLoginFolder = dir, true
+		}
+	}
 }
 
 // expandOne expands `~` and %NAME% in one path and holds the result to an absolute one.

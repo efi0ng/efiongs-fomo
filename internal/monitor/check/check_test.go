@@ -235,3 +235,33 @@ func TestCheckPrintsNoSecretAndWritesNothing(t *testing.T) {
 		t.Errorf("check changed files:\n%s\n---\n%s", before, after)
 	}
 }
+
+// Claim 3: with none of the three keys, `monitor check` prints each Factory default with "(default)" and no mistake for a folder that is
+// not there; a key the file gives is printed without it.
+func TestCheckMarksEachDefaultPathAndNotAGivenOne(t *testing.T) {
+	text := entry("alpha", checkout(t, "alpha", false, false), false)
+	code, out, errs := run(t, text)
+	if code != 0 || errs != "" {
+		t.Fatalf("code %d, stderr %q", code, errs)
+	}
+	for _, prefix := range []string{"login folder: ", "secrets files: ", "broker login folder: "} {
+		line := lineWith(out, prefix)
+		if !strings.Contains(line, "(default)") {
+			t.Errorf("%q is not marked: %q", prefix, line)
+		}
+	}
+	given := filepath.ToSlash(t.TempDir())
+	_, out, _ = run(t, "login_folder = \""+given+"\"\n"+text)
+	if line := lineWith(out, "login folder: "); strings.Contains(line, "(default)") {
+		t.Errorf("a given folder is marked: %q", line)
+	}
+}
+
+func lineWith(out, prefix string) string {
+	for _, l := range strings.Split(out, "\n") {
+		if strings.HasPrefix(l, prefix) {
+			return l
+		}
+	}
+	return ""
+}

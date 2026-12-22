@@ -48,3 +48,33 @@ func TestLoadReadsTheFileAndRefusesWhatIsWrongByName(t *testing.T) {
 		}
 	}
 }
+
+// Claim: a file with none of the three keys loads with no error where none of the Factory's folders exist, names the base's
+// logins folder, its settings and secrets files and its CI folder as defaults, and a key the file does give is not marked.
+func TestLoadFillsTheThreeKeysFromTheFactorysFoldersWhenTheFileLeavesThemOut(t *testing.T) {
+	home := t.TempDir()
+	env := Env{Home: home, Environ: []string{"FOMO_IDENTITY=eva"}}
+	base := filepath.Join(home, ".config", "efiongs-fomo")
+	const project = "[[project]]\nname = \"a\"\nrepository = \"example-org/a\"\ncheckout = \"~/a\"\nlanding = false\n"
+	load := func(text string) Settings {
+		path := filepath.Join(t.TempDir(), "monitor.toml")
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := Load(path, env)
+		if err != nil {
+			t.Fatalf("no folders: %v", err)
+		}
+		return s
+	}
+	s := load(project)
+	want := []string{filepath.Join(base, "secrets", "settings.env"), filepath.Join(base, "secrets", "secrets.env"), filepath.Join(base, "secrets", "secrets.eva.env")}
+	if s.LoginFolder != filepath.Join(base, "logins") || s.BrokerLoginFolder != filepath.Join(base, "ci") || strings.Join(s.SecretsFiles, "|") != strings.Join(want, "|") ||
+		!s.Default.LoginFolder || !s.Default.BrokerLoginFolder || !s.Default.SecretsFiles {
+		t.Errorf("defaults read as %+v", s)
+	}
+	given := load("login_folder = \"" + filepath.ToSlash(home) + "/l\"\nsecrets_files = [\"~/one.env\"]\n" + project)
+	if given.Default.LoginFolder || given.Default.SecretsFiles || !given.Default.BrokerLoginFolder || given.LoginFolder != filepath.ToSlash(home)+"/l" {
+		t.Errorf("given keys read as %+v", given)
+	}
+}
