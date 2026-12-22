@@ -91,6 +91,9 @@ func (r podResult) list(name string) []string {
 // rerun, if it failed, failed only on accepted tests. Some excusing test is needed: a red suite with no failed test
 // named stays red.
 func (r podResult) failuresExcused() bool {
+	if raw, has := r[suiteExcused]; has { // the landing judged this suite itself (judgeByLanding)
+		return string(raw) == "true"
+	}
 	passed, accepted, rerunFailed := r.list("rerun_passed"), r.list("flaky_accepted"), r.list("rerun_failed")
 	rc, hasRC := r.number("rerun_rc")
 	if hasRC && rc != 0 && rc != rerunTestsFailed { // a timeout, a crash or an internal error did not finish judging tests

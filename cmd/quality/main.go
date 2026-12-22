@@ -35,8 +35,13 @@ func versionLine() string {
 
 func usage(w io.Writer) {
 	fmt.Fprintf(w, "usage: quality COMMAND [options]\n       quality --version\n\n%s\n\noptions:\n  --version  print the version\n\ncommands:\n", description)
-	fmt.Fprintf(w, "  %-9s%s\n", "landing", "one landing's figures and, for a red run, its cause, as JSON")
-	fmt.Fprintf(w, "  %-9s%s\n", "report", "the quality report: text tables, JSON or one HTML page")
+	fmt.Fprintf(w, "  %-10s%s\n", "landing", "one landing's figures and, for a red run, its cause, as JSON")
+	fmt.Fprintf(w, "  %-10s%s\n", "report", "the quality report: text tables, JSON or one HTML page")
+	fmt.Fprintf(w, "  %-10s%s\n", "times", "the time gate's report for one timing log (report only)")
+	fmt.Fprintf(w, "  %-10s%s\n", "slow", "the slow tests, from the landing runs' timing logs")
+	fmt.Fprintf(w, "  %-10s%s\n", "new-tests", "the timing records of the new tests, judged against their caps")
+	fmt.Fprintf(w, "  %-10s%s\n", "rerun-ids", "the failed tests a project may rerun after its suite")
+	fmt.Fprintf(w, "  %-10s%s\n", "lists", "check the known-flaky list, budgets file and approved-slow list")
 }
 
 func main() {
@@ -72,6 +77,16 @@ func runEnv(args []string, out, errs io.Writer, environ []string) int {
 		return landing(args[1:], out, errs)
 	case "report":
 		return report(args[1:], out, errs, environ)
+	case "times":
+		return times(args[1:], out, errs)
+	case "slow":
+		return slow(args[1:], out, errs)
+	case "new-tests":
+		return newTests(args[1:], out, errs)
+	case "rerun-ids":
+		return rerunIDs(args[1:], out, errs)
+	case "lists":
+		return lists(args[1:], out, errs)
 	}
 	fmt.Fprintf(errs, "quality: unknown command %q (run quality --help)\n", args[0])
 	return exitUsage

@@ -43,7 +43,14 @@ func (s *Settings) Collect(o Options) (*Report, error) {
 			dates = append(dates, run.Date())
 		}
 	}
-	return s.Build(Inputs{Runs: runs, Skipped: skipped, Merges: merges, Touched: TouchedFiles(o.Root, runs, merges),
+	r := s.Build(Inputs{Runs: runs, Skipped: skipped, Merges: merges, Touched: TouchedFiles(o.Root, runs, merges),
 		Flaky: LastDays(entries), Labels: labels, Until: o.Until, Defects: s.FetchDefects(o.Env, o.Until), Scope: o.Scope,
-		MasterTests: s.MasterTests(o.Root, o.Target, o.Until, PeriodEnds(dates, o.Today)), Today: o.Today}), nil
+		MasterTests: s.MasterTests(o.Root, o.Target, o.Until, PeriodEnds(dates, o.Today)), Today: o.Today})
+	if s.TimeBudgets != "" {
+		if r.Slow, err = s.SlowTests(o.Root, o.CILogs, "", o.Scope, o.Until); err != nil {
+			return nil, err
+		}
+		r.SlowOn = true
+	}
+	return r, nil
 }

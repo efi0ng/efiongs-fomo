@@ -133,13 +133,20 @@ var (
 )
 
 // Load reads a review file and refuses unknown keys and missing or unusable values.
-func Load(path string) (Config, error) { return load(path, false) }
+func Load(path string) (Config, error) { return load(path, false, nil) }
+
+// LoadWith is Load that takes the commit author and the counted logins from source (the default branch's factory.toml) when
+// the file leaves them out; what the file gives stays.
+func LoadWith(path string, source Source) (Config, error) { return load(path, false, source) }
+
+// LoadSessionWith is LoadSession with LoadWith's source.
+func LoadSessionWith(path string, source Source) (Config, error) { return load(path, true, source) }
 
 // LoadSession is Load for `review session`: it needs commands.after and limits.after_seconds, and no report, tests or
 // triage.
-func LoadSession(path string) (Config, error) { return load(path, true) }
+func LoadSession(path string) (Config, error) { return load(path, true, nil) }
 
-func load(path string, session bool) (Config, error) {
+func load(path string, session bool, source Source) (Config, error) {
 	var c Config
 	meta, err := toml.DecodeFile(path, &c)
 	if err != nil {
@@ -150,6 +157,19 @@ func load(path string, session bool) (Config, error) {
 	}
 	if meta.IsDefined("harness") && c.Harness == "" {
 		return Config{}, fmt.Errorf("%s: harness is empty: use %s, or leave the key out for PI", path, strings.Join(harness.Names, " or "))
+	}
+	if source != nil && c.needsBots() {
+		text, err := source(c.BaseBranch)
+		if err != nil {
+			return Config{}, fmt.Errorf("%s: the default branch's factory.toml: %w", path, err)
+		}
+		if text != "" {
+			bots, err := ReadBots(text)
+			if err != nil {
+				return Config{}, fmt.Errorf("%s: %w", path, err)
+			}
+			c.fill(bots)
+		}
 	}
 	if err := c.validate(session); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", path, err)

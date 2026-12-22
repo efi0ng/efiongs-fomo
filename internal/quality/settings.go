@@ -55,6 +55,12 @@ type Settings struct {
 	KnownFlaky   string
 	ScopeFamily  string
 
+	// TimeBudgets (the call-time budgets), SlowApproved (the owner's approved slow tests) and TimingDir (where a
+	// project's runner writes its timing logs) are paths inside the checkout; each is empty when not set, and the commands
+	// that need one refuse by its key. TestsFailedStatus is the runner's exit status for "some tests failed" (1 unless set).
+	TimeBudgets, SlowApproved, TimingDir string
+	TestsFailedStatus                    int
+
 	// DefectLabel is the Linear label of an issue that records a defect found after landing (measure 5); absent: the
 	// measure is not made. TestDefinition is the test-definition pattern as written, for the narrowing `git grep`.
 	DefectLabel    string
@@ -103,6 +109,11 @@ type table struct {
 	KnownFlaky   string   `toml:"known_flaky"`
 	ScopeFamily  string   `toml:"scope_family"`
 	DefectLabel  string   `toml:"defect_label"`
+
+	TimeBudgets       string `toml:"time_budgets"`
+	SlowApproved      string `toml:"slow_approved"`
+	TimingDir         string `toml:"timing_dir"`
+	TestsFailedStatus *int   `toml:"tests_failed_status"`
 }
 
 // Load reads and checks the [quality] table and the linear_team and linear_label keys of the file (the project's
@@ -143,7 +154,7 @@ func Load(root, file string) (*Settings, error) {
 }
 
 func (t *table) settings() (*Settings, error) {
-	s := &Settings{TestSuffix: t.TestSuffix, CodeSuffixes: t.CodeSuffixes, SuiteOutput: t.SuiteOutput,
+	s := &Settings{TestsFailedStatus: 1, TestSuffix: t.TestSuffix, CodeSuffixes: t.CodeSuffixes, SuiteOutput: t.SuiteOutput,
 		StaticOutput: t.StaticOutput, CausesLabels: t.CausesLabels, KnownFlaky: t.KnownFlaky, ScopeFamily: t.ScopeFamily,
 		DefectLabel: t.DefectLabel, TestDefinition: t.TestDefinition}
 	for _, need := range [][2]string{{"test_suffix", t.TestSuffix}, {"suite_output", t.SuiteOutput},
@@ -168,6 +179,24 @@ func (t *table) settings() (*Settings, error) {
 	}
 	if s.KnownFlaky, err = inside("known_flaky", t.KnownFlaky); err != nil {
 		return nil, err
+	}
+	for _, p := range []struct {
+		key  string
+		from string
+		to   *string
+	}{{"time_budgets", t.TimeBudgets, &s.TimeBudgets}, {"slow_approved", t.SlowApproved, &s.SlowApproved}, {"timing_dir", t.TimingDir, &s.TimingDir}} {
+		if p.from == "" {
+			continue
+		}
+		if *p.to, err = inside(p.key, p.from); err != nil {
+			return nil, err
+		}
+	}
+	if t.TestsFailedStatus != nil {
+		if *t.TestsFailedStatus < 1 {
+			return nil, fmt.Errorf("[quality] tests_failed_status %d must be 1 or more", *t.TestsFailedStatus)
+		}
+		s.TestsFailedStatus = *t.TestsFailedStatus
 	}
 	if s.testLine, err = compile("test_definition", "^(?:"+t.TestDefinition+")"); err != nil {
 		return nil, err

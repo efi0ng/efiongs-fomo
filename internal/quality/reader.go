@@ -1,7 +1,6 @@
 package quality
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -81,35 +80,15 @@ func ParseResult(text string) (*linear.Object, error) {
 
 // ParseLog reads a timing log's text: the tests that were not skipped. A bad line is an error.
 func ParseLog(text string) ([]TestTime, error) {
+	log, err := ParseTiming(text)
+	if err != nil {
+		return nil, err
+	}
 	var tests []TestTime
-	for _, line := range strings.Split(text, "\n") {
-		if strings.TrimSpace(line) == "" {
-			continue
+	for _, t := range log.Tests {
+		if t.Outcome != TestSkipped {
+			tests = append(tests, TestTime{ID: t.ID, Setup: t.Setup, Call: t.Call, Teardown: t.Teardown})
 		}
-		var rec map[string]json.RawMessage
-		if err := json.Unmarshal([]byte(line), &rec); err != nil {
-			return nil, err
-		}
-		var kind, outcome string
-		if err := json.Unmarshal(rec["type"], &kind); err != nil {
-			return nil, fmt.Errorf("a record without a type")
-		}
-		if kind != "test" {
-			continue
-		}
-		if err := json.Unmarshal(rec["outcome"], &outcome); err != nil {
-			return nil, fmt.Errorf("a test record without an outcome")
-		}
-		if outcome == "skipped" {
-			continue
-		}
-		t := TestTime{}
-		for key, into := range map[string]any{"id": &t.ID, "setup": &t.Setup, "call": &t.Call, "teardown": &t.Teardown} {
-			if err := json.Unmarshal(rec[key], into); err != nil {
-				return nil, fmt.Errorf("a test record without %s", key)
-			}
-		}
-		tests = append(tests, t)
 	}
 	return tests, nil
 }
@@ -122,6 +101,34 @@ func readText(path string) (string, error) {
 	}
 	text := strings.ToValidUTF8(string(raw), "�")
 	return strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n"), nil
+}
+
+// The suite's timing log and the rerun's, by name, in a run's folder.
+const (
+	SuiteLogFile = "suite.jsonl"
+	RerunLogFile = "rerun.jsonl"
+)
+
+// SuiteLog is the suite's timing log in a run's folder: SuiteLogFile, else (a pod from before it) the last log of the
+// folder by name that is not the rerun's. "" when there is none. A rerun's log, and a file in a folder below, is never
+// the run's: the slow history, the run's figures and the landing all ask this.
+func SuiteLog(folder string) string {
+	if path := filepath.Join(folder, SuiteLogFile); isFile(path) {
+		return path
+	}
+	logs, _ := filepath.Glob(filepath.Join(folder, "*.jsonl"))
+	sort.Strings(logs)
+	for i := len(logs) - 1; i >= 0; i-- {
+		if filepath.Base(logs[i]) != RerunLogFile && isFile(logs[i]) {
+			return logs[i]
+		}
+	}
+	return ""
+}
+
+func isFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
 }
 
 // ResultFolders are the folders under base (the copy's runs folder) that hold a result.json: <id> and a soak's <id>/rNN.
@@ -162,9 +169,7 @@ func (s *Settings) ReadFolder(base, name string) (run *Run, skipped []string) {
 	}
 	id, _ := result.Get("run_id").(string)
 	run = &Run{ID: id, Folder: name, Result: result}
-	if logs, _ := filepath.Glob(filepath.Join(folder, "*.jsonl")); len(logs) > 0 {
-		sort.Strings(logs)
-		last := logs[len(logs)-1]
+	if last := SuiteLog(folder); last != "" {
 		text, err := readText(last)
 		if err == nil {
 			run.Log, err = ParseLog(text)

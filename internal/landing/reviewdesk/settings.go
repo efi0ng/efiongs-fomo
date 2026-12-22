@@ -29,7 +29,8 @@ func Answering(ctx context.Context, r *Repo, marks map[string]string) (prmarker.
 	if err != nil {
 		return prmarker.Answering{}, fmt.Errorf("the App's own login cannot be read: %w", err)
 	}
-	return prmarker.ReadAnswering(text, marks, bot)
+	factory, _ := within(ctx, func(ctx context.Context) (string, error) { return r.GitHub.DefaultBranchFile(ctx, "factory.toml") }) // none: the settings give their own logins
+	return prmarker.ReadAnswering(text, marks, bot, factory)
 }
 
 // settings are the repository's review settings, kept for settingsFor. A repository whose file cannot be read or does not

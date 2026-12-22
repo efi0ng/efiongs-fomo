@@ -37,6 +37,7 @@ The Go tools. Each is one program in `cmd/<tool>/`, built for Windows, Linux and
 | `release` | Makes a release and checks that a pull request asks for one: the suite's per-tool versions and dated tags, and the workflow package's single version, by a `release.toml` each repository commits. |
 | `quality` | The quality figures of a project's landings (what a branch changed, how long its pod took, why a red run was red), from the `[quality]` table of its `factory.toml`. |
 | `pm-check` | The PM's check: sessions, the Needs you list, dev pods, default branches, pull requests and Linear lists in one read-only command. |
+| `progress` | A plan's progress log in the project's bucket: `append` a note (scanned for secrets), `show` the notes, `link` a 24-hour link to them. |
 | `go-starts` | Refuses Go code that starts a program other than through one starter package, so no start opens a console window on Windows. |
 | `soak-check` | Refuses a branch whose counted files changed, unless a record shows they were tested as they are. |
 

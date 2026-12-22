@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -16,7 +17,7 @@ const guideLine = "Guide: efiongs-fomo-prose/references/issue-writing.md"
 type options struct {
 	team, label, project, status, delegate, milestone, parent, assignee, priority string
 	color, targetDate, relType, description, plainTitle                           string
-	labels, teams                                                                 listFlag
+	labels, teams, languages                                                      listFlag
 	topLevel, open, allPages, full, withSteps, clear                              bool
 	title, file, desc                                                             optString
 }
@@ -274,6 +275,28 @@ var commands = []command{
 		},
 		run: func(c *linear.Client, o *options, a []string, env *linear.Env) (*linear.Result, error) {
 			return c.Comment(a[0], arg(a, 1), o.file.ptr())
+		}},
+	{name: "file-advisories", help: "file a dependency check's advisories (a JSON list of {id, package, tool, detail}) as comments or a new Backlog issue",
+		epilog: "An advisory an open issue of the team names (title, description or first 50 comments) is skipped. The rest go, per tool, as a\n" +
+			"comment on the open issue titled 'Deal with <language> dependency advisories' (its date ignored), else into a new Backlog issue\n" +
+			"of that title and today's date. Nothing is written when nothing is new.",
+		args: []string{"FILE"}, required: []string{"team"},
+		flags: func(fs *flag.FlagSet, o *options) {
+			teamFlag(fs, o)
+			fs.StringVar(&o.label, "label", "", "the label a new issue gets")
+			fs.Var(&o.languages, "language", "TOOL=LANGUAGE names the language of a tool's issue; repeat (govulncheck=Go is built in)")
+		},
+		run: func(c *linear.Client, o *options, a []string, env *linear.Env) (*linear.Result, error) {
+			languages := map[string]string{}
+			maps.Copy(languages, linear.DefaultLanguages)
+			for _, l := range o.languages {
+				tool, language, ok := strings.Cut(l, "=")
+				if !ok || tool == "" || language == "" {
+					return nil, usageError("--language is TOOL=LANGUAGE, not " + l)
+				}
+				languages[tool] = language
+			}
+			return c.FileAdvisories(a[0], linear.AdvisoryOptions{Team: o.team, Label: o.label, Languages: languages}, env)
 		}},
 	{name: "label-add", help: "add a label to an issue", args: []string{"ISSUE", "NAME"},
 		run: func(c *linear.Client, o *options, a []string, env *linear.Env) (*linear.Result, error) {

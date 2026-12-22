@@ -74,3 +74,21 @@ when = "request"
 		t.Errorf("tags %q", got)
 	}
 }
+
+// Claim: the tag push signs in as the App with whichever launcher the checkout holds (fomo.exe on Windows), and with
+// neither the machine's own sign-in is used.
+func TestTheReleaseRequestSignsInWithEitherLauncherOrNone(t *testing.T) {
+	repo := t.TempDir()
+	if got := appHelper(repo); got != "" {
+		t.Errorf("no launcher gave %q", got)
+	}
+	if err := os.MkdirAll(filepath.Join(repo, ".fomo-bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".fomo-bin", "fomo.exe"), nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := appHelper(repo); !strings.Contains(got, "fomo.exe") || !strings.Contains(got, "plan credential") {
+		t.Errorf("fomo.exe alone gave %q", got)
+	}
+}

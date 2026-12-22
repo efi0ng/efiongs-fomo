@@ -98,16 +98,23 @@ func runRequestRelease(args []string, out, errs io.Writer) int {
 		fmt.Fprintln(errs, err)
 		return landing.ExitUsage
 	}
-	helper := ""
-	if fomo := filepath.Join(*repo, ".fomo-bin", "fomo"); fileExists(fomo) {
-		helper = githubapp.HelperCommand(fomo, *repo)
-	}
-	ok, words := release.Request(context.Background(), landing.ExecGit, *repo, plan.Base, line, helper)
+	ok, words := release.Request(context.Background(), landing.ExecGit, *repo, plan.Base, line, appHelper(*repo))
 	fmt.Fprintln(out, words)
 	if !ok {
 		return 1
 	}
 	return 0
+}
+
+// appHelper is the credential helper that signs the tag push in as the App: the checkout's launcher, which is fomo.exe on Windows.
+// "" when it has neither, so git uses whatever sign-in the machine has.
+func appHelper(repo string) string {
+	for _, name := range []string{"fomo", "fomo.exe"} {
+		if launcher := filepath.Join(repo, ".fomo-bin", name); fileExists(launcher) {
+			return githubapp.HelperCommand(launcher, repo)
+		}
+	}
+	return ""
 }
 
 func fileExists(path string) bool {

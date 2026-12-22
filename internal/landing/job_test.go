@@ -58,6 +58,7 @@ type harness struct {
 	prepErr  error
 	leased   Leased
 	rentErr  error
+	results  string // the pod's results folder when a case fills one; else an empty one
 	job      Job
 }
 
@@ -77,7 +78,7 @@ func newHarness(t *testing.T) *harness {
 		PrepareSuite: func(context.Context, string) (Prepared, error) { return h.prepared, h.prepErr },
 		Rent: func(context.Context, Prepared, Rental) (Leased, error) {
 			h.leased.Close = func() {}
-			h.leased.Results = t.TempDir()
+			h.leased.Results = orElseText(h.results, t.TempDir())
 			return h.leased, h.rentErr
 		}}
 	return h
