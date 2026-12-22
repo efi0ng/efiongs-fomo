@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -24,6 +25,7 @@ type fakeReply struct {
 // The release's manifest.json redirects, as GitHub's does, to signed storage on another host name (storageHost), which
 // the client of storageClient reaches on the storage server.
 type fakeGitHub struct {
+	mu                 sync.Mutex // the API and storage servers, and the test, share every field below
 	t                  *testing.T
 	headSHA            string
 	oldPin, newPin     []byte
@@ -38,6 +40,13 @@ type fakeGitHub struct {
 }
 
 const storageHost = "storage.test"
+
+// locked runs f holding the fake's lock: the test's reads and changes once the servers run.
+func (g *fakeGitHub) locked(f func()) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	f()
+}
 
 func (g *fakeGitHub) failNext(w http.ResponseWriter, r *http.Request) bool {
 	replies := g.fail[r.URL.Path]
@@ -62,6 +71,8 @@ func (g *fakeGitHub) failNext(w http.ResponseWriter, r *http.Request) bool {
 // storage is the signed storage the asset redirects to.
 func (g *fakeGitHub) storage() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		g.mu.Lock()
+		defer g.mu.Unlock()
 		g.requests++
 		g.assetAt = append(g.assetAt, r.Header.Get("Authorization"))
 		if !g.failNext(w, r) {
@@ -106,6 +117,8 @@ func (g *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p, _ := strconv.Atoi(r.URL.Query().Get("page"))
 		return min((p-1)*100, n), min(p*100, n)
 	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	g.requests++
 	g.apiTokens = append(g.apiTokens, r.Header.Get("Authorization"))
 	if g.failNext(w, r) {
@@ -171,8 +184,7 @@ func TestTheFetchReadsEveryPageAndRefusesAMovedHead(t *testing.T) {
 	if why := c.Check("o/r", 7, "h1"); !strings.Contains(why, "commit message is not") || !strings.Contains(why, "A stray commit") {
 		t.Errorf("the second page of commits was not read: %q", why)
 	}
-	g.commits = g.commits[:150-1]
-	g.commits = append(g.commits, CommitMessage(suite, true))
+	g.locked(func() { g.commits = append(g.commits[:150-1], CommitMessage(suite, true)) })
 	if why := c.Check("o/r", 7, "h1"); why != "" {
 		t.Errorf("a pure pin: %q", why)
 	}
@@ -182,7 +194,7 @@ func TestTheFetchReadsEveryPageAndRefusesAMovedHead(t *testing.T) {
 	if why := c.Check("o/r", 8, "h1"); !strings.HasPrefix(why, "could not read the pull request: ") || !strings.Contains(why, "HTTP 404") {
 		t.Errorf("an unreadable pull request must fail closed: %q", why)
 	}
-	g.change = "tampered"
+	g.locked(func() { g.change = "tampered" })
 	if why := c.Check("o/r", 7, "h1"); !strings.Contains(why, "change file") {
 		t.Errorf("a changed change file: %q", why)
 	}
@@ -201,17 +213,21 @@ func TestTheFetchReadsEveryPageOfFilesAndRefusesAStrayOne(t *testing.T) {
 		t.Fatalf("a pure pin: %q", why)
 	}
 	// 101 files make two pages. Any file beyond the two refuses the pull request, so the second page is proved by its request.
-	g.filePages = nil
-	for i := 0; i < 98; i++ {
-		g.files = append(g.files, map[string]string{"filename": ChangeFilePath(suite), "status": "added"})
-	}
-	g.files = append(g.files, map[string]string{"filename": "stray.txt", "status": "added"})
+	g.locked(func() {
+		g.filePages = nil
+		for i := 0; i < 98; i++ {
+			g.files = append(g.files, map[string]string{"filename": ChangeFilePath(suite), "status": "added"})
+		}
+		g.files = append(g.files, map[string]string{"filename": "stray.txt", "status": "added"})
+	})
 	if why := c.Check("o/r", 7, "h1"); !strings.Contains(why, "the changed files are not exactly") {
 		t.Errorf("a stray file was not refused: %q", why)
 	}
-	if strings.Join(g.filePages, ",") != "1,2" {
-		t.Errorf("the pages of files read were %q, not 1 and 2", g.filePages)
-	}
+	g.locked(func() {
+		if strings.Join(g.filePages, ",") != "1,2" {
+			t.Errorf("the pages of files read were %q, not 1 and 2", g.filePages)
+		}
+	})
 }
 
 // purePin is a fake GitHub serving a pure pin pull request.
@@ -232,14 +248,16 @@ func TestTheTokenGoesToGitHubAndNotToTheStorageItRedirectsTo(t *testing.T) {
 	if why := c.Check("o/r", 7, "h1"); why != "" {
 		t.Fatalf("a pure pin: %q", why)
 	}
-	for _, token := range g.apiTokens {
-		if token != "Bearer secret" {
-			t.Errorf("a request to the API sent %q", token)
+	g.locked(func() {
+		for _, token := range g.apiTokens {
+			if token != "Bearer secret" {
+				t.Errorf("a request to the API sent %q", token)
+			}
 		}
-	}
-	if len(g.assetAt) != 1 || g.assetAt[0] != "" {
-		t.Errorf("the storage on another host got %q, not one request with no token", g.assetAt)
-	}
+		if len(g.assetAt) != 1 || g.assetAt[0] != "" {
+			t.Errorf("the storage on another host got %q, not one request with no token", g.assetAt)
+		}
+	})
 	if want := "pincheck: 8 requests to GitHub; allowance 4990 of 5000 left (core, resets 1766419200)\n"; log.String() != want {
 		t.Errorf("the log on success:\n%s\nwant %s", log.String(), want)
 	}
@@ -353,9 +371,11 @@ func TestARateLimitWaitsAsGitHubSaysAndStopsPastTwoMinutes(t *testing.T) {
 				t.Errorf("reason %q, waits %v; want %q, %v\n%s", why, clock.waits, c.why, c.waits, log.String())
 			}
 			// The pull request, its files and commits, the two manifests and the change file, then one release read only.
-			if c.why != "" && g.requests != 7 {
-				t.Errorf("%d requests after a stop", g.requests)
-			}
+			g.locked(func() {
+				if c.why != "" && g.requests != 7 {
+					t.Errorf("%d requests after a stop", g.requests)
+				}
+			})
 		})
 	}
 }
