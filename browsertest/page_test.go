@@ -169,25 +169,25 @@ func TestPodMarkupIsDrawnAsText(t *testing.T) {
 	for _, engine := range engines {
 		t.Run(engine, func(t *testing.T) {
 			d := open(t, engine, hostile)
-			var markup string
-			for _, name := range d.rows {
+			at := -1
+			for i, name := range d.rows {
 				if strings.Contains(name, "<img") && strings.Contains(name, "onerror") {
-					markup = name
+					at = i
 				}
 			}
-			if markup == "" {
+			if at < 0 {
 				t.Fatal("the model holds no pod named with markup, so this shows nothing")
 			}
-			row := d.page.Locator(".ptab .prow", playwright.PageLocatorOptions{HasText: markup})
-			if err := row.Click(); err != nil {
-				t.Fatal(err)
-			}
-			name, err := row.Locator(".what b").TextContent()
+			markup := d.rows[at]
+			names, err := d.page.Locator(".ptab .prow:not(.head) .what b").AllTextContents()
 			if err != nil {
 				t.Fatal(err)
 			}
-			if name != markup {
-				t.Errorf("the name is drawn as %q, want the markup %q", name, markup)
+			if len(names) != len(d.rows) || names[at] != markup {
+				t.Fatalf("the names are drawn as %q, want the markup %q as text", names, markup)
+			}
+			if err := d.page.Locator(".ptab .prow:not(.head)").Nth(at).Click(); err != nil {
+				t.Fatal(err)
 			}
 			detail, err := d.page.Locator(".pdet").InnerText()
 			if err != nil {
