@@ -125,6 +125,9 @@ func (c Checker) project(ctx context.Context, f File, e Entry) bool {
 		fmt.Fprintf(c.Out, "    %s\n", line)
 	}
 	fmt.Fprintf(c.Out, "  next: %s\n", next)
+	for _, note := range w.Notes {
+		fmt.Fprintf(c.Out, "  note: %s\n", note)
+	}
 	if w.Schedules != nil {
 		for _, line := range w.Schedules(ctx) {
 			fmt.Fprintf(c.Out, "  %s\n", line)
