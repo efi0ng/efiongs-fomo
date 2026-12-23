@@ -16,9 +16,11 @@ import (
 	"time"
 )
 
-// The goldens in testdata/golden are the output of the Python reader this tool replaces, run once on the same
+// The goldens in testdata/golden began as the output of the Python reader this tool replaces, run once on the same
 // synthetic homes at the clock below with each file's time fixed (testdata/homes/<name>/mtimes.json): `days`, `now`
-// and the changed-since test depend on both.
+// and the changed-since test depend on both. Where the price list has since priced more (OpenAI cache writes), the
+// goldens hold the new figures. Each synthetic message stays under every long-prompt threshold: these cases are not
+// about long prompts (internal/prices tests those).
 
 type goldenCase struct {
 	Name     string              `json:"name"`
@@ -188,7 +190,7 @@ func runGolden(t *testing.T, command string) {
 			}
 			want := goldenOf(t, c.Name)
 			if !reflect.DeepEqual(decode(t, out), decode(t, want)) {
-				t.Errorf("differs from the Python reader's output\n got: %s\nwant: %s", out, want)
+				t.Errorf("differs from the golden output\n got: %s\nwant: %s", out, want)
 			}
 			if out != want {
 				t.Logf("same values, other bytes\n got: %s\nwant: %s", out, want)
@@ -197,7 +199,7 @@ func runGolden(t *testing.T, command string) {
 	}
 }
 
-// Field for field with the Python reader on each harness's synthetic files (claims 1, 2, 5, 6 among them).
+// Field for field with the goldens on each harness's synthetic files (claims 1, 2, 5, 6 among them).
 func TestStatusMatchesTheReaderItPorts(t *testing.T) { runGolden(t, "status") }
 
 func TestSessionsMatchTheReaderItPorts(t *testing.T) { runGolden(t, "sessions") }
