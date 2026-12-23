@@ -20,16 +20,12 @@ const (
 )
 
 func ownPull(first string) job.PullReader {
-	return func(_ context.Context, repo, clientID, keyFile string, n int) (job.DroppedPull, error) {
-		if repo != "acme/project" || n != droppedPR || clientID != clientID || keyFile == "" {
+	return func(_ context.Context, repo, gotClient, keyFile string, n int) (job.DroppedPull, error) {
+		if repo != "acme/project" || n != droppedPR || gotClient != clientID || keyFile == "" {
 			return job.DroppedPull{}, errors.New("unexpected read")
 		}
 		return job.DroppedPull{Author: appLogin, App: appLogin, Branch: "map-caretaker/2026-12-20", Body: body, First: first}, nil
 	}
-}
-
-func endsWithoutResult(r *rig) {
-	r.review = func(_ *rig, _ []string, out func(string)) (int, error) { out("review: not run (test)"); return 3, nil }
 }
 
 func (r *rig) promptText() string {
