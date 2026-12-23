@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/results"
 )
@@ -74,9 +75,10 @@ type Sweeps struct {
 }
 
 // readSweeps reads the newest scan records under prefix (sweeps/ or sweeps/<name>/), newest first by run id (the UTC start), counting only
-// those keep accepts (nil: all), so records it refuses never use up the scan. A folder that cannot be listed is an error; a record that
+// those keep accepts (nil: all), so records it refuses never use up the scan, and none whose run id is before since ("" for no limit),
+// which are not read. A folder that cannot be listed is an error; a record that
 // cannot be read or understood is left out.
-func readSweeps(store Store, prefix string, scan int, keep func(SweepRecord) bool) ([]SweepRecord, error) {
+func readSweeps(store Store, prefix string, scan int, since string, keep func(SweepRecord) bool) ([]SweepRecord, error) {
 	read := ReadStore(store)
 	code, out := read("list", ciLogsPrefix+prefix)
 	if code != 0 {
@@ -94,6 +96,9 @@ func readSweeps(store Store, prefix string, scan int, keep func(SweepRecord) boo
 	sort.Slice(keys, func(i, j int) bool { return keys[i].id > keys[j].id })
 	records := []SweepRecord{}
 	for _, k := range keys {
+		if k.id < since {
+			break
+		}
 		code, text := read("get", ciLogsPrefix+"sweeps/"+k.name+"/"+k.id+".json")
 		var r SweepRecord
 		if code != 0 || json.Unmarshal([]byte(text), &r) != nil || r.Sweep == "" {
@@ -112,7 +117,7 @@ func readSweeps(store Store, prefix string, scan int, keep func(SweepRecord) boo
 // SweepsSource reads the newest 30 sweep records, beside ScheduledRecords. A folder it cannot read is "can't tell".
 func SweepsSource(project string, store Store) Source {
 	return Named{N: SourceName("sweeps", project), L: "Sweeps", Do: func() (any, error) {
-		records, err := readSweeps(store, "sweeps/", sweepsScan, nil)
+		records, err := readSweeps(store, "sweeps/", sweepsScan, "", nil)
 		return Sweeps{project, records}, err
 	}}
 }
@@ -133,7 +138,9 @@ func (r SweepRecord) AuditPod() bool {
 // records (as results.Records), nil when ci-logs cannot be read, so the kinds the comments give still count. A caretaker pass's cost here
 // leaves out its model's: (that is in the model spend); an older record with no model cost keeps its whole cost, which cannot
 // be split. The bool is whether the sweeps' folder was read, for the model spend's "at least".
-func SpendRecords(store Store) func() ([]results.Record, bool) {
+//
+// It reads no record that started before the previous UTC day (the day's spend is today's; a pass begun just before midnight still counts).
+func SpendRecords(store Store, now func() time.Time) func() ([]results.Record, bool) {
 	scheduled := ScheduledRecords(store)
 	return func() ([]results.Record, bool) {
 		records := scheduled()
@@ -141,7 +148,7 @@ func SpendRecords(store Store) func() ([]results.Record, bool) {
 			return nil, false
 		}
 		// The caretaker's newest records, however many other sweeps came after them; an unreadable folder adds nothing.
-		swept, err := readSweeps(store, "sweeps/", auditScan, SweepRecord.Caretaker)
+		swept, err := readSweeps(store, "sweeps/", auditScan, now().UTC().AddDate(0, 0, -1).Format("20060102"), SweepRecord.Caretaker)
 		for _, r := range swept {
 			cost := 0.0
 			if r.CostUSD != nil {
