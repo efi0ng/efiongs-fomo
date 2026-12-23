@@ -3,8 +3,10 @@ package sources
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/formats"
 )
@@ -51,12 +53,12 @@ func TestOnlyTheMapCaretakersSweepRecordsJoinTheScheduledRunsInTheDaysSpend(t *t
 		"get ci-logs/sweeps/daily-map/20261207-110000.json":  `{"sweep": "daily-map", "task": "map-caretaker", "run_id": "20261207-110000", "started": "2026-12-07T11:00:00+00:00", "result": "ok", "cost_usd": 0.3}`,
 		"get ci-logs/sweeps/map-audit/20261206-110000.json":  `{"sweep": "map-audit", "run_id": "20261206-110000", "started": "2026-12-06T11:00:00+00:00", "result": "ok", "cost_usd": 0.2}`,
 		"get ci-logs/sweeps/full-suite/20261207-030000.json": `{"sweep": "full-suite", "task": "suite", "run_id": "20261207-030000", "started": "2026-12-07T03:00:00+00:00", "result": "green", "cost_usd": 0.9}`}}
-	got, read := SpendRecords(f.store)()
+	got, read := SpendRecords(f.store, func() time.Time { return time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC) })()
 	if !read || len(got) != 3 || got[1].CostUSD != 0.3 || got[2].CostUSD != 0.2 || got[0].CostUSD != 0.4 {
 		t.Errorf("the suite's job record, the task's record under the project's name and the old record with no task: %+v", got)
 	}
 	f.failing = map[string]bool{"list ci-logs/sweeps/": true}
-	if got, read := SpendRecords(f.store)(); len(got) != 1 || read {
+	if got, read := SpendRecords(f.store, func() time.Time { return time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC) })(); len(got) != 1 || read {
 		t.Errorf("a sweeps folder that cannot be read adds nothing, and says so: %+v", got)
 	}
 }
@@ -81,5 +83,37 @@ func TestARecordMadeBeforeTheTaskWasWrittenIsStillTheCaretakers(t *testing.T) {
 	}
 	if (SweepRecord{Sweep: "map-audit", Task: "suite"}).Caretaker() || (SweepRecord{Sweep: "daily-map"}).Caretaker() {
 		t.Error("the old name is read only when the record has no task, and no other name is the caretaker's")
+	}
+}
+
+func TestTheDaysSpendKeepsTheScheduledPassAndThreeRerunsHoweverManyOtherSweepsCameAfter(t *testing.T) {
+	// 4 caretaker passes, then 30 newer sweeps of another task: neither the caretaker's own 4 nor the later 30 hide any of them.
+	f := &fakeGit{answers: map[string]string{"list ci-logs/scheduled/": ""}}
+	var list []string
+	for i := range 34 {
+		name, task, cost := "project-map", CaretakerTask, 1
+		if i >= 4 {
+			name, task, cost = "project-check", "check:foo", 5
+		}
+		id := fmt.Sprintf("20261223-03%02d00", i)
+		key := "ci-logs/sweeps/" + name + "/" + id + ".json"
+		list = append(list, key+"\t9")
+		f.answers["get "+key] = fmt.Sprintf(`{"sweep": %q, "task": %q, "run_id": %q, "started": "2026-12-23T03:%02d:00Z", "result": "ok", "cost_usd": %d}`, name, task, id, i, cost)
+	}
+	f.answers["list ci-logs/sweeps/"] = strings.Join(list, "\n")
+	got, read := SpendRecords(f.store, func() time.Time { return time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC) })()
+	if !read || len(got) != 4 {
+		t.Errorf("the day's 4 caretaker passes and nothing else: %d records, read %v", len(got), read)
+	}
+}
+
+func TestTheDaysSpendReadsNoSweepRecordFromBeforeTheDayBeforeToday(t *testing.T) {
+	f := &fakeGit{answers: map[string]string{"list ci-logs/scheduled/": ""}}
+	list := "ci-logs/sweeps/project-map/20261222-235900.json\t9\nci-logs/sweeps/project-map/20261221-235900.json\t9\nci-logs/sweeps/project-check/20261201-010000.json\t9"
+	f.answers["list ci-logs/sweeps/"] = list
+	f.answers["get ci-logs/sweeps/project-map/20261222-235900.json"] = `{"sweep": "project-map", "task": "map-caretaker", "run_id": "20261222-235900", "started": "2026-12-22T23:59:00Z", "result": "ok", "cost_usd": 1}`
+	got, _ := SpendRecords(f.store, func() time.Time { return time.Date(2026, 12, 23, 0, 5, 0, 0, time.UTC) })()
+	if len(got) != 1 || slices.ContainsFunc(f.calls, func(c string) bool { return strings.Contains(c, "20261221") || strings.Contains(c, "20261201") }) {
+		t.Errorf("a pass begun just before midnight counts, and older records are not read: %d records, calls %v", len(got), f.calls)
 	}
 }

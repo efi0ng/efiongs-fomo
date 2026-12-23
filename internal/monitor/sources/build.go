@@ -90,7 +90,7 @@ func (d Deps) projectSources(p Project) []Scheduled {
 		if d.Store != nil {
 			store = d.Store(p)
 		}
-		scheduled = SpendRecords(store)
+		scheduled = SpendRecords(store, d.Now)
 	}
 	all := []Scheduled{
 		{Source: PullRequestsSource(g), Every: time.Minute},

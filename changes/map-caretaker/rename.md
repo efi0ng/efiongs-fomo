@@ -4,3 +4,5 @@ New tool `map-caretaker`: the daily map pass, renamed from `map-audit` to say th
 `map-caretaker run` takes an optional third argument, the number of a dropped caretaker pull request (digits only; anything else is refused): the first pass then starts from that pull request's first commit (the card's diff, a split's new cards and the index line) and its findings, kept only where they still hold at the new master. The clone, the settings, the caps and every judgement stay at the new master; a pull request that cannot be read or fetched, or is not the caretaker's for the card, gives a pass from scratch with the reason in the job's output.
 
 The pull request's branch is `<branch_prefix><UTC date and time>` (`YYYY-MM-DD-HHMMSS`), so a rerun the same day never pushes to the branch of the pull request it replaces, whose deletion is best effort.
+
+A dropped pull request whose head is an update merge is fetched deeper until the first commit's parent is present (at most three fetches), so its primer is no longer lost when the parent sits beyond the shallow boundary.
