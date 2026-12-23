@@ -60,11 +60,14 @@ func SuccessBase(s githubapp.Status) (string, bool) {
 	return landing.PassedBase(s.Description)
 }
 
+// MergeConflict is the description of a status that says the branch conflicts with the target.
+const MergeConflict = "Merge conflict"
+
 // UpdateStatus is the status of a refused branch update. GitHub also answers 422 for stale heads and other validation
 // errors, so a conflict is only believed when the pull request was seen to conflict.
 func UpdateStatus(code int, conflicted bool) (state, description string) {
 	if (code == 409 || code == 422) && conflicted {
-		return "failure", "Merge conflict"
+		return "failure", MergeConflict
 	}
 	return "error", UpdateError
 }

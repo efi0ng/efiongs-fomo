@@ -16,7 +16,7 @@ import (
 )
 
 // Outcomes of a job that is a failure of the branch, not of the test machinery.
-var failures = map[string]string{"merge_conflict": "Merge conflict", "static_red": "Static checks failed", "suite_red": "Tests failed", "gate_red": "Test gate failed"}
+var failures = map[string]string{"merge_conflict": MergeConflict, "static_red": "Static checks failed", "suite_red": "Tests failed", "gate_red": "Test gate failed"}
 
 var fullSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 

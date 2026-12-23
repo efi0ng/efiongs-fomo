@@ -121,19 +121,19 @@ func TestAnAuditPullRequestThatCannotLandIsClosedOnceAndCountedBeforeTheNextAudi
 	r.at(1, 3, 11)
 	r.tick()
 	want := []string{
-		"#7 wip/audit-a: Replaced by the next audit: it could not land (GitHub cannot merge it (a conflict)).",
+		"#7 wip/audit-a: Closed: it conflicts with the target. Its card runs again.",
 		"#9 wip/audit-c: Replaced by the next audit: it could not land (landing/tests failed).",
 	}
 	if !reflect.DeepEqual(r.forge.closed, want) {
 		t.Fatalf("closed %q, want %q", r.forge.closed, want)
 	}
 	recs := r.store.records()
-	if len(recs) != 3 || recs[0]["result"] != "failed" || recs[0]["pr"] != float64(7) || recs[0]["head"] != "h7" || recs[1]["result"] != "failed" ||
+	if len(recs) != 2 || recs[0]["result"] != "conflict" || recs[0]["pr"] != float64(7) || recs[0]["head"] != "h7" || recs[1]["result"] != "failed" ||
 		recs[0]["cause"] != "pull request #7 could not land: GitHub cannot merge it (a conflict)" {
 		t.Fatalf("records %v", recs)
 	}
-	if recs[2]["result"] != "stopped" { // two replaced pull requests are two failed runs in a row
-		t.Errorf("the third record %v", recs[2])
+	if len(r.tracker.titles()) != 0 { // one failed run and a conflict are not two failures in a row
+		t.Errorf("filed %v", r.tracker.titles())
 	}
 	r.at(1, 3, 30)
 	r.tick()
@@ -282,7 +282,8 @@ func TestTwoAuditsInARowThatCannotLandStopTheAuditDespiteTheirOKRecords(t *testi
 	r := newRig(t)
 	for n := 1; n <= 2; n++ {
 		r.run(n, &Answer{Card: "a.md", CostUSD: ptr(0.5), Result: pass(40 + n)})
-		r.forge.pulls = []Pull{{Number: 40 + n, Branch: "wip/audit-x", Head: "h", Mergeable: ptr(false)}}
+		r.forge.pulls = []Pull{{Number: 40 + n, Branch: "wip/audit-x", Head: "h"}}
+		r.task.CannotLand(40+n, "h", "landing/tests failed")
 		r.at(n, 3, 30)
 		r.tick()
 	}
@@ -301,7 +302,7 @@ func TestAReplacedPullRequestsFailedRecordIsWrittenOnceTheStoreIsBack(t *testing
 	r.store.failPut = false
 	r.at(1, 3, 45)
 	r.tick()
-	if want := []string{"ok", "failed"}; !reflect.DeepEqual(r.store.results(), want) || len(r.forge.closed) != 1 {
+	if want := []string{"ok", "conflict"}; !reflect.DeepEqual(r.store.results(), want) || len(r.forge.closed) != 1 {
 		t.Fatalf("results %v, closed %v", r.store.results(), r.forge.closed)
 	}
 }
@@ -311,7 +312,7 @@ func TestEveryRecordOfTheCaretakerCarriesItsTaskForTheMonitor(t *testing.T) {
 	r.run(1, &Answer{Card: "a.md", CostUSD: ptr(0.5), Result: pass(41)})
 	r.forge.pulls = []Pull{{Number: 41, Branch: "wip/audit-x", Head: "h", Mergeable: ptr(false)}}
 	r.at(1, 3, 30)
-	r.tick() // the task's own "failed" record, beside the scheduler's "ok" one
+	r.tick() // the task's own "conflict" record, beside the scheduler's "ok" one
 	recs := r.store.records()
 	if len(recs) != 2 {
 		t.Fatalf("records %v", recs)
@@ -404,14 +405,14 @@ func TestAFailedCloseAfterTheRecordIsRetriedAfterARestartWithoutCountingTwice(t 
 	r.forge.closeErr = errors.New("GitHub is down")
 	r.at(1, 3, 30)
 	r.tick()
-	if want := []string{"ok", "failed"}; !reflect.DeepEqual(r.store.results(), want) || len(r.forge.pulls) != 1 {
+	if want := []string{"ok", "conflict"}; !reflect.DeepEqual(r.store.results(), want) || len(r.forge.pulls) != 1 {
 		t.Fatalf("results %v, open %v", r.store.results(), r.forge.pulls)
 	}
 	r.forge.closeErr = nil
 	r.restart()
 	r.at(1, 3, 45)
 	r.tick()
-	if want := []string{"ok", "failed"}; !reflect.DeepEqual(r.store.results(), want) || len(r.forge.closed) != 1 {
+	if want := []string{"ok", "conflict"}; !reflect.DeepEqual(r.store.results(), want) || len(r.forge.closed) != 1 {
 		t.Fatalf("results %v, closed %v", r.store.results(), r.forge.closed)
 	}
 }

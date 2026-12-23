@@ -7,9 +7,10 @@ import (
 )
 
 const (
-	resultFailed  = "failed"
-	resultOK      = "ok"
-	resultStopped = "stopped" // the record the task writes when it files the stop
+	resultFailed   = "failed"
+	resultConflict = "conflict" // its pull request was closed because it conflicts with the target: nobody's failure
+	resultOK       = "ok"
+	resultStopped  = "stopped" // the record the task writes when it files the stop
 )
 
 // States of a job that say nothing about the audit: the box was stopped or the service restarted.
@@ -34,6 +35,8 @@ func tally(records []schedule.Record) (failed []schedule.Record, stop schedule.R
 		switch {
 		case skipped(r):
 		case r.Str("result") == resultOK && replaced[whole(r["pr"])] && whole(r["pr"]) != 0:
+		case r.Str("result") == resultConflict: // not a failure, and it makes its ok record no good run: the count stays as it was
+			replaced[whole(r["pr"])] = true
 		case r.Str("result") == resultFailed:
 			failed = append(failed, r)
 			replaced[whole(r["pr"])] = true
