@@ -16,14 +16,12 @@ const DefaultDaysWithoutOK = 3
 
 // Audit is the [daemon.audit] table: the project's map audit settings file (relative to the installed release), the
 // labels and the priority of the issues the audit files, and the days with no good audit after which it files one. The
-// two programs are the tools' names or paths on the daemon's box.
+// daemon runs the audit's programs by bare name: set-up installs them in the box's program folder.
 type Audit struct {
 	Settings      string   `toml:"settings"`
 	Labels        []string `toml:"labels"`
 	Priority      string   `toml:"priority"`
 	DaysWithoutOK int      `toml:"days_without_ok"` // optional: DefaultDaysWithoutOK
-	Program       string   `toml:"program"`         // optional: map-audit
-	MapCheck      string   `toml:"map_check"`       // optional: map-check
 	// Land turns on the landing of a recorded audit's pull request with no approval. It needs Author, and the audit
 	// settings file's protected list.
 	Land bool `toml:"land"`

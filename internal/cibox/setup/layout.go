@@ -17,6 +17,7 @@ const (
 	programLanding  = "landing"
 	programReview   = "review"
 	programMapAudit = "map-audit"
+	programMapCheck = "map-check" // the audit's `next` runs it by name
 
 	poolEnvName    = "pool.env"
 	poolKeyName    = "ssh_key"

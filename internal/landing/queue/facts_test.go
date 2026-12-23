@@ -206,6 +206,8 @@ func TestTheAuditTableIsOptionalAndARefusedOneIsNamed(t *testing.T) {
 		"a bad level": {"settings = \"a.toml\"\npriority = \"loud\"\n", `priority "loud"`},
 		"few days":    {"settings = \"a.toml\"\npriority = \"low\"\ndays_without_ok = -1\n", "days_without_ok is -1"},
 		"unknown key": {"settings = \"a.toml\"\npriority = \"low\"\nowner = \"x\"\n", "unknown key daemon.audit.owner"},
+		"a program":   {"settings = \"a.toml\"\npriority = \"low\"\nprogram = \"x\"\n", "unknown key daemon.audit.program"},
+		"a map_check": {"settings = \"a.toml\"\npriority = \"low\"\nmap_check = \"x\"\n", "unknown key daemon.audit.map_check"},
 	} {
 		if _, err := LoadDaemon(project(t, projectTOML+daemonTOML+"\n[daemon.audit]\n"+c.table)); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want it to say %q", name, err, c.want)

@@ -37,7 +37,7 @@ func auditTask(e daemon.Entry, facts queue.Facts, sc daemon.Schedule, store sche
 	}
 	forge := auditForge{Read: clients.read, Write: clients.write, Prefix: settings.BranchPrefix, Target: facts.Target, Author: a.Author, Owner: facts.Owner, Say: say,
 		Branches: daemon.LandedBranch{Pusher: clients.write, Work: e.Work}}
-	cards := auditCards{Work: e.Work, Target: facts.Target, Program: orElse(a.Program, "map-audit"), MapCheck: orElse(a.MapCheck, "map-check"), Settings: file}
+	cards := auditCards{Work: e.Work, Target: facts.Target, Settings: file}
 	task := audit.New(sc.Name, sc.Days, store, e.LogPrefix, folder, filepath.Join(e.Dir, landing.AuditFolder), forge, cards, linearTracker(e, team, a.Labels, a.Priority))
 	task.NoOKDays, task.Say = a.DaysWithoutOK, say
 	if task.NoOKDays == 0 {
@@ -101,10 +101,16 @@ func (f auditForge) Close(ctx context.Context, p audit.Pull, comment string) err
 	return nil
 }
 
+// The programs set-up installs in the box's program folder, which the daemon runs by bare name.
+const (
+	auditProgram    = "map-audit"
+	mapCheckProgram = "map-check"
+)
+
 // auditCards chooses the next card with `map-audit next`, in a throwaway checkout of the target's head made from the
 // daemon's clone, so the clone's own checkout is never touched.
 type auditCards struct {
-	Work, Target, Program, MapCheck, Settings string
+	Work, Target, Settings string
 }
 
 var _ audit.Cards = auditCards{}
@@ -124,13 +130,13 @@ func (c auditCards) Next(ctx context.Context, skip []string) (string, bool, erro
 		return "", false, fmt.Errorf("git worktree add failed: %s", text)
 	}
 	defer landing.ExecGit(context.WithoutCancel(ctx), c.Work, "worktree", "remove", "--force", dir)
-	out, err := command.Context(ctx, c.Program, "next", "--settings", c.Settings, "--root", dir, "--map-check", c.MapCheck, "--skip", strings.Join(skip, ",")).Output()
+	out, err := command.Context(ctx, auditProgram, "next", "--settings", c.Settings, "--root", dir, "--map-check", mapCheckProgram, "--skip", strings.Join(skip, ",")).Output()
 	var exit *exec.ExitError
 	switch {
 	case errors.As(err, &exit) && exit.ExitCode() == 1: // its answer is no: no card is left
 		return "", false, nil
 	case err != nil:
-		return "", false, fmt.Errorf("%s next failed: %w", c.Program, err)
+		return "", false, fmt.Errorf("%s next failed: %w", auditProgram, err)
 	}
 	return strings.TrimSpace(string(out)), true, nil
 }

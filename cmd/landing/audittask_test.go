@@ -46,7 +46,8 @@ func TestAuditCardsRunsNextInACheckoutOfTheFetchedHeadAndLeavesNoWorktree(t *tes
 		"a failure": {"exit 2", "", false, true},
 	}
 	for name, c := range cases {
-		cards := auditCards{Work: p.Main, Target: "main", Program: script(c.body), MapCheck: "map-check", Settings: "audit.toml"}
+		t.Setenv("PATH", filepath.Dir(script(c.body))+string(os.PathListSeparator)+os.Getenv("PATH")) // the daemon runs the bare name
+		cards := auditCards{Work: p.Main, Target: "main", Settings: "audit.toml"}
 		card, found, err := cards.Next(context.Background(), []string{"x.md", "y.md"})
 		if card != c.card || found != c.found || (err != nil) != c.fails {
 			t.Errorf("%s: got %q, %v, %v", name, card, found, err)

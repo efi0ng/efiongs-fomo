@@ -21,6 +21,7 @@ func (w *world) withAudit() {
 	w.box.MapAudit = &cibox.MapAudit{Settings: "tools/audit.toml", Session: "tools/audit-session.toml", ClientIDSecret: "CARETAKER_CLIENT_ID",
 		PodCapSetting: "AUDIT_POD_CAP", ModelCapSetting: "AUDIT_MODEL_CAP"}
 	w.fetch.Programs["map-audit"] = []byte("map-audit v1")
+	w.fetch.Programs["map-check"] = []byte("map-check v1")
 }
 
 // A box file with the audit's job and schedule gives the job service a kind that takes only a run id and a card and runs the audit with names and paths
@@ -37,8 +38,10 @@ func TestTheAuditsJobAndScheduleGiveTheExpectedJobAndDaemonFilesAndNothingElseCh
 			t.Errorf("%s names the audit with no audit listed:\n%s", path, text)
 		}
 	}
-	if slices.Contains(plain.fetch.Asked, "map-audit") {
-		t.Error("a box with no audit job fetched the audit's program")
+	for _, name := range []string{"map-audit", "map-check"} {
+		if slices.Contains(plain.fetch.Asked, name) || plain.host.Files["/usr/local/bin/"+name].Data != nil {
+			t.Errorf("a box with no audit job installed %s", name)
+		}
 	}
 
 	w := newWorld(t)
@@ -92,6 +95,9 @@ func TestTheAuditsJobAndScheduleGiveTheExpectedJobAndDaemonFilesAndNothingElseCh
 	}
 	if got := string(w.host.Files["/usr/local/bin/map-audit"].Data); got != "map-audit v1" {
 		t.Errorf("the pinned map-audit on the box is %q", got)
+	}
+	if got := string(w.host.Files["/usr/local/bin/map-check"].Data); got != "map-check v1" {
+		t.Errorf("the pinned map-check on the box is %q: the daemon's next call runs it by name", got)
 	}
 }
 
