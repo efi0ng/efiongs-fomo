@@ -126,6 +126,49 @@ func TestOnlyADifferentMonitorSwapsAndTheRunningOneIsKept(t *testing.T) {
 	}
 }
 
+// Claim: an up-to-date run re-ensures the way in at the running release, so a Mac whose outgoing build wrote the bundle gets the new one.
+func TestAnUpToDateRunEnsuresTheWayInAtTheRunningRelease(t *testing.T) {
+	r := newRig(t, oldTag, agents)
+	r.pinned = oldTag
+	var pointed []string
+	r.u.Repoint = func(exe string) error { pointed = append(pointed, exe); return nil }
+	if err := os.MkdirAll(filepath.Dir(r.u.Store.File(oldTag)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.u.Store.File(oldTag), []byte("running program"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.u.Auto(); err != nil || len(r.swapped) != 0 || len(pointed) != 1 || pointed[0] != r.u.Store.File(oldTag) {
+		t.Errorf("err %v, swapped %v, pointed %v", err, r.swapped, pointed)
+	}
+}
+
+// Claim: an entry that an older build made (the marker holds the exe, not its stamp) is made again once; one with exe and stamp is left.
+func TestAnEntryOfAnOlderStampIsMadeAgain(t *testing.T) {
+	dir := t.TempDir()
+	path, marker, made := filepath.Join(dir, "entry"), filepath.Join(dir, "marker"), 0
+	e := Entry{Stamp: "v2", Path: func() (string, bool) { return path, true },
+		Make: func(path, exe string) error { made++; return os.WriteFile(path, []byte(exe), 0o644) }}
+	if err := os.WriteFile(path, []byte("/opt/monitor"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(marker, []byte("/opt/monitor"), 0o600); err != nil { // what the build before the stamp left
+		t.Fatal(err)
+	}
+	for i, want := range []bool{true, false} {
+		if changed, err := e.Ensure(marker, "/opt/monitor"); err != nil || changed != want || made != 1 {
+			t.Fatalf("run %d: changed %v, err %v, made %d", i, changed, err, made)
+		}
+	}
+	e.Stamp = ""
+	if err := os.WriteFile(marker, []byte("/opt/monitor"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := e.Ensure(marker, "/opt/monitor"); err != nil || changed {
+		t.Errorf("no stamp, marker is the exe: changed %v, err %v", changed, err)
+	}
+}
+
 // Claim: a program whose sha256 is not the release's is never placed or run.
 func TestADownloadWithAnotherSha256IsNeverPlaced(t *testing.T) {
 	r := newRig(t, oldTag, agents)
