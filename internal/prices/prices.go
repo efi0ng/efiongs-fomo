@@ -27,6 +27,7 @@ type Message struct {
 	Recorded float64 // the cost the harness wrote; 0 when it wrote none
 	At       *float64
 	Tokens   [Kinds]int64
+	Summed   bool // the sum of several requests: never priced at a long prompt's rates
 }
 
 //go:embed prices.json
@@ -99,8 +100,8 @@ func (p List) forModel(model string) (entry, bool) {
 }
 
 // WritesAtInput is m with its cache-write tokens counted as fresh input when the model's list has no rate for that
-// kind of write (OpenAI prices none): a read of a harness that must never leave a step unpriced uses it; `model-use`
-// does not, and leaves such a message unpriced.
+// kind of write (the built-in list prices both kinds for every model; a price file may not): a read of a harness that
+// must never leave a step unpriced uses it; `model-use` does not, and leaves such a message unpriced.
 func (p List) WritesAtInput(m Message) Message {
 	e, ok := p.forModel(m.Model)
 	if !ok {
@@ -116,6 +117,7 @@ func (p List) WritesAtInput(m Message) Message {
 }
 
 // CostOf is the recorded cost when there is one, else tokens times the list price; priced is false when a count has no price.
+// A message of more prompt tokens than the model's long-prompt threshold has the long rates, unless it is Summed.
 func (p List) CostOf(m Message) (usd float64, priced bool) {
 	if m.Recorded != 0 {
 		return m.Recorded, true
@@ -132,7 +134,7 @@ func (p List) CostOf(m Message) (usd float64, priced bool) {
 		return 0, false
 	}
 	rates := e.rates
-	if e.long != nil && float64(m.Tokens[KindInput]+m.Tokens[KindCacheRead]+m.Tokens[KindCacheWrite5m]+m.Tokens[KindCacheWrite1h]) > e.longOver {
+	if e.long != nil && !m.Summed && float64(m.Tokens[KindInput]+m.Tokens[KindCacheRead]+m.Tokens[KindCacheWrite5m]+m.Tokens[KindCacheWrite1h]) > e.longOver {
 		rates = map[string]float64{}
 		for kind, rate := range e.rates {
 			rates[kind] = rate

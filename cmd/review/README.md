@@ -98,8 +98,8 @@ With `"pi"`, the harness's output is read as a JSON event stream in which `messa
 With `"opencode"` (`opencode run --format json`), a `step_finish` event carries `part.cost` and `part.tokens`
 (`input`, `output`, `reasoning`, `cache.read`, `cache.write`). OpenCode's cost is 0 on a ChatGPT login, so a step with
 tokens and no cost is priced from the Factory's own list (`internal/prices`, the list `model-use` uses): fresh input,
-cached input, and output with reasoning at the list's rates, and cache-write tokens at the input price when the list has
-no price for them. The plan's limit is an `error` event whose `error.type` is `provider.chatgpt-limit`; a failure's
+cached input, cache writes (at the shorter cache-write rate: OpenCode gives no duration), and output with reasoning at
+the list's rates; cache-write tokens count at the input price only where the list has no price for them. The plan's limit is an `error` event whose `error.type` is `provider.chatgpt-limit`; a failure's
 reason is the `error` event's own message. OpenCode prints only its own session's steps, so subagents and a session summary are
 counted from its database (below), not from the stream. Subagents are allowed; a title is still best fixed in `commands.run`,
 since naming a session is a paid call nobody needs.

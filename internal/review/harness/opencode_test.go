@@ -79,8 +79,8 @@ func meterOf(capUSD float64, model string) *harness.Meter {
 	return &harness.Meter{Cap: capUSD, Reader: r, Model: model, Prices: list}
 }
 
-// Claim 1: a step is OpenCode's own cost when it gives one, else its tokens at the list's rates, by hand; a cache write the
-// list does not price counts at the input price; the cap stops a pass either way.
+// Claim 1: a step is OpenCode's own cost when it gives one, else its tokens at the list's rates, by hand (a cache write at
+// the shorter cache-write rate); the cap stops a pass either way.
 func TestAStepIsPricedFromTheListWhenOpenCodeGivesNoCostAndTheCapStopsEither(t *testing.T) {
 	// 5255 input at 2, 18 output at 10; then 33 input at 2, 5252 cache read at 0.1, 5 output at 10 (USD per million)
 	want := (5255*2 + 18*10 + 33*2 + 5252*0.1 + 5*10) / 1e6
@@ -93,9 +93,9 @@ func TestAStepIsPricedFromTheListWhenOpenCodeGivesNoCostAndTheCapStopsEither(t *
 	if got := m.State().Spent; math.Abs(got-want) > 1e-12 {
 		t.Fatalf("spent %v, want %v", got, want)
 	}
-	write := `{"input":10,"output":0,"reasoning":0,"cache":{"read":0,"write":1000000}}` // 1000010 at the input price: 2.00002
-	if m := meterOf(100, "gpt-6.2-sol"); m.Line("writer", stepFinish(0, write)) || math.Abs(m.State().Spent-2.00002) > 1e-9 {
-		t.Fatalf("a cache write was not counted at the input price: %v", m.State().Spent)
+	write := `{"input":10,"output":0,"reasoning":0,"cache":{"read":0,"write":100000}}` // 10 input at 2, 100k cache writes at 2.5: 0.25002
+	if m := meterOf(100, "gpt-6.2-sol"); m.Line("writer", stepFinish(0, write)) || math.Abs(m.State().Spent-0.25002) > 1e-9 {
+		t.Fatalf("a cache write was not counted at the list's cache-write price: %v", m.State().Spent)
 	}
 	for name, c := range map[string]struct {
 		cost   float64

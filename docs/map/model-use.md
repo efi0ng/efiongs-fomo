@@ -35,6 +35,7 @@ The harnesses' session files and OpenCode's database, read only.
 * An unreadable `--prices` gives an empty list: every model is unpriced, never a false 0.
 * An OpenCode session counts its database total, split by model and day from its messages; what no message holds counts at the session's model on its start day. A forked session counts its own total only (with no model it keeps the cost written), and the messages never add to the row: past it they are cut to it.
 * A Claude Code session adds the last `cost-state` line of its file (read by its name, never by version) beyond its messages: subagents and unwritten calls. With no readable line, or a damaged one, the messages alone count; a subagent message written after a resumed run began is not in that total; one session id in two project folders is one session. So if Claude Code drops it the figures fall about 10% with no error.
+* A usage that adds up several requests (an OpenCode fork's total or a session's rest, a Claude Code total's excess) is `Summed`: never priced at a model's `long_prompt` rates, which apply to one request. OpenAI's 30-minute cache-write rate is in `cache_write_5m` and its 12-hour one in `cache_write_1h`; PI and OpenCode give one cache-write count with no duration, read as the shorter kind.
 * The `usage` line is capped at 8000 bytes (the guard drops past 8192): past it `days` is emptied with `"days_dropped":true`, then `models` with `"models_dropped":true`.
 
 

@@ -16,12 +16,13 @@ func passOf(t *testing.T, dir string, extra ...string) (stdout, stderr string, c
 }
 
 // Claim 1 (the Step 2 fixture's hand totals): the folder's whole spend, a subagent's session and a fork's own total
-// included, is one line.
+// included, is one line. By hand: top's 1M- and 500k-token messages at the long rates (5.5 + 2.75) and its rest's
+// recorded 0.01; kid's 200k input (0.4); the fork's 300k-input total, summed, at the short rates (0.7): 9.36.
 func TestPassIsTheFoldersWholeSpendWithSubagentsAndAForksOwnTotal(t *testing.T) {
 	home := buildHome(t, "opencode-totals")
 	out, errs, code := passOf(t, filepath.Dir(opencodePath(home)))
 	r, ok := passreading.Last(out)
-	if code != 0 || !ok || strings.Count(out, "\n") != 1 || r.Usd == nil || *r.Usd != 5.61 || r.Input != 2002000 || r.Output != 160100 || len(r.Unpriced) != 0 {
+	if code != 0 || !ok || strings.Count(out, "\n") != 1 || r.Usd == nil || *r.Usd != 9.36 || r.Input != 2002000 || r.Output != 160100 || len(r.Unpriced) != 0 {
 		t.Fatalf("exit %d, %+v (usd %v), stderr %q: %s", code, r, r.Usd, errs, out)
 	}
 }

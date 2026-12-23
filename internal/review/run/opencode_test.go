@@ -43,14 +43,17 @@ func stoppedPass(r *rig, lines ...string) func(context.Context, io.Writer) (int,
 }
 
 // Claim 1: the cap stops an OpenCode pass whether OpenCode gives a cost or gives 0 (then the list prices the tokens:
-// 1.5M fresh input tokens at $2 a million is $3, over the $2 cap).
+// 1.5M fresh input tokens, over 272,000, at the long $4 a million is $6, over the $2 cap).
 func TestTheCapStopsAnOpenCodePassWithOrWithoutACost(t *testing.T) {
-	for name, line := range map[string]string{"a cost of 0": ocStep(0, 1500000), "a cost given": ocStep(3, 10)} {
+	for name, c := range map[string]struct {
+		line  string
+		spent float64
+	}{"a cost of 0": {ocStep(0, 1500000), 6}, "a cost given": {ocStep(3, 10), 3}} {
 		t.Run(name, func(t *testing.T) {
 			r := opencodeRig(t)
-			r.pod.on["writer"] = stoppedPass(r, line)
+			r.pod.on["writer"] = stoppedPass(r, c.line)
 			_, res := r.run()
-			if res.ModelSpend.Cut != "writer" || math.Abs(res.ModelSpend.Spent-3) > 0.001 || r.pod.count("kill") != 1 {
+			if res.ModelSpend.Cut != "writer" || math.Abs(res.ModelSpend.Spent-c.spent) > 0.001 || r.pod.count("kill") != 1 {
 				t.Fatalf("spend %+v, kills %d: %s", res.ModelSpend, r.pod.count("kill"), r.output())
 			}
 		})
