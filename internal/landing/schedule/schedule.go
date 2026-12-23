@@ -68,7 +68,7 @@ type Scheduler struct {
 	last      map[string]time.Time // a schedule's newest counted record's day, read once and kept up by this process's own writes
 	noLast    map[string]bool      // read, and none counts
 	tried     map[string]string    // a schedule -> the day it claimed
-	unclaimed map[string]bool      // a rerun's claim that was already there: no start is made under it
+	unclaimed map[string]time.Time // a rerun's claim that was already there with no record, by when it was first seen: no start is made under it until it is abandoned
 	told      map[string]bool
 	noted     map[string]string // a schedule -> the reason for not starting it that this process has judged
 }
@@ -77,7 +77,7 @@ type Scheduler struct {
 func New(sweeps []daemon.Schedule, prefix, folder string, store Store, jobs daemon.JobService) *Scheduler {
 	return &Scheduler{Sweeps: sweeps, Prefix: prefix, Folder: folder, Store: store, Jobs: jobs,
 		Now: time.Now, Say: func(string) {}, running: map[string]Record{}, ended: map[string]string{}, endedAs: map[string]Record{},
-		last: map[string]time.Time{}, noLast: map[string]bool{}, tried: map[string]string{}, unclaimed: map[string]bool{}, told: map[string]bool{},
+		last: map[string]time.Time{}, noLast: map[string]bool{}, tried: map[string]string{}, unclaimed: map[string]time.Time{}, told: map[string]bool{},
 		adopted: map[string]bool{}, noted: map[string]string{}}
 }
 
@@ -213,30 +213,40 @@ func (s *Scheduler) forgetLast(name string) {
 	delete(s.noLast, name)
 }
 
+// abandonedAfter is how long a rerun's claim with no record is waited for before the next attempt is claimed: another
+// host that just made it writes its record within moments, and its records are read again by then.
+const abandonedAfter = 10 * time.Minute
+
 // starts says whether the schedule runs now, its day claimed: the period has passed, nothing holds the projects and the
-// claim is ours. A task with reruns (Rerunner) may start again in a day already used, by its own claim; on a day not yet
-// used its rerun is the day's run.
+// claim is ours. A task with reruns (Rerunner) may start again in a day already used, by its own claim; on a day with no
+// attempt yet its rerun is the day's run, the period or not.
 func (s *Scheduler) starts(ctx context.Context, sw daemon.Schedule, now time.Time) (run bool, rerun *Rerun, extra bool) {
 	day := dayOf(now)
 	if sw.Days <= 0 {
 		return false, nil, false
 	}
-	open := s.tried[sw.Name] != day
-	if open {
+	used, due := s.tried[sw.Name] == day, s.tried[sw.Name] != day // used: an attempt began today; due: the period has passed
+	if !used {
 		last, ok, err := s.lastDay(ctx, sw.Name)
 		if err != nil {
 			s.Say(err.Error())
 			return false, nil, false
 		}
-		open = !ok || int(now.Truncate(24*time.Hour).Sub(last).Hours()/24) >= sw.Days
+		today := now.Truncate(24 * time.Hour)
+		used = ok && last.Equal(today)
+		due = !used && (!ok || int(today.Sub(last).Hours()/24) >= sw.Days)
 	}
 	task := s.Tasks[sw.Name]
 	if rr, ok := task.(Rerunner); ok {
-		if r, due := rr.Rerun(ctx, now, !open); due {
+		abandoned := func(key string) bool {
+			seen, taken := s.unclaimed[key]
+			return taken && now.Sub(seen) >= abandonedAfter
+		}
+		if r, wanted := rr.Rerun(ctx, now, used, abandoned); wanted {
 			rerun = &r
 		}
 	}
-	if rerun == nil && (!open || task != nil && !task.Due(ctx, now)) {
+	if rerun == nil && (!due || task != nil && !task.Due(ctx, now)) {
 		return false, nil, false
 	}
 	if !s.ready(ctx, sw, now) || s.holding() {
@@ -248,9 +258,9 @@ func (s *Scheduler) starts(ctx context.Context, sw daemon.Schedule, now time.Tim
 			key, text = k, t
 		}
 	}
-	extra = rerun != nil && !open
+	extra = rerun != nil && used
 	if extra {
-		if s.unclaimed[rerun.Key] { // its claim is there and no record shows a run: that rerun waits for the next scheduled day
+		if _, taken := s.unclaimed[rerun.Key]; taken { // its claim is there and no record shows a run: it is waited for, then passed over
 			return false, nil, false
 		}
 		key = rerun.Key
@@ -265,7 +275,7 @@ func (s *Scheduler) starts(ctx context.Context, sw daemon.Schedule, now time.Tim
 	}
 	s.tried[sw.Name] = day // made, or already there (another host took the day)
 	if !made && extra {
-		s.unclaimed[rerun.Key] = true
+		s.unclaimed[rerun.Key] = now
 	}
 	return made, rerun, extra
 }

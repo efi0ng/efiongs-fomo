@@ -46,7 +46,8 @@ var trialAuthor = [2]string{"map-caretaker-trial", "map-caretaker-trial@users.no
 // publishes it. The result says what happened; a returned error is a run that could not tell.
 func Submit(ctx context.Context, o Options) (Result, error) {
 	s, cardPath := o.Settings, o.Settings.CardPath(o.Card)
-	r := Result{Cards: []string{cardPath}, Branch: s.BranchPrefix + o.Now().UTC().Format("2006-01-02"), Model: o.Model}
+	// The branch carries the time: a rerun the same day must not push to the branch of the pull request it replaces, whose deletion is best effort.
+	r := Result{Cards: []string{cardPath}, Branch: s.BranchPrefix + o.Now().UTC().Format("2006-01-02-150405"), Model: o.Model}
 	end := func(status, cause, reason string) (Result, error) {
 		r.Status, r.Cause, r.Reason = status, cause, reason
 		return r, nil

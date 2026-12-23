@@ -87,10 +87,12 @@ type Rerun struct {
 	Fields   map[string]any
 }
 
-// Rerunner is a Task that can start again at once. Rerun is asked every pass before Due; extra is true when the day or
-// the period is already used, so the start would be one beyond the schedule's own. Its holds are the task's.
+// Rerunner is a Task that can start again at once. Rerun is asked every pass before Due; extra is true when an attempt
+// already began in the UTC day, so the start would be one beyond the schedule's own (with none, the rerun is the day's run,
+// the period or not). abandoned says a claim of an earlier rerun was found with no record for long enough to be passed
+// over. Its holds are the task's.
 type Rerunner interface {
-	Rerun(ctx context.Context, now time.Time, extra bool) (Rerun, bool)
+	Rerun(ctx context.Context, now time.Time, extra bool, abandoned func(key string) bool) (Rerun, bool)
 }
 
 // ClaimKey is the key below the project's place in the log store of a claim file of the schedule.

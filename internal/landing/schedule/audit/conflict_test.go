@@ -5,6 +5,10 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule"
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing/queue"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule/suite"
@@ -110,5 +114,30 @@ func TestARunWhosePullRequestConflictedIsNoGoodRun(t *testing.T) {
 	good.task.Look(context.Background(), good.now)
 	if got := good.tracker.titles(); len(got) != 0 {
 		t.Errorf("good runs filed %v", got)
+	}
+}
+
+// Claim 4 (must catch: an alarm that never fires): at the day's most (a run and its conflict, four times), the records of the
+// configured days are all read, so that 15 days with no good run file the issue.
+func TestTheNoGoodRunIssueIsFiledAtTheMostRunsADay(t *testing.T) {
+	r := newRig(t)
+	r.task.NoOKDays = 15
+	for n := 1; n <= 15; n++ {
+		for slot := range RerunsADay + 1 {
+			at := day1.AddDate(0, 0, n-1).Add(time.Duration(slot) * time.Hour)
+			pr := 40 + n*10 + slot
+			put := func(at time.Time, result string, extra map[string]any) {
+				if err := schedule.PutRecord(context.Background(), r.store, ".", "audit", schedule.NewRecord("audit", daemon.TaskAudit, 1, at, &at, result, extra)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			put(at, resultOK, map[string]any{"pr": pr})
+			put(at.Add(time.Minute), resultConflict, map[string]any{"pr": pr, "card": "a.md"})
+		}
+	}
+	r.at(16, 3, 0)
+	r.task.Look(context.Background(), r.now)
+	if got := r.tracker.titles(); !reflect.DeepEqual(got, []string{"Map caretaker has had no good run for 15 days"}) {
+		t.Fatalf("filed %v", got)
 	}
 }

@@ -49,8 +49,9 @@ func (t *Task) rerunsOn(now time.Time) int {
 }
 
 // Rerun is due for the newest conflict with no run after it, whenever the UTC day's cap allows and nothing holds an audit:
-// no stop issue, no audit pull request, no open issue on its card. extra says the day's scheduled run is used.
-func (t *Task) Rerun(ctx context.Context, now time.Time, extra bool) (schedule.Rerun, bool) {
+// no stop issue, no audit pull request, no open issue on its card. extra says an attempt already began in the day. A claim
+// the scheduler found with no record and passes over (abandoned) does not count as a rerun: the next attempt is claimed.
+func (t *Task) Rerun(ctx context.Context, now time.Time, extra bool, abandoned func(key string) bool) (schedule.Rerun, bool) {
 	t.rerun = nil
 	if t.dirty { // a run began or ended: Look acts on its record first, next pass
 		return schedule.Rerun{}, false
@@ -62,7 +63,7 @@ func (t *Task) Rerun(ctx context.Context, now time.Time, extra bool) (schedule.R
 	if !found || slices.Contains(t.skip(), d.card) {
 		return schedule.Rerun{}, false
 	}
-	if schedule.RunID(now) <= d.run { // a run id is a second: the rerun's record must sort after the conflict's, or it replaces it
+	if !t.after(now) { // a run id is a second: the rerun's record must sort after the newest, or it replaces it
 		return schedule.Rerun{}, false
 	}
 	used := t.rerunsOn(now)
@@ -71,9 +72,21 @@ func (t *Task) Rerun(ctx context.Context, now time.Time, extra bool) (schedule.R
 	}
 	t.rerun = &d
 	attempt := used + 1
+	key := func() string {
+		return schedule.ClaimKey(t.Name, fmt.Sprintf("%s-rerun-%s-%d.json", now.UTC().Format("2006-01-02"), d.run, attempt))
+	}
+	for abandoned(key()) {
+		attempt++
+	}
 	return schedule.Rerun{
-		Key:    schedule.ClaimKey(t.Name, fmt.Sprintf("%s-rerun-%s-%d.json", now.UTC().Format("2006-01-02"), d.run, attempt)),
+		Key:    key(),
 		Job:    fmt.Sprintf("-rerun-%d", attempt),
 		Fields: map[string]any{"rerun": d.pr},
 	}, true
+}
+
+// after says a run starting at now has a run id later than every record's: one that is not would replace a record.
+func (t *Task) after(now time.Time) bool {
+	id := schedule.RunID(now)
+	return !slices.ContainsFunc(t.history, func(r schedule.Record) bool { return r.Str("run_id") >= id })
 }

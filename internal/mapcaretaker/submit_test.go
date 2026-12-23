@@ -28,7 +28,7 @@ const (
 	cardEdit = "# A\n\n## Quality\n\n* **Invariants:**\n  * Never copy the vault.\n  * Only one lease.\n\n## Gotchas\n\n* The poller lags.\n"
 	reviewed = "docs/map/a.md: reviewed in full\n"
 	keyText  = "SECRETKEYMARKER-do-not-print"
-	today    = "2026-12-22"
+	today    = "2026-12-22-030000" // the branch's suffix: a rerun the same day gets its own
 )
 
 // fakeGitHub is a local GitHub: the App's token handshake, its identity and the pull request call; it keeps every request.

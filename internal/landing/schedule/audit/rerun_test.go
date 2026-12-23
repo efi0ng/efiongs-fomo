@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule/suite"
 )
 
@@ -139,5 +140,39 @@ func TestAnyHoldKeepsARerunFromStarting(t *testing.T) {
 				t.Errorf("a rerun started under %s: %v (said %v)", name, r.jobs.ids, r.said)
 			}
 		})
+	}
+}
+
+// Claim 5 (must catch: a rerun that never starts): a rerun's claim left with no record (a crash between the claim and the
+// record) is waited for, then passed over: the day's next rerun is claimed and starts.
+func TestAClaimWithNoRecordDoesNotBlockTheRestOfTheDay(t *testing.T) {
+	r := newRig(t)
+	conflictAt(r, 1, false)
+	conflict := r.now
+	r.store.objects[schedule.ClaimKey("audit", "2026-12-19-rerun-"+schedule.RunID(conflict)+"-1.json")] = `{"sweep":"audit"}`
+	r.after(1)
+	r.after(14)
+	if want := []string{"audit-run-20261219", "audit-run-20261219-rerun-2"}; !reflect.DeepEqual(r.jobs.ids, want) {
+		t.Fatalf("jobs %v, want %v (said %v)", r.jobs.ids, want, r.said)
+	}
+}
+
+// Claim 6 (must catch: an extra paid pass): on a UTC day with no attempt, a conflict carried over inside a multi-day period is
+// that day's run: the day's job id, no rerun slot.
+func TestAConflictInsideAMultiDayPeriodIsTheDaysRunNotAnExtraPass(t *testing.T) {
+	r := newRig(t)
+	r.days = 3
+	r.restart()
+	r.run(1, &Answer{Card: "a.md", CostUSD: ptr(0.5), Result: pass(41)})
+	r.s.Hold = func() (func(), bool) { return nil, true }
+	conflicts(r, 1, false)
+	r.s.Hold = nil
+	r.at(2, 3, 0)
+	r.tick()
+	if want := []string{"audit-run-20261219", "audit-run-20261220"}; !reflect.DeepEqual(r.jobs.ids, want) {
+		t.Fatalf("jobs %v, want %v (said %v)", r.jobs.ids, want, r.said)
+	}
+	if used := r.task.rerunsOn(r.now); used != 0 {
+		t.Errorf("the day's run used %d rerun slots", used)
 	}
 }

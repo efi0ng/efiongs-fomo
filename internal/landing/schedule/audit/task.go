@@ -23,8 +23,12 @@ import (
 // Recheck is how often GitHub, the tracker and the records are read again.
 const Recheck = 10 * time.Minute
 
-// scan is how many of the schedule's newest records are read.
-const scan = 60
+// scan is how many of the schedule's newest records are read at least; recordsADay is the most a UTC day adds (a run and its
+// conflict close for the scheduled pass and each rerun, a refusal and a stop), so that the days of NoOKDays are all read.
+const (
+	scan        = 60
+	recordsADay = 2*(RerunsADay+1) + 2
+)
 
 // githubConflict is the reason said for a pull request GitHub marks unmergeable.
 const githubConflict = "GitHub cannot merge it (a conflict)"
@@ -142,7 +146,7 @@ func (t *Task) load(ctx context.Context, now time.Time) {
 		t.loaded = false
 		return
 	}
-	t.history, t.loaded, t.dirty = schedule.ReadRecords(t.Folder, t.Name, scan), true, false
+	t.history, t.loaded, t.dirty = schedule.ReadRecords(t.Folder, t.Name, max(scan, (t.NoOKDays+1)*recordsADay)), true, false
 }
 
 // remote reads the open audit pull requests and the tracker's open issues; both must answer or nothing starts, but each
@@ -198,19 +202,26 @@ func (t *Task) replace(ctx context.Context, now time.Time) string {
 		t.mu.Unlock()
 		why := got.why
 		reported = reported && got.head == p.Head
+		unmergeable := p.Mergeable != nil && !*p.Mergeable // GitHub's verdict outranks an older report of red tests
 		orphaned := false
 		switch {
 		case p.ChangesRequested:
 			continue
-		case !reported && p.Mergeable != nil && !*p.Mergeable:
+		case unmergeable:
 			why = githubConflict
-		case !reported && t.orphan(p, now):
+		case reported:
+		case t.conflictRecorded(p): // its close failed, and a restart lost the report and GitHub has no verdict yet
+			why = queue.ConflictReason
+		case t.orphan(p, now):
 			why, orphaned = "its run's result never reached the schedule", true
-		case !reported:
+		default:
 			continue
 		}
+		if (why == githubConflict || why == queue.ConflictReason) && t.awaitsResult(p) {
+			continue // the card is known once the run's result is settled: a conflict recorded now would lose it
+		}
 		fresh, found := t.current(ctx, p)
-		if !found || orphaned && fresh.Approved || !orphaned && !reported && (fresh.Mergeable == nil || *fresh.Mergeable) { // pushed to, changed on or mergeable since it was read
+		if !found || orphaned && fresh.Approved || unmergeable && (fresh.Mergeable == nil || *fresh.Mergeable) { // pushed to, changed on or mergeable since it was read
 			continue
 		}
 		p = fresh
@@ -278,6 +289,19 @@ func (t *Task) cardOfPull(p Pull) string {
 		}
 	}
 	return ""
+}
+
+// conflictRecorded says a conflict run for this head of the pull request is already in the records.
+func (t *Task) conflictRecorded(p Pull) bool {
+	return slices.ContainsFunc(t.history, func(r schedule.Record) bool {
+		return r.Str("result") == resultConflict && r.Str("head") == p.Head && whole(r["pr"]) == p.Number
+	})
+}
+
+// awaitsResult says a run is going on and the pull request's card is not yet known: a pull request is opened before its
+// job ends, and the card comes with the job's result.
+func (t *Task) awaitsResult(p Pull) bool {
+	return t.cardOfPull(p) == "" && !t.conflictRecorded(p) && slices.ContainsFunc(t.history, func(r schedule.Record) bool { return r.Str("result") == schedule.ResultRunning })
 }
 
 // recorded says a failed or conflict run for this head of the pull request is already in the records.
@@ -390,9 +414,9 @@ func (t *Task) noGood(ctx context.Context, now time.Time) string {
 }
 
 // Due says whether the audit starts now, beyond the period having passed: what Look read must be whole, no stop issue
-// open, no audit pull request waiting, and a card left to audit.
+// open, no audit pull request waiting, no record of this very second (the run's would replace it) and a card left to audit.
 func (t *Task) Due(ctx context.Context, now time.Time) bool {
-	return t.clear(ctx, now) && t.pick(ctx, now) != ""
+	return t.clear(ctx, now) && t.after(now) && t.pick(ctx, now) != ""
 }
 
 // clear says nothing holds an audit: what Look read is whole, no stop issue is open and no audit pull request waits.

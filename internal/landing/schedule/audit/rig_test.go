@@ -202,6 +202,7 @@ type rig struct {
 	tracker *fakeTracker
 	forge   *fakeForge
 	cards   *fakeCards
+	days    int // the schedule's period; 1 when not set
 	dir     string
 	now     time.Time
 	said    []string
@@ -223,11 +224,11 @@ func newRig(t *testing.T) *rig {
 // restart is a new daemon over the same records.
 func (r *rig) restart() {
 	os.RemoveAll(filepath.Join(r.dir, "records"))
-	records := filepath.Join(r.dir, "records")
-	r.task = New("audit", 1, r.store, ".", records, filepath.Join(r.dir, "answer"), r.forge, r.cards, r.tracker)
+	records, days := filepath.Join(r.dir, "records"), max(r.days, 1)
+	r.task = New("audit", days, r.store, ".", records, filepath.Join(r.dir, "answer"), r.forge, r.cards, r.tracker)
 	r.task.NoOKDays = 30
 	r.task.Say = func(line string) { r.said = append(r.said, line) }
-	r.s = schedule.New([]daemon.Schedule{{Name: "audit", Kind: "audit-run", Days: 1, Task: daemon.TaskAudit}}, ".", records, r.store, r.jobs)
+	r.s = schedule.New([]daemon.Schedule{{Name: "audit", Kind: "audit-run", Days: days, Task: daemon.TaskAudit}}, ".", records, r.store, r.jobs)
 	r.s.Tasks = map[string]schedule.Task{"audit": r.task}
 	r.s.Now = func() time.Time { return r.now }
 	r.s.Say = func(line string) { r.said = append(r.said, line) }
