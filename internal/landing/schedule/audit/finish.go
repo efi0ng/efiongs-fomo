@@ -11,7 +11,7 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule"
-	"github.com/efi0ng/efiongs-fomo/internal/mapaudit"
+	"github.com/efi0ng/efiongs-fomo/internal/mapcaretaker"
 )
 
 // noPod is the reason a record gives for a run that found no free pod.
@@ -47,11 +47,11 @@ func (t *Task) Finish(ctx context.Context, job daemon.Job, _ time.Time) (schedul
 	}
 	r := a.Result
 	issues := t.fileDropped(ctx, *r)
-	if r.Status != mapaudit.StatusPR || r.PR == 0 {
+	if r.Status != mapcaretaker.StatusPR || r.PR == 0 {
 		cause := strings.Trim(r.Cause+": "+r.Reason, ": ")
-		if r.Status == mapaudit.StatusPR {
+		if r.Status == mapcaretaker.StatusPR {
 			cause = "the result says a pull request was opened and names none"
-		} else if r.Status == mapaudit.StatusTrial {
+		} else if r.Status == mapcaretaker.StatusTrial {
 			cause = "the job ran a trial: nothing was pushed or opened"
 		}
 		return t.failed(a, cause, r, issues), nil
@@ -70,14 +70,14 @@ func cost2(a Answer) any {
 }
 
 // resultFields are the fields a record keeps of what the audit made, beside the scheduler's own.
-func resultFields(a Answer, r *mapaudit.Result, issues map[string]string) map[string]any {
+func resultFields(a Answer, r *mapcaretaker.Result, issues map[string]string) map[string]any {
 	return map[string]any{"branch": r.Branch, "pr": r.PR, "head": r.Head, "cards": r.Cards, "reviewed": r.Reviewed, "judged": r.Judged,
 		"changed": r.Changed, "dropped": r.Dropped, "new_cards": r.NewCards, "counts": r.Counts, "dropped_issues": issues,
 		"harness": r.Harness, "model": r.Model, "model_usd": r.ModelUSD, "card": a.Card}
 }
 
 // failed is a run that ended with no pull request: it counts, and is the cost it was told it had (nil: not known).
-func (t *Task) failed(a Answer, cause string, r *mapaudit.Result, issues map[string]string) schedule.Outcome {
+func (t *Task) failed(a Answer, cause string, r *mapcaretaker.Result, issues map[string]string) schedule.Outcome {
 	out := schedule.Outcome{Result: resultFailed, Cost: cost2(a), Line: fmt.Sprintf("%s: failed: %s", t.Name, cause),
 		Fields: map[string]any{"cause": cause, "card": a.Card}}
 	if r != nil {
@@ -90,7 +90,7 @@ func (t *Task) failed(a Answer, cause string, r *mapaudit.Result, issues map[str
 }
 
 // leftOutNote is what a result line adds when the audit left a card out.
-func leftOutNote(r mapaudit.Result) string {
+func leftOutNote(r mapcaretaker.Result) string {
 	if len(r.Dropped) == 0 {
 		return ""
 	}
@@ -99,7 +99,7 @@ func leftOutNote(r mapaudit.Result) string {
 
 // fileDropped files one issue for each card the audit left out, none a second while one is open. A tracker failure is
 // said and does not hide the run's outcome: the card is dropped again at its next audit.
-func (t *Task) fileDropped(ctx context.Context, r mapaudit.Result) map[string]string {
+func (t *Task) fileDropped(ctx context.Context, r mapcaretaker.Result) map[string]string {
 	filed := map[string]string{}
 	for _, card := range r.Dropped {
 		why := ""

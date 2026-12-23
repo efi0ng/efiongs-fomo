@@ -7,24 +7,40 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/results"
 )
 
 const (
-	scheduledScan = 30          // the newest of the scheduler's own records read
-	sweepsScan    = 30          // the newest sweep records read
-	auditSweep    = "map-audit" // the one sweep whose cost joins the day's spend: the full suite's is in its job record under scheduled/
-	auditScan     = 3           // an audit runs at most once a day
+	scheduledScan = 30 // the newest of the scheduler's own records read
+	sweepsScan    = 30 // the newest sweep records read
+	auditScan     = 4  // the day's caretaker passes allowed: the scheduled one and 3 reruns
 )
+
+// CaretakerTask is the task the Factory writes in each of the map caretaker's sweep records and names its leases by; the project
+// names its schedule as it likes.
+const CaretakerTask = "map-caretaker"
+
+// formerCaretaker is what records and leases made before the rename say: the one read-only mapping, so they still show as the caretaker.
+const formerCaretaker = "map-audit"
+
+// IsCaretakerPlan is whether a lease's plan is the map caretaker's.
+func IsCaretakerPlan(plan string) bool { return plan == CaretakerTask || plan == formerCaretaker }
+
+// CaretakerOrigin is whether a lease's origin names the caretaker's run ("<plan> <run id>").
+func CaretakerOrigin(origin, runID string) bool {
+	return origin == CaretakerTask+" "+runID || origin == formerCaretaker+" "+runID
+}
 
 var sweepID = regexp.MustCompile(`^\d{8}-\d{6}$`)
 
 // SweepRecord is one attempt of a sweep of the daemon's broker, as it writes it to ci-logs sweeps/<name>/<run id>.json. Cards and
-// PR are what the map audit adds: its row reads the number of cards and the pull request (PR, else the number at the end of the
+// PR are what the map caretaker adds: its row reads the number of cards and the pull request (PR, else the number at the end of the
 // pull request's Link). Reason is why a refused sweep could not start.
 type SweepRecord struct {
 	Sweep   string   `json:"sweep"`
+	Task    string   `json:"task"` // the schedule's task; absent in a record made before it was written
 	RunID   string   `json:"run_id"`
 	Started string   `json:"started"`
 	Ended   string   `json:"ended"` // null while it runs
@@ -34,7 +50,7 @@ type SweepRecord struct {
 	Cards   []string `json:"cards"`
 	PR      int      `json:"pr"`
 	Reason  string   `json:"reason"`
-	// What the map audit adds (cost_usd is its pod and its model together): the model's own dollars, the harness and the model.
+	// What the map caretaker adds (cost_usd is its pod and its model together): the model's own dollars, the harness and the model.
 	// Absent in an older record, and in a run that rented nothing.
 	ModelUSD *float64 `json:"model_usd"`
 	Harness  string   `json:"harness"`
@@ -58,9 +74,11 @@ type Sweeps struct {
 	Records []SweepRecord
 }
 
-// readSweeps reads the newest scan records under prefix (sweeps/ or sweeps/<name>/), newest first by run id (the UTC start). A folder
-// that cannot be listed is an error; a record that cannot be read or understood is left out.
-func readSweeps(store Store, prefix string, scan int) ([]SweepRecord, error) {
+// readSweeps reads the newest scan records under prefix (sweeps/ or sweeps/<name>/), newest first by run id (the UTC start), counting only
+// those keep accepts (nil: all), so records it refuses never use up the scan, and none whose run id is before since ("" for no limit),
+// which are not read. A folder that cannot be listed is an error; a record that
+// cannot be read or understood is left out.
+func readSweeps(store Store, prefix string, scan int, since string, keep func(SweepRecord) bool) ([]SweepRecord, error) {
 	read := ReadStore(store)
 	code, out := read("list", ciLogsPrefix+prefix)
 	if code != 0 {
@@ -78,9 +96,15 @@ func readSweeps(store Store, prefix string, scan int) ([]SweepRecord, error) {
 	sort.Slice(keys, func(i, j int) bool { return keys[i].id > keys[j].id })
 	records := []SweepRecord{}
 	for _, k := range keys {
+		if k.id < since {
+			break
+		}
 		code, text := read("get", ciLogsPrefix+"sweeps/"+k.name+"/"+k.id+".json")
 		var r SweepRecord
 		if code != 0 || json.Unmarshal([]byte(text), &r) != nil || r.Sweep == "" {
+			continue
+		}
+		if keep != nil && !keep(r) {
 			continue
 		}
 		if records = append(records, r); len(records) == scan {
@@ -93,29 +117,38 @@ func readSweeps(store Store, prefix string, scan int) ([]SweepRecord, error) {
 // SweepsSource reads the newest 30 sweep records, beside ScheduledRecords. A folder it cannot read is "can't tell".
 func SweepsSource(project string, store Store) Source {
 	return Named{N: SourceName("sweeps", project), L: "Sweeps", Do: func() (any, error) {
-		records, err := readSweeps(store, "sweeps/", sweepsScan)
+		records, err := readSweeps(store, "sweeps/", sweepsScan, "", nil)
 		return Sweeps{project, records}, err
 	}}
 }
 
-// AuditPod is whether the record is of a map audit that rented a pod (a refused one rented none, and a known cost of zero is a run
-// with no pod).
-func (r SweepRecord) AuditPod() bool {
-	return r.Sweep == auditSweep && r.Result != "refused" && (r.CostUSD == nil || *r.CostUSD > 0)
+// Caretaker is whether the record is the map caretaker's: its task, or, in a record made before the task was written, the sweep
+// name it had then.
+func (r SweepRecord) Caretaker() bool {
+	return r.Task == CaretakerTask || (r.Task == "" && r.Sweep == formerCaretaker)
 }
 
-// SpendRecords are the records the day's spend adds up from ci-logs: the scheduled full runs' job records and the map audit's sweep
-// records (as results.Records), nil when ci-logs cannot be read, so the kinds the comments give still count. An audit's cost here
+// AuditPod is whether the record is of a map caretaker pass that rented a pod (a refused one rented none, and a known cost of zero is a run
+// with no pod).
+func (r SweepRecord) AuditPod() bool {
+	return r.Caretaker() && r.Result != "refused" && (r.CostUSD == nil || *r.CostUSD > 0)
+}
+
+// SpendRecords are the records the day's spend adds up from ci-logs: the scheduled full runs' job records and the map caretaker's sweep
+// records (as results.Records), nil when ci-logs cannot be read, so the kinds the comments give still count. A caretaker pass's cost here
 // leaves out its model's: (that is in the model spend); an older record with no model cost keeps its whole cost, which cannot
-// be split. The bool is whether the audits' folder was read, for the model spend's "at least".
-func SpendRecords(store Store) func() ([]results.Record, bool) {
+// be split. The bool is whether the sweeps' folder was read, for the model spend's "at least".
+//
+// It reads no record that started before the previous UTC day (the day's spend is today's; a pass begun just before midnight still counts).
+func SpendRecords(store Store, now func() time.Time) func() ([]results.Record, bool) {
 	scheduled := ScheduledRecords(store)
 	return func() ([]results.Record, bool) {
 		records := scheduled()
 		if records == nil {
 			return nil, false
 		}
-		swept, err := readSweeps(store, "sweeps/"+auditSweep+"/", auditScan) // an unreadable folder adds nothing
+		// The caretaker's newest records, however many other sweeps came after them; an unreadable folder adds nothing.
+		swept, err := readSweeps(store, "sweeps/", auditScan, now().UTC().AddDate(0, 0, -1).Format("20060102"), SweepRecord.Caretaker)
 		for _, r := range swept {
 			cost := 0.0
 			if r.CostUSD != nil {

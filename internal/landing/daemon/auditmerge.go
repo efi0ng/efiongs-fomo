@@ -71,7 +71,7 @@ func (l *Loop) mergeAudit(ctx context.Context, c queue.Candidate) error {
 		l.refused[queue.RefusedKey(number, head, base)] = queue.MergeRefused(head, base, refusal(err))
 		return nil
 	}
-	l.Say(fmt.Sprintf("PR #%d (the map audit) merged at %.7s", number, head))
+	l.Say(fmt.Sprintf("PR #%d (the map caretaker) merged at %.7s", number, head))
 	return nil
 }
 

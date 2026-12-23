@@ -148,7 +148,7 @@ func TestRuleCLastLineIsTheIssueLineAsGitKeepsIt(t *testing.T) {
 
 func TestRuleCDoesNotBindAnAuditBranchOrAToolsFixedForm(t *testing.T) {
 	w := newWorkspace(t, "wip/audit-2026-12-09", agentEmail)
-	code, out := w.file("Map audit: alpha\n\nCard-reviewed: docs/map/alpha.md\n")
+	code, out := w.file("Map caretaker: alpha\n\nCard-reviewed: docs/map/alpha.md\n")
 	passes(t, code, out)
 	w = newWorkspace(t, "wip/prj-7-x", agentEmail)
 	code, out = w.file("Release v3.1.0\n\nShips: prj-7-x.\n")
@@ -257,7 +257,7 @@ func TestTheCodeMadeFormsPassWhenPushed(t *testing.T) {
 	passes(t, code, out)
 
 	git(t, w.root, "checkout", "-q", "-b", "wip/audit-2026-12-09", base)
-	w.commit("Map audit: alpha, beta\n\nChecked.\n\nCard-reviewed: docs/map/alpha.md\nCard-reviewed: docs/map/beta.md\n")
+	w.commit("Map caretaker: alpha, beta\n\nChecked.\n\nCard-reviewed: docs/map/alpha.md\nCard-reviewed: docs/map/beta.md\n")
 	code, out = w.run("--commits", "HEAD", "--not", base, "--branch", "wip/audit-2026-12-09")
 	passes(t, code, out)
 }

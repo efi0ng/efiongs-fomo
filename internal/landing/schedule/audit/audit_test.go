@@ -10,11 +10,11 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule/suite"
-	"github.com/efi0ng/efiongs-fomo/internal/mapaudit"
+	"github.com/efi0ng/efiongs-fomo/internal/mapcaretaker"
 )
 
 func failedAnswer(cause string) *Answer {
-	return &Answer{Card: "a.md", CostUSD: ptr(0.8), Result: &mapaudit.Result{Status: mapaudit.StatusFailed, Cause: mapaudit.CauseChecks, Reason: cause}}
+	return &Answer{Card: "a.md", CostUSD: ptr(0.8), Result: &mapcaretaker.Result{Status: mapcaretaker.StatusFailed, Cause: mapcaretaker.CauseChecks, Reason: cause}}
 }
 
 // Claim 1: each way an audit ends leaves its record, and the job is started with the run's id and the card.
@@ -65,7 +65,7 @@ func TestTwoPaidFailuresFileOneIssueAndStopTheAuditUntilItCloses(t *testing.T) {
 		t.Fatalf("a failure and runs that prove nothing filed %v", r.tracker.titles())
 	}
 	r.run(4, failedAnswer("second"))
-	if got := r.tracker.titles(); !reflect.DeepEqual(got, []string{"Map audit stopped"}) {
+	if got := r.tracker.titles(); !reflect.DeepEqual(got, []string{"Map caretaker stopped"}) {
 		t.Fatalf("filed %v, want the stop once", got)
 	}
 	text := r.tracker.created[0].Text
@@ -121,19 +121,19 @@ func TestAnAuditPullRequestThatCannotLandIsClosedOnceAndCountedBeforeTheNextAudi
 	r.at(1, 3, 11)
 	r.tick()
 	want := []string{
-		"#7 wip/audit-a: Replaced by the next audit: it could not land (GitHub cannot merge it (a conflict)).",
+		"#7 wip/audit-a: Closed: it conflicts with the target. Its card runs again.",
 		"#9 wip/audit-c: Replaced by the next audit: it could not land (landing/tests failed).",
 	}
 	if !reflect.DeepEqual(r.forge.closed, want) {
 		t.Fatalf("closed %q, want %q", r.forge.closed, want)
 	}
 	recs := r.store.records()
-	if len(recs) != 3 || recs[0]["result"] != "failed" || recs[0]["pr"] != float64(7) || recs[0]["head"] != "h7" || recs[1]["result"] != "failed" ||
+	if len(recs) != 2 || recs[0]["result"] != "conflict" || recs[0]["pr"] != float64(7) || recs[0]["head"] != "h7" || recs[1]["result"] != "failed" ||
 		recs[0]["cause"] != "pull request #7 could not land: GitHub cannot merge it (a conflict)" {
 		t.Fatalf("records %v", recs)
 	}
-	if recs[2]["result"] != "stopped" { // two replaced pull requests are two failed runs in a row
-		t.Errorf("the third record %v", recs[2])
+	if len(r.tracker.titles()) != 0 { // one failed run and a conflict are not two failures in a row
+		t.Errorf("filed %v", r.tracker.titles())
 	}
 	r.at(1, 3, 30)
 	r.tick()
@@ -147,8 +147,8 @@ func TestAnAuditPullRequestThatCannotLandIsClosedOnceAndCountedBeforeTheNextAudi
 func TestACardWithAnOpenIssueIsSkipped(t *testing.T) {
 	r := newRig(t)
 	r.tracker.open = []suite.Issue{
-		{Identifier: "FOMO-1", Title: "Map audit could not shorten docs/map/a.md"},
-		{Identifier: "FOMO-2", Title: "Map audit left out its edit to docs/map/b.md: acceptance check failed"},
+		{Identifier: "FOMO-1", Title: "Map caretaker could not shorten docs/map/a.md"},
+		{Identifier: "FOMO-2", Title: "Map caretaker left out its edit to docs/map/b.md: acceptance check failed"},
 		{Identifier: "FOMO-3", Title: "Something else about c.md"},
 	}
 	r.cards.cards = []string{"a.md", "b.md", "c.md"}
@@ -194,7 +194,7 @@ func TestDaysWithNoGoodAuditFileOneIssueAndDoNotStopTheAudit(t *testing.T) {
 	r.at(4, 3, 0)
 	r.tick()
 	r.tick()
-	if got := r.tracker.titles(); !reflect.DeepEqual(got, []string{"Map audit has had no good run for 3 days"}) {
+	if got := r.tracker.titles(); !reflect.DeepEqual(got, []string{"Map caretaker has had no good run for 3 days"}) {
 		t.Fatalf("filed %v (said %v)", got, r.said)
 	}
 	if text := r.tracker.created[0].Text; !strings.Contains(text, "no pod: every pod is leased") || !strings.Contains(text, "does not stop it") {
@@ -217,14 +217,14 @@ func TestACardLeftOutFilesOneIssueWithTheOldTitle(t *testing.T) {
 	r.cards.cards = []string{"a.md", "b.md", "c.md"}
 	left := pass(41)
 	left.Dropped = []string{"docs/map/a.md"}
-	left.LeftOut = []mapaudit.LeftOut{{What: "card", Why: "the acceptance check failed: a name vanished; 1 in all"}}
+	left.LeftOut = []mapcaretaker.LeftOut{{What: "card", Why: "the acceptance check failed: a name vanished; 1 in all"}}
 	r.run(1, &Answer{Card: "a.md", Result: left})
 	short := pass(42)
 	short.Dropped = []string{"docs/map/b.md"}
-	short.LeftOut = []mapaudit.LeftOut{{What: "card", Why: "over the word limit (900 body words; the limit is 800)"}}
+	short.LeftOut = []mapcaretaker.LeftOut{{What: "card", Why: "over the word limit (900 body words; the limit is 800)"}}
 	r.run(2, &Answer{Card: "b.md", Result: short})
 	r.run(3, &Answer{Card: "b.md", Result: short})
-	want := []string{"Map audit left out its edit to docs/map/a.md: acceptance check failed", "Map audit could not shorten docs/map/b.md"}
+	want := []string{"Map caretaker left out its edit to docs/map/a.md: acceptance check failed", "Map caretaker could not shorten docs/map/b.md"}
 	if got := r.tracker.titles(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("filed %q, want %q", got, want)
 	}
@@ -273,7 +273,7 @@ func TestAnAuditThatNeverStartsStillFilesTheInactivityIssue(t *testing.T) {
 	r.task.NoOKDays = 3
 	r.task.Look(context.Background(), day1)
 	r.task.Look(context.Background(), day1.AddDate(0, 0, 3))
-	if got := r.tracker.titles(); !reflect.DeepEqual(got, []string{"Map audit has had no good run for 3 days"}) {
+	if got := r.tracker.titles(); !reflect.DeepEqual(got, []string{"Map caretaker has had no good run for 3 days"}) {
 		t.Fatalf("filed %v", got)
 	}
 }
@@ -282,11 +282,12 @@ func TestTwoAuditsInARowThatCannotLandStopTheAuditDespiteTheirOKRecords(t *testi
 	r := newRig(t)
 	for n := 1; n <= 2; n++ {
 		r.run(n, &Answer{Card: "a.md", CostUSD: ptr(0.5), Result: pass(40 + n)})
-		r.forge.pulls = []Pull{{Number: 40 + n, Branch: "wip/audit-x", Head: "h", Mergeable: ptr(false)}}
+		r.forge.pulls = []Pull{{Number: 40 + n, Branch: "wip/audit-x", Head: "h"}}
+		r.task.CannotLand(40+n, "h", "landing/tests failed")
 		r.at(n, 3, 30)
 		r.tick()
 	}
-	if got := r.tracker.titles(); !reflect.DeepEqual(got, []string{"Map audit stopped"}) {
+	if got := r.tracker.titles(); !reflect.DeepEqual(got, []string{"Map caretaker stopped"}) {
 		t.Fatalf("filed %v (records %v)", got, r.store.results())
 	}
 }
@@ -301,8 +302,25 @@ func TestAReplacedPullRequestsFailedRecordIsWrittenOnceTheStoreIsBack(t *testing
 	r.store.failPut = false
 	r.at(1, 3, 45)
 	r.tick()
-	if want := []string{"ok", "failed"}; !reflect.DeepEqual(r.store.results(), want) || len(r.forge.closed) != 1 {
+	if want := []string{"ok", "conflict"}; !reflect.DeepEqual(r.store.results(), want) || len(r.forge.closed) != 1 {
 		t.Fatalf("results %v, closed %v", r.store.results(), r.forge.closed)
+	}
+}
+
+func TestEveryRecordOfTheCaretakerCarriesItsTaskForTheMonitor(t *testing.T) {
+	r := newRig(t)
+	r.run(1, &Answer{Card: "a.md", CostUSD: ptr(0.5), Result: pass(41)})
+	r.forge.pulls = []Pull{{Number: 41, Branch: "wip/audit-x", Head: "h", Mergeable: ptr(false)}}
+	r.at(1, 3, 30)
+	r.tick() // the task's own "conflict" record, beside the scheduler's "ok" one
+	recs := r.store.records()
+	if len(recs) != 2 {
+		t.Fatalf("records %v", recs)
+	}
+	for _, rec := range recs {
+		if rec["task"] != "map-caretaker" || rec["sweep"] != "audit" {
+			t.Errorf("a %v record of the sweep %v has the task %v", rec["result"], rec["sweep"], rec["task"])
+		}
 	}
 }
 
@@ -326,7 +344,7 @@ func TestTheInactivityIssueIsFiledWhileGitHubCannotBeRead(t *testing.T) {
 	r.forge.down = errors.New("unavailable")
 	r.task.Look(context.Background(), day1)
 	r.task.Look(context.Background(), day1.AddDate(0, 0, 3))
-	if got := r.tracker.titles(); !reflect.DeepEqual(got, []string{"Map audit has had no good run for 3 days"}) {
+	if got := r.tracker.titles(); !reflect.DeepEqual(got, []string{"Map caretaker has had no good run for 3 days"}) {
 		t.Fatalf("filed %v", got)
 	}
 	if r.task.Due(context.Background(), day1.AddDate(0, 0, 3)) {
@@ -387,14 +405,14 @@ func TestAFailedCloseAfterTheRecordIsRetriedAfterARestartWithoutCountingTwice(t 
 	r.forge.closeErr = errors.New("GitHub is down")
 	r.at(1, 3, 30)
 	r.tick()
-	if want := []string{"ok", "failed"}; !reflect.DeepEqual(r.store.results(), want) || len(r.forge.pulls) != 1 {
+	if want := []string{"ok", "conflict"}; !reflect.DeepEqual(r.store.results(), want) || len(r.forge.pulls) != 1 {
 		t.Fatalf("results %v, open %v", r.store.results(), r.forge.pulls)
 	}
 	r.forge.closeErr = nil
 	r.restart()
 	r.at(1, 3, 45)
 	r.tick()
-	if want := []string{"ok", "failed"}; !reflect.DeepEqual(r.store.results(), want) || len(r.forge.closed) != 1 {
+	if want := []string{"ok", "conflict"}; !reflect.DeepEqual(r.store.results(), want) || len(r.forge.closed) != 1 {
 		t.Fatalf("results %v, closed %v", r.store.results(), r.forge.closed)
 	}
 }

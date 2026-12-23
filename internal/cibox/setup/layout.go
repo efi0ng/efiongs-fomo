@@ -10,13 +10,14 @@ import (
 
 // The Factory's own programs and the files they keep: their names are not a project's.
 const (
-	programPool     = "pod-pool"
-	programCistore  = "cistore"
-	programJobs     = "job-runner"
-	programNeedsYou = "needs-you"
-	programLanding  = "landing"
-	programReview   = "review"
-	programMapAudit = "map-audit"
+	programPool         = "pod-pool"
+	programCistore      = "cistore"
+	programJobs         = "job-runner"
+	programNeedsYou     = "needs-you"
+	programLanding      = "landing"
+	programReview       = "review"
+	programMapCaretaker = "map-caretaker"
+	programMapCheck     = "map-check" // the audit's `next` runs it by name
 
 	poolEnvName    = "pool.env"
 	poolKeyName    = "ssh_key"

@@ -230,7 +230,7 @@ func (l *Loop) candidates(ctx context.Context, prs []githubapp.Pull, base string
 		if audit.Recorded {
 			c, err := l.auditCandidate(ctx, pr, audit, history, base)
 			if err != nil { // a read of this one audit failing must not stop the other pull requests
-				l.Say(fmt.Sprintf("PR #%d (the map audit) could not be read, so it waits: %v", pr.Number, err))
+				l.Say(fmt.Sprintf("PR #%d (the map caretaker) could not be read, so it waits: %v", pr.Number, err))
 				continue
 			}
 			c.LabelAt = label

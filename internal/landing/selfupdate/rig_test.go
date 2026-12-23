@@ -16,6 +16,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/release"
+	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 	"github.com/efi0ng/efiongs-fomo/internal/manifest"
 )
 
@@ -173,6 +174,9 @@ func (r *rig) writePlaced(checkout string) {
 
 func (r *rig) fill(_ context.Context, pin *manifest.Manifest) (string, error) {
 	r.log("fill")
+	if text, ok := r.fail["fill-missing"]; ok {
+		return "", launcher.Missing{Refusal: launcher.Refusal{Msg: text}}
+	}
 	if text, ok := r.fail["fill"]; ok {
 		return "", errors.New(text)
 	}

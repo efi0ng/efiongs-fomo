@@ -11,7 +11,7 @@ import (
 )
 
 // The pods of the History table: every pod the Droplet rented leaves a record, and the rows read from it. A
-// session is a pod; a review or a map audit is one lease of a review pod, so a pod that served several is several rows. A figure the
+// session is a pod; a review or a map caretaker pass is one lease of a review pod, so a pod that served several is several rows. A figure the
 // record does not hold is "?"; one it holds in part is ">" (a model figure "~$X"). The record says where the request came from and why the pod ended: that
 // is the hover over the row's name.
 
@@ -187,7 +187,7 @@ type podUse struct {
 	project, repo      string    // the listed project and its repository the record is of; empty for a use only the pool lists
 }
 
-func (u *podUse) audit() bool { return u.use.Plan == auditPlan }
+func (u *podUse) audit() bool { return sources.IsCaretakerPlan(u.use.Plan) }
 
 // independent is a lease that is not a scheduled sweep's: a trial, or one its record says another caller asked for.
 func (u *podUse) independent() bool { return u.use.Trial || (!u.live && u.use.Origin.By != "schedule") }
@@ -246,11 +246,11 @@ func useCells(row HistoryRow, u *podUse) HistoryRow {
 	return ranCells(row, u.use.Ran)
 }
 
-// useEntry is a lease as a row of its own: a review, or a map audit no sweep's row has.
+// useEntry is a lease as a row of its own: a review, or a map caretaker pass no sweep's row has.
 func useEntry(in Inputs, u *podUse, now time.Time) timelineEntry {
 	note, name := noteReview, u.use.Plan
 	if u.audit() {
-		note, name = noteAudit, "Map audit"
+		note, name = noteAudit, "Map caretaker"
 	}
 	if u.use.Trial {
 		note += " · trial"
@@ -302,7 +302,7 @@ func useEntry(in Inputs, u *podUse, now time.Time) timelineEntry {
 	return timelineEntry{at: end.UTC().Format(time.RFC3339), row: inProject(in, row, u.project), kinds: kindPod}
 }
 
-// useEntries are the rows of the leases no sweep's row has taken. While a map audit's sweep is not joined to a record, the pool's
+// useEntries are the rows of the leases no sweep's row has taken. While a map caretaker pass's sweep is not joined to a record, the pool's
 // ended audit would show as a second row of the same run: it waits for the record.
 func useEntries(in Inputs, uses []*podUse, join *auditJoin, now time.Time) []timelineEntry {
 	var out []timelineEntry

@@ -15,7 +15,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule/suite"
-	"github.com/efi0ng/efiongs-fomo/internal/mapaudit"
+	"github.com/efi0ng/efiongs-fomo/internal/mapcaretaker"
 )
 
 // memStore is the log store in memory.
@@ -89,10 +89,15 @@ type fakeJobs struct {
 	now  func() time.Time
 	jobs map[string]daemon.Job
 	args [][]string
+	ids  []string // the ids of the jobs started, in order
+	err  error    // Start fails with it
 }
 
 func (f *fakeJobs) Start(_ context.Context, id, kind string, args ...string) (daemon.Job, error) {
-	f.args = append(f.args, args)
+	if f.err != nil {
+		return daemon.Job{}, f.err
+	}
+	f.args, f.ids = append(f.args, args), append(f.ids, id)
 	f.jobs[id] = daemon.Job{ID: id, Kind: kind, State: "running", Started: f.now()}
 	return f.jobs[id], nil
 }
@@ -197,6 +202,7 @@ type rig struct {
 	tracker *fakeTracker
 	forge   *fakeForge
 	cards   *fakeCards
+	days    int // the schedule's period; 1 when not set
 	dir     string
 	now     time.Time
 	said    []string
@@ -218,11 +224,11 @@ func newRig(t *testing.T) *rig {
 // restart is a new daemon over the same records.
 func (r *rig) restart() {
 	os.RemoveAll(filepath.Join(r.dir, "records"))
-	records := filepath.Join(r.dir, "records")
-	r.task = New("audit", 1, r.store, ".", records, filepath.Join(r.dir, "answer"), r.forge, r.cards, r.tracker)
+	records, days := filepath.Join(r.dir, "records"), max(r.days, 1)
+	r.task = New("audit", days, r.store, ".", records, filepath.Join(r.dir, "answer"), r.forge, r.cards, r.tracker)
 	r.task.NoOKDays = 30
 	r.task.Say = func(line string) { r.said = append(r.said, line) }
-	r.s = schedule.New([]daemon.Schedule{{Name: "audit", Kind: "audit-run", Days: 1, Task: daemon.TaskAudit}}, ".", records, r.store, r.jobs)
+	r.s = schedule.New([]daemon.Schedule{{Name: "audit", Kind: "audit-run", Days: days, Task: daemon.TaskAudit}}, ".", records, r.store, r.jobs)
 	r.s.Tasks = map[string]schedule.Task{"audit": r.task}
 	r.s.Now = func() time.Time { return r.now }
 	r.s.Say = func(line string) { r.said = append(r.said, line) }
@@ -286,7 +292,7 @@ func (r *rig) finish(n int, a *Answer) {
 
 func ptr[T any](v T) *T { return &v }
 
-func pass(pr int) *mapaudit.Result {
-	return &mapaudit.Result{Status: mapaudit.StatusPR, Branch: "wip/audit-20261219", PR: pr, URL: "https://example.test/pull/1", Head: "abc123",
+func pass(pr int) *mapcaretaker.Result {
+	return &mapcaretaker.Result{Status: mapcaretaker.StatusPR, Branch: "wip/audit-20261219", PR: pr, URL: "https://example.test/pull/1", Head: "abc123",
 		Cards: []string{"docs/map/a.md"}, Reviewed: []string{"docs/map/a.md"}, Harness: "opencode", Model: "m", ModelUSD: 0.3}
 }

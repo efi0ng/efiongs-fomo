@@ -10,11 +10,11 @@ import (
 
 // The issues' titles. A person reads them, and the card a title names is the one the next audit skips while it is open.
 const (
-	stoppedTitle      = "Map audit stopped"
-	shortenTitle      = "Map audit could not shorten "
-	leftOutTitle      = "Map audit left out its edit to "
+	stoppedTitle      = "Map caretaker stopped"
+	shortenTitle      = "Map caretaker could not shorten "
+	leftOutTitle      = "Map caretaker left out its edit to "
 	leftOutSuffix     = ": acceptance check failed"
-	noGoodTitleFormat = "Map audit has had no good run for %d days"
+	noGoodTitleFormat = "Map caretaker has had no good run for %d days"
 
 	// acceptanceFailed starts the reason a card is left out for failing the acceptance check (the audit's own words).
 	acceptanceFailed = "the acceptance check failed"
@@ -42,11 +42,11 @@ func cardOf(title string) (card string, ok bool) {
 
 func droppedBody(card, why string) string {
 	if strings.Contains(why, acceptanceFailed) {
-		return fmt.Sprintf("The map audit left `%s` out of its run: its edit failed the acceptance check (`map-audit accept`), so the edit was dropped and the card "+
+		return fmt.Sprintf("The map caretaker left `%s` out of its run: its edit failed the acceptance check (`map-caretaker accept`), so the edit was dropped and the card "+
 			"restored to the audited head.\n\nWhy: %s\n\nNeeded: read why (a protected line, a vanished name or number, or a cited place the report did not account for); "+
 			"the card is audited again later once this issue is closed, and may fail the same way. Fix the card by hand or the audit's prompt, then close this issue.", card, why)
 	}
-	return fmt.Sprintf("The map audit left `%s` out of its run: its edit could not be kept under the word limit, so it was dropped.\n\nWhy: %s\n\n"+
+	return fmt.Sprintf("The map caretaker left `%s` out of its run: its edit could not be kept under the word limit, so it was dropped.\n\nWhy: %s\n\n"+
 		"Needed: prune or split the card by hand, then close this issue; the card is not audited again until then.", card, orNone(why))
 }
 
@@ -97,7 +97,7 @@ func stopBody(name string, failures []schedule.Record) string {
 		runs = append(runs, fmt.Sprintf("- Run `%s` (%s): %s\n  Cards: %s\n  Cost: %s; record `sweeps/%s/%s.json` in the log store",
 			r.Str("run_id"), day(r), causeOf(r), cardsOf(r), cost(r), name, r.Str("run_id")))
 	}
-	return fmt.Sprintf("The map audit failed %d times in a row, so no audit runs until this issue is closed. A run that found no free pod, was refused, "+
+	return fmt.Sprintf("The map caretaker failed %d times in a row, so no audit runs until this issue is closed. A run that found no free pod, was refused, "+
 		"was lost or was cut short by the box stopping is not counted.\n\n%s\n\nNeeded: look at the causes, fix what they name (or decide it needs a change), "+
 		"then close this issue; the next audit due takes the next card.", len(failures), strings.Join(runs, "\n\n"))
 }
@@ -108,6 +108,6 @@ func noGoodBody(days int, since string, newest schedule.Record) string {
 	if newest != nil {
 		last = fmt.Sprintf("run `%s` (%s) ended %s: %s", newest.Str("run_id"), day(newest), newest.Str("result"), causeOf(newest))
 	}
-	return fmt.Sprintf("No map audit has ended ok for %d days (the last good one: %s). The audit keeps trying each day; this issue does not stop it.\n\n"+
+	return fmt.Sprintf("No map caretaker has ended ok for %d days (the last good one: %s). The audit keeps trying each day; this issue does not stop it.\n\n"+
 		"The newest run: %s.\n\nNeeded: find out why no audit ends well, then close this issue.", days, since, last)
 }

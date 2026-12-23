@@ -1,4 +1,4 @@
-// Package audit is the Task of the map audit's schedule: one card a day, its job started with the run's id and the card,
+// Package audit is the Task of the map caretaker's schedule: one card a day, its job started with the run's id and the card,
 // its result read from the folder the job leaves. It keeps the audit honest on its own, with no owner in the loop: two
 // paid failures in a row file one issue and stop it until the issue closes, a day count with no audit that ended ok files
 // another, a pull request that cannot land is closed and replaced, and a card with an open issue of the audit is skipped.
@@ -9,10 +9,13 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/queue"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule/suite"
 )
@@ -20,13 +23,20 @@ import (
 // Recheck is how often GitHub, the tracker and the records are read again.
 const Recheck = 10 * time.Minute
 
-// scan is how many of the schedule's newest records are read.
-const scan = 60
+// scan is how many of the schedule's newest records are read at least; recordsADay is the most a UTC day adds (a run and its
+// conflict close for the scheduled pass and each rerun, a refusal and a stop), so that the days of NoOKDays are all read.
+const (
+	scan        = 60
+	recordsADay = 2*(RerunsADay+1) + 2
+)
+
+// githubConflict is the reason said for a pull request GitHub marks unmergeable.
+const githubConflict = "GitHub cannot merge it (a conflict)"
 
 // FailedInARow is the paid failures in a row that stop the audit.
 const FailedInARow = 2
 
-// Task is the map audit's task. Make it with New.
+// Task is the map caretaker's task. Make it with New.
 type Task struct {
 	Name     string // the schedule's name: its records are sweeps/<Name>
 	Days     int    // the schedule's period, as its records say it
@@ -60,11 +70,13 @@ type Task struct {
 	asked      bool // GitHub and the tracker were asked at least once
 	issuesRead bool
 	firstLook  time.Time // the first look at an empty history
+	rerun      *dropped  // the rerun the last Rerun found due, for Arguments
 }
 
 var (
-	_ schedule.Task    = (*Task)(nil)
-	_ schedule.Starter = (*Task)(nil)
+	_ schedule.Task     = (*Task)(nil)
+	_ schedule.Starter  = (*Task)(nil)
+	_ schedule.Rerunner = (*Task)(nil)
 )
 
 // New is the task of the schedule name, with its seams; set NoOKDays and Say before the first pass.
@@ -134,7 +146,7 @@ func (t *Task) load(ctx context.Context, now time.Time) {
 		t.loaded = false
 		return
 	}
-	t.history, t.loaded, t.dirty = schedule.ReadRecords(t.Folder, t.Name, scan), true, false
+	t.history, t.loaded, t.dirty = schedule.ReadRecords(t.Folder, t.Name, max(scan, (t.NoOKDays+1)*recordsADay)), true, false
 }
 
 // remote reads the open audit pull requests and the tracker's open issues; both must answer or nothing starts, but each
@@ -172,7 +184,7 @@ func (t *Task) write(ctx context.Context, now time.Time, result string, extra ma
 	for slices.ContainsFunc(t.history, func(r schedule.Record) bool { return r.Str("run_id") == schedule.RunID(at) }) {
 		at = at.Add(time.Second)
 	}
-	r := schedule.NewRecord(t.Name, t.Days, at, &at, result, extra)
+	r := schedule.NewRecord(t.Name, daemon.TaskAudit, t.Days, at, &at, result, extra)
 	if err := schedule.PutRecord(ctx, t.Store, t.Prefix, t.Name, r); err != nil {
 		return err
 	}
@@ -190,33 +202,44 @@ func (t *Task) replace(ctx context.Context, now time.Time) string {
 		t.mu.Unlock()
 		why := got.why
 		reported = reported && got.head == p.Head
+		unmergeable := p.Mergeable != nil && !*p.Mergeable // GitHub's verdict outranks an older report of red tests
 		orphaned := false
 		switch {
 		case p.ChangesRequested:
 			continue
-		case !reported && p.Mergeable != nil && !*p.Mergeable:
-			why = "GitHub cannot merge it (a conflict)"
-		case !reported && t.orphan(p, now):
+		case unmergeable:
+			why = githubConflict
+		case reported:
+		case t.conflictRecorded(p): // its close failed, and a restart lost the report and GitHub has no verdict yet
+			why = queue.ConflictReason
+		case t.orphan(p, now):
 			why, orphaned = "its run's result never reached the schedule", true
-		case !reported:
+		default:
 			continue
 		}
+		if (why == githubConflict || why == queue.ConflictReason) && t.awaitsResult(p) {
+			continue // the card is known once the run's result is settled: a conflict recorded now would lose it
+		}
 		fresh, found := t.current(ctx, p)
-		if !found || orphaned && fresh.Approved || !orphaned && !reported && (fresh.Mergeable == nil || *fresh.Mergeable) { // pushed to, changed on or mergeable since it was read
+		if !found || orphaned && fresh.Approved || unmergeable && (fresh.Mergeable == nil || *fresh.Mergeable) { // pushed to, changed on or mergeable since it was read
 			continue
 		}
 		p = fresh
+		result, comment := resultFailed, "Replaced by the next audit: it could not land ("+why+")."
 		extra := map[string]any{"cost_usd": 0.0, "ref": p.Branch, "branch": p.Branch, "head": p.Head, "pr": p.Number,
 			"cause": fmt.Sprintf("pull request #%d could not land: %s", p.Number, why)}
+		if why == githubConflict || why == queue.ConflictReason {
+			result, comment = resultConflict, "Closed: it conflicts with the target. Its card runs again."
+			extra["card"] = t.cardOfPull(p)
+		}
 		// The failed run is recorded before the close, so that a restart finds it and a close that failed is only retried: a
 		// closed pull request whose record was lost would never be counted.
 		if !t.recorded(p) {
-			if err := t.write(ctx, now, resultFailed, extra); err != nil {
+			if err := t.write(ctx, now, result, extra); err != nil {
 				t.tell(fmt.Sprintf("%s: pull request #%d cannot land (%s); its failed run could not be recorded, so it stays open for now: %v", t.Name, p.Number, why, err))
 				continue
 			}
 		}
-		comment := "Replaced by the next audit: it could not land (" + why + ")."
 		if err := within(ctx, func(ctx context.Context) error { return t.Forge.Close(ctx, p, comment) }); err != nil {
 			t.Say(fmt.Sprintf("%s: pull request #%d cannot land (%s) and could not be closed: %v", t.Name, p.Number, why, err))
 			continue
@@ -258,10 +281,33 @@ func (t *Task) current(ctx context.Context, p Pull) (Pull, bool) {
 	return pulls[i], true
 }
 
-// recorded says a failed run for this head of the pull request is already in the records.
+// cardOfPull is the card the pull request's ok run audited, "" when its run is not recorded.
+func (t *Task) cardOfPull(p Pull) string {
+	for _, r := range t.history {
+		if r.Str("result") == resultOK && r.Str("branch") == p.Branch && whole(r["pr"]) == p.Number {
+			return r.Str("card")
+		}
+	}
+	return ""
+}
+
+// conflictRecorded says a conflict run for this head of the pull request is already in the records.
+func (t *Task) conflictRecorded(p Pull) bool {
+	return slices.ContainsFunc(t.history, func(r schedule.Record) bool {
+		return r.Str("result") == resultConflict && r.Str("head") == p.Head && whole(r["pr"]) == p.Number
+	})
+}
+
+// awaitsResult says a run is going on and the pull request's card is not yet known: a pull request is opened before its
+// job ends, and the card comes with the job's result.
+func (t *Task) awaitsResult(p Pull) bool {
+	return t.cardOfPull(p) == "" && !t.conflictRecorded(p) && slices.ContainsFunc(t.history, func(r schedule.Record) bool { return r.Str("result") == schedule.ResultRunning })
+}
+
+// recorded says a failed or conflict run for this head of the pull request is already in the records.
 func (t *Task) recorded(p Pull) bool {
 	return slices.ContainsFunc(t.history, func(r schedule.Record) bool {
-		return r.Str("result") == resultFailed && r.Str("head") == p.Head && fmt.Sprint(r["pr"]) == fmt.Sprint(p.Number)
+		return (r.Str("result") == resultFailed || r.Str("result") == resultConflict) && r.Str("head") == p.Head && fmt.Sprint(r["pr"]) == fmt.Sprint(p.Number)
 	})
 }
 
@@ -308,6 +354,17 @@ func (t *Task) stop(ctx context.Context, now time.Time) string {
 	return line
 }
 
+// conflicted are the pull requests a conflict record closed: their run is not a good one.
+func (t *Task) conflicted() map[int]bool {
+	got := map[int]bool{}
+	for _, r := range t.history {
+		if r.Str("result") == resultConflict {
+			got[whole(r["pr"])] = true
+		}
+	}
+	return got
+}
+
 // noGood files one issue when no audit ended ok for NoOKDays, whatever the runs ended as. It does not stop the audit.
 func (t *Task) noGood(ctx context.Context, now time.Time) string {
 	if t.NoOKDays <= 0 {
@@ -321,15 +378,16 @@ func (t *Task) noGood(ctx context.Context, now time.Time) string {
 		}
 		from = t.firstLook.Truncate(24 * time.Hour)
 	} else {
+		conflicted := t.conflicted()
 		last := t.history[len(t.history)-1] // with no good run at all, the days count from the oldest record
-		if i := slices.IndexFunc(t.history, func(r schedule.Record) bool { return r.Str("result") == resultOK }); i >= 0 {
+		if i := slices.IndexFunc(t.history, func(r schedule.Record) bool { return r.Str("result") == resultOK && !conflicted[whole(r["pr"])] }); i >= 0 {
 			last = t.history[i]
 		}
 		var ok bool
 		if from, ok = schedule.StartedDay(last); !ok {
 			return ""
 		}
-		if last.Str("result") == resultOK {
+		if last.Str("result") == resultOK && !conflicted[whole(last["pr"])] {
 			since = day(last)
 			if ended, found := schedule.EndedDay(last); found { // the good audit counts from when it ended: a run over midnight ends a day later
 				from = ended
@@ -356,8 +414,13 @@ func (t *Task) noGood(ctx context.Context, now time.Time) string {
 }
 
 // Due says whether the audit starts now, beyond the period having passed: what Look read must be whole, no stop issue
-// open, no audit pull request waiting, and a card left to audit.
+// open, no audit pull request waiting, no record of this very second (the run's would replace it) and a card left to audit.
 func (t *Task) Due(ctx context.Context, now time.Time) bool {
+	return t.clear(ctx, now) && t.after(now) && t.pick(ctx, now) != ""
+}
+
+// clear says nothing holds an audit: what Look read is whole, no stop issue is open and no audit pull request waits.
+func (t *Task) clear(ctx context.Context, now time.Time) bool {
 	if t.dirty { // a run ended in this pass, after Look: its record counts before anything else starts
 		t.load(ctx, now)
 	}
@@ -368,7 +431,7 @@ func (t *Task) Due(ctx context.Context, now time.Time) bool {
 	if len(failed) >= FailedInARow || stopped != nil && t.isOpen(stopped.Str("issue")) || t.openIssue(stoppedTitle) != "" {
 		return false // the open stop issue holds the audit, whether or not its record was written
 	}
-	return len(t.pulls) == 0 && t.pick(ctx, now) != ""
+	return len(t.pulls) == 0
 }
 
 func (t *Task) isOpen(id string) bool {
@@ -421,7 +484,13 @@ func (t *Task) Claim(time.Time) (key, text string) { return "", "" }
 func (t *Task) Begun(time.Time) { t.dirty = true }
 
 // Arguments are the job's: the run's id (the record's own) and the card chosen in Due.
-func (t *Task) Arguments(now time.Time) []string { return []string{schedule.RunID(now), t.card} }
+// A rerun's are the conflict's card and the dropped pull request's number.
+func (t *Task) Arguments(now time.Time) []string {
+	if t.rerun != nil {
+		return []string{schedule.RunID(now), t.rerun.card, strconv.Itoa(t.rerun.pr)}
+	}
+	return []string{schedule.RunID(now), t.card}
+}
 
 // within is a call that gives no value, under the daemon's limit.
 func within(ctx context.Context, call func(context.Context) error) error {

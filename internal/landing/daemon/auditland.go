@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
-	"github.com/efi0ng/efiongs-fomo/internal/mapaudit"
+	"github.com/efi0ng/efiongs-fomo/internal/mapcaretaker"
 )
 
-// A pull request of the daemon's own map audit lands with no approval, but only inside limits the daemon checks itself,
+// A pull request of the daemon's own map caretaker lands with no approval, but only inside limits the daemon checks itself,
 // from GitHub's facts and the audit's own record: nothing the pull request says of itself counts.
 
 // Standing is how the audit's schedule stands for a branch.
@@ -64,7 +64,7 @@ type AuditCheck struct {
 type AuditLanding struct {
 	Records  AuditRecords
 	GitHub   AuditReads
-	Settings mapaudit.Settings
+	Settings mapcaretaker.Settings
 	Author   string // the login that opens audit pull requests
 	Target   string
 	// Tree is the tree of the daemon's own trial merge of second into first, for a pull request; ErrTreeConflict when the

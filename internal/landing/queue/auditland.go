@@ -5,6 +5,9 @@ import (
 	"strings"
 )
 
+// ConflictReason is what CannotLand says when the daemon's own update from the target found a conflict.
+const ConflictReason = "its branch conflicts with the target (" + MergeConflict + ")"
+
 // CannotLand is why a recorded audit's pull request will not land, "" while it still may: a limit it breaks, a red or
 // broken test that gets no new try, or a refused branch update. The audit's schedule is told, and closes and replaces it.
 func (c Candidate) CannotLand() string {
@@ -22,6 +25,8 @@ func (c Candidate) CannotLand() string {
 	case IsUpdateError(newest):
 		_, why := retryUpdate(c)
 		return why
+	case newest.State == "failure" && strings.TrimSpace(newest.Description) == MergeConflict && !Retry(c):
+		return ConflictReason
 	case (newest.State == "failure" || newest.State == "error") && !Retry(c):
 		return fmt.Sprintf("its tests did not pass on this head (%s)", strings.TrimSpace(newest.Description))
 	}

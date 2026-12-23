@@ -60,11 +60,14 @@ func SuccessBase(s githubapp.Status) (string, bool) {
 	return landing.PassedBase(s.Description)
 }
 
+// MergeConflict is the description of a status that says the branch conflicts with the target.
+const MergeConflict = "Merge conflict"
+
 // UpdateStatus is the status of a refused branch update. GitHub also answers 422 for stale heads and other validation
 // errors, so a conflict is only believed when the pull request was seen to conflict.
 func UpdateStatus(code int, conflicted bool) (state, description string) {
 	if (code == 409 || code == 422) && conflicted {
-		return "failure", "Merge conflict"
+		return "failure", MergeConflict
 	}
 	return "error", UpdateError
 }
@@ -100,7 +103,7 @@ func WaitsForSubmit(pr githubapp.Pull, draftMarker string) bool {
 // the owner's approval time (zero for none), whether it is behind the target and when the owner last put the
 // accept-flaky label on (zero for never).
 //
-// An Audit is a pull request the daemon's own map audit recorded, whose limits the loop checked: Broken is the limit it
+// An Audit is a pull request the daemon's own map caretaker recorded, whose limits the loop checked: Broken is the limit it
 // breaks ("" for none), ChangesRequested says the owner asked for changes, and its approval counts for nothing.
 type Candidate struct {
 	PR               githubapp.Pull

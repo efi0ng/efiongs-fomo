@@ -20,7 +20,7 @@ The checker for a project's system map (`docs/map/`) and for the commit-message 
 Any machine with `git` on the path; it shells out to `git diff` and `git log`.
 
 ## Used by
-A project's submit (`check`, `coupling`), its commit hooks (`message`) and its map audit (`queue`, `cards --json`, `invariants`, [map-audit](map-audit.md)).
+A project's submit (`check`, `coupling`), its commit hooks (`message`) and its map caretaker (`queue`, `cards --json`, `invariants`, [map-caretaker](map-caretaker.md)).
 
 ## Touches
 The project's `docs/map/` and, for `message`, its TOML rules file. Git history: `Card-checked:`, `Card-reviewed:` and `Card-invariants-judged:` lines.

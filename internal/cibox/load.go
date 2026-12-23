@@ -237,9 +237,9 @@ func (s Settings) validateJobs() error {
 	kinds := map[string]bool{}
 	for _, j := range s.Jobs {
 		switch j.Kind {
-		case JobTest, JobSuite, JobReview, JobDownloads, JobMapAudit:
+		case JobTest, JobSuite, JobReview, JobDownloads, JobMapCaretaker:
 		default:
-			return fmt.Errorf("job.kind %q of %q is not one of test, suite, review, downloads-check, map-audit", j.Kind, j.Name)
+			return fmt.Errorf("job.kind %q of %q is not one of test, suite, review, downloads-check, map-caretaker", j.Kind, j.Name)
 		}
 		if seen[j.Name] {
 			return fmt.Errorf("job.name %q is given twice", j.Name)
@@ -255,11 +255,11 @@ func (s Settings) validateJobs() error {
 		if !seen[sw.Job] {
 			return fmt.Errorf("sweep.job %q of %q is not a job.name", sw.Job, sw.Name)
 		}
-		if (sw.Task == daemon.TaskAudit) != s.isKind(sw.Job, JobMapAudit) {
-			return fmt.Errorf("sweep %q: task %q and a job of kind %s go together (job %q)", sw.Name, sw.Task, JobMapAudit, sw.Job)
+		if (sw.Task == daemon.TaskAudit) != s.isKind(sw.Job, JobMapCaretaker) {
+			return fmt.Errorf("sweep %q: task %q and a job of kind %s go together (job %q)", sw.Name, sw.Task, JobMapCaretaker, sw.Job)
 		}
 	}
-	return s.validateMapAudit(kinds[JobMapAudit])
+	return s.validateMapCaretaker(kinds[JobMapCaretaker])
 }
 
 // JobOfKind is the name of the first job of the kind: the daemon's own kind for a project's tests, or for its reviews.

@@ -10,7 +10,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/brokerconf"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
-	"github.com/efi0ng/efiongs-fomo/internal/mapaudit"
+	"github.com/efi0ng/efiongs-fomo/internal/mapcaretaker"
 )
 
 const (
@@ -191,8 +191,8 @@ func (l layout) jobCommand(kind, target string) []string {
 		return []string{l.Program(programReview), "answer", "--daemon-file", l.DaemonFile(), "--settings-from", l.Folders.App, "--pool-login", l.CredsDir(), "--deploy-key-file", l.Landing.DeployKey}
 	case cibox.JobDownloads:
 		return []string{l.Program(programLanding), "scheduled-check", "downloads", "--dir", l.Folders.Home}
-	case cibox.JobMapAudit:
-		return l.mapAuditCommand(target)
+	case cibox.JobMapCaretaker:
+		return l.mapCaretakerCommand(target)
 	}
 	return []string{l.Program(programLanding), kind, "--dir", l.Folders.Home, "--target", target, "--pool-config", l.cred(cibox.PoolConfigName), "--pod-key", l.cred(cibox.AgentKeyName),
 		"--cistore", l.Program(programCistore), "--cistore-config", l.cistoreConfig(), "--cistore-secrets", l.SecretsFile()}
@@ -204,8 +204,8 @@ func (l layout) jobConfigText(url, target string) string {
 	fmt.Fprintf(&b, "grace_seconds = %d\nlog_dir = %s\n\n[broker]\nurl = %s\ncredentials_file = %s\n", jobGraceSeconds, str(l.Folders.JobLogs), str(url), str(l.pool(brokerconf.JobsCred)))
 	for _, j := range l.Jobs {
 		fmt.Fprintf(&b, "\n[kinds.%s]\ncommand = %s\ndir = %s\ntime_limit_seconds = %d\n", j.Name, strs(l.jobCommand(j.Kind, target)), str(l.Folders.App), j.TimeLimitSeconds)
-		if j.Kind == cibox.JobMapAudit {
-			fmt.Fprintf(&b, "args_match = %s\n", strs([]string{mapaudit.RunIDPattern, mapaudit.CardPattern}))
+		if j.Kind == cibox.JobMapCaretaker {
+			fmt.Fprintf(&b, "args_match = %s\n", strs([]string{mapcaretaker.RunIDPattern, mapcaretaker.CardPattern, mapcaretaker.DroppedPattern}))
 		}
 	}
 	return b.String()
@@ -229,10 +229,10 @@ func (l layout) memoryTimer() string {
 		fmt.Sprintf("\n[Timer]\nOnBootSec=%d\nOnUnitActiveSec=%d\nAccuracySec=5s\n\n[Install]\nWantedBy=timers.target\n", memoryInterval, memoryInterval)
 }
 
-// mapAuditCommand is the audit's job: paths and the names of secrets and settings, never a key. The schedule adds the run's id and the card.
-func (l layout) mapAuditCommand(target string) []string {
-	m := l.MapAudit
-	argv := []string{l.Program(programMapAudit), "run", "--dir", l.Folders.Home, "--target", target, "--repo", l.Droplet.Repo, "--settings", m.Settings, "--session", m.Session,
+// mapCaretakerCommand is the audit's job: paths and the names of secrets and settings, never a key. The schedule adds the run's id and the card.
+func (l layout) mapCaretakerCommand(target string) []string {
+	m := l.MapCaretaker
+	argv := []string{l.Program(programMapCaretaker), "run", "--dir", l.Folders.Home, "--target", target, "--repo", l.Droplet.Repo, "--settings", m.Settings, "--session", m.Session,
 		"--secrets", l.SecretsFile(), "--client-id-secret", m.ClientIDSecret, "--key-file-secret", l.Secrets.CaretakerKeyFile,
 		"--review", l.Program(programReview), "--pool-login", l.CredsDir(), "--deploy-key-file", l.Landing.DeployKey}
 	for _, optional := range [][2]string{{"--model-key-secret", m.ModelKeySecret}, {"--pod-cap-env", m.PodCapSetting}, {"--model-cap-env", m.ModelCapSetting}} {

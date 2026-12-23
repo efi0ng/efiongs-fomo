@@ -16,18 +16,18 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/landing/queue"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule/audit"
-	"github.com/efi0ng/efiongs-fomo/internal/mapaudit"
+	"github.com/efi0ng/efiongs-fomo/internal/mapcaretaker"
 )
 
-// auditTask is the task of the project's map audit schedule: its settings are the project's [daemon.audit] and its map
+// auditTask is the task of the project's map caretaker schedule: its settings are the project's [[daemon.caretaker]] and its map
 // audit settings file, read from the installed release.
 func auditTask(e daemon.Entry, facts queue.Facts, sc daemon.Schedule, store schedule.Store, folder string, clients githubClients, say func(string)) (*audit.Task, error) {
 	a := facts.Audit
 	if a == nil {
-		return nil, fmt.Errorf("schedule %s: the map-audit task needs a [daemon.audit] table in the project's factory.toml", sc.Name)
+		return nil, fmt.Errorf("schedule %s: the map-caretaker task needs a [[daemon.caretaker]] table in the project's factory.toml", sc.Name)
 	}
 	file := filepath.Join(e.Checkout, a.Settings)
-	settings, err := mapaudit.LoadSettings(file)
+	settings, err := mapcaretaker.LoadSettings(file)
 	if err != nil {
 		return nil, fmt.Errorf("schedule %s: %w", sc.Name, err)
 	}
@@ -37,7 +37,7 @@ func auditTask(e daemon.Entry, facts queue.Facts, sc daemon.Schedule, store sche
 	}
 	forge := auditForge{Read: clients.read, Write: clients.write, Prefix: settings.BranchPrefix, Target: facts.Target, Author: a.Author, Owner: facts.Owner, Say: say,
 		Branches: daemon.LandedBranch{Pusher: clients.write, Work: e.Work}}
-	cards := auditCards{Work: e.Work, Target: facts.Target, Program: orElse(a.Program, "map-audit"), MapCheck: orElse(a.MapCheck, "map-check"), Settings: file}
+	cards := auditCards{Work: e.Work, Target: facts.Target, Settings: file}
 	task := audit.New(sc.Name, sc.Days, store, e.LogPrefix, folder, filepath.Join(e.Dir, landing.AuditFolder), forge, cards, linearTracker(e, team, a.Labels, a.Priority))
 	task.NoOKDays, task.Say = a.DaysWithoutOK, say
 	if task.NoOKDays == 0 {
@@ -93,18 +93,24 @@ func (f auditForge) Close(ctx context.Context, p audit.Pull, comment string) err
 		return err
 	}
 	if err := f.Read.PostComment(ctx, p.Number, comment); err != nil {
-		f.Say(fmt.Sprintf("map audit: PR #%d is closed but its comment could not be posted: %v", p.Number, err))
+		f.Say(fmt.Sprintf("map caretaker: PR #%d is closed but its comment could not be posted: %v", p.Number, err))
 	}
 	if err := f.Branches.Delete(ctx, p.Branch, p.Head); err != nil {
-		f.Say(fmt.Sprintf("map audit: PR #%d is closed but its branch %s could not be deleted: %v", p.Number, p.Branch, err))
+		f.Say(fmt.Sprintf("map caretaker: PR #%d is closed but its branch %s could not be deleted: %v", p.Number, p.Branch, err))
 	}
 	return nil
 }
 
-// auditCards chooses the next card with `map-audit next`, in a throwaway checkout of the target's head made from the
+// The programs set-up installs in the box's program folder, which the daemon runs by bare name.
+const (
+	auditProgram    = "map-caretaker"
+	mapCheckProgram = "map-check"
+)
+
+// auditCards chooses the next card with `map-caretaker next`, in a throwaway checkout of the target's head made from the
 // daemon's clone, so the clone's own checkout is never touched.
 type auditCards struct {
-	Work, Target, Program, MapCheck, Settings string
+	Work, Target, Settings string
 }
 
 var _ audit.Cards = auditCards{}
@@ -115,7 +121,7 @@ func (c auditCards) Next(ctx context.Context, skip []string) (string, bool, erro
 	if err != nil {
 		return "", false, err
 	}
-	dir, err := os.MkdirTemp("", "map-audit-next-")
+	dir, err := os.MkdirTemp("", "map-caretaker-next-")
 	if err != nil {
 		return "", false, err
 	}
@@ -124,13 +130,13 @@ func (c auditCards) Next(ctx context.Context, skip []string) (string, bool, erro
 		return "", false, fmt.Errorf("git worktree add failed: %s", text)
 	}
 	defer landing.ExecGit(context.WithoutCancel(ctx), c.Work, "worktree", "remove", "--force", dir)
-	out, err := command.Context(ctx, c.Program, "next", "--settings", c.Settings, "--root", dir, "--map-check", c.MapCheck, "--skip", strings.Join(skip, ",")).Output()
+	out, err := command.Context(ctx, auditProgram, "next", "--settings", c.Settings, "--root", dir, "--map-check", mapCheckProgram, "--skip", strings.Join(skip, ",")).Output()
 	var exit *exec.ExitError
 	switch {
 	case errors.As(err, &exit) && exit.ExitCode() == 1: // its answer is no: no card is left
 		return "", false, nil
 	case err != nil:
-		return "", false, fmt.Errorf("%s next failed: %w", c.Program, err)
+		return "", false, fmt.Errorf("%s next failed: %w", auditProgram, err)
 	}
 	return strings.TrimSpace(string(out)), true, nil
 }

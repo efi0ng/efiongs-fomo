@@ -115,7 +115,7 @@ func coAuthor(s subject, _ commitRules) []finding {
 	return found
 }
 
-// auditKeys are the trailers only the map audit's branch carries.
+// auditKeys are the trailers only the map caretaker's branch carries.
 var auditKeys = []string{"Card-reviewed", "Card-invariants-judged"}
 
 // (f) `Card-reviewed:` and `Card-invariants-judged:` only on an audit branch.
@@ -126,7 +126,7 @@ func cardReviewedBranch(s subject, r commitRules) []finding {
 	found := []finding{}
 	for _, key := range auditKeys {
 		for _, value := range trailerLines(s.message, key) {
-			found = append(found, finding{ruleCardReviewed, strings.TrimSpace(key + ": " + value), "delete the line: only the map audit's branch " + r.auditPrefix + "* carries it"})
+			found = append(found, finding{ruleCardReviewed, strings.TrimSpace(key + ": " + value), "delete the line: only the map caretaker's branch " + r.auditPrefix + "* carries it"})
 		}
 	}
 	return found

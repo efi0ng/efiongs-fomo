@@ -51,21 +51,21 @@ func TestTrialTreeIsTheTreeOfTheDaemonsOwnMergeAndAConflictIsAnError(t *testing.
 }
 
 func TestAnAuditBranchPrefixThatTheQueueWouldNeverTakeIsRefused(t *testing.T) {
-	for prefix, ok := range map[string]bool{"wip/map-audit-": true, "map-audit/": false, "wip/map-audit/": false, "": false} {
+	for prefix, ok := range map[string]bool{"wip/map-caretaker-": true, "map-caretaker/": false, "wip/map-caretaker/": false, "": false} {
 		if err := checkAuditPrefix(prefix); (err == nil) != ok {
 			t.Errorf("%q: %v", prefix, err)
 		}
 	}
 }
 
-// A project whose [daemon.audit] turns `land` on while the daemon's file has no map-audit schedule yet runs with a note
+// A project whose [[daemon.caretaker]] turns `land` on while the daemon's file has no map-caretaker schedule yet runs with a note
 // and lands no audit: the self-update checks a release that adds both against the file its set-up has not yet rewritten.
 func TestLandWithNoAuditScheduleRunsWithANoteAndLandsNoAudit(t *testing.T) {
-	audit := "protected = [\"q.md\"]\nbranch_prefix = \"wip/map-audit-\"\ncard_dir = \"docs/map\"\nprinciples_card = \"principles.md\"\n" +
+	audit := "protected = [\"q.md\"]\nbranch_prefix = \"wip/map-caretaker-\"\ncard_dir = \"docs/map\"\nprinciples_card = \"principles.md\"\n" +
 		"map_prompt = \"a\"\ninvariant_prompt = \"b\"\nword_limit_command = \"c\"\n[[checks]]\nname = \"map\"\ncommand = \"d\"\n"
 	daemonTable := "\n[daemon]\nowner = \"the-owner\"\naccept_label = \"accept-flaky\"\nresult_marker = \"acme-landing\"\nsoak_marker = \"acme-soak\"\n" +
 		"review_marker = \"acme-review\"\nhead_result_marker = \"acme-head-result\"\nsession_bot = \"acme-dev[bot]\"\n" +
-		"\n[daemon.audit]\nsettings = \"audit.toml\"\npriority = \"low\"\nauthor = \"audit[bot]\"\n"
+		"\n[[daemon.caretaker]]\nname = \"map\"\nsettings = \"audit.toml\"\npriority = \"low\"\nauthor = \"audit[bot]\"\n"
 	for name, c := range map[string]struct {
 		land  string
 		notes []string
@@ -90,7 +90,7 @@ func TestLandWithNoAuditScheduleRunsWithANoteAndLandsNoAudit(t *testing.T) {
 			t.Errorf("%s: notes %q, merger %v, audit hook set %v", name, w.Notes, w.Loop.Merger != nil, w.Loop.Hooks.Audit != nil)
 		}
 	}
-	if !strings.Contains(noAuditLands, `no schedule with the task "map-audit": no audit lands`) {
+	if !strings.Contains(noAuditLands, `no schedule with the task "map-caretaker": no audit lands`) {
 		t.Errorf("the note says %q", noAuditLands)
 	}
 }
