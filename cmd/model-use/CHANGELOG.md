@@ -1,5 +1,9 @@
 # model-use changelog
 
+## 0.4.0
+
+The built-in price list (read 2026-12-23) adds claude-opus-5-6, claude-sonnet-5-6 and gpt-6.3-astra, gives the OpenAI models their cache-write rates (30 minutes in cache_write_5m, 12 hours in cache_write_1h) and their long-prompt rates over 272,000 input tokens. An OpenAI message with cache-write tokens is now priced, not unpriced. A usage that adds up several requests (an OpenCode fork total or a session rest, a Claude Code total excess) is never priced at long-prompt rates.
+
 ## 0.3.2
 
 Built with the dependency set that now includes golang.org/x/tools (the program-start check); no change in what the tool does.
