@@ -3,6 +3,8 @@
 package update
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,7 +26,9 @@ const infoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 
 // SystemEntry is the app in the user's Applications folder: a bundle whose program starts the installed release, so it follows a swap.
 func SystemEntry() Entry {
+	sum := sha256.Sum256(append([]byte(infoPlist), icon.Icns...))
 	return Entry{
+		Stamp: hex.EncodeToString(sum[:6]), // a bundle an older build made, without this icon, is made again
 		Path: func() (string, bool) {
 			home, err := os.UserHomeDir()
 			if err != nil {
@@ -47,10 +51,11 @@ func writeBundle(path, exe string) error {
 			return err
 		}
 	}
-	if err := os.WriteFile(filepath.Join(contents, "Info.plist"), []byte(infoPlist), 0o644); err != nil {
+	// The icon first: a failed write must not leave an Info.plist that names a missing icon.
+	if err := os.WriteFile(filepath.Join(resources, icon.IcnsName), icon.Icns, 0o644); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(resources, icon.IcnsName), icon.Icns, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(contents, "Info.plist"), []byte(infoPlist), 0o644); err != nil {
 		return err
 	}
 	script := "#!/bin/sh\nexec '" + strings.ReplaceAll(exe, "'", `'\''`) + "' \"$@\"\n"

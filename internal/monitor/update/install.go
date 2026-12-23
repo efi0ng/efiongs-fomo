@@ -14,18 +14,23 @@ import (
 // Entry is the Monitor's way in for the user: the Start menu entry on Windows, the app in the user's Applications folder on a Mac. Where
 // there is none (Linux has no window) Path says so.
 type Entry struct {
-	Path func() (path string, ok bool)
-	Make func(path, exe string) error
+	Stamp string // what Make writes, in a short string; empty where a rewrite is never needed
+	Path  func() (path string, ok bool)
+	Make  func(path, exe string) error
 }
 
-// Ensure makes the entry point at exe, and says whether it changed anything: an entry that is there and already points at exe is left as
-// it is. marker is a file in the Monitor's folder that remembers what the entry points at.
+// Ensure makes the entry point at exe, and says whether it changed anything: an entry that is there and already points at exe, made
+// with the same Stamp, is left as it is. marker is a file in the Monitor's folder that remembers what the entry points at and its stamp.
 func (e Entry) Ensure(marker, exe string) (changed bool, err error) {
 	path, ok := e.Path()
 	if !ok {
 		return false, nil
 	}
-	if had, _ := os.ReadFile(marker); string(had) == exe {
+	want := exe
+	if e.Stamp != "" {
+		want += "\n" + e.Stamp
+	}
+	if had, _ := os.ReadFile(marker); string(had) == want {
 		if _, err := os.Stat(path); err == nil {
 			return false, nil
 		}
@@ -33,7 +38,7 @@ func (e Entry) Ensure(marker, exe string) (changed bool, err error) {
 	if err := e.Make(path, exe); err != nil {
 		return false, fmt.Errorf("the way in (%s) was not made: %w", path, err)
 	}
-	return true, os.WriteFile(marker, []byte(exe), 0o600)
+	return true, os.WriteFile(marker, []byte(want), 0o600)
 }
 
 // Installer puts the running program in the Monitor's folder under its release and gives it a way in.

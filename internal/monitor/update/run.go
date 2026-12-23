@@ -2,6 +2,7 @@ package update
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 	"github.com/efi0ng/efiongs-fomo/internal/manifest"
@@ -83,6 +84,10 @@ func (u Update) monitor(pin *manifest.Manifest) error {
 		return nil
 	}
 	if pin.Suite == u.Running {
+		// An outgoing build may have made the way in without what this one adds: ensuring it is a no-op when nothing differs.
+		if _, err := os.Stat(u.Store.File(u.Running)); err == nil {
+			u.repoint(u.Running)
+		}
 		return nil
 	}
 	if LoadState(u.State).Holds(pin.Suite) {
