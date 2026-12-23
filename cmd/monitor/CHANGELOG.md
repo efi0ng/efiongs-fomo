@@ -1,5 +1,9 @@
 # monitor changelog
 
+## 0.3.1
+
+The Monitor carries the Factory's own logo: in its title bar, on its Windows icon (taskbar and Start menu) and, for the first time, as the Mac app's icon in Finder and the Dock. `install` writes the icon into the Mac app and refreshes it on a Mac that already had the app.
+
 ## 0.3.0
 
 The Services Monitor says "Map caretaker" where it said "Map audit" (history rows, the pods list, the model-spend hover). It finds the caretaker's records by the task `map-caretaker` that the daemon now writes in each sweep record, not by the project's schedule name; records and leases made before (sweep and plan `map-audit`, no task) are still shown as the caretaker.
