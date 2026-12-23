@@ -1,0 +1,2 @@
+MINOR
+New tool `map-caretaker`: the daily map pass, renamed from `map-audit` to say that it prunes and corrects cards, not only checks them. The commands, the job's settings and what it does to a card are as `map-audit` had them; the names are the new ones: the job's keys are `MAP_CARETAKER_APP_KEY` and `MAP_CARETAKER_CLIENT_ID`, its result file is `map-caretaker-result.json`, its pull request is titled "Map caretaker: <card>". `map-audit` is no longer released.

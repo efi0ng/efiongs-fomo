@@ -10,11 +10,11 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule/suite"
-	"github.com/efi0ng/efiongs-fomo/internal/mapaudit"
+	"github.com/efi0ng/efiongs-fomo/internal/mapcaretaker"
 )
 
 func failedAnswer(cause string) *Answer {
-	return &Answer{Card: "a.md", CostUSD: ptr(0.8), Result: &mapaudit.Result{Status: mapaudit.StatusFailed, Cause: mapaudit.CauseChecks, Reason: cause}}
+	return &Answer{Card: "a.md", CostUSD: ptr(0.8), Result: &mapcaretaker.Result{Status: mapcaretaker.StatusFailed, Cause: mapcaretaker.CauseChecks, Reason: cause}}
 }
 
 // Claim 1: each way an audit ends leaves its record, and the job is started with the run's id and the card.
@@ -65,7 +65,7 @@ func TestTwoPaidFailuresFileOneIssueAndStopTheAuditUntilItCloses(t *testing.T) {
 		t.Fatalf("a failure and runs that prove nothing filed %v", r.tracker.titles())
 	}
 	r.run(4, failedAnswer("second"))
-	if got := r.tracker.titles(); !reflect.DeepEqual(got, []string{"Map audit stopped"}) {
+	if got := r.tracker.titles(); !reflect.DeepEqual(got, []string{"Map caretaker stopped"}) {
 		t.Fatalf("filed %v, want the stop once", got)
 	}
 	text := r.tracker.created[0].Text
@@ -147,8 +147,8 @@ func TestAnAuditPullRequestThatCannotLandIsClosedOnceAndCountedBeforeTheNextAudi
 func TestACardWithAnOpenIssueIsSkipped(t *testing.T) {
 	r := newRig(t)
 	r.tracker.open = []suite.Issue{
-		{Identifier: "FOMO-1", Title: "Map audit could not shorten docs/map/a.md"},
-		{Identifier: "FOMO-2", Title: "Map audit left out its edit to docs/map/b.md: acceptance check failed"},
+		{Identifier: "FOMO-1", Title: "Map caretaker could not shorten docs/map/a.md"},
+		{Identifier: "FOMO-2", Title: "Map caretaker left out its edit to docs/map/b.md: acceptance check failed"},
 		{Identifier: "FOMO-3", Title: "Something else about c.md"},
 	}
 	r.cards.cards = []string{"a.md", "b.md", "c.md"}
@@ -194,7 +194,7 @@ func TestDaysWithNoGoodAuditFileOneIssueAndDoNotStopTheAudit(t *testing.T) {
 	r.at(4, 3, 0)
 	r.tick()
 	r.tick()
-	if got := r.tracker.titles(); !reflect.DeepEqual(got, []string{"Map audit has had no good run for 3 days"}) {
+	if got := r.tracker.titles(); !reflect.DeepEqual(got, []string{"Map caretaker has had no good run for 3 days"}) {
 		t.Fatalf("filed %v (said %v)", got, r.said)
 	}
 	if text := r.tracker.created[0].Text; !strings.Contains(text, "no pod: every pod is leased") || !strings.Contains(text, "does not stop it") {
@@ -217,14 +217,14 @@ func TestACardLeftOutFilesOneIssueWithTheOldTitle(t *testing.T) {
 	r.cards.cards = []string{"a.md", "b.md", "c.md"}
 	left := pass(41)
 	left.Dropped = []string{"docs/map/a.md"}
-	left.LeftOut = []mapaudit.LeftOut{{What: "card", Why: "the acceptance check failed: a name vanished; 1 in all"}}
+	left.LeftOut = []mapcaretaker.LeftOut{{What: "card", Why: "the acceptance check failed: a name vanished; 1 in all"}}
 	r.run(1, &Answer{Card: "a.md", Result: left})
 	short := pass(42)
 	short.Dropped = []string{"docs/map/b.md"}
-	short.LeftOut = []mapaudit.LeftOut{{What: "card", Why: "over the word limit (900 body words; the limit is 800)"}}
+	short.LeftOut = []mapcaretaker.LeftOut{{What: "card", Why: "over the word limit (900 body words; the limit is 800)"}}
 	r.run(2, &Answer{Card: "b.md", Result: short})
 	r.run(3, &Answer{Card: "b.md", Result: short})
-	want := []string{"Map audit left out its edit to docs/map/a.md: acceptance check failed", "Map audit could not shorten docs/map/b.md"}
+	want := []string{"Map caretaker left out its edit to docs/map/a.md: acceptance check failed", "Map caretaker could not shorten docs/map/b.md"}
 	if got := r.tracker.titles(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("filed %q, want %q", got, want)
 	}
@@ -273,7 +273,7 @@ func TestAnAuditThatNeverStartsStillFilesTheInactivityIssue(t *testing.T) {
 	r.task.NoOKDays = 3
 	r.task.Look(context.Background(), day1)
 	r.task.Look(context.Background(), day1.AddDate(0, 0, 3))
-	if got := r.tracker.titles(); !reflect.DeepEqual(got, []string{"Map audit has had no good run for 3 days"}) {
+	if got := r.tracker.titles(); !reflect.DeepEqual(got, []string{"Map caretaker has had no good run for 3 days"}) {
 		t.Fatalf("filed %v", got)
 	}
 }
@@ -286,7 +286,7 @@ func TestTwoAuditsInARowThatCannotLandStopTheAuditDespiteTheirOKRecords(t *testi
 		r.at(n, 3, 30)
 		r.tick()
 	}
-	if got := r.tracker.titles(); !reflect.DeepEqual(got, []string{"Map audit stopped"}) {
+	if got := r.tracker.titles(); !reflect.DeepEqual(got, []string{"Map caretaker stopped"}) {
 		t.Fatalf("filed %v (records %v)", got, r.store.results())
 	}
 }
@@ -326,7 +326,7 @@ func TestTheInactivityIssueIsFiledWhileGitHubCannotBeRead(t *testing.T) {
 	r.forge.down = errors.New("unavailable")
 	r.task.Look(context.Background(), day1)
 	r.task.Look(context.Background(), day1.AddDate(0, 0, 3))
-	if got := r.tracker.titles(); !reflect.DeepEqual(got, []string{"Map audit has had no good run for 3 days"}) {
+	if got := r.tracker.titles(); !reflect.DeepEqual(got, []string{"Map caretaker has had no good run for 3 days"}) {
 		t.Fatalf("filed %v", got)
 	}
 	if r.task.Due(context.Background(), day1.AddDate(0, 0, 3)) {

@@ -39,8 +39,9 @@ type Daemon struct {
 	Suite *Suite `toml:"suite"`
 	// Check are the project's own scheduled checks: [[daemon.check]], none is allowed.
 	Check []Check `toml:"check"`
-	// Audit is how the scheduled map audit files its issues; absent for a project that schedules none.
-	Audit *Audit `toml:"audit"`
+	// Caretaker is [[daemon.caretaker]]: how the scheduled map caretaker files its issues; none for a project that
+	// schedules none. Until projects define caretakers, the one entry is named "map".
+	Caretaker []Caretaker `toml:"caretaker"`
 }
 
 // Suite is the [daemon.suite] table: the UTC hour from which the day's run may start, the labels and the priority of the
@@ -91,7 +92,7 @@ func LoadDaemon(folder string) (Daemon, error) {
 	if err := checkChecks(file, doc.Daemon.Check); err != nil {
 		return Daemon{}, err
 	}
-	if err := checkAudit(file, folder, md, doc.Daemon.Audit); err != nil {
+	if err := checkCaretakers(file, folder, md, doc.Daemon.Caretaker); err != nil {
 		return Daemon{}, err
 	}
 	return *doc.Daemon, nil
@@ -126,9 +127,13 @@ func LoadFacts(folder string) (Facts, error) {
 	if err != nil {
 		return Facts{}, err
 	}
+	var audit *Audit
+	if len(daemon.Caretaker) == 1 {
+		audit = &daemon.Caretaker[0].Audit
+	}
 	return Facts{Target: plan.Base, DraftMarker: plan.PR.DraftMarker, Owner: daemon.Owner, AcceptLabel: daemon.AcceptLabel,
 		Markers: Markers{Result: daemon.ResultMarker, Soak: daemon.SoakMarker, Review: daemon.ReviewMarker, HeadResult: daemon.HeadResultMarker,
-			LandingBot: settings.BotLogin, SessionBot: daemon.SessionBot}, Releases: daemon.Release, Suite: daemon.Suite, Checks: daemon.Check, Audit: daemon.Audit}, nil
+			LandingBot: settings.BotLogin, SessionBot: daemon.SessionBot}, Releases: daemon.Release, Suite: daemon.Suite, Checks: daemon.Check, Audit: audit}, nil
 }
 
 // checkSuite refuses a [daemon.suite] table with its hour or priority left out or out of range: the daemon would

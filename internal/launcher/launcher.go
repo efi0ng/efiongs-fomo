@@ -35,6 +35,12 @@ type Refusal struct{ Msg string }
 
 func (r Refusal) Error() string { return r.Msg }
 
+// Missing is a Refusal because the pinned release has no binary for a tool (or for the platform): the release is wanting,
+// not the network, so asking again gets the same answer.
+type Missing struct{ Refusal }
+
+func (m Missing) Unwrap() error { return m.Refusal }
+
 func refuse(format string, a ...any) error { return Refusal{fmt.Sprintf(format, a...)} }
 
 // Source is where releases are read from.
@@ -116,7 +122,7 @@ func File(m *manifest.Manifest, tool, key string) (manifest.File, error) {
 			names = append(names, n)
 		}
 		slices.Sort(names)
-		return manifest.File{}, refuse("fomo: no tool %s in the pinned suite %s; it has: %s", tool, m.Suite, strings.Join(names, ", "))
+		return manifest.File{}, Missing{Refusal{fmt.Sprintf("fomo: no tool %s in the pinned suite %s; it has: %s", tool, m.Suite, strings.Join(names, ", "))}}
 	}
 	f, ok := t.Files[key]
 	if !ok {
@@ -125,7 +131,7 @@ func File(m *manifest.Manifest, tool, key string) (manifest.File, error) {
 			keys = append(keys, k)
 		}
 		slices.Sort(keys)
-		return manifest.File{}, refuse("fomo: no %s binary for %s; the pinned release has: %s", tool, key, strings.Join(keys, ", "))
+		return manifest.File{}, Missing{Refusal{fmt.Sprintf("fomo: no %s binary for %s; the pinned release has: %s", tool, key, strings.Join(keys, ", "))}}
 	}
 	return f, nil
 }

@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/efi0ng/efiongs-fomo/internal/mapaudit"
+	"github.com/efi0ng/efiongs-fomo/internal/mapcaretaker"
 )
 
 // AnswerName is the file in the audit's folder that says how its run went.
@@ -21,8 +21,8 @@ type Answer struct {
 	// CostUSD is the pod's and the model's dollars together; nil when it is not known.
 	CostUSD *float64 `json:"cost_usd"`
 	// Cause says why the run ended with no result.
-	Cause  string           `json:"cause,omitempty"`
-	Result *mapaudit.Result `json:"result"`
+	Cause  string               `json:"cause,omitempty"`
+	Result *mapcaretaker.Result `json:"result"`
 }
 
 // madeBy says whether the answer was written by the job and not left by an earlier run: it started after the service

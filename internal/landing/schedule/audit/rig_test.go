@@ -15,7 +15,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule/suite"
-	"github.com/efi0ng/efiongs-fomo/internal/mapaudit"
+	"github.com/efi0ng/efiongs-fomo/internal/mapcaretaker"
 )
 
 // memStore is the log store in memory.
@@ -286,7 +286,7 @@ func (r *rig) finish(n int, a *Answer) {
 
 func ptr[T any](v T) *T { return &v }
 
-func pass(pr int) *mapaudit.Result {
-	return &mapaudit.Result{Status: mapaudit.StatusPR, Branch: "wip/audit-20261219", PR: pr, URL: "https://example.test/pull/1", Head: "abc123",
+func pass(pr int) *mapcaretaker.Result {
+	return &mapcaretaker.Result{Status: mapcaretaker.StatusPR, Branch: "wip/audit-20261219", PR: pr, URL: "https://example.test/pull/1", Head: "abc123",
 		Cards: []string{"docs/map/a.md"}, Reviewed: []string{"docs/map/a.md"}, Harness: "opencode", Model: "m", ModelUSD: 0.3}
 }

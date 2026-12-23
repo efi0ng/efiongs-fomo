@@ -13,7 +13,7 @@ import (
 var cardTrailer = regexp.MustCompile(`(?m)^Card-(?:reviewed|invariants-judged):[ \t]*\S+[ \t]*$`)
 
 // CardTurnedBack is what a pull request is told when it carries a card-review line.
-const CardTurnedBack = "only the map audit records a full review; remove the line"
+const CardTurnedBack = "only the map caretaker records a full review; remove the line"
 
 // CardReview is the loop's Prepare hook: a `Card-reviewed:` line says a card was reviewed in full against the code, a
 // `Card-invariants-judged:` line that its invariants were judged, and only an audit may say either. The loop asks it of

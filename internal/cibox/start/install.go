@@ -170,7 +170,7 @@ func (r *run) putLiveFiles(ctx context.Context, p plan, settingsThere bool) erro
 	if err := r.put(ctx, box.AppKey(), []byte(p.appKey), 0o600); err != nil {
 		return err
 	}
-	if err := r.putOptionalKey(ctx, box.Secrets.CaretakerKeyFile, box.CaretakerKey(), "the map audit will not run", false); err != nil {
+	if err := r.putOptionalKey(ctx, box.Secrets.CaretakerKeyFile, box.CaretakerKey(), "the map caretaker will not run", false); err != nil {
 		return err
 	}
 	if box.Pages != nil {

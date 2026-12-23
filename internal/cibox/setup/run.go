@@ -134,8 +134,8 @@ func (r *run) apply(units []unitFile, changed []bool) error {
 	if err != nil {
 		return err
 	}
-	if r.box.JobOfKind(cibox.JobMapAudit) != "" { // the job file names the program, so a box that lists the job must have it; one with no audit job has none
-		for _, program := range []string{programMapAudit, programMapCheck} { // the daemon runs both by bare name from the program folder
+	if r.box.JobOfKind(cibox.JobMapCaretaker) != "" { // the job file names the program, so a box that lists the job must have it; one with no audit job has none
+		for _, program := range []string{programMapCaretaker, programMapCheck} { // the daemon runs both by bare name from the program folder
 			if _, err := r.installRequired(program); err != nil {
 				return err
 			}

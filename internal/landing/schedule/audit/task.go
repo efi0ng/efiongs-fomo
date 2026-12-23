@@ -1,4 +1,4 @@
-// Package audit is the Task of the map audit's schedule: one card a day, its job started with the run's id and the card,
+// Package audit is the Task of the map caretaker's schedule: one card a day, its job started with the run's id and the card,
 // its result read from the folder the job leaves. It keeps the audit honest on its own, with no owner in the loop: two
 // paid failures in a row file one issue and stop it until the issue closes, a day count with no audit that ended ok files
 // another, a pull request that cannot land is closed and replaced, and a card with an open issue of the audit is skipped.
@@ -26,7 +26,7 @@ const scan = 60
 // FailedInARow is the paid failures in a row that stop the audit.
 const FailedInARow = 2
 
-// Task is the map audit's task. Make it with New.
+// Task is the map caretaker's task. Make it with New.
 type Task struct {
 	Name     string // the schedule's name: its records are sweeps/<Name>
 	Days     int    // the schedule's period, as its records say it

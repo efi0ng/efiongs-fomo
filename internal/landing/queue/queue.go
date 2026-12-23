@@ -100,7 +100,7 @@ func WaitsForSubmit(pr githubapp.Pull, draftMarker string) bool {
 // the owner's approval time (zero for none), whether it is behind the target and when the owner last put the
 // accept-flaky label on (zero for never).
 //
-// An Audit is a pull request the daemon's own map audit recorded, whose limits the loop checked: Broken is the limit it
+// An Audit is a pull request the daemon's own map caretaker recorded, whose limits the loop checked: Broken is the limit it
 // breaks ("" for none), ChangesRequested says the owner asked for changes, and its approval counts for nothing.
 type Candidate struct {
 	PR               githubapp.Pull

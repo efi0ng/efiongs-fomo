@@ -318,7 +318,7 @@ func (r *run) push(ctx context.Context) error {
 	}
 	if k := box.Secrets.CaretakerKeyFile; k != "" && get(k) != "" {
 		if data, err := os.ReadFile(get(k)); err != nil {
-			r.say("%s names %s, which is missing: not sent; the map audit will not run", k, get(k))
+			r.say("%s names %s, which is missing: not sent; the map caretaker will not run", k, get(k))
 		} else if err := r.write(ctx, ip, box.CaretakerKey(), owner, []byte(cibox.LF(string(data))), nil); err != nil {
 			return err
 		}

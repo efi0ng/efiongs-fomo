@@ -11,11 +11,11 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/queue"
-	"github.com/efi0ng/efiongs-fomo/internal/mapaudit"
+	"github.com/efi0ng/efiongs-fomo/internal/mapcaretaker"
 )
 
 const (
-	auditBranch = "wip/map-audit-2026-12-21"
+	auditBranch = "wip/map-caretaker-2026-12-21"
 	auditorBot  = "audit[bot]"
 )
 
@@ -86,7 +86,7 @@ func newAuditRig(t *testing.T) *auditRig {
 	a.pull.User.Login = auditorBot
 	a.passed(sha('a'))
 	land := &AuditLanding{Records: a.records, GitHub: a.reads, Author: auditorBot, Target: "main", Now: func() time.Time { return t0 },
-		Settings: mapaudit.Settings{BranchPrefix: "wip/map-audit-", CardDir: "docs/map", PrinciplesCard: "principles.md", Protected: []string{"quality-profile.md"}},
+		Settings: mapcaretaker.Settings{BranchPrefix: "wip/map-caretaker-", CardDir: "docs/map", PrinciplesCard: "principles.md", Protected: []string{"quality-profile.md"}},
 		Tree: func(_ context.Context, _ int, first, second string) (string, error) {
 			return joined(first, second), nil
 		}}
@@ -213,7 +213,7 @@ func TestACleanAuditMergesOnceWithTheHeadItCheckedAndSoDoesAnEmptyOneOrASplit(t 
 			a := newAuditRig(t)
 			a.reads.files = files
 			a.pass()
-			want := []mergeCall{{11, sha('a'), "Land map-audit-2026-12-21"}}
+			want := []mergeCall{{11, sha('a'), "Land map-caretaker-2026-12-21"}}
 			if fmt.Sprint(a.merger.calls) != fmt.Sprint(want) || len(a.jobs.started) != 0 {
 				t.Fatalf("merges %v, want %v", a.merger.calls, want)
 			}
@@ -350,7 +350,7 @@ func TestATransientMergeOrTrialMergeErrorIsNotAReasonToDiscardTheAudit(t *testin
 	b.reads.commits = append(b.reads.commits, b.updateMerge(sha('a'), sha('1'), sha('c'), joined(sha('a'), sha('1'))))
 	b.pull.Head.SHA = sha('c')
 	b.loop.Hooks.Audit = (&AuditLanding{Records: b.records, GitHub: b.reads, Author: auditorBot, Target: "main", Now: func() time.Time { return t0 },
-		Settings: mapaudit.Settings{BranchPrefix: "wip/map-audit-", CardDir: "docs/map", PrinciplesCard: "principles.md"},
+		Settings: mapcaretaker.Settings{BranchPrefix: "wip/map-caretaker-", CardDir: "docs/map", PrinciplesCard: "principles.md"},
 		Tree:     func(context.Context, int, string, string) (string, error) { return "", errors.New("git fetch failed") }}).Check
 	b.pass()
 	if b.told[11] != "" || len(b.jobs.started) != 0 {

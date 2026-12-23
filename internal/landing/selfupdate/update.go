@@ -2,6 +2,7 @@ package selfupdate
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -244,6 +245,12 @@ func (u *Updater) bring(ctx context.Context, rec Record, project bool) (outcome,
 	program, err := u.Fill(ctxFill, pin)
 	cancel()
 	if err != nil {
+		var missing launcher.Missing
+		if errors.As(err, &missing) {
+			// A tool the running daemon lists is not in the new pin (a renamed or dropped tool): every look would fail the
+			// same way, so it is refused once and recorded, and the box stays on its release.
+			return refused, "the pinned release lacks a tool this daemon lists: " + why(err.Error()), placed
+		}
 		return transient, "the cache is not filled: " + why(err.Error()), placed
 	}
 	for _, repo := range u.RunningNow() {

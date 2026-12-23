@@ -17,8 +17,8 @@ import (
 )
 
 // scheduleTasks are the tasks of a project's schedules that ask for one, by schedule name: the scheduled full suite,
-// whose settings are the project's [daemon.suite] and whose clone, settings and team are the project's own, the map audit
-// (task "map-audit", whose settings are [daemon.audit]), and a project's own check (task "check:NAME"), whose settings are
+// whose settings are the project's [daemon.suite] and whose clone, settings and team are the project's own, the map caretaker
+// (task "map-caretaker", whose settings are [[daemon.caretaker]]), and a project's own check (task "check:NAME"), whose settings are
 // its [[daemon.check]].
 func scheduleTasks(e daemon.Entry, facts queue.Facts, store schedule.Store, folder string, clients githubClients, say func(string)) (map[string]schedule.Task, error) {
 	tasks := map[string]schedule.Task{}

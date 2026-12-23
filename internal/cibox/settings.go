@@ -25,8 +25,8 @@ type Settings struct {
 	Sweeps []Sweep `toml:"sweep"`
 	// Jobs are the kinds the job service starts, in the order its file lists them.
 	Jobs []Job `toml:"job"`
-	// MapAudit is what the audit's job needs of the project: optional, and needed exactly when a job of kind map-audit is listed.
-	MapAudit *MapAudit `toml:"map_audit"`
+	// MapCaretaker is what the audit's job needs of the project: optional, and needed exactly when a job of kind map-caretaker is listed.
+	MapCaretaker *MapCaretaker `toml:"map_caretaker"`
 	// Pages is the agents' pages server, an optional last part of the set-up: a project without it has none.
 	Pages *Pages `toml:"pages"`
 	// DevPod is what the project adds to the dev pod's settings file on this computer: optional, so a project with none writes the pool, the report and the folders only.
@@ -200,11 +200,11 @@ type Pages struct {
 
 // Job kinds: what the job service runs for each, all the Factory's own commands.
 const (
-	JobTest      = "test"            // `landing test`
-	JobSuite     = "suite"           // `landing suite`
-	JobReview    = "review"          // `review answer`
-	JobDownloads = "downloads-check" // `landing scheduled-check downloads`
-	JobMapAudit  = "map-audit"       // `map-audit run`
+	JobTest         = "test"            // `landing test`
+	JobSuite        = "suite"           // `landing suite`
+	JobReview       = "review"          // `review answer`
+	JobDownloads    = "downloads-check" // `landing scheduled-check downloads`
+	JobMapCaretaker = "map-caretaker"   // `map-caretaker run`
 )
 
 // Job is one kind the job service starts: its name, which Factory command it runs, and its time limit.
@@ -236,10 +236,10 @@ type DevPod struct {
 	ExtraFile string `toml:"extra_file" optional:"true"`
 }
 
-// MapAudit is the project's part of the map audit job: where its two settings files are (paths in the project, read at the target's head) and the
+// MapCaretaker is the project's part of the map caretaker job: where its two settings files are (paths in the project, read at the target's head) and the
 // names of its secrets and settings. The App's key file is the one `secrets.caretaker_key_file` names. Every name must be one the box is given:
 // a secret in `secrets.box`, a setting in `settings.box`.
-type MapAudit struct {
+type MapCaretaker struct {
 	// Settings is the audit's own settings file and Session the `review session` settings.
 	Settings string `toml:"settings"`
 	Session  string `toml:"session"`

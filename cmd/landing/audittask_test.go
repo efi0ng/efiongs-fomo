@@ -11,11 +11,11 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/gitfixture"
 )
 
-// auditCards fetches the target, runs `map-audit next` in a detached checkout of its head and leaves no checkout behind,
+// auditCards fetches the target, runs `map-caretaker next` in a detached checkout of its head and leaves no checkout behind,
 // whether the program names a card, says none is left (exit 1) or fails.
 func TestAuditCardsRunsNextInACheckoutOfTheFetchedHeadAndLeavesNoWorktree(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("the fake map-audit is a shell script")
+		t.Skip("the fake map-caretaker is a shell script")
 	}
 	p := gitfixture.New(t, map[string]string{"cards/a.md": "a\n"}, nil)
 	other := filepath.Join(p.Root, "other")
@@ -28,7 +28,7 @@ func TestAuditCardsRunsNextInACheckoutOfTheFetchedHeadAndLeavesNoWorktree(t *tes
 
 	record := filepath.Join(t.TempDir(), "record")
 	script := func(body string) string {
-		file := filepath.Join(t.TempDir(), "map-audit")
+		file := filepath.Join(t.TempDir(), "map-caretaker")
 		text := "#!/bin/sh\necho \"$*\" > " + record + "\nwhile [ $# -gt 0 ]; do [ \"$1\" = --root ] && ls \"$2\" > " + record + ".ls && git -C \"$2\" rev-parse HEAD > " + record + ".head; shift; done\n" + body + "\n"
 		if err := os.WriteFile(file, []byte(text), 0o755); err != nil {
 			t.Fatal(err)

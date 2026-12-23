@@ -35,8 +35,8 @@ type Entry struct {
 // TaskSuite is the task of the scheduled full suite.
 const TaskSuite = "suite"
 
-// TaskAudit is the task of the scheduled map audit.
-const TaskAudit = "map-audit"
+// TaskAudit is the task of the scheduled map caretaker.
+const TaskAudit = "map-caretaker"
 
 // TaskCheck is the start of the task of a project's own scheduled check: "check:" and the name of its [[daemon.check]].
 const TaskCheck = "check:"
@@ -59,7 +59,7 @@ type Schedule struct {
 	Name string `toml:"name"` // the folder of its records below the project's place in the log store: lower-case letters, digits and -
 	Kind string `toml:"kind"` // the job service's kind of this run
 	Days int    `toml:"days"` // the period; 0 turns it off
-	// Task is optional: "map-audit" is the scheduled map audit (it needs [daemon.audit] and the job kind running the audit).
+	// Task is optional: "map-caretaker" is the scheduled map caretaker (it needs [[daemon.caretaker]] and the job kind running the audit).
 	// "suite" is the Factory's scheduled full suite on the project's target, whose red is filed as an issue
 	// (it needs [daemon.suite] in the project's factory.toml and the job kind running `landing suite`). Empty: the job is plain.
 	Task string `toml:"task"`
@@ -223,7 +223,7 @@ func checkSchedules(entry Entry, raw any, haveStore bool) error {
 		case sc.Task == TaskSuite && suites:
 			return fmt.Errorf("[[project.schedule]] %d (%s): the suite task is used twice", i+1, sc.Name)
 		case sc.Task == TaskAudit && audits:
-			return fmt.Errorf("[[project.schedule]] %d (%s): the map-audit task is used twice", i+1, sc.Name)
+			return fmt.Errorf("[[project.schedule]] %d (%s): the map-caretaker task is used twice", i+1, sc.Name)
 		case sc.Days < 0:
 			return fmt.Errorf("[[project.schedule]] %d (%s): days is %d, a whole number of days from 0", i+1, sc.Name, sc.Days)
 		case names[sc.Name]:

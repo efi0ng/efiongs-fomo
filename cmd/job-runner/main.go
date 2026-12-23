@@ -10,7 +10,7 @@
 //	credentials_file = "/etc/pod-pool/jobs.json"   # serve: jobs.json; the callers: jobcaller.json (pod-pool broker-config)
 //
 //	[kinds.audit]                            # a start names a kind; it never carries a command
-//	command = ["/srv/venv/bin/python", "-m", "tools.map_audit"]
+//	command = ["/srv/venv/bin/python", "-m", "tools.map_caretaker"]
 //	dir = "/srv/jobs-work"                   # its working folder
 //	time_limit_seconds = 2100                # a job running longer is interrupted, then killed
 //	args = ["--dry-run"]                     # the only arguments a start may add, each exactly as written here

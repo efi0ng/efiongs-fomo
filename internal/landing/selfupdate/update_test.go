@@ -152,6 +152,29 @@ func TestUnfilledCacheIsTriedAgainAndIsNoFailure(t *testing.T) {
 	}
 }
 
+// A new pin with no binary for a tool the running daemon lists (a renamed tool) is refused once: it is recorded as failed,
+// the box keeps its release and the next look does not fill the cache again.
+func TestAPinLackingAListedToolIsRefusedOnceAndNotTriedAgain(t *testing.T) {
+	o := newOrigin(t)
+	c := o.clone("xyz-v1.0.0")
+	r := newRig(t, c)
+	r.began()
+	before := head(t, c)
+	o.release("xyz-v1.1.0")
+	r.placed[c] = "v2"
+	r.fail["fill-missing"] = "fomo: no tool old-pass in the pinned suite v2"
+	r.later()
+	if r.update() || strings.TrimSpace(r.failed()) != "xyz-v1.1.0" || head(t, c) != before || r.programText() != "old program" {
+		t.Fatalf("not refused and kept: %q %v", r.failed(), r.record())
+	}
+	r.placed[c] = "v1" // the move is undone: the checkout holds the running package again
+	r.calls = nil
+	r.later()
+	if r.update() || r.called("fill") {
+		t.Fatalf("tried again: %v", r.calls)
+	}
+}
+
 // A tag counts only when it contains the running commit; the project's release goes before the package.
 func TestOnlyAReleaseContainingTheRunningCommitIsTaken(t *testing.T) {
 	o := newOrigin(t)

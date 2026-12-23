@@ -192,40 +192,64 @@ func TestTheSuiteTableIsOptionalTakesNoLabelAndIsRefusedByName(t *testing.T) {
 	}
 }
 
-func TestTheAuditTableIsOptionalAndARefusedOneIsNamed(t *testing.T) {
-	facts, err := LoadFacts(project(t, projectTOML+daemonTOML+"\n[daemon.audit]\nsettings = \"docs/map/audit.toml\"\nlabels = [\"map\"]\npriority = \"low\"\ndays_without_ok = 5\n"))
-	if err != nil || facts.Audit == nil || !reflect.DeepEqual(*facts.Audit, Audit{Settings: "docs/map/audit.toml", Labels: []string{"map"}, Priority: "low", DaysWithoutOK: 5}) {
+func TestTheCaretakerListIsOptionalAndARefusedOneIsNamed(t *testing.T) {
+	facts, err := LoadFacts(project(t, projectTOML+daemonTOML+"\n[[daemon.caretaker]]\nname = \"map\"\nsettings = \"docs/caretaker.toml\"\nlabels = [\"map\"]\npriority = \"low\"\ndays_without_ok = 5\n"))
+	if err != nil || facts.Audit == nil || !reflect.DeepEqual(*facts.Audit, Audit{Settings: "docs/caretaker.toml", Labels: []string{"map"}, Priority: "low", DaysWithoutOK: 5}) {
 		t.Fatalf("an audit table: %+v, %v", facts.Audit, err)
 	}
 	if facts, err = LoadFacts(project(t, projectTOML+daemonTOML)); err != nil || facts.Audit != nil {
 		t.Fatalf("no table: %+v, %v", facts.Audit, err)
 	}
 	for name, c := range map[string]struct{ table, want string }{
-		"no settings": {"priority = \"low\"\n", "[daemon.audit] settings is missing"},
-		"no priority": {"settings = \"a.toml\"\n", "[daemon.audit] priority is missing"},
+		"no settings": {"priority = \"low\"\n", "[[daemon.caretaker]] settings is missing"},
+		"no priority": {"settings = \"a.toml\"\n", "[[daemon.caretaker]] priority is missing"},
 		"a bad level": {"settings = \"a.toml\"\npriority = \"loud\"\n", `priority "loud"`},
 		"few days":    {"settings = \"a.toml\"\npriority = \"low\"\ndays_without_ok = -1\n", "days_without_ok is -1"},
-		"unknown key": {"settings = \"a.toml\"\npriority = \"low\"\nowner = \"x\"\n", "unknown key daemon.audit.owner"},
-		"a program":   {"settings = \"a.toml\"\npriority = \"low\"\nprogram = \"x\"\n", "unknown key daemon.audit.program"},
-		"a map_check": {"settings = \"a.toml\"\npriority = \"low\"\nmap_check = \"x\"\n", "unknown key daemon.audit.map_check"},
+		"unknown key": {"settings = \"a.toml\"\npriority = \"low\"\nowner = \"x\"\n", "unknown key daemon.caretaker.owner"},
+		"a program":   {"settings = \"a.toml\"\npriority = \"low\"\nprogram = \"x\"\n", "unknown key daemon.caretaker.program"},
+		"a map_check": {"settings = \"a.toml\"\npriority = \"low\"\nmap_check = \"x\"\n", "unknown key daemon.caretaker.map_check"},
 	} {
-		if _, err := LoadDaemon(project(t, projectTOML+daemonTOML+"\n[daemon.audit]\n"+c.table)); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := LoadDaemon(project(t, projectTOML+daemonTOML+"\n[[daemon.caretaker]]\nname = \"map\"\n"+c.table)); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want it to say %q", name, err, c.want)
 		}
 	}
 }
 
+// The list is the map caretaker's alone until projects define their own: any other name, a second entry or no name is
+// refused, each by what it is.
+func TestOnlyOneCaretakerNamedMapLoads(t *testing.T) {
+	entry := func(name string) string {
+		return "\n[[daemon.caretaker]]\n" + name + "settings = \"a.toml\"\npriority = \"low\"\n"
+	}
+	for name, c := range map[string]struct{ toml, want string }{
+		"other name": {entry("name = \"docs\"\n"), `name "docs"`},
+		"no name":    {entry(""), "has no name"},
+		"two":        {entry("name = \"map\"\n") + entry("name = \"map\"\n"), "2 [[daemon.caretaker]] entries"},
+	} {
+		if _, err := LoadDaemon(project(t, projectTOML+daemonTOML+c.toml)); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want it to say %q", name, err, c.want)
+		}
+	}
+	facts, err := LoadFacts(project(t, projectTOML+daemonTOML+entry("name = \"map\"\n")))
+	if err != nil || facts.Audit == nil || facts.Audit.Settings != "a.toml" {
+		t.Fatalf("the map entry: %+v, %v", facts.Audit, err)
+	}
+	if _, err := LoadDaemon(project(t, projectTOML+daemonTOML+"\n[daemon.audit]\nsettings = \"a.toml\"\npriority = \"low\"\n")); err == nil || !strings.Contains(err.Error(), "daemon.audit") {
+		t.Errorf("the old table: %v, want it refused by name", err)
+	}
+}
+
 // The landing without approval needs an author and an audit settings file with protected cards: with neither it is refused at load.
 func TestTheAuditLandsWithNoApprovalOnlyWithAnAuthorAndAProtectedList(t *testing.T) {
-	table := "\n[daemon.audit]\nsettings = \"audit.toml\"\npriority = \"low\"\nland = true\n"
+	table := "\n[[daemon.caretaker]]\nname = \"map\"\nsettings = \"audit.toml\"\npriority = \"low\"\nland = true\n"
 	audit := func(protected string) string {
-		return "protected = " + protected + "\nbranch_prefix = \"wip/map-audit-\"\ncard_dir = \"docs/map\"\nprinciples_card = \"principles.md\"\n" +
+		return "protected = " + protected + "\nbranch_prefix = \"wip/map-caretaker-\"\ncard_dir = \"docs/map\"\nprinciples_card = \"principles.md\"\n" +
 			"map_prompt = \"a\"\ninvariant_prompt = \"b\"\nword_limit_command = \"c\"\n[[checks]]\nname = \"map\"\ncommand = \"d\"\n"
 	}
 	for name, c := range map[string]struct{ toml, protected, want string }{
 		"no author":    {table, `["q.md"]`, "land needs an author"},
 		"no protected": {table + "author = \"audit[bot]\"\n", `[]`, "has no protected cards"},
-		"no file":      {table + "author = \"audit[bot]\"\n", "", "land needs the map audit settings"},
+		"no file":      {table + "author = \"audit[bot]\"\n", "", "land needs the map caretaker settings"},
 		"turned on":    {table + "author = \"audit[bot]\"\n", `["q.md"]`, ""},
 	} {
 		folder := project(t, projectTOML+daemonTOML+c.toml)
