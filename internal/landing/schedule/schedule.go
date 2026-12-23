@@ -12,6 +12,8 @@
 //     without a record, and is rewritten when the run ends, whatever ends it.
 //   - A run found going on after a restart is taken up again. The service answering that it has no record of the job
 //     makes the run lost; an ask that fails or times out leaves it running and is made again on the next pass.
+//   - A task with reruns (Rerunner) may start again in a day already used, by a claim and job id of its own, as often as
+//     the task allows; on a day not yet used its rerun is the day's run.
 //   - A lost or refused run leaves the period free. A reason for not starting is recorded once, judged from the newest
 //     record and not from memory.
 //   - One run at a time for the project, and one start a pass.
@@ -22,6 +24,7 @@ package schedule
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"strings"
@@ -58,22 +61,23 @@ type Scheduler struct {
 	Now  func() time.Time
 	Say  func(string)
 
-	adopted map[string]bool   // a schedule whose records were read for a run going on; one that could not be read starts nothing
-	running map[string]Record // a schedule -> its running record
-	ended   map[string]string // a run that ended but whose record could not be rewritten yet: its result, not decided twice
-	endedAs map[string]Record
-	last    map[string]time.Time // a schedule's newest counted record's day, read once and kept up by this process's own writes
-	noLast  map[string]bool      // read, and none counts
-	tried   map[string]string    // a schedule -> the day it claimed
-	told    map[string]bool
-	noted   map[string]string // a schedule -> the reason for not starting it that this process has judged
+	adopted   map[string]bool   // a schedule whose records were read for a run going on; one that could not be read starts nothing
+	running   map[string]Record // a schedule -> its running record
+	ended     map[string]string // a run that ended but whose record could not be rewritten yet: its result, not decided twice
+	endedAs   map[string]Record
+	last      map[string]time.Time // a schedule's newest counted record's day, read once and kept up by this process's own writes
+	noLast    map[string]bool      // read, and none counts
+	tried     map[string]string    // a schedule -> the day it claimed
+	unclaimed map[string]bool      // a rerun's claim that was already there: no start is made under it
+	told      map[string]bool
+	noted     map[string]string // a schedule -> the reason for not starting it that this process has judged
 }
 
 // New is the scheduler of a project's schedules.
 func New(sweeps []daemon.Schedule, prefix, folder string, store Store, jobs daemon.JobService) *Scheduler {
 	return &Scheduler{Sweeps: sweeps, Prefix: prefix, Folder: folder, Store: store, Jobs: jobs,
 		Now: time.Now, Say: func(string) {}, running: map[string]Record{}, ended: map[string]string{}, endedAs: map[string]Record{},
-		last: map[string]time.Time{}, noLast: map[string]bool{}, tried: map[string]string{}, told: map[string]bool{},
+		last: map[string]time.Time{}, noLast: map[string]bool{}, tried: map[string]string{}, unclaimed: map[string]bool{}, told: map[string]bool{},
 		adopted: map[string]bool{}, noted: map[string]string{}}
 }
 
@@ -114,11 +118,12 @@ func (s *Scheduler) Tick(ctx context.Context) (string, error) {
 		}
 		begun := false
 		line := s.guarded("sweep "+sw.Name, func() string {
-			if !s.starts(ctx, sw, now) {
+			run, rerun, extra := s.starts(ctx, sw, now)
+			if !run {
 				return ""
 			}
 			begun = true
-			return s.begin(ctx, sw, now)
+			return s.begin(ctx, sw, now, rerun, extra)
 		})
 		if begun {
 			add(line)
@@ -209,26 +214,33 @@ func (s *Scheduler) forgetLast(name string) {
 }
 
 // starts says whether the schedule runs now, its day claimed: the period has passed, nothing holds the projects and the
-// claim is ours.
-func (s *Scheduler) starts(ctx context.Context, sw daemon.Schedule, now time.Time) bool {
+// claim is ours. A task with reruns (Rerunner) may start again in a day already used, by its own claim; on a day not yet
+// used its rerun is the day's run.
+func (s *Scheduler) starts(ctx context.Context, sw daemon.Schedule, now time.Time) (run bool, rerun *Rerun, extra bool) {
 	day := dayOf(now)
-	if sw.Days <= 0 || s.tried[sw.Name] == day {
-		return false
+	if sw.Days <= 0 {
+		return false, nil, false
 	}
-	last, ok, err := s.lastDay(ctx, sw.Name)
-	if err != nil {
-		s.Say(err.Error())
-		return false
-	}
-	if ok && int(now.Truncate(24*time.Hour).Sub(last).Hours()/24) < sw.Days {
-		return false
+	open := s.tried[sw.Name] != day
+	if open {
+		last, ok, err := s.lastDay(ctx, sw.Name)
+		if err != nil {
+			s.Say(err.Error())
+			return false, nil, false
+		}
+		open = !ok || int(now.Truncate(24*time.Hour).Sub(last).Hours()/24) >= sw.Days
 	}
 	task := s.Tasks[sw.Name]
-	if task != nil && !task.Due(ctx, now) {
-		return false
+	if rr, ok := task.(Rerunner); ok {
+		if r, due := rr.Rerun(ctx, now, !open); due {
+			rerun = &r
+		}
+	}
+	if rerun == nil && (!open || task != nil && !task.Due(ctx, now)) {
+		return false, nil, false
 	}
 	if !s.ready(ctx, sw, now) || s.holding() {
-		return false
+		return false, nil, false
 	}
 	key, text := path.Join(claimsFolder, sw.Name, day+".json"), Record{"sweep": sw.Name, "day": day, "at": stamp(now)}.text()
 	if task != nil {
@@ -236,15 +248,26 @@ func (s *Scheduler) starts(ctx context.Context, sw daemon.Schedule, now time.Tim
 			key, text = k, t
 		}
 	}
+	extra = rerun != nil && !open
+	if extra {
+		if s.unclaimed[rerun.Key] { // its claim is there and no record shows a run: that rerun waits for the next scheduled day
+			return false, nil, false
+		}
+		key = rerun.Key
+		text = Record{"sweep": sw.Name, "day": day, "at": stamp(now)}.with(rerun.Fields).text()
+	}
 	made, err := Within(ctx, func(ctx context.Context) (bool, error) {
 		return s.Store.PutIfAbsent(ctx, path.Join(s.Prefix, key), text)
 	})
 	if err != nil { // no claim, no run: a schedule that went on would rent a paid pod every pass
 		s.Say(fmt.Sprintf("%s: the day's claim could not be written, so there is no run this pass: %v", sw.Name, err))
-		return false
+		return false, nil, false
 	}
 	s.tried[sw.Name] = day // made, or already there (another host took the day)
-	return made
+	if !made && extra {
+		s.unclaimed[rerun.Key] = true
+	}
+	return made, rerun, extra
 }
 
 // ready is the last word before the day is claimed: false when the job service cannot be used from here or the task knows
@@ -293,12 +316,21 @@ func (s *Scheduler) write(ctx context.Context, sw daemon.Schedule, r Record) boo
 
 // begin writes the running record, then starts the job: each only when the one before succeeded. The update's guard
 // is held only around the start itself.
-func (s *Scheduler) begin(ctx context.Context, sw daemon.Schedule, now time.Time) string {
+func (s *Scheduler) begin(ctx context.Context, sw daemon.Schedule, now time.Time, rerun *Rerun, extra bool) string {
 	if t := s.Tasks[sw.Name]; t != nil {
 		t.Begun(now)
 	}
 	id := sw.Kind + "-" + now.Format("20060102")
-	running := s.document(sw, now, nil, ResultRunning, map[string]any{"job": id})
+	marks := map[string]any{}
+	if rerun != nil {
+		maps.Copy(marks, rerun.Fields)
+	}
+	if extra { // its own job id: the day's was used by the scheduled run
+		id += rerun.Job
+		marks[Again] = true
+	}
+	marks["job"] = id
+	running := s.document(sw, now, nil, ResultRunning, marks)
 	if !s.write(ctx, sw, running) {
 		return "" // nothing is started without its record; the day's claim stands
 	}

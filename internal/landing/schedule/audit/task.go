@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -65,11 +66,13 @@ type Task struct {
 	asked      bool // GitHub and the tracker were asked at least once
 	issuesRead bool
 	firstLook  time.Time // the first look at an empty history
+	rerun      *dropped  // the rerun the last Rerun found due, for Arguments
 }
 
 var (
-	_ schedule.Task    = (*Task)(nil)
-	_ schedule.Starter = (*Task)(nil)
+	_ schedule.Task     = (*Task)(nil)
+	_ schedule.Starter  = (*Task)(nil)
+	_ schedule.Rerunner = (*Task)(nil)
 )
 
 // New is the task of the schedule name, with its seams; set NoOKDays and Say before the first pass.
@@ -389,6 +392,11 @@ func (t *Task) noGood(ctx context.Context, now time.Time) string {
 // Due says whether the audit starts now, beyond the period having passed: what Look read must be whole, no stop issue
 // open, no audit pull request waiting, and a card left to audit.
 func (t *Task) Due(ctx context.Context, now time.Time) bool {
+	return t.clear(ctx, now) && t.pick(ctx, now) != ""
+}
+
+// clear says nothing holds an audit: what Look read is whole, no stop issue is open and no audit pull request waits.
+func (t *Task) clear(ctx context.Context, now time.Time) bool {
 	if t.dirty { // a run ended in this pass, after Look: its record counts before anything else starts
 		t.load(ctx, now)
 	}
@@ -399,7 +407,7 @@ func (t *Task) Due(ctx context.Context, now time.Time) bool {
 	if len(failed) >= FailedInARow || stopped != nil && t.isOpen(stopped.Str("issue")) || t.openIssue(stoppedTitle) != "" {
 		return false // the open stop issue holds the audit, whether or not its record was written
 	}
-	return len(t.pulls) == 0 && t.pick(ctx, now) != ""
+	return len(t.pulls) == 0
 }
 
 func (t *Task) isOpen(id string) bool {
@@ -452,7 +460,13 @@ func (t *Task) Claim(time.Time) (key, text string) { return "", "" }
 func (t *Task) Begun(time.Time) { t.dirty = true }
 
 // Arguments are the job's: the run's id (the record's own) and the card chosen in Due.
-func (t *Task) Arguments(now time.Time) []string { return []string{schedule.RunID(now), t.card} }
+// A rerun's are the conflict's card and the dropped pull request's number.
+func (t *Task) Arguments(now time.Time) []string {
+	if t.rerun != nil {
+		return []string{schedule.RunID(now), t.rerun.card, strconv.Itoa(t.rerun.pr)}
+	}
+	return []string{schedule.RunID(now), t.card}
+}
 
 // within is a call that gives no value, under the daemon's limit.
 func within(ctx context.Context, call func(context.Context) error) error {

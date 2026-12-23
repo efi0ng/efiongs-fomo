@@ -89,10 +89,15 @@ type fakeJobs struct {
 	now  func() time.Time
 	jobs map[string]daemon.Job
 	args [][]string
+	ids  []string // the ids of the jobs started, in order
+	err  error    // Start fails with it
 }
 
 func (f *fakeJobs) Start(_ context.Context, id, kind string, args ...string) (daemon.Job, error) {
-	f.args = append(f.args, args)
+	if f.err != nil {
+		return daemon.Job{}, f.err
+	}
+	f.args, f.ids = append(f.args, args), append(f.ids, id)
 	f.jobs[id] = daemon.Job{ID: id, Kind: kind, State: "running", Started: f.now()}
 	return f.jobs[id], nil
 }

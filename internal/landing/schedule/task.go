@@ -3,6 +3,7 @@ package schedule
 import (
 	"context"
 	"fmt"
+	"path"
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
@@ -74,3 +75,23 @@ func (s *Scheduler) finish(ctx context.Context, t Task, sw daemon.Schedule, job 
 	}
 	return end, out.Line
 }
+
+// Again marks the record of a rerun that started in a day the schedule had already used: the task counts them.
+const Again = "again"
+
+// Rerun is a start the task wants beyond the schedule's period and day. Fields are added to its record and its claim. An
+// extra start (the day already used) is claimed by Key (below the project's place in the log store) and its job id ends
+// with Job.
+type Rerun struct {
+	Key, Job string
+	Fields   map[string]any
+}
+
+// Rerunner is a Task that can start again at once. Rerun is asked every pass before Due; extra is true when the day or
+// the period is already used, so the start would be one beyond the schedule's own. Its holds are the task's.
+type Rerunner interface {
+	Rerun(ctx context.Context, now time.Time, extra bool) (Rerun, bool)
+}
+
+// ClaimKey is the key below the project's place in the log store of a claim file of the schedule.
+func ClaimKey(name, file string) string { return path.Join(claimsFolder, name, file) }

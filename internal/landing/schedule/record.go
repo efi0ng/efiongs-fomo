@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -38,6 +39,11 @@ var firstKeys = []string{"sweep", "run_id", "started", "ended", "result", "cost_
 func (r Record) Str(key string) string {
 	s, _ := r[key].(string)
 	return s
+}
+
+func (r Record) with(more map[string]any) Record {
+	maps.Copy(r, more)
+	return r
 }
 
 // text is the record as stored: keys in a fixed order, indented by two spaces, one newline at the end.

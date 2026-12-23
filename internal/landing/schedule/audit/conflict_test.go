@@ -7,11 +7,23 @@ import (
 	"testing"
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing/queue"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule/suite"
 )
+
+// noRerun leaves the card a.md with an open issue, so that a conflict's rerun does not start: these tests are about the
+// record, the rerun has its own tests.
+func noRerun(r *rig) {
+	r.tracker.open = append(r.tracker.open, suite.Issue{Identifier: "FOMO-HELD", Title: shortenTitle + "a.md"})
+}
 
 // conflictAt is day n's audit whose pull request #40+n then conflicts, by either form.
 func conflictAt(r *rig, n int, reported bool) {
 	r.run(n, &Answer{Card: "a.md", CostUSD: ptr(0.5), Result: pass(40 + n)})
+	conflicts(r, n, reported)
+}
+
+// conflicts is day n's pull request conflicting at 03:30, after its audit ended.
+func conflicts(r *rig, n int, reported bool) {
 	p := Pull{Number: 40 + n, Branch: "wip/audit-20261219", Head: "h", Mergeable: ptr(false)}
 	if reported {
 		p.Mergeable = nil
@@ -28,6 +40,7 @@ func TestAConflictedPullRequestIsRecordedConflictOnceWhicheverWayItIsSeen(t *tes
 	for name, reported := range map[string]bool{"GitHub marks it unmergeable": false, "the merge side reports Merge conflict": true} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t)
+			noRerun(r)
 			r.forge.closeErr = errors.New("GitHub is down")
 			conflictAt(r, 1, reported)
 			r.forge.closeErr = nil
@@ -53,6 +66,7 @@ func TestAConflictedPullRequestIsRecordedConflictOnceWhicheverWayItIsSeen(t *tes
 // runs are not a good run that would reset it.
 func TestConflictsDoNotCountTowardTheTwoFailuresThatStopTheCaretaker(t *testing.T) {
 	r := newRig(t)
+	noRerun(r)
 	r.run(1, &Answer{Card: "a.md", CostUSD: ptr(0.5), Result: pass(41)})
 	r.forge.pulls = []Pull{{Number: 41, Branch: "wip/audit-x", Head: "h"}}
 	r.task.CannotLand(41, "h", "landing/tests failed")
@@ -77,6 +91,7 @@ func TestConflictsDoNotCountTowardTheTwoFailuresThatStopTheCaretaker(t *testing.
 // pull request did not conflict is one.
 func TestARunWhosePullRequestConflictedIsNoGoodRun(t *testing.T) {
 	r := newRig(t)
+	noRerun(r)
 	r.task.NoOKDays = 3
 	for n := 1; n <= 3; n++ {
 		conflictAt(r, n, n%2 == 0)
