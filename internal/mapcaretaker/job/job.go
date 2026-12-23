@@ -65,6 +65,7 @@ type Options struct {
 	PoolLogin   string
 	DeployKey   string // the file of the repository's deploy key
 	Program     string // the audit tool as the pod runs it, for the pass's own prompt
+	Dropped     int    // optional: the number of a dropped caretaker pull request this run starts from, 0 for none
 	Trial       bool   // the submit commits in the pod and pushes and opens nothing
 }
 
@@ -77,7 +78,9 @@ type Deps struct {
 	Git func(ctx context.Context, dir string, env []string, args ...string) (string, error)
 	// Launch runs a program in dir with the environment, writing what it prints to out, and gives its exit status.
 	Launch func(ctx context.Context, dir string, argv, env []string, out func(line string)) (int, error)
-	Say    func(string)
+	// Pull reads a pull request through GitHub's API; nil is ReadPull.
+	Pull PullReader
+	Say  func(string)
 }
 
 // outputTail is how much of what the session printed a failure keeps.
@@ -91,6 +94,9 @@ func Run(ctx context.Context, o Options, d Deps) (audit.Answer, error) {
 	}
 	_ = os.Remove(filepath.Join(folder, audit.AnswerName)) // an earlier run's answer is never this run's
 	a := audit.Answer{Started: d.Now().UTC().Format(time.RFC3339Nano), Card: o.Card}
+	if d.Pull == nil {
+		d.Pull = ReadPull
+	}
 	(&runner{o: o, d: d, folder: folder}).run(ctx, &a)
 	return a, writeAnswer(filepath.Join(folder, audit.AnswerName), a)
 }
@@ -155,7 +161,7 @@ func (r *runner) run(ctx context.Context, a *audit.Answer) {
 		r.refuse(a, "the run's folder could not be cleared: %v", err)
 		return
 	}
-	files, err := r.prepare(run, clone, settings, pod, model)
+	files, err := r.prepare(run, clone, settings, pod, model, r.dropped(ctx, clone, settings, keys))
 	if err != nil {
 		r.refuse(a, "%v", err)
 		return
@@ -192,7 +198,7 @@ func (r *runner) readKeys() (keys, string) {
 		if err != nil || strings.TrimSpace(string(pem)) == "" {
 			missing = append(missing, o.Names.KeyFile+" names a key file that is missing or empty")
 		} else {
-			k.appKey = strings.TrimSpace(string(pem))
+			k.appKey, k.keyFile = strings.TrimSpace(string(pem)), file
 		}
 	}
 	r.secrets = []string{k.clientID, k.model, k.appKey}
@@ -207,7 +213,7 @@ func (r *runner) readKeys() (keys, string) {
 	return k, ""
 }
 
-type keys struct{ clientID, model, appKey string }
+type keys struct{ clientID, model, appKey, keyFile string }
 
 var httpsRepo = regexp.MustCompile(`^https://`)
 
@@ -318,7 +324,7 @@ func (r *runner) caps(cfg config.Config) (pod, model float64, why string) {
 type runFiles struct{ dir, session, prompt, result, heartbeat, log, record string }
 
 // prepare writes the filled session settings and the first pass's prompt.
-func (r *runner) prepare(run, clone string, settings mapcaretaker.Settings, pod, model float64) (runFiles, error) {
+func (r *runner) prepare(run, clone string, settings mapcaretaker.Settings, pod, model float64, from *mapcaretaker.Dropped) (runFiles, error) {
 	f := runFiles{dir: run, session: filepath.Join(run, "session.toml"), prompt: filepath.Join(run, "prompt.md"), result: filepath.Join(run, "result.json"),
 		heartbeat: filepath.Join(run, "heartbeat.json"), log: filepath.Join(run, "tool-output.log"), record: filepath.Join(run, "record")}
 	if err := os.MkdirAll(f.record, 0o750); err != nil {
@@ -349,7 +355,7 @@ func (r *runner) prepare(run, clone string, settings mapcaretaker.Settings, pod,
 		return f, fmt.Errorf("the filled session settings are refused: %w", err)
 	}
 	accept := fmt.Sprintf("%s accept --settings %s --card %s --report - <<'REPORT'", r.o.Program, r.o.Settings, r.o.Card)
-	prompt, err := mapcaretaker.MapPrompt(clone, settings, r.o.Card, accept)
+	prompt, err := mapcaretaker.MapPromptFrom(clone, settings, r.o.Card, accept, from)
 	if err != nil {
 		return f, fmt.Errorf("the first pass's prompt: %w", err)
 	}

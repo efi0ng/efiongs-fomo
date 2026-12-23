@@ -70,12 +70,12 @@ func TestTheAuditsJobAndScheduleGiveTheExpectedJobAndDaemonFilesAndNothingElseCh
 	if got := strings.Join(kind.Command, " "); got != want || kind.TimeLimitSeconds != 5000 || len(cfg.Kinds) != 5 {
 		t.Errorf("the audit's kind is %q (limit %d), want %q", got, kind.TimeLimitSeconds, want)
 	}
-	for _, args := range [][]string{{"20261221-030000", "docs.md"}, {"20261221-030000", "a-b_c.1.md"}} {
+	for _, args := range [][]string{{"20261221-030000", "docs.md"}, {"20261221-030000", "a-b_c.1.md"}, {"20261221-030000", "docs.md", "1287"}} {
 		if bad, ok := jobsAllow(kind, args); !ok {
 			t.Errorf("the job service turns away %v at %q", args, bad)
 		}
 	}
-	for _, args := range [][]string{{"--settings"}, {"../x.md"}, {"20261221-030000", "a.md; rm"}, {"2026-12-21"}} {
+	for _, args := range [][]string{{"--settings"}, {"../x.md"}, {"20261221-030000", "a.md; rm"}, {"2026-12-21"}, {"20261221-030000", "docs.md", "12a"}, {"20261221-030000", "docs.md", "-1"}} {
 		if _, ok := jobsAllow(kind, args); ok {
 			t.Errorf("the job service takes %v", args)
 		}

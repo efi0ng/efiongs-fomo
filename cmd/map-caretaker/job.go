@@ -7,15 +7,20 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"regexp"
+	"strconv"
 	"syscall"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/mapcaretaker"
 	"github.com/efi0ng/efiongs-fomo/internal/mapcaretaker/job"
 )
 
+var droppedRe = regexp.MustCompile(`\A` + mapcaretaker.DroppedPattern + `\z`)
+
 const runUsage = `       map-caretaker run --dir DIR --target BRANCH --repo URL --settings FILE --session FILE --secrets FILE --client-id-secret NAME --key-file-secret NAME
                      [--model-key-secret NAME] [--pod-cap-env NAME] [--model-cap-env NAME] --review PROGRAM --pool-login DIR [--deploy-key-file FILE]
-                     [--program NAME] [--trial] RUN_ID CARD`
+                     [--program NAME] [--trial] RUN_ID CARD [DROPPED_PR]`
 
 // runJob is the job the box's job service starts for each audit: it never fails for a refusal or a failed audit, which it writes
 // to its answer instead, and exits 2 only when it could not write the answer.
@@ -42,11 +47,19 @@ func runJob(argv []string, out, errs io.Writer) int {
 	if err := flags.Parse(argv); err != nil {
 		return 2
 	}
-	if flags.NArg() != 2 {
-		fmt.Fprintf(errs, "map-caretaker run needs the run id and the card\n%s\n", runUsage)
+	if flags.NArg() != 2 && flags.NArg() != 3 {
+		fmt.Fprintf(errs, "map-caretaker run needs the run id and the card, and may take a dropped pull request's number\n%s\n", runUsage)
 		return 2
 	}
 	o.RunID, o.Card = flags.Arg(0), flags.Arg(1)
+	if flags.NArg() == 3 {
+		n, err := strconv.Atoi(flags.Arg(2))
+		if !droppedRe.MatchString(flags.Arg(2)) || err != nil || n <= 0 {
+			fmt.Fprintf(errs, "map-caretaker run: the third argument must be a pull request number, not %q\n", flags.Arg(2))
+			return 2
+		}
+		o.Dropped = n
+	}
 	for _, f := range []struct{ name, v string }{{"--dir", o.Dir}, {"--target", o.Target}, {"--repo", o.Repo}, {"--settings", o.Settings}, {"--session", o.Session},
 		{"--secrets", o.SecretsFile}, {"--client-id-secret", o.Names.ClientID}, {"--key-file-secret", o.Names.KeyFile}, {"--review", o.Review}, {"--pool-login", o.PoolLogin}} {
 		if f.v == "" {

@@ -205,7 +205,7 @@ func (l layout) jobConfigText(url, target string) string {
 	for _, j := range l.Jobs {
 		fmt.Fprintf(&b, "\n[kinds.%s]\ncommand = %s\ndir = %s\ntime_limit_seconds = %d\n", j.Name, strs(l.jobCommand(j.Kind, target)), str(l.Folders.App), j.TimeLimitSeconds)
 		if j.Kind == cibox.JobMapCaretaker {
-			fmt.Fprintf(&b, "args_match = %s\n", strs([]string{mapcaretaker.RunIDPattern, mapcaretaker.CardPattern}))
+			fmt.Fprintf(&b, "args_match = %s\n", strs([]string{mapcaretaker.RunIDPattern, mapcaretaker.CardPattern, mapcaretaker.DroppedPattern}))
 		}
 	}
 	return b.String()

@@ -54,6 +54,12 @@ the pull request when your work is received and all your work on it is lost. The
 // MapPrompt is the first pass's prompt: the package's prompt with the word limit's text, the acceptance command and the
 // card after its last heading. acceptCommand is the command that runs the acceptance check, to the heredoc's start.
 func MapPrompt(root string, s Settings, card, acceptCommand string) (string, error) {
+	return MapPromptFrom(root, s, card, acceptCommand, nil)
+}
+
+// MapPromptFrom is MapPrompt for a rerun: with a dropped pull request, its primer comes before the card. Only the prompt carries it:
+// the settings, the card and every judgement are the clone's, at the new master.
+func MapPromptFrom(root string, s Settings, card, acceptCommand string, from *Dropped) (string, error) {
 	text, err := readPrompt(root, s.MapPrompt)
 	if err != nil {
 		return "", err
@@ -64,8 +70,12 @@ func MapPrompt(root string, s Settings, card, acceptCommand string) (string, err
 		return "", err
 	}
 	count := counts[cardPath]
+	primer := ""
+	if from != nil {
+		primer = from.Primer()
+	}
 	return text + wordRule + fmt.Sprintf("%s (%d body words; the limit is %d)\n\n", cardPath, count.Words, count.Limit) +
-		fmt.Sprintf(acceptRule, acceptCommand) + cardsHeading + "\n" + cardPath + "\n", nil
+		fmt.Sprintf(acceptRule, acceptCommand) + primer + cardsHeading + "\n" + cardPath + "\n", nil
 }
 
 // InvariantPrompt is the second pass's prompt: the package's prompt with the card's name and its present text after its

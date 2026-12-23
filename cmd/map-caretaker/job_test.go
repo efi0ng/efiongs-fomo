@@ -25,3 +25,17 @@ func TestRunNeedsItsFlagsAndLeavesARefusalAsItsAnswer(t *testing.T) {
 		t.Fatalf("a missing key: %d %q %q %v\n%s", code, out, errs, err, answer)
 	}
 }
+
+// The third argument of run is a dropped pull request's number, digits only; anything else is refused before the job starts.
+func TestRunRefusesAThirdArgumentThatIsNotDigits(t *testing.T) {
+	flags := []string{"run", "--dir", t.TempDir(), "--target", "main", "--repo", "r", "--settings", "s.toml", "--session", "t.toml", "--secrets", "x.env",
+		"--client-id-secret", "ID", "--key-file-secret", "KEY", "--review", "/bin/false", "--pool-login", "/creds", "20261221-030000", "a.md"}
+	for _, bad := range []string{"12a", "-7", "0", "7 ", "99999999999999999999"} {
+		if code, _, errs := call(t, "", append(flags, bad)...); code != 2 || !strings.Contains(errs, "must be a pull request number") {
+			t.Errorf("%q: %d %q", bad, code, errs)
+		}
+	}
+	if code, _, errs := call(t, "", append(flags, "7", "8")...); code != 2 || !strings.Contains(errs, "needs the run id and the card") {
+		t.Errorf("a fourth argument: %d %q", code, errs)
+	}
+}

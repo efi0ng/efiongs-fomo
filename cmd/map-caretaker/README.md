@@ -12,7 +12,7 @@ map-caretaker submit          --settings FILE --card CARD [--trial] [--base BRAN
 map-caretaker run             --dir DIR --target BRANCH --repo URL --settings FILE --session FILE --secrets FILE
                           --client-id-secret NAME --key-file-secret NAME [--model-key-secret NAME]
                           [--pod-cap-env NAME] [--model-cap-env NAME] --review PROGRAM --pool-login DIR
-                          [--deploy-key-file FILE] [--program NAME] RUN_ID CARD
+                          [--deploy-key-file FILE] [--program NAME] RUN_ID CARD [DROPPED_PR]
 map-caretaker --version
 ```
 
@@ -76,13 +76,15 @@ command = "map-check check"
 
 ## run: the job on the box
 
-`run` is what the box's job service starts for each audit (`ci-box` writes the kind: a job of kind `map-caretaker`, which takes only a run id and a card file name). It runs as the box's own user, never root, and does no git or pod work of its own beyond what is below.
+`run` is what the box's job service starts for each audit (`ci-box` writes the kind: a job of kind `map-caretaker`, which takes a run id, a card file name and, for a rerun, the digits of a dropped pull request's number). It runs as the box's own user, never root, and does no git or pod work of its own beyond what is below.
 
 1. It reads the App's client id, the path of the App's key file and, when `--model-key-secret` is given, the model's key, from the box's secrets file (`--secrets`). Each one missing is named, never shown.
 2. It makes a clone of its own in `<dir>/map-caretaker/clone` at the head of `--target` (a shallow fetch; an ssh `--repo` uses `--deploy-key-file`) and reads `--settings` and `--session` from it, so a branch can never change what the audit may spend or edit. It refuses when the settings protect no card, the card is protected or missing, the session settings' `base_branch` is not the target, the harness is not OpenCode, or the session settings do not upload `MAP_CARETAKER_APP_KEY` and `MAP_CARETAKER_CLIENT_ID` as `[[secret_files]]` (the pod could not publish).
 3. The caps are the settings' `--pod-cap-env` and `--model-cap-env` (the job service's environment is the box's settings file), each above 0 and at most the session settings' own `pod_cap_usd` and `model_cap_usd`; a setting left out or empty is the session settings' value, and a bad value is a refusal, never the default.
 4. It writes the filled session settings (`run/session.toml`: the caps and `record_dir`) and the first pass's prompt (`run/prompt.md`) and starts `review session --plan map-caretaker --branch TARGET --head HEAD --asked-by schedule --asked-for "map-caretaker RUN_ID"`, once. The keys go to it in its environment (`MAP_CARETAKER_APP_KEY` and `MAP_CARETAKER_CLIENT_ID`, the model key under the session settings' `model_key_env`), never on its command line; every line it prints is scrubbed of them again before it is said or kept (`run/tool-output.log`).
 5. It writes `<dir>/map-caretaker/job.json` (the type `audit.Answer`): when it started, the card, then either the audit's result with the session's harness, model and model dollars, or why there is none. Its cost is the pod's charge, plus the model's only on the paid route (a subscription's figure is an estimate and stays out of the sum).
+
+A rerun's third argument is a dropped caretaker pull request (closed for a conflict). The job reads it through the API with the App's key: it must be by the App, on the settings' `branch_prefix`, and name this card in its Cards section. It fetches `refs/pull/<n>/head` with depth 2 (and the first commit itself when that is not the head) and gives the first pass the diff of the card, of a split's new cards and of the index, with the description's findings, as a starting point to keep only where it still holds. The clone stays at the target's head: settings, caps, prompts, `accept` and `submit` read and judge only that tree. A pull request that cannot be read or fetched, or is not the caretaker's for this card, is said in the job's output and the pass runs from scratch.
 
 How a run ends, as the answer says it: a result; `no_pod` (the pool had none: exit 3 and "no pod", nothing paid); `refused` (nothing leased: a missing key, a bad cap, the model login unavailable, the settings); `cause` with the cost when the session did not run or left no result of the audit (the after command's exit and the tail of its output); `cause` with no cost when the session ended with no result, since a pod may have been paid for. The job's own exit status is 0 whenever the answer was written.
 

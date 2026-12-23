@@ -87,12 +87,17 @@ file = "/work/review/keys/client_id"
 
 // rig is a box's folder, a fake git that "fetches" the repository's files, and a fake review that ends as the test says.
 type rig struct {
-	t        *testing.T
-	dir      string
-	opts     job.Options
-	files    map[string]string // the repository at the target's head
-	env      map[string]string
-	fetchErr error
+	t            *testing.T
+	dir          string
+	opts         job.Options
+	files        map[string]string // the repository at the target's head
+	env          map[string]string
+	fetchErr     error
+	pullFetchErr error
+	diffText     string
+	pullFetches  [][]string
+	realGit      func(ctx context.Context, dir string, env []string, args ...string) (string, error) // when set, git runs for real
+	pull         job.PullReader
 	// review is what the fake does: it may write the files a session leaves, and gives its exit status.
 	review   func(r *rig, argv []string, out func(string)) (int, error)
 	argv     []string
@@ -121,9 +126,16 @@ func newRig(t *testing.T) *rig {
 			PodCapEnv: "POD_CAP", ModelCapEnv: "MODEL_CAP", Review: "/bin/review", PoolLogin: "/creds", DeployKey: write("deploy", deployText+"\n"), Program: "map-caretaker"}}
 }
 
-func (r *rig) git(_ context.Context, dir string, _ []string, args ...string) (string, error) {
+func (r *rig) git(ctx context.Context, dir string, env []string, args ...string) (string, error) {
+	if r.realGit != nil {
+		return r.realGit(ctx, dir, env, args...)
+	}
 	switch args[0] {
 	case "fetch":
+		if strings.HasPrefix(args[len(args)-1], "refs/pull/") {
+			r.pullFetches = append(r.pullFetches, args)
+			return "", r.pullFetchErr
+		}
 		if r.fetchErr != nil {
 			return "", r.fetchErr
 		}
@@ -138,6 +150,11 @@ func (r *rig) git(_ context.Context, dir string, _ []string, args ...string) (st
 		}
 	case "rev-parse":
 		return head, nil
+	case "diff":
+		if args[1] == "--name-status" {
+			return "", nil
+		}
+		return r.diffText, nil
 	}
 	return "", nil
 }
@@ -145,7 +162,7 @@ func (r *rig) git(_ context.Context, dir string, _ []string, args ...string) (st
 func (r *rig) run() audit.Answer {
 	r.t.Helper()
 	deps := job.Deps{Getenv: func(k string) string { return r.env[k] }, Environ: func() []string { return []string{"PATH=/bin"} },
-		Now: func() time.Time { return time.Date(2026, 12, 21, 3, 0, 0, 0, time.UTC) }, Git: r.git, Say: func(s string) { r.said = append(r.said, s) },
+		Now: func() time.Time { return time.Date(2026, 12, 21, 3, 0, 0, 0, time.UTC) }, Git: r.git, Pull: r.pull, Say: func(s string) { r.said = append(r.said, s) },
 		Launch: func(_ context.Context, _ string, argv, env []string, out func(string)) (int, error) {
 			r.launched++
 			r.argv, r.environ = argv, env
