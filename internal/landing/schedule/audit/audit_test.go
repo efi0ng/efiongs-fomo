@@ -306,6 +306,23 @@ func TestAReplacedPullRequestsFailedRecordIsWrittenOnceTheStoreIsBack(t *testing
 	}
 }
 
+func TestEveryRecordOfTheCaretakerCarriesItsTaskForTheMonitor(t *testing.T) {
+	r := newRig(t)
+	r.run(1, &Answer{Card: "a.md", CostUSD: ptr(0.5), Result: pass(41)})
+	r.forge.pulls = []Pull{{Number: 41, Branch: "wip/audit-x", Head: "h", Mergeable: ptr(false)}}
+	r.at(1, 3, 30)
+	r.tick() // the task's own "failed" record, beside the scheduler's "ok" one
+	recs := r.store.records()
+	if len(recs) != 2 {
+		t.Fatalf("records %v", recs)
+	}
+	for _, rec := range recs {
+		if rec["task"] != "map-caretaker" || rec["sweep"] != "audit" {
+			t.Errorf("a %v record of the sweep %v has the task %v", rec["result"], rec["sweep"], rec["task"])
+		}
+	}
+}
+
 func TestAReasonOfAnOldHeadDoesNotCloseThePullRequestPushedSince(t *testing.T) {
 	r := newRig(t)
 	r.forge.pulls = []Pull{{Number: 7, Branch: "wip/audit-a", Head: "old"}}

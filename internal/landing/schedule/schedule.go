@@ -279,7 +279,7 @@ func (s *Scheduler) ready(ctx context.Context, sw daemon.Schedule, now time.Time
 }
 
 func (s *Scheduler) document(sw daemon.Schedule, started time.Time, ended *time.Time, result string, extra map[string]any) Record {
-	return NewRecord(sw.Name, sw.Days, started, ended, result, extra)
+	return NewRecord(sw.Name, sw.Task, sw.Days, started, ended, result, extra)
 }
 
 // write puts the record in the log store; false (said) when it cannot be.

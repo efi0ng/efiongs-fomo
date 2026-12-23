@@ -12,8 +12,7 @@ import (
 // and the pod's own report are what the row says of it. The price, the age and the count come from the provider's
 // row only.
 const (
-	auditPlan   = "map-audit" // the plan an audit's lease carries (the Factory daemon's audit)
-	reviewIdleS = 30 * 60     // a review's or an audit's pod idle this long, not leased, should be gone
+	reviewIdleS = 30 * 60 // a review's or an audit's pod idle this long, not leased, should be gone
 )
 
 // Kinds, in the order the table lists them.
@@ -51,8 +50,8 @@ func (p pod) gone() bool {
 
 func (p pod) leased() bool { return p.Detail != nil && p.Detail.Lease != nil }
 
-// audit is a review pod holding the map audit's lease.
-func (p pod) audit() bool { return p.leased() && p.Detail.Lease.Plan == auditPlan }
+// audit is a review pod holding the map caretaker's lease.
+func (p pod) audit() bool { return p.leased() && sources.IsCaretakerPlan(p.Detail.Lease.Plan) }
 
 func (p pod) kindWord() string {
 	switch {
@@ -66,13 +65,13 @@ func (p pod) kindWord() string {
 	return "Landing"
 }
 
-// poolPodName is a session's or review's plan, "Map audit" for an audit, else the machine's name.
+// poolPodName is a session's or review's plan, "Map caretaker" for a caretaker pass, else the machine's name.
 func poolPodName(name string, detail *sources.PoolPod) string {
 	switch {
 	case detail == nil || detail.Lease == nil || detail.Lease.Plan == "":
 		return name
-	case detail.Lease.Plan == auditPlan:
-		return "Map audit"
+	case sources.IsCaretakerPlan(detail.Lease.Plan):
+		return "Map caretaker"
 	}
 	return detail.Lease.Plan
 }

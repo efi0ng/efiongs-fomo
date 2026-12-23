@@ -70,7 +70,7 @@ func TestTodaysBarCountsAnAccountSessionsPartOfTodayOnceAndSaysTheAccountIsCount
 	if !reflect.DeepEqual(bar.Parts, want) {
 		t.Errorf("money plain and first, plan striped after it: %+v", bar.Parts)
 	}
-	if bar.Hover != "Pod sessions, reviews and map audits, and the fomo-factory account; other sessions on this PC are not in it." {
+	if bar.Hover != "Pod sessions, reviews and map caretaker passes, and the fomo-factory account; other sessions on this PC are not in it." {
 		t.Errorf("hover: %q", bar.Hover)
 	}
 }

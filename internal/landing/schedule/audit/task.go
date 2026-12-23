@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule/suite"
 )
@@ -172,7 +173,7 @@ func (t *Task) write(ctx context.Context, now time.Time, result string, extra ma
 	for slices.ContainsFunc(t.history, func(r schedule.Record) bool { return r.Str("run_id") == schedule.RunID(at) }) {
 		at = at.Add(time.Second)
 	}
-	r := schedule.NewRecord(t.Name, t.Days, at, &at, result, extra)
+	r := schedule.NewRecord(t.Name, daemon.TaskAudit, t.Days, at, &at, result, extra)
 	if err := schedule.PutRecord(ctx, t.Store, t.Prefix, t.Name, r); err != nil {
 		return err
 	}

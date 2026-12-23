@@ -129,10 +129,13 @@ func Counts(r Record) bool {
 	return res != ResultLost && res != ResultRefused
 }
 
-// NewRecord is an attempt's document: the fields every attempt has, then the extras a run adds.
-func NewRecord(name string, days int, started time.Time, ended *time.Time, result string, extra map[string]any) Record {
+// NewRecord is an attempt's document: the fields every attempt has (task is the schedule's, "" for a plain one), then the extras a run adds.
+func NewRecord(name, task string, days int, started time.Time, ended *time.Time, result string, extra map[string]any) Record {
 	r := Record{"sweep": name, "run_id": runID(started), "started": stamp(started), "ended": nil, "result": result,
 		"cost_usd": nil, "link": nil, "ref": nil, "period_days": days}
+	if task != "" { // the monitor finds the map caretaker's records by this, never by the project's own schedule name
+		r["task"] = task
+	}
 	if ended != nil {
 		r["ended"] = stamp(*ended)
 	}

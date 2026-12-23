@@ -7,7 +7,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/sources"
 )
 
-// Today's model spend by provider (the Now tab's second bar): the sessions, review runs and map audits of the pods' records,
+// Today's model spend by provider (the Now tab's second bar): the sessions, review runs and map caretaker passes of the pods' records,
 // what the pods still up say and the fomo-factory account's sessions. A figure not known is "can't tell"; one known in part is still "~$X" (owner, 2026-12-14: "~", never "at least"); never $0. Subscription use (Claude and ChatGPT alike) counts as an estimate, striped, after every provider's billed money. Nothing stops at the cap.
 
 var modelProviders = [][2]string{{"anthropic", "Anthropic"}, {"openai", "OpenAI"}, {"other", "Other"}}
@@ -154,7 +154,7 @@ type providerSums struct {
 func modelBar(in Inputs, now time.Time) ModelBar {
 	r := in.Spend
 	runs, partial := podModelRuns(in, now)
-	hover := "Pod sessions, reviews and map audits, and the fomo-factory account; other sessions on this PC are not in it."
+	hover := "Pod sessions, reviews and map caretaker passes, and the fomo-factory account; other sessions on this PC are not in it."
 	var cap float64
 	everyProvider := partial // what is not known may be any provider's: a pod with no figure, a source not read, a run of no provider
 	if r.OK() {

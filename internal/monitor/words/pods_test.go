@@ -58,12 +58,12 @@ func TestOnePodIsOneRowAndOneCostWhoeverListsItAndWithoutABrokerItSaysCantTell(t
 		dropletUp, mergingOn(5, ""),
 	}
 	view := decide(readings...)
-	same(t, "a row for each pod: the plan, Map audit by its lease, the pull request, a pod only the pool lists",
+	same(t, "a row for each pod: the plan, Map caretaker by its lease, the pull request, a pod only the pool lists",
 		podLines(view.Now.Pods.Rows),
 		"busy | plan-922-stats-page | Session · working | 3h 10m | $0.41 | ~$6.10",
 		"unknown | plan-1-failed-provider | Session · can't tell | 1m | – | can't tell",
 		"busy | plan-936-sweep-log | Review | 8m | $0.09 | –",
-		"busy | Map audit | Audit | 11m | $0.13 | –",
+		"busy | Map caretaker | Audit | 11m | $0.13 | –",
 		"busy | PR #5 | Landing · merge run | 4m | $0.05 | –")
 	if c := view.Now.Pods.Count; c == nil || *c != 5 || view.Header.Rate != "$2.21" {
 		t.Errorf("each pod counts once, at the provider's price: %v %+v", c, view.Header)
@@ -190,7 +190,7 @@ func TestAReviewOrAuditPodIdleOver30MinutesWarnsAndNeverWhileLeased(t *testing.T
 		return sources.PoolPod{Name: name, Provider: "runpod", AgeS: 4000, IdleS: s}
 	}
 	a, b := reviewPod("sample-ci-review-a", 4000), reviewPod("sample-ci-review-b", 4000)
-	held := leased(b.Name, "map-audit", 4000)
+	held := leased(b.Name, "map-caretaker", 4000)
 	held.IdleS = 31 * 60 // idle by the clock, but a lease holds it
 	view := decide(machines(a, b), poolOf(idle(a.Name, 31*60), held))
 	same(t, "the idle one only", warningsOf(view), "red 1 pod should be gone. sample-ci-review-a: idle 31m.")

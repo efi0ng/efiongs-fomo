@@ -13,6 +13,13 @@ func sweep(name, started, result string, cost *float64) sources.SweepRecord {
 	return sources.SweepRecord{Sweep: name, Started: started, Result: result, CostUSD: cost}
 }
 
+// caretaker is the map caretaker's record under a sweep name the project chose; the Factory marks it by its task.
+func caretaker(started, result string, cost *float64) sources.SweepRecord {
+	r := sweep("daily-map", started, result, cost)
+	r.Task = sources.CaretakerTask
+	return r
+}
+
 func sweepsOf(records ...sources.SweepRecord) sources.Result {
 	return ok("sweeps", "Sweeps", sources.Sweeps{Records: records})
 }
@@ -49,24 +56,24 @@ func names(rows []HistoryRow) []string {
 }
 
 func TestSweepRowsAreMixedWithTheMergesByTimeNewestFirstEachWithItsNameResultWhenAndCostAndARedDotForARedGoneOrFailedSweep(t *testing.T) {
-	audit := sweep("map-audit", "2026-11-25T11:30:00+00:00", "ok", fp(0.31))
+	audit := caretaker("2026-11-25T11:30:00+00:00", "ok", fp(0.31))
 	audit.Cards, audit.Link = []string{"a.md", "b.md", "c.md"}, "https://github.com/example-org/sample-app/pull/41"
 	byField := sweep("map-audit", "2026-11-25T01:00:00+00:00", "ok", nil)
 	byField.Cards, byField.PR = []string{"a.md"}, 42
 	got := groupOf(inputs(
 		ok("merged", "m", sources.MergedPullRequests{PRs: []sources.MergedPullRequest{mergedAt(9, "2026-11-25T11:00:00Z"), mergedAt(8, "2026-11-24T09:00:00Z")}}),
 		sweepsOf(audit, sweep("downloads", "2026-11-25T10:00:00.123456+00:00", "gone", nil), sweep("full-suite", "2026-11-25T03:00:00+00:00", "green", fp(0.42)), byField,
-			sweep("map-audit", "2026-11-24T12:00:00+00:00", "failed", nil), sweep("map-audit", "2026-11-23T12:00:00+00:00", "no pod", nil), sweep("full-suite", "2026-11-22T03:00:00+00:00", "red", nil))),
+			caretaker("2026-11-24T12:00:00+00:00", "failed", nil), caretaker("2026-11-23T12:00:00+00:00", "no pod", nil), sweep("full-suite", "2026-11-22T03:00:00+00:00", "red", nil))),
 		FilterAll, now)
 	want := []string{
-		"Map audit · 3 cards · #41 | 25/11 11:30|?||$0.31||||",
+		"Map caretaker · 3 cards · #41 | 25/11 11:30|?||$0.31||||",
 		"#9 p | 25/11 11:00|||||||",
 		"Downloads · gone | 25/11 10:00|?||||||",
 		"Full suite · green | 25/11 03:00|?||$0.42||||",
-		"Map audit · 1 card · #42 | 25/11 01:00|?||?||||",
-		"Map audit · failed | 24/11 12:00|?||?||||",
+		"Map caretaker · 1 card · #42 | 25/11 01:00|?||?||||",
+		"Map caretaker · failed | 24/11 12:00|?||?||||",
 		"#8 p | 24/11 09:00|||||||",
-		"Map audit · no pod | 23/11 12:00|?||?||||",
+		"Map caretaker · no pod | 23/11 12:00|?||?||||",
 		"Full suite · red | 22/11 03:00|?||?||||",
 	}
 	if rows := tableLines(got.Rows); !reflect.DeepEqual(rows, want) || got.Note != "" {
@@ -78,13 +85,13 @@ func TestSweepRowsAreMixedWithTheMergesByTimeNewestFirstEachWithItsNameResultWhe
 }
 
 func TestARunningLostOrRefusedSweepIsAPlainRowNotRedAndARefusedOneSaysWhy(t *testing.T) {
-	refused := sweep("map-audit", "2026-11-25T09:00:00+00:00", "refused", nil)
+	refused := caretaker("2026-11-25T09:00:00+00:00", "refused", nil)
 	refused.Reason = "no job service on this box: remake the box"
 	got := groupOf(inputs(sweepsOf(sweep("full-suite", "2026-11-25T11:00:00+00:00", "running", nil), sweep("downloads", "2026-11-25T10:00:00+00:00", "lost", nil), refused)), FilterSweeps, now)
 	want := []string{
 		"Full suite · running | 25/11 11:00|?||?||||",
 		"Downloads · lost | 25/11 10:00|?||||||",
-		"Map audit · refused · no job service on this box: remake the box | 25/11 09:00|?||?||||",
+		"Map caretaker · refused · no job service on this box: remake the box | 25/11 09:00|?||?||||",
 	}
 	if rows := tableLines(got.Rows); !reflect.DeepEqual(rows, want) || got.Rows[0].Tone != "" || got.Rows[1].Tone != "" || got.Rows[2].Tone != "" {
 		t.Errorf("rows:\n got %q\nwant %q", rows, want)
@@ -100,7 +107,7 @@ func TestEachRowReadsWhenRunningTimeRoundedUpAndCostAndANotLandedRunOrRefusedSwe
 	run := sources.NotLanded{Number: 7, Plan: "p", URL: "u", At: "2026-11-25T09:00:00Z", Outcome: "suite_red", Cause: "test_x", Cost: fp(0.18), Seconds: seconds(3900)}
 	green := sweep("full-suite", "2026-11-25T03:00:00+00:00", "green", fp(0.42))
 	green.Ended = "2026-11-25T03:20:07+00:00"
-	refused := sweep("map-audit", "2026-11-25T02:00:00+00:00", "refused", nil)
+	refused := caretaker("2026-11-25T02:00:00+00:00", "refused", nil)
 	refused.Ended, refused.Reason = "2026-11-25T02:00:03+00:00", "no job service"
 	got := groupOf(inputs(ok("merged", "m", sources.MergedPullRequests{PRs: []sources.MergedPullRequest{merged, unknown}, Runs: []sources.NotLanded{run}}),
 		sweepsOf(green, refused)), FilterAll, now)
@@ -109,7 +116,7 @@ func TestEachRowReadsWhenRunningTimeRoundedUpAndCostAndANotLandedRunOrRefusedSwe
 		"#8 p | 25/11 10:00|?||$0.20||||",
 		"#7 p · Not landed: tests failed · test_x | 25/11 09:00|01:05||$0.18||||",
 		"Full suite · green | 25/11 03:00|00:21||$0.42||||",
-		"Map audit · refused · no job service | 25/11 02:00|00:01||?||||",
+		"Map caretaker · refused · no job service | 25/11 02:00|00:01||?||||",
 	}
 	if rows := tableLines(got.Rows); !reflect.DeepEqual(rows, want) {
 		t.Errorf("rows:\n got %q\nwant %q", rows, want)
@@ -174,7 +181,7 @@ func TestSweepsThatCannotBeReadSayCantTellAndTheMergesStillShow(t *testing.T) {
 
 func TestASweepRowIsNoEvidenceOfALandingSoTheIdleWarningCountsFromHistorysMergeEvidenceAlone(t *testing.T) {
 	latest := before(30 * time.Hour)
-	recent := sweepsOf(sweep("full-suite", "2026-11-25T11:00:00+00:00", "green", nil), sweep("map-audit", "2026-11-25T11:30:00+00:00", "ok", nil))
+	recent := sweepsOf(sweep("full-suite", "2026-11-25T11:00:00+00:00", "green", nil), caretaker("2026-11-25T11:30:00+00:00", "ok", nil))
 	want := "amber The Droplet has been idle for 30 h 00 min."
 	for _, view := range []View{decide(dropletIdle(), dropletAged(72), history(latest)), decide(dropletIdle(), dropletAged(72), history(latest), recent)} {
 		if len(view.Warnings) == 0 || view.Warnings[0].Level+" "+view.Warnings[0].Title != want {

@@ -70,16 +70,16 @@ func reviewRecord(pod, plan, forWhat, by string, granted, released time.Time, co
 }
 
 // Claim: a review links to its pull request and a trial, a run that did not run and one the holder said nothing of are rows too; a
-// map audit with a sweep record is its sweep's one row with its pod's figures from the record and one with none is a row of its own; a
+// map caretaker with a sweep record is its sweep's one row with its pod's figures from the record and one with none is a row of its own; a
 // lease the pool lists as ended is a row until its pod's record is read, and then it is that record's.
 func TestAReviewLinksToItsPullRequestAnAuditJoinsItsSweepAndAnEndedLeaseShowsUntilItsRecordIsRead(t *testing.T) {
 	ran := &sources.PodRan{Result: "ran", Harness: "pi", Model: "gpt-5.2", ModelUSD: 0.57}
 	linked := reviewRecord("r1", "plan-9-p", "PR #9", "daemon", at(10, 1), at(10, 9), 0.09, ran)
 	trial := reviewRecord("r2", "plan-8-t", "ISSUE-8", "session", at(9, 1), at(9, 5), 0.04, &sources.PodRan{Result: "not run"})
 	silent := reviewRecord("r3", "plan-7-s", "PR #7", "daemon", at(8, 1), at(8, 5), 0.02, nil)
-	audit := reviewRecord("r4", "map-audit", "map-audit 20261125-020000", "schedule", at(2, 0), at(2, 5), 0.13, &sources.PodRan{Result: "ran", Harness: "pi", Model: "gpt-5.2", ModelUSD: 0.3})
+	audit := reviewRecord("r4", "map-caretaker", "map-caretaker 20261125-020000", "schedule", at(2, 0), at(2, 5), 0.13, &sources.PodRan{Result: "ran", Harness: "pi", Model: "gpt-5.2", ModelUSD: 0.3})
 	lone := reviewRecord("r5", "map-audit", "map-audit x", "session", at(5, 0), at(5, 3), 0.05, ran)
-	sweepRecord := sweep("map-audit", "2026-11-25T02:00:00+00:00", "ok", fp(0.43))
+	sweepRecord := caretaker("2026-11-25T02:00:00+00:00", "ok", fp(0.43))
 	sweepRecord.Ended, sweepRecord.ModelUSD = "2026-11-25T02:05:07+00:00", fp(0.3)
 	pool := ok("pool", "Review pool", sources.Pool{Pods: []sources.PoolPod{
 		{Name: "r1", Provider: "vast", Ended: []sources.EndedUse{{Plan: "plan-1-live", Cost: 0.07, Ran: ran}}}, // r1's record is in: the list's lease is not counted again
@@ -91,8 +91,8 @@ func TestAReviewLinksToItsPullRequestAnAuditJoinsItsSweepAndAnEndedLeaseShowsUnt
 		"plan-9-p · Review | 25/11 10:09|00:08|VST|$0.09|PI|OAI|$0.57|",
 		"plan-8-t · Review · not run | 25/11 09:05|00:04|VST|$0.04|?|?|$0.00|",
 		"plan-7-s · Review | 25/11 08:05|00:04|VST|$0.02|?|?|?|",
-		"Map audit · Audit | 25/11 05:03|00:03|VST|$0.05|PI|OAI|$0.57|",
-		"Map audit · ok | 25/11 02:00|00:06|VST|$0.13|PI|OAI|$0.30|",
+		"Map caretaker · Audit | 25/11 05:03|00:03|VST|$0.05|PI|OAI|$0.57|",
+		"Map caretaker · ok | 25/11 02:00|00:06|VST|$0.13|PI|OAI|$0.30|",
 	}
 	rows := groupOf(in, FilterPods, now).Rows
 	if got := tableLines(rows); !reflect.DeepEqual(got, want) {
@@ -101,16 +101,16 @@ func TestAReviewLinksToItsPullRequestAnAuditJoinsItsSweepAndAnEndedLeaseShowsUnt
 	if rows[1].URL != "https://github.com/o/r/pull/9" || rows[3].URL != "https://github.com/o/r/pull/7" || rows[2].URL != "" {
 		t.Errorf("a review links to its pull request, a trial has none: %q %q %q", rows[1].URL, rows[3].URL, rows[2].URL)
 	}
-	if rows[1].Hover != "plan-9-p · Review\nDaemon on unknown for PR #9. Removed: idle." || rows[5].Hover != "Map audit · ok\nSchedule on unknown for map-audit 20261125-020000. Removed: idle." {
+	if rows[1].Hover != "plan-9-p · Review\nDaemon on unknown for PR #9. Removed: idle." || rows[5].Hover != "Map caretaker · ok\nSchedule on unknown for map-caretaker 20261125-020000. Removed: idle." {
 		t.Errorf("the hover: %q, %q", rows[1].Hover, rows[5].Hover)
 	}
 	if all := names(groupOf(in, FilterAll, now).Rows); len(all) != 6 || len(names(groupOf(in, FilterSweeps, now).Rows)) != 1 {
 		t.Errorf("the audit with a sweep is one row under All, and a sweep: %q", all)
 	}
-	waiting := sweep("map-audit", "2026-11-25T11:00:00+00:00", "ok", fp(0.2))
+	waiting := caretaker("2026-11-25T11:00:00+00:00", "ok", fp(0.2))
 	waiting.Ended = "2026-11-25T11:05:00+00:00"
-	live := inputs(recordsOf(), sweepsOf(waiting), ok("pool", "Review pool", sources.Pool{Pods: []sources.PoolPod{{Name: "r7", Ended: []sources.EndedUse{{Plan: "map-audit", Cost: 0.2, Seen: at(11, 5)}}}}}))
-	if got := names(groupOf(live, FilterAll, now).Rows); !reflect.DeepEqual(got, []string{"Map audit · ok"}) {
+	live := inputs(recordsOf(), sweepsOf(waiting), ok("pool", "Review pool", sources.Pool{Pods: []sources.PoolPod{{Name: "r7", Ended: []sources.EndedUse{{Plan: "map-caretaker", Cost: 0.2, Seen: at(11, 5)}}}}}))
+	if got := names(groupOf(live, FilterAll, now).Rows); !reflect.DeepEqual(got, []string{"Map caretaker · ok"}) {
 		t.Errorf("an audit the pool lists as ended is its sweep's row, not a second: %q", got)
 	}
 }

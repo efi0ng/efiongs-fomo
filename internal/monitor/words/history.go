@@ -21,7 +21,7 @@ const (
 
 var filterLabels = []struct{ id, label string }{{FilterAll, "All"}, {FilterMerges, "Merges"}, {FilterSweeps, "Sweeps"}, {FilterPods, "Pods"}}
 
-// What a row is, for the filter: a merge run, a sweep, or a pod's run (a map audit is a sweep and a pod's run both, and shows once).
+// What a row is, for the filter: a merge run, a sweep, or a pod's run (a map caretaker pass is a sweep and a pod's run both, and shows once).
 const (
 	kindMerge = 1 << iota
 	kindSweep
@@ -36,7 +36,7 @@ type HistoryChoice struct {
 }
 
 // HistoryView is the History tab: the merges, the runs that did not land, the sweeps and the pods' runs (a session once its pod has
-// gone, a review, a map audit), newest first, as the chosen filter keeps them, and a note when there is nothing to list or a
+// gone, a review, a map caretaker pass), newest first, as the chosen filter keeps them, and a note when there is nothing to list or a
 // reading failed.
 type HistoryView struct {
 	Choices []HistoryChoice `json:"choices"`
@@ -118,7 +118,7 @@ func mergeEntries(in Inputs, m sources.MergedPullRequests, now time.Time) []time
 	return timeline
 }
 
-var sweepNames = map[string]string{"full-suite": "Full suite", "downloads": "Downloads", "map-audit": "Map audit"}
+var sweepNames = map[string]string{"full-suite": "Full suite", "downloads": "Downloads"}
 
 // A sweep whose result is one of these is a failure of the sweep itself, shown red. "running", "lost" and "refused" are not: nothing
 // failed that a person can fix from the row (a refused one says why).
@@ -126,7 +126,11 @@ var sweepFailures = map[string]bool{"red": true, "gone": true, "failed": true}
 
 var pullNumber = regexp.MustCompile(`/pull/(\d+)$`)
 
-func sweepName(sweep string) string {
+func sweepName(r sources.SweepRecord) string {
+	if r.Caretaker() {
+		return "Map caretaker"
+	}
+	sweep := r.Sweep
 	if name, ok := sweepNames[sweep]; ok {
 		return name
 	}
@@ -134,11 +138,11 @@ func sweepName(sweep string) string {
 	return strings.ToUpper(name[:1]) + name[1:]
 }
 
-// sweepTitle is "Full suite · green"; a map audit that made its pull request says its cards and the pull request instead
-// ("Map audit · 3 cards · #41"): the number of its cards, and the pull request from its pr, else the end of its link.
+// sweepTitle is "Full suite · green"; a map caretaker pass that made its pull request says its cards and the pull request instead
+// ("Map caretaker · 3 cards · #41"): the number of its cards, and the pull request from its pr, else the end of its link.
 func sweepTitle(r sources.SweepRecord) string {
-	parts := []string{sweepName(r.Sweep)}
-	if r.Sweep != "map-audit" || r.Result != "ok" || (len(r.Cards) == 0 && r.PR == 0 && pullNumber.FindString(r.Link) == "") {
+	parts := []string{sweepName(r)}
+	if !r.Caretaker() || r.Result != "ok" || (len(r.Cards) == 0 && r.PR == 0 && pullNumber.FindString(r.Link) == "") {
 		return strings.Join(append(parts, r.Result), " · ")
 	}
 	if n := len(r.Cards); n == 1 {
@@ -156,15 +160,15 @@ func sweepTitle(r sources.SweepRecord) string {
 	return strings.Join(parts, " · ")
 }
 
-// auditPod is whether a map audit's record is of a run that rented a pod and ended: a refused one rented none, and a known cost of
+// auditPod is whether a map caretaker pass's record is of a run that rented a pod and ended: a refused one rented none, and a known cost of
 // zero is a run with no pod.
 func auditPod(r sources.SweepRecord) bool {
 	_, ended := time.Parse(time.RFC3339Nano, r.Ended)
 	return ended == nil && r.AuditPod()
 }
 
-// auditJoin hands each map audit's sweep the lease its pod's record holds for it. A lease whose origin names the sweep's run id
-// ("map-audit <run id>") is the sweep's; an older job named its own start time instead, so failing that the two are joined by the
+// auditJoin hands each map caretaker's sweep the lease its pod's record holds for it. A lease whose origin names the sweep's run id
+// ("map-caretaker <run id>") is the sweep's; an older job named its own start time instead, so failing that the two are joined by the
 // plan and the time they ran in.
 type auditJoin struct {
 	uses    []*podUse
@@ -185,12 +189,12 @@ func (j *auditJoin) hides(u *podUse) bool {
 	return false
 }
 
-// claim is the lease of the sweep's map audit (never a trial or another caller's, and not yet taken): the one whose origin names the
+// claim is the lease of the sweep's map caretaker (never a trial or another caller's, and not yet taken): the one whose origin names the
 // sweep's run, else one that ran within the sweep's start and end. nil when there is none; it is the sweep's row's.
 func (j *auditJoin) claim(runID string, start, end time.Time) *podUse {
 	free := func(u *podUse) bool { return u.audit() && !u.live && !u.taken && !u.independent() }
 	for _, u := range j.uses {
-		if runID != "" && free(u) && u.use.Origin.For == "map-audit "+runID {
+		if runID != "" && free(u) && sources.CaretakerOrigin(u.use.Origin.For, runID) {
 			u.taken = true
 			return u
 		}
