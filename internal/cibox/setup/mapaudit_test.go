@@ -39,7 +39,7 @@ func TestTheAuditsJobAndScheduleGiveTheExpectedJobAndDaemonFilesAndNothingElseCh
 		}
 	}
 	for _, name := range []string{"map-audit", "map-check"} {
-		if slices.Contains(plain.fetch.Asked, name) || plain.host.Files["/usr/local/bin/"+name].Data != nil {
+		if slices.Contains(plain.fetch.Asked, name) || plain.host.Files["/usr/local/bin/"+name] != nil {
 			t.Errorf("a box with no audit job installed %s", name)
 		}
 	}
