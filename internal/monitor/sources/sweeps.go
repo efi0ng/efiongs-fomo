@@ -5,7 +5,6 @@ import (
 	"errors"
 	"path"
 	"regexp"
-	"slices"
 	"sort"
 	"strings"
 
@@ -15,7 +14,7 @@ import (
 const (
 	scheduledScan = 30 // the newest of the scheduler's own records read
 	sweepsScan    = 30 // the newest sweep records read
-	auditScan     = 3  // a caretaker pass runs about once a day
+	auditScan     = 4  // the day's caretaker passes allowed: the scheduled one and 3 reruns
 )
 
 // CaretakerTask is the task the Factory writes in each of the map caretaker's sweep records and names its leases by; the project
@@ -74,9 +73,10 @@ type Sweeps struct {
 	Records []SweepRecord
 }
 
-// readSweeps reads the newest scan records under prefix (sweeps/ or sweeps/<name>/), newest first by run id (the UTC start). A folder
-// that cannot be listed is an error; a record that cannot be read or understood is left out.
-func readSweeps(store Store, prefix string, scan int) ([]SweepRecord, error) {
+// readSweeps reads the newest scan records under prefix (sweeps/ or sweeps/<name>/), newest first by run id (the UTC start), counting only
+// those keep accepts (nil: all), so records it refuses never use up the scan. A folder that cannot be listed is an error; a record that
+// cannot be read or understood is left out.
+func readSweeps(store Store, prefix string, scan int, keep func(SweepRecord) bool) ([]SweepRecord, error) {
 	read := ReadStore(store)
 	code, out := read("list", ciLogsPrefix+prefix)
 	if code != 0 {
@@ -99,6 +99,9 @@ func readSweeps(store Store, prefix string, scan int) ([]SweepRecord, error) {
 		if code != 0 || json.Unmarshal([]byte(text), &r) != nil || r.Sweep == "" {
 			continue
 		}
+		if keep != nil && !keep(r) {
+			continue
+		}
 		if records = append(records, r); len(records) == scan {
 			break
 		}
@@ -109,7 +112,7 @@ func readSweeps(store Store, prefix string, scan int) ([]SweepRecord, error) {
 // SweepsSource reads the newest 30 sweep records, beside ScheduledRecords. A folder it cannot read is "can't tell".
 func SweepsSource(project string, store Store) Source {
 	return Named{N: SourceName("sweeps", project), L: "Sweeps", Do: func() (any, error) {
-		records, err := readSweeps(store, "sweeps/", sweepsScan)
+		records, err := readSweeps(store, "sweeps/", sweepsScan, nil)
 		return Sweeps{project, records}, err
 	}}
 }
@@ -137,9 +140,8 @@ func SpendRecords(store Store) func() ([]results.Record, bool) {
 		if records == nil {
 			return nil, false
 		}
-		swept, err := readSweeps(store, "sweeps/", sweepsScan) // an unreadable folder adds nothing
-		swept = slices.DeleteFunc(swept, func(r SweepRecord) bool { return !r.Caretaker() })
-		swept = swept[:min(len(swept), auditScan)]
+		// The caretaker's newest records, however many other sweeps came after them; an unreadable folder adds nothing.
+		swept, err := readSweeps(store, "sweeps/", auditScan, SweepRecord.Caretaker)
 		for _, r := range swept {
 			cost := 0.0
 			if r.CostUSD != nil {

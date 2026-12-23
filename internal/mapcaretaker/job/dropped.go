@@ -98,17 +98,20 @@ func (r *runner) readDropped(ctx context.Context, clone string, s mapcaretaker.S
 	return &mapcaretaker.Dropped{PR: r.o.Dropped, Diff: diff, Findings: pull.Body}, ""
 }
 
-// firstCommitDiff fetches the pull request's kept head (GitHub keeps refs/pull/<n>/head after the branch is deleted), and the first commit
-// itself when it is not the head, each with its parent, and gives the diff of the card, of the cards a split added and of the index. The fetch
-// only adds objects: the clone stays checked out at the new master, which is the only tree anything reads.
+// firstCommitDiff fetches the pull request's kept head (GitHub keeps refs/pull/<n>/head after the branch is deleted), then the first commit
+// itself and the head deeper while the first commit's parent is missing (bounded), and gives the diff of the card, of the cards a split
+// added and of the index. The fetch only adds objects: the clone stays checked out at the new master, which is the only tree anything reads.
 func (r *runner) firstCommitDiff(ctx context.Context, clone string, s mapcaretaker.Settings, first string) (string, error) {
 	git := func(args ...string) (string, error) { return r.d.Git(ctx, clone, r.gitEnv(), args...) }
-	if _, err := git("fetch", "-q", "--depth", "2", "origin", fmt.Sprintf("refs/pull/%d/head", r.o.Dropped)); err != nil {
-		return "", err
-	}
-	if _, err := git("rev-parse", "--verify", "-q", first+"^{commit}"); err != nil {
-		if _, err := git("fetch", "-q", "--depth", "2", "origin", first); err != nil {
+	head := fmt.Sprintf("refs/pull/%d/head", r.o.Dropped)
+	// The diff needs the first commit and its parent. A head that is an update merge can hold the first commit without its parent at
+	// depth 2, so each step is tried only while the parent is missing: the first commit itself, then the head deeper, then no more.
+	for _, step := range [][]string{{"2", head}, {"2", first}, {"100", head}} {
+		if _, err := git("fetch", "-q", "--depth", step[0], "origin", step[1]); err != nil {
 			return "", err
+		}
+		if _, err := git("rev-parse", "--verify", "-q", first+"^"); err == nil {
+			break
 		}
 	}
 	card, index, dir := s.CardPath(r.o.Card), s.IndexPath(), s.CardDir+"/"

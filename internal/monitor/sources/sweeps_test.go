@@ -83,3 +83,24 @@ func TestARecordMadeBeforeTheTaskWasWrittenIsStillTheCaretakers(t *testing.T) {
 		t.Error("the old name is read only when the record has no task, and no other name is the caretaker's")
 	}
 }
+
+func TestTheDaysSpendKeepsTheScheduledPassAndThreeRerunsHoweverManyOtherSweepsCameAfter(t *testing.T) {
+	// 4 caretaker passes, then 30 newer sweeps of another task: neither the caretaker's own 4 nor the later 30 hide any of them.
+	f := &fakeGit{answers: map[string]string{"list ci-logs/scheduled/": ""}}
+	var list []string
+	for i := range 34 {
+		name, task, cost := "project-map", CaretakerTask, 1
+		if i >= 4 {
+			name, task, cost = "project-check", "check:foo", 5
+		}
+		id := fmt.Sprintf("20261223-03%02d00", i)
+		key := "ci-logs/sweeps/" + name + "/" + id + ".json"
+		list = append(list, key+"\t9")
+		f.answers["get "+key] = fmt.Sprintf(`{"sweep": %q, "task": %q, "run_id": %q, "started": "2026-12-23T03:%02d:00Z", "result": "ok", "cost_usd": %d}`, name, task, id, i, cost)
+	}
+	f.answers["list ci-logs/sweeps/"] = strings.Join(list, "\n")
+	got, read := SpendRecords(f.store)()
+	if !read || len(got) != 4 {
+		t.Errorf("the day's 4 caretaker passes and nothing else: %d records, read %v", len(got), read)
+	}
+}
