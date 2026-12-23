@@ -11,6 +11,7 @@ The Factory Monitor: one window per machine that shows what the Factory costs an
 * `monitor` (no command): the window (`window/`: WebView2 on Windows, cgo on a Mac, none on Linux). `words/` decides every word and button from the readings, so the window holds none.
 * `monitor check`: reads the settings and each project's own `factory.toml`, box settings and pool file, names every mistake, writes nothing (`check/`, `settings/`, `project/`).
 * `monitor install`: copies a released build into the Monitor's own folder, makes the Start menu entry or the Mac app and starts it. With "Install updates automatically" on, it moves to the release the package names and "Go back" returns to the one before (`update/`).
+* The icon (`icon/`): one drawing, `fomo.svg`, and the `.ico` and `.icns` made from it. The title bar in `window/page.html` holds an inline copy of the drawing (18 px, decorative); `cmd/monitor/rsrc_windows_amd64.syso` (icon group 1, 16 to 256 px) is the `.ico` as a Windows resource; the `.icns` is embedded (`icon.Icns`), written by `install` into the Mac app's `Contents/Resources` and named in `Info.plist` (`CFBundleIconFile`), and set as the running app's Dock icon by `window/frame_darwin.go`, since the bundle only starts a program outside it. `install` touches the bundle so Finder and the Dock take a changed icon.
 * Readings (`sources/`): GitHub through the Factory's App, the pool, the CI box, the Droplet, the providers' machine lists, the model accounts and the project checkouts; each failed reading says "can't tell" and leaves the rest shown.
 * Buttons (`launch/`, `commands/`): each runs the Factory's own command through the launcher of the project's checkout, apart from the window, with a log in the state folder's `logs`.
 * Logins (`logins/`, `chatgpttoken/`, `broker/`, `podfeed/`): renews the ChatGPT login, signs in to ChatGPT and Claude (the Claude login file is `claude.json`, shared with `dev-pod-settings`), and feeds pods a fresh token.
@@ -42,6 +43,7 @@ The settings file `monitor.toml` and the state folder (`state/monitor` in the Fa
 * A build with no release tag never updates, and only a released build installs.
 
 ## Avoid
+* A second drawing of the icon, or a separate small one: the full drawing at every size, anti-aliased (owner). Change `icon/fomo.svg`, then remake the `.ico`, `.icns`, `.syso` and the page's copy; no generator is kept: the `.ico` and `.icns` were packed once from PNGs rendered by headless Chrome from the drawing, and the `.syso` from the `.ico` with `rsrc` (`-ico fomo.ico -arch amd64`).
 * Paging the matching-refs endpoint, or any GitHub read that is not conditional on a list that rarely changes.
 * A request loop with no page bound: every paged read has the 50-page stop.
 * A secret, token or login value in a log, an error or a command line.

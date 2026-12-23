@@ -6,6 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/monitor/icon"
 )
 
 const infoPlist = `<?xml version="1.0" encoding="UTF-8"?>
@@ -15,6 +18,7 @@ const infoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 <key>CFBundleIdentifier</key><string>monitor.factory</string>
 <key>CFBundleExecutable</key><string>monitor</string>
 <key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleIconFile</key><string>` + icon.IcnsName + `</string>
 </dict></plist>
 `
 
@@ -29,15 +33,31 @@ func SystemEntry() Entry {
 			return filepath.Join(home, "Applications", "Factory Monitor.app"), true
 		},
 		Make: func(path, exe string) error {
-			dir := filepath.Join(path, "Contents", "MacOS")
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				return err
-			}
-			if err := os.WriteFile(filepath.Join(path, "Contents", "Info.plist"), []byte(infoPlist), 0o644); err != nil {
-				return err
-			}
-			script := "#!/bin/sh\nexec '" + strings.ReplaceAll(exe, "'", `'\''`) + "' \"$@\"\n"
-			return os.WriteFile(filepath.Join(dir, "monitor"), []byte(script), 0o755)
+			return writeBundle(path, exe)
 		},
 	}
+}
+
+func writeBundle(path, exe string) error {
+	contents := filepath.Join(path, "Contents")
+	dir := filepath.Join(contents, "MacOS")
+	resources := filepath.Join(contents, "Resources")
+	for _, d := range []string{dir, resources} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return err
+		}
+	}
+	if err := os.WriteFile(filepath.Join(contents, "Info.plist"), []byte(infoPlist), 0o644); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(resources, icon.IcnsName), icon.Icns, 0o644); err != nil {
+		return err
+	}
+	script := "#!/bin/sh\nexec '" + strings.ReplaceAll(exe, "'", `'\''`) + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "monitor"), []byte(script), 0o755); err != nil {
+		return err
+	}
+	// Finder and the Dock cache a bundle's icon by its modification time: touching it makes a Mac that had the app show the new one.
+	now := time.Now()
+	return os.Chtimes(path, now, now)
 }

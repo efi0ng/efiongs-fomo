@@ -1,0 +1,10 @@
+<!-- The Monitor's one icon source. The .ico, .icns, cmd/monitor/rsrc_windows_amd64.syso and the title-bar copy in window/page.html are all drawn from this file (the icons were packed once from PNGs rendered from it). Change it, and remake them all. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">FOMO — Factory Operating MOdel</title>
+  <desc id="desc">A square midnight-blue app icon with the letters F O above O M, reading clockwise in vivid coral, yellow, mint and violet.</desc>
+  <rect width="256" height="256" rx="48" fill="#111425"/><rect x="6" y="6" width="244" height="244" rx="42" fill="none" stroke="#3E4680" stroke-width="12"/>
+  <path fill="#FF695F" d="M32 30H120V51H55V68H107V89H55V118H32Z"/>
+  <path fill="#FCE24D" fill-rule="evenodd" d="M163 30H199C217 30 226 39 226 57V91C226 109 217 118 199 118H163C145 118 136 109 136 91V57C136 39 145 30 163 30ZM169 52C161 52 158 55 158 63V85C158 93 161 96 169 96H193C201 96 204 93 204 85V63C204 55 201 52 193 52Z"/>
+  <path transform="translate(108 0)" fill="#39E6CD" d="M30 138H52L74 175L96 138H118V226H96V177L74 211L52 177V226H30Z"/>
+  <path transform="translate(-106 0)" fill="#AD8AFF" fill-rule="evenodd" d="M163 138H199C217 138 226 147 226 165V199C226 217 217 226 199 226H163C145 226 136 217 136 199V165C136 147 145 138 163 138ZM169 160C161 160 158 163 158 171V193C158 201 161 204 169 204H193C201 204 204 201 204 193V171C204 163 201 160 193 160Z"/>
+</svg>

@@ -131,6 +131,18 @@ static void mDrag(void *win) {
 	}
 }
 
+// The bundle only starts a program outside it, so the Dock would show a blank icon: the application's icon is set from the
+// embedded .icns. Main thread only.
+static void mSetDockIcon(const void *bytes, int n) {
+	@autoreleasepool {
+		NSImage *img = [[NSImage alloc] initWithData:[NSData dataWithBytes:bytes length:n]];
+		if (img) {
+			[NSApp setApplicationIconImage:img];
+		}
+		[img release];
+	}
+}
+
 static void mAlert(const char *title, const char *text) {
 	@autoreleasepool {
 		[NSApplication sharedApplication];
@@ -147,7 +159,11 @@ static void mAlert(const char *title, const char *text) {
 */
 import "C"
 
-import "unsafe"
+import (
+	"unsafe"
+
+	"github.com/efi0ng/efiongs-fomo/internal/monitor/icon"
+)
 
 // The window the web view does not give by itself, done by hand for WKWebView as frame_windows.go does it for WebView2: no
 // title bar, rounded corners, a drag by the page's own header, keep-on-top, the pill and the bottom grip's height. Cocoa scales
@@ -194,6 +210,7 @@ func (f *macFrame) onTop(on bool) {
 // screen) at 360 points wide, on top when pinned; it still draws nothing.
 func (f *macFrame) open() {
 	C.mStyle(f.win)
+	C.mSetDockIcon(unsafe.Pointer(&icon.Icns[0]), C.int(len(icon.Icns)))
 	s, known := loadState(f.dir)
 	f.logicalHeight = max(s.Height, MinHeight)
 	probe := placement{s.X, s.Y, 1, 1}

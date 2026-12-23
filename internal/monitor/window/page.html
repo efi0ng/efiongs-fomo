@@ -20,7 +20,7 @@ body { display: flex; flex-direction: column; border: 1px solid var(--w-line) }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--w-amber); outline-offset: 2px }
 
 .titlebar { display: flex; align-items: center; gap: 4px; padding: 8px 10px 8px 14px; border-bottom: 1px solid var(--w-line) }
-.titlebar .peek { width: 18px; height: 18px; flex: none; pointer-events: none }
+.titlebar .logo { width: 18px; height: 18px; flex: none; pointer-events: none }
 .titlebar .name { font: 700 13px var(--display); letter-spacing: 0.02em; margin-right: auto }
 .titlebar button { background: none; border: 0; color: var(--w-muted); font: 500 11px var(--mono); padding: 4px 6px; border-radius: 4px; cursor: pointer }
 .titlebar button:hover { background: var(--w-panel); color: var(--w-fg) }
@@ -195,8 +195,8 @@ main { flex: 1; overflow: auto }
 </head>
 <body>
 <div class="titlebar">
-  <!-- A copy of icon/peek-small.svg (the drawing for 16 to 24 px). -->
-  <svg class="peek" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 14 V9" fill="none" stroke="#FF7F96" stroke-width="5.5" stroke-linecap="round"/><circle cx="32" cy="7.5" r="7" fill="#2DD4A7"/><path d="M6 38 a26 26 0 0 1 52 0 v13 a11 11 0 0 1 -11 11 h-30 a11 11 0 0 1 -11 -11 Z" fill="#FF7F96"/><circle cx="22" cy="38" r="9.4" fill="#FFFFFF"/><circle cx="42" cy="38" r="9.4" fill="#FFFFFF"/><circle cx="24" cy="39" r="6.2" fill="#17162B"/><circle cx="44" cy="39" r="6.2" fill="#17162B"/><circle cx="26" cy="36.8" r="1.8" fill="#FFFFFF"/><circle cx="46" cy="36.8" r="1.8" fill="#FFFFFF"/></svg>
+  <!-- A copy of internal/monitor/icon/fomo.svg (without its title and description: the name beside it says it). -->
+  <svg class="logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" aria-hidden="true"><rect width="256" height="256" rx="48" fill="#111425"/><rect x="6" y="6" width="244" height="244" rx="42" fill="none" stroke="#3E4680" stroke-width="12"/><path fill="#FF695F" d="M32 30H120V51H55V68H107V89H55V118H32Z"/><path fill="#FCE24D" fill-rule="evenodd" d="M163 30H199C217 30 226 39 226 57V91C226 109 217 118 199 118H163C145 118 136 109 136 91V57C136 39 145 30 163 30ZM169 52C161 52 158 55 158 63V85C158 93 161 96 169 96H193C201 96 204 93 204 85V63C204 55 201 52 193 52Z"/><path transform="translate(108 0)" fill="#39E6CD" d="M30 138H52L74 175L96 138H118V226H96V177L74 211L52 177V226H30Z"/><path transform="translate(-106 0)" fill="#AD8AFF" fill-rule="evenodd" d="M163 138H199C217 138 226 147 226 165V199C226 217 217 226 199 226H163C145 226 136 217 136 199V165C136 147 145 138 163 138ZM169 160C161 160 158 163 158 171V193C158 201 161 204 169 204H193C201 204 204 201 204 193V171C204 163 201 160 193 160Z"/></svg>
   <span class="name" id="name"></span>
   <button type="button" id="pin" aria-label="Keep on top" aria-pressed="true">pin</button>
   <button type="button" id="cog" aria-label="Settings" aria-pressed="false">&#9881;</button>
