@@ -1,5 +1,9 @@
 # needs-you changelog
 
+## 0.4.0
+
+The default folders are the Factory's own, under one machine folder (`efiongs-fomo` in the local app data folder on Windows, in the user config folder elsewhere); an older folder is used while it exists and the new one does not. Downloaded programs start afresh in the Factory's cache folder. `AFT_CACHE` and every path setting still win.
+
 ## 0.3.18
 
 Starts its programs through the Factory's command starter, so a program started by one with no console window opens none. Nothing else changes.

@@ -1,4 +1,0 @@
-MINOR
-Settings and secrets are read from the Factory's own folder first: the base's `secrets` folder holds `settings.env`, `secrets.env` and `secrets.<FOMO_IDENTITY>.env` (the identity is a name, never a path; `plan new` copies it into a worktree's `.env`). The checkout's `.env`, the files `SETTINGS_FILE` and `SECRETS_FILES` name, and the environment follow, each beating the one before; an empty value is unset and replaces nothing. A set `SETTINGS_FILE` no longer replaces the Factory's file, and `--secrets-file` replaces only the project's `SECRETS_FILES`.
-
-On Windows names match in any case (the environment, `LOCALAPPDATA`); a relative `XDG_CONFIG_HOME` or `XDG_CACHE_HOME` is ignored; a later empty assignment in the same file does not erase an earlier value. The help and README describe this lookup.

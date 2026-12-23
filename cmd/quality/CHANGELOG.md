@@ -1,5 +1,9 @@
 # quality changelog
 
+## 0.4.0
+
+The default folders are the Factory's own, under one machine folder (`efiongs-fomo` in the local app data folder on Windows, in the user config folder elsewhere); an older folder is used while it exists and the new one does not. Downloaded programs start afresh in the Factory's cache folder. `AFT_CACHE` and every path setting still win.
+
 ## 0.3.0
 
 `quality` judges test times from a timing log the project's runner writes (JSON lines: a `run` line and a `test` line per test; the format is on the quality card). New commands: `times LOG|latest` (the time report, report only), `slow --ci-logs FOLDER` (the slow tests, worked out from the landing runs' logs), `new-tests` (the new tests against their caps), `rerun-ids` (the failed tests a project may rerun) and `lists` (parses the known-flaky list, the budgets file and the approved-slow list). `quality report` gains a "Slow tests" section and a `slow_tests` JSON member when the settings name a budgets file. New optional `[quality]` keys: `time_budgets`, `slow_approved`, `timing_dir`, `tests_failed_status` (default 1). Nothing changes for a project that sets none of them.

@@ -1,5 +1,11 @@
 # landing changelog
 
+## 0.7.0
+
+The default folders are the Factory's own, under one machine folder (`efiongs-fomo` in the local app data folder on Windows, in the user config folder elsewhere); an older folder is used while it exists and the new one does not. Downloaded programs start afresh in the Factory's cache folder. `AFT_CACHE` and every path setting still win.
+
+Settings and secrets lookup: the Factory's base secrets folder is read first, then the project's files (one lookup, `secretfile.Resolve`); an empty value is unset.
+
 ## 0.6.0
 
 `landing change-files WORKTREE TARGET PLAN` is a submit step: it names each change file the branch needs and lacks (from the `[[daemon.release]]` lines of the worktree's factory.toml, which is all it reads) and refuses a change file of the branch whose first line is not MAJOR, MINOR or PATCH or that has no notes; exit 1 with one line per fault, 0 when none, 2 for a wrong command line or settings. `landing change-files --check PATH...` checks only the format of the files named. `landing request-release` now signs the tag push in as the App when `.fomo-bin/fomo.exe` exists, as it does for `.fomo-bin/fomo`.
