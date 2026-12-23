@@ -1,5 +1,8 @@
 {"type": "session", "id": "pi-1", "cwd": "C:\\Users\\example\\worktrees\\plan"}
 {"type": "message", "message": {"role": "assistant", "model": "gpt-6.2-sol", "stopReason": "toolUse", "usage": {"cost": {"total": 0.5}, "input": 10}, "timestamp": 1796947140000}}
-{"type": "message", "message": {"role": "assistant", "model": "gpt-6.2-sol", "stopReason": "toolUse", "usage": {"cost": {"total": 0}, "input": 1000000, "output": 1000000}, "timestamp": 1796947260000}}
+{"type": "message", "message": {"role": "assistant", "model": "gpt-6.2-sol", "stopReason": "toolUse", "usage": {"cost": {"total": 0}, "input": 250000, "output": 250000}, "timestamp": 1796947260000}}
+{"type": "message", "message": {"role": "assistant", "model": "gpt-6.2-sol", "stopReason": "toolUse", "usage": {"cost": {"total": 0}, "input": 250000, "output": 250000}, "timestamp": 1796947260000}}
+{"type": "message", "message": {"role": "assistant", "model": "gpt-6.2-sol", "stopReason": "toolUse", "usage": {"cost": {"total": 0}, "input": 250000, "output": 250000}, "timestamp": 1796947260000}}
+{"type": "message", "message": {"role": "assistant", "model": "gpt-6.2-sol", "stopReason": "toolUse", "usage": {"cost": {"total": 0}, "input": 250000, "output": 250000}, "timestamp": 1796947260000}}
 {"type": "message", "message": {"role": "assistant", "model": "other-model", "stopReason": "stop", "usage": {"cost": {"total": 0}, "input": 3}, "timestamp": 1796083200000}}
 {"type": "message", "message": {"role": "assistant", "model": "gpt-6.2-sol", "stopReason": "stop", "usage": {"cost": {"total": 0}, "cacheWrite": 5}}}
