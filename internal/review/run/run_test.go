@@ -116,7 +116,7 @@ func TestAJobThatFailsAfterTheGrantReleasesTheLeaseAndWritesTheResultWithItsCost
 		t.Run(c.name, func(t *testing.T) {
 			r := newRig(t)
 			c.setup(r)
-			r.job.Trial, r.job.Origin = true, &pool.Origin{By: pool.OriginDaemon, Machine: "host-1", For: "VRL-1"}
+			r.job.Trial, r.job.Origin = true, &pool.Origin{By: pool.OriginDaemon, Machine: "host-1", For: "ENG-1"}
 			code, res := r.run()
 			if code != run.ExitNotRun || res.Ran || !strings.Contains(res.NotRun, c.reason) {
 				t.Fatalf("exit %d, ran %v, not_run %q, want %q", code, res.Ran, res.NotRun, c.reason)
@@ -128,7 +128,7 @@ func TestAJobThatFailsAfterTheGrantReleasesTheLeaseAndWritesTheResultWithItsCost
 			if got := r.pool.released; got.Ran == nil || got.Ran.Result != "not run" || got.Ran.Model != res.Model || got.Ran.ModelUSD != c.model || !got.Trial {
 				t.Errorf("released with %+v %+v", got, got.Ran)
 			}
-			if o := r.pool.requests[0].Origin; o == nil || *o != (pool.Origin{By: pool.OriginDaemon, Machine: "host-1", For: "VRL-1"}) {
+			if o := r.pool.requests[0].Origin; o == nil || *o != (pool.Origin{By: pool.OriginDaemon, Machine: "host-1", For: "ENG-1"}) {
 				t.Errorf("asked with origin %+v", o)
 			}
 		})

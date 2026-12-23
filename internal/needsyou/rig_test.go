@@ -89,7 +89,7 @@ func ctx(t *testing.T) context.Context {
 }
 
 func question(session, title, why string) needsyou.Question {
-	return needsyou.Question{Session: session, AgentKey: title, Title: title, Issue: "VRL-1", Why: why, Group: needsyou.GroupNow,
+	return needsyou.Question{Session: session, AgentKey: title, Title: title, Issue: "ENG-1", Why: why, Group: needsyou.GroupNow,
 		Kind: needsyou.QuestionKind, AskedAt: time.Date(2030, 1, 1, 11, 0, 0, 0, time.UTC),
 		Options: []needsyou.Option{{Label: "Drop them", Detail: "both go", Recommended: true}, {Label: "Keep them"}}}
 }

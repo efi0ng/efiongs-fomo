@@ -31,7 +31,7 @@ const usage = `usage: progress append --step KEY --role ROLE [--plan SLUG] [--ch
 append writes one note (the text is read from stdin) and prints its key. show prints the plan's notes in time order. link
 stores the log as one snapshot and prints a 24-hour link to it (nothing when the plan has no notes).
 --config: the project's factory.toml (default: the nearest one upward from the checkout, else from here); its [progress] table
-names the bucket config files. --secrets-file: a file holding the key values (repeatable); else the files SECRETS_FILES names.
+names the bucket config files. --secrets-file: a file holding the key values (repeatable); it replaces only the files SECRETS_FILES names: the Factory's secrets folder, the current folder's .env, SETTINGS_FILE and the process environment are still read (a later one wins).
 A relay token (FOMO_PROGRESS_TOKEN_FILE) sends the note through cistore instead of a bucket key.`
 
 // suiteVersion is the efiongs-fomo version in build info, as the other tools say it.

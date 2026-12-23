@@ -83,7 +83,7 @@ func TestEnsureRefusesAWrongSha256AndReusesACachedGoodBinary(t *testing.T) {
 	}
 }
 
-func TestCacheRootIsAftCacheThenLocalAppDataOnWindowsThenTheHomeCache(t *testing.T) {
+func TestCacheRootIsAftCacheThenTheFactorysSuitesFolder(t *testing.T) {
 	home := func() (string, error) { return filepath.Join("h", "me"), nil }
 	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 	for _, c := range []struct {
@@ -92,8 +92,8 @@ func TestCacheRootIsAftCacheThenLocalAppDataOnWindowsThenTheHomeCache(t *testing
 		want       string
 	}{
 		{"AFT_CACHE wins", "windows", map[string]string{"AFT_CACHE": "x", "LOCALAPPDATA": "l"}, "x"},
-		{"windows", "windows", map[string]string{"LOCALAPPDATA": "l"}, filepath.Join("l", "efiongs-fomo")},
-		{"linux ignores LOCALAPPDATA", "linux", map[string]string{"LOCALAPPDATA": "l"}, filepath.Join("h", "me", ".cache", "efiongs-fomo")},
+		{"windows", "windows", map[string]string{"LOCALAPPDATA": "l"}, filepath.Join("l", "efiongs-fomo", "cache", "suites")},
+		{"linux ignores LOCALAPPDATA", "linux", map[string]string{"LOCALAPPDATA": "l"}, filepath.Join("h", "me", ".cache", "efiongs-fomo", "suites")},
 	} {
 		if got, err := CacheRoot(env(c.env), c.goos, home); err != nil || got != c.want {
 			t.Errorf("%s: %q %v, want %q", c.name, got, err, c.want)

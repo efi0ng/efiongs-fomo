@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"time"
@@ -24,6 +23,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/agentcheck"
 	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
 	"github.com/efi0ng/efiongs-fomo/internal/agentpkg"
+	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 )
 
 const usage = `usage: fomo-agents install [--project] [--config F] [--repo URL] [--cache DIR] [DIR]
@@ -63,8 +63,8 @@ func environment() env {
 		os.Unsetenv(name) // before anything runs git or copies the environment for a harness
 	}
 	cwd, _ := os.Getwd()
-	cache, _ := os.UserCacheDir()
-	return env{cwd: cwd, cache: filepath.Join(cache, "fomo-agents"), lister: agentcheck.Exec(agentcheck.ListTimeout), foldCase: runtime.GOOS == "windows" || runtime.GOOS == "darwin", launch: systemLaunch(), launcher: systemLauncher()}
+	cache, _ := machinedir.Current().Cache("agents")
+	return env{cwd: cwd, cache: cache, lister: agentcheck.Exec(agentcheck.ListTimeout), foldCase: runtime.GOOS == "windows" || runtime.GOOS == "darwin", launch: systemLaunch(), launcher: systemLauncher()}
 }
 
 func versionLine() string {

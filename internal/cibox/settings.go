@@ -52,10 +52,11 @@ type Droplet struct {
 type Users struct {
 	Daemon string `toml:"daemon"`
 	Broker string `toml:"broker"`
-	// BrokerHome and ScopeHome are the homes of the broker's user and of the scope step's user. Sudoers is the daemon user's drop-in.
+	// BrokerHome and ScopeHome are the homes of the broker's user and of the scope step's user. Sudoers is the daemon user's drop-in: optional, the Factory's own
+	// name (DefaultSudoers) when the file leaves it out.
 	BrokerHome string `toml:"broker_home"`
 	ScopeHome  string `toml:"scope_home"`
-	Sudoers    string `toml:"sudoers"`
+	Sudoers    string `toml:"sudoers" optional:"true"`
 }
 
 // Folders are the box's folders.
@@ -68,7 +69,9 @@ type Folders struct {
 	Daemon   string `toml:"daemon"` // the daemon's own: tools.json, daemon.stop
 	Review   string `toml:"review"`
 	Bin      string `toml:"bin"`    // the program the daemon's service runs, which its update replaces
-	Config   string `toml:"config"` // the daemon user's .config, which holds its credentials folder
+	Config   string `toml:"config"` // the daemon user's .config, which holds its credentials folder by default
+	// Credentials is the daemon user's credentials folder: optional, `<config>/<[pc] folder>` when the file leaves it out (a live box keeps the folder it has).
+	Credentials string `toml:"credentials" optional:"true"`
 }
 
 // Services are the systemd services' names, without ".service".
@@ -124,14 +127,15 @@ type Daemon struct {
 
 // PC is what this computer keeps of the box.
 type PC struct {
-	// Folder is the credentials folder's name below the user's local folder; the same name is the box's own below its config folder.
-	Folder string `toml:"folder"`
+	// Folder is the name of the box's credentials folder below the box's config folder when `[folders] credentials` is left out, and of this computer's older
+	// CI logins folder below the user's local folder (used while it is there and the Factory's own is not). Optional: DefaultPCFolder when left out.
+	Folder string `toml:"folder" optional:"true"`
 	// SettingsFile is the computer's settings file below the local folder, used when no SETTINGS_FILE names one.
 	SettingsFile string `toml:"settings_file"`
 	// CistoreConfig is the project's log store key names, a path in the project; it is read by the program that reads the sweeps' records.
 	CistoreConfig string `toml:"cistore_config"`
-	// DeployKeyFile is this computer's copy of the read-only deploy key a new box is given, a path below the user's home.
-	DeployKeyFile string `toml:"deploy_key_file"`
+	// DeployKeyFile is this computer's copy of the read-only deploy key a new box is given, a path below the user's home: optional, DefaultDeployKeyFile when left out.
+	DeployKeyFile string `toml:"deploy_key_file" optional:"true"`
 }
 
 // Secrets are the names of the computer's secrets, in lists the project owns.
@@ -223,6 +227,7 @@ type DevPod struct {
 	PaidKey     string `toml:"paid_key" optional:"true"`
 	PaidKeyFile string `toml:"paid_key_file" optional:"true"`
 	// Model is the OpenAI model the one tiny check question goes to before a pod is rented; ClaudeTokenFile and ClaudeTokenField say where Claude's token is.
+	// A model without a file is the Factory's own login file, DefaultClaudeTokenFile in the base's logins folder.
 	Model            string `toml:"model" optional:"true"`
 	ClaudeTokenFile  string `toml:"claude_token_file" optional:"true"`
 	ClaudeTokenField string `toml:"claude_token_field" optional:"true"`

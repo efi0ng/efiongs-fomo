@@ -2,8 +2,6 @@ package githubapp
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -18,50 +16,15 @@ type Settings struct {
 	OwnerLogin string
 }
 
-// LoadSettings reads, by path and at each call, the App's GITHUB_AGENT_CLIENT_ID and GITHUB_AGENT_APP_KEY_FILE from
-// the files SECRETS_FILES names and the owner's GITHUB_OWNER_LOGIN from the file SETTINGS_FILE names. The pointers
-// come from the process environment, else from the .env of checkout (the one that supplies the App). A key set in
-// the environment wins. A missing key is refused by its name, never with a value.
+// LoadSettings reads, by path and at each call, the App's GITHUB_AGENT_CLIENT_ID, GITHUB_AGENT_APP_KEY_FILE and
+// GITHUB_OWNER_LOGIN through the one lookup (secretfile.Resolve) for checkout (the one that supplies the App). A missing
+// key is refused by its name, never with a value.
 func LoadSettings(checkout string, environ []string, home string) (Settings, error) {
-	own := map[string]string{}
-	if data, err := os.ReadFile(filepath.Join(checkout, ".env")); err == nil {
-		values, perr := secretfile.Parse(string(data), filepath.Join(checkout, ".env"))
-		if perr != nil {
-			return Settings{}, perr
-		}
-		own = values
-	}
-	env := map[string]string{}
-	for _, kv := range environ {
-		if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
-			env[k] = v
-		}
-	}
-	pointer := func(name string) string {
-		if v, ok := env[name]; ok {
-			return v
-		}
-		return own[name]
-	}
-	var files []string
-	if p := secretfile.Paths(pointer("SETTINGS_FILE"), environ, home); len(p) > 0 {
-		files = append(files, p[0])
-	}
-	files = append(files, secretfile.Paths(pointer("SECRETS_FILES"), environ, home)...)
-	merged, err := secretfile.Load(files)
+	v, err := secretfile.Resolve(secretfile.Source{Checkout: checkout, Environ: environ, Home: home})
 	if err != nil {
 		return Settings{}, err
 	}
-	get := func(name string) string {
-		if v := env[name]; v != "" {
-			return v
-		}
-		if v := merged[name]; v != "" {
-			return v
-		}
-		return own[name]
-	}
-	s := Settings{ClientID: get("GITHUB_AGENT_CLIENT_ID"), KeyFile: get("GITHUB_AGENT_APP_KEY_FILE"), OwnerLogin: get("GITHUB_OWNER_LOGIN")}
+	s := Settings{ClientID: v.Get("GITHUB_AGENT_CLIENT_ID"), KeyFile: v.Get("GITHUB_AGENT_APP_KEY_FILE"), OwnerLogin: v.Get("GITHUB_OWNER_LOGIN")}
 	var missing []string
 	for _, k := range []struct{ name, value string }{
 		{"GITHUB_AGENT_CLIENT_ID", s.ClientID}, {"GITHUB_AGENT_APP_KEY_FILE", s.KeyFile}, {"GITHUB_OWNER_LOGIN", s.OwnerLogin},

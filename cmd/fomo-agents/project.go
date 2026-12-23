@@ -176,6 +176,10 @@ func notes(out io.Writer, lines []string) {
 }
 
 func placeProject(o options, req agentproject.Request) (res agentproject.Result, pkg agentpkg.Package, latest bool, err error) {
+	if o.cache == "" {
+		err = errors.New("fomo-agents: this user has no cache folder (no home folder): give --cache DIR")
+		return
+	}
 	if pkg, latest, err = fetchRelease(o, req.Config.Require()); err != nil {
 		err = keepable{err}
 		return

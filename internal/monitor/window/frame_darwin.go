@@ -57,7 +57,7 @@ static mArea mWorkAreaNear(int x, int y, int w, int h) {
 // A borderless NSWindow answers NO to canBecomeKeyWindow, so it would get no keyboard focus and no tooltips. The binding makes a
 // plain NSWindow; its class is swapped for a subclass made once here that answers YES. Main thread only.
 static void mAllowKey(NSWindow *w) {
-	static const char *name = "VrlKeyableWindow";
+	static const char *name = "FomoKeyableWindow";
 	Class sub = objc_getClass(name);
 	if (!sub) {
 		Class base = [w class];

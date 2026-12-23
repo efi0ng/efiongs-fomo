@@ -21,7 +21,7 @@ One list of what waits on the owner, and the owner's answers carried back to the
 The owner's computers; the dev pod's guard ([dev-pod](dev-pod.md)), which runs `cistore needs-you -- needs-you sync --bus-stdio ...` as root.
 
 ## Touches
-The pool's broker and the `needsyou` bucket (logins from `pod-pool broker-config`, see [pod-pool](pod-pool.md)), `hc` and the harnesses' own session records, `gh`, and a `state_dir` for locks and what was typed. On a pod, [cistore](cistore.md)'s session.
+The pool's broker and the `needsyou` bucket (logins from `pod-pool broker-config`, see [pod-pool](pod-pool.md)), `hc` and the harnesses' own session records, `gh`, and a `state_dir` for locks and what was typed (default `state/needs-you/<source>` in the Factory's machine folder, [factory folders](factory-folders.md); the older `needs-you/<source>` in the user's cache folder while it exists and the new one does not). On a pod, [cistore](cistore.md)'s session.
 
 ## Gotchas
 * On a pod the file needs no `[broker]` and the output is not the list: the request lines go to `cistore`, root's session, which sends them under the pod's own job.

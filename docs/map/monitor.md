@@ -13,7 +13,7 @@ The Factory Monitor: one window per machine that shows what the Factory costs an
 * `monitor install`: copies a released build into the Monitor's own folder, makes the Start menu entry or the Mac app and starts it. With "Install updates automatically" on, it moves to the release the package names and "Go back" returns to the one before (`update/`).
 * Readings (`sources/`): GitHub through the Factory's App, the pool, the CI box, the Droplet, the providers' machine lists, the model accounts and the project checkouts; each failed reading says "can't tell" and leaves the rest shown.
 * Buttons (`launch/`, `commands/`): each runs the Factory's own command through the launcher of the project's checkout, apart from the window, with a log in the state folder's `logs`.
-* Logins (`logins/`, `chatgpttoken/`, `broker/`, `podfeed/`): renews the ChatGPT login, signs in to ChatGPT and Claude, and feeds pods a fresh token.
+* Logins (`logins/`, `chatgpttoken/`, `broker/`, `podfeed/`): renews the ChatGPT login, signs in to ChatGPT and Claude (the Claude login file is `claude.json`, shared with `dev-pod-settings`), and feeds pods a fresh token.
 
 ## Runs on
 Windows and Mac with a window; Linux runs `check`, `install` and `--version` only. No Python.
@@ -22,9 +22,10 @@ Windows and Mac with a window; Linux runs `check`, `install` and `--version` onl
 The owner at the machine; the Factory's other tools only through the commands its buttons run ([ci-box](ci-box.md), [dev-pod](dev-pod.md), [pod-pool](pod-pool.md)) and the login receiver [pod-login](pod-login.md). Releases of the Monitor go out with the suite ([release](release.md)).
 
 ## Touches
-The settings file `monitor.toml` and the state folder (`switches.json`, the window's place, `logs/`, the update state and kept releases); projects' checkouts and their `factory.toml`; GitHub, the pool's broker, the providers' APIs; the model login files. `internal/jobs` starts hidden command trees ([job-runner](job-runner.md)).
+The settings file `monitor.toml` and the state folder (`state/monitor` in the Factory's machine folder, or the older `efiongs-fomo-monitor` while it exists and the new one does not; `switches.json`, the window's place, `logs/`, the update state and kept releases); projects' checkouts and their `factory.toml`; GitHub, the pool's broker, the providers' APIs; the model login files. `internal/jobs` starts hidden command trees ([job-runner](job-runner.md)).
 
 ## Gotchas
+* `login_folder`, `secrets_files` and `broker_login_folder` left out of `monitor.toml` default to the base's `logins`, the base's secrets files (`secretfile.BaseFiles`) and `ci` only when the key is absent from the file (an explicit `login_folder = ""`, `broker_login_folder = ""` or `secrets_files = []` keeps that reader off); `monitor check` prints each with " (default)". A default folder that is missing is no error, and these three have no old-folder fallback ([factory folders](factory-folders.md)).
 * A project with no landing reads its review marker and bot logins from `review.toml` `[github]` at its checkout root; `factory.toml`'s bots win.
 * GitHub's matching-refs endpoint ignores paging and returns every tag. The Factory release reading is one conditional (ETag) GET of it: an unchanged answer is a 304 and costs none of the App installation's 5,000 an hour [off-repo]. A paging loop over it never ended and used the whole limit within the hour.
 * Paged readings stop with "can't tell" after 50 pages; a provider machine list (RunPod cursor, Vast.ai `next_token`) stops with an error on a repeated cursor or after 50 pages.

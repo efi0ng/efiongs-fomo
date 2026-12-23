@@ -61,7 +61,7 @@ func isolate(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	for _, name := range []string{"SECRETS_FILES", "SETTINGS_FILE", "LINEAR_API_KEY", "LINEAR_CLIENT_ID",
-		"LINEAR_CLIENT_SECRET", "LINEAR_OWNER", "LINEAR_API_URL", "LOCALAPPDATA", "XDG_CACHE_HOME"} {
+		"LINEAR_CLIENT_SECRET", "LINEAR_OWNER", "LINEAR_API_URL", "LOCALAPPDATA", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"} {
 		t.Setenv(name, "")
 	}
 	t.Setenv("HOME", dir)

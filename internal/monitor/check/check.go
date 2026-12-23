@@ -135,8 +135,8 @@ func overlaps(projects []settings.Project, facts []*project.Facts) []string {
 // general prints the computer's own settings and reads what they name, without printing a value.
 func general(out io.Writer, s settings.Settings) []string {
 	var mistakes []string
-	fmt.Fprintf(out, "login folder: %s\n", orNone(s.LoginFolder))
-	fmt.Fprintf(out, "secrets files: %s\n", orNone(strings.Join(s.SecretsFiles, ", ")))
+	fmt.Fprintf(out, "login folder: %s%s\n", orNone(s.LoginFolder), isDefault(s.Default.LoginFolder))
+	fmt.Fprintf(out, "secrets files: %s%s\n", orNone(strings.Join(s.SecretsFiles, ", ")), isDefault(s.Default.SecretsFiles))
 	for _, file := range s.SecretsFiles {
 		if _, err := os.Stat(file); err != nil {
 			fmt.Fprintf(out, "  %s is not there: it adds no keys\n", file)
@@ -146,12 +146,13 @@ func general(out io.Writer, s settings.Settings) []string {
 			mistakes = append(mistakes, err.Error())
 		}
 	}
+	where := s.BrokerLoginFolder + isDefault(s.Default.BrokerLoginFolder)
 	if s.BrokerLoginFolder == "" {
 		fmt.Fprintln(out, "broker login folder: none")
 	} else if _, err := broker.Read(s.BrokerLoginFolder); err != nil {
-		fmt.Fprintf(out, "broker login folder: %s (%v)\n", s.BrokerLoginFolder, err)
+		fmt.Fprintf(out, "broker login folder: %s (%v)\n", where, err)
 	} else {
-		fmt.Fprintf(out, "broker login folder: %s (a login and the broker's address are there)\n", s.BrokerLoginFolder)
+		fmt.Fprintf(out, "broker login folder: %s (a login and the broker's address are there)\n", where)
 	}
 	if l := s.DailyLimits; l != nil {
 		fmt.Fprintf(out, "daily limits: spend %s, models %s\n", dollars(l.Spend), dollars(l.Model))
@@ -160,6 +161,14 @@ func general(out io.Writer, s settings.Settings) []string {
 	}
 	fmt.Fprintf(out, "droplet: %s\n", orNone(s.Droplet))
 	return mistakes
+}
+
+// isDefault marks a path the Factory chose because the settings left the key out.
+func isDefault(is bool) string {
+	if is {
+		return " (default)"
+	}
+	return ""
 }
 
 func dollars(v float64) string {

@@ -274,7 +274,7 @@ func TestTwoSessionsWithOneKeyAreTwoQuestionsAndAnAnswerReachesOnlyItsSession(t 
 	r := newRig(t)
 	pc := r.computer("laptop")
 	a, b := question("sess-a", "Keep it?", "why"), question("sess-b", "Keep it?", "why")
-	a.AgentKey, b.AgentKey = "VRL-1-keep", "VRL-1-keep"
+	a.AgentKey, b.AgentKey = "ENG-1-keep", "ENG-1-keep"
 	if _, err := pc.Put(ctx(t), []needsyou.Question{a, b}); err != nil {
 		t.Fatal(err)
 	}
@@ -283,10 +283,10 @@ func TestTwoSessionsWithOneKeyAreTwoQuestionsAndAnAnswerReachesOnlyItsSession(t 
 	if len(asked) != 2 || asked[0].Key == asked[1].Key {
 		t.Fatalf("two sessions, one key: %+v", asked)
 	}
-	if _, err := r.ownerClient().Answer(ctx(t), needsyou.AnswerIn{Source: "pc.laptop", Session: "sess-b", AgentKey: "VRL-1-keep", Rev: asked[1].Rev, Text: "yes"}); err != nil {
+	if _, err := r.ownerClient().Answer(ctx(t), needsyou.AnswerIn{Source: "pc.laptop", Session: "sess-b", AgentKey: "ENG-1-keep", Rev: asked[1].Rev, Text: "yes"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := pc.Collect(ctx(t)); len(got) != 1 || got[0].Session != "sess-b" || got[0].AgentKey != "VRL-1-keep" {
+	if got, _ := pc.Collect(ctx(t)); len(got) != 1 || got[0].Session != "sess-b" || got[0].AgentKey != "ENG-1-keep" {
 		t.Errorf("the answer: %+v", got)
 	}
 }
@@ -297,7 +297,7 @@ func TestARewordedQuestionKeepsItsLineButNotAnOlderAnswer(t *testing.T) {
 	r := newRig(t)
 	pc := r.computer("laptop")
 	q := question("s1", "Keep it?", "why")
-	q.AgentKey = "VRL-1-keep"
+	q.AgentKey = "ENG-1-keep"
 	if _, err := pc.Put(ctx(t), []needsyou.Question{q}); err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +378,7 @@ func TestTwoPullRequestLinesOfOneRepositoryAreTwoLines(t *testing.T) {
 
 // A question whose source no longer reports (a gone pod, a computer that stopped, so its sessions have ended) goes on
 // a dismissal at once, and only on one: an answer with text, or time, clears nothing. A source still in reach clears
-// its own question. A dismissal never collected goes without a "not delivered" note (VRL-1054).
+// its own question. A dismissal never collected goes without a "not delivered" note.
 func TestADismissalClearsTheQuestionOfASourceThatNoLongerReports(t *testing.T) {
 	r := newRig(t)
 	old, live := r.computer("old"), r.computer("live")

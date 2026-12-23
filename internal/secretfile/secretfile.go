@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -23,7 +22,7 @@ var (
 	variable       = regexp.MustCompile(`%([^%]+)%`)
 )
 
-// Parse returns the pairs of text; source names the file in a refusal.
+// Parse returns the pairs of text, an empty assignment never erasing an earlier nonempty one; source names the file in a refusal.
 func Parse(text, source string) (map[string]string, error) {
 	values := map[string]string{}
 	text = strings.TrimPrefix(text, "\ufeff")
@@ -41,7 +40,9 @@ func Parse(text, source string) (map[string]string, error) {
 		if !ok {
 			return nil, fmt.Errorf("%s, line %d: not KEY=VALUE (the line is not shown)", source, i+1)
 		}
-		values[m[1]] = value
+		if value != "" || values[m[1]] == "" {
+			values[m[1]] = value
+		}
 	}
 	return values, nil
 }
@@ -92,7 +93,7 @@ func Paths(pointer string, environ []string, home string) []string {
 	return out
 }
 
-// Load merges the files in order, a later file winning. A file that is not there adds no keys.
+// Load merges the files in order, a later file winning; an empty value replaces nothing. A file that is not there adds no keys.
 func Load(paths []string) (map[string]string, error) {
 	merged := map[string]string{}
 	for _, p := range paths {
@@ -108,43 +109,10 @@ func Load(paths []string) (map[string]string, error) {
 			return nil, err
 		}
 		for k, v := range values {
-			merged[k] = v
+			if v != "" || merged[k] == "" {
+				merged[k] = v
+			}
 		}
 	}
 	return merged, nil
-}
-
-// Lookup finds a named value in the process environment, else in the files SECRETS_FILES names. That pointer is read
-// from the environment, else from the .env of checkout (a file that is not there adds nothing). The returned function
-// gives "" for a name that is nowhere; a refusal names a file and a line, never a value.
-func Lookup(checkout string, environ []string, home string) (func(name string) string, error) {
-	env := map[string]string{}
-	for _, kv := range environ {
-		if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
-			env[k] = v
-		}
-	}
-	pointer, ok := env["SECRETS_FILES"]
-	if !ok {
-		own := filepath.Join(checkout, ".env")
-		data, err := os.ReadFile(own)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("read %s: %w", own, errors.Unwrap(err))
-		}
-		values, err := Parse(string(data), own)
-		if err != nil {
-			return nil, err
-		}
-		pointer = values["SECRETS_FILES"]
-	}
-	merged, err := Load(Paths(pointer, environ, home))
-	if err != nil {
-		return nil, err
-	}
-	return func(name string) string {
-		if v := env[name]; v != "" {
-			return v
-		}
-		return merged[name]
-	}, nil
 }

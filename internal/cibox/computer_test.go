@@ -46,3 +46,32 @@ func TestTheComputersValuesComeFromTheFilesItsEnvNamesAndNoRefusalShowsOne(t *te
 		t.Errorf("a bad line is refused as %v", err)
 	}
 }
+
+// This computer's CI logins are in the Factory's ci folder; the project's older folder is used while it is there and the new one is not, and nothing is made or moved.
+func TestThePCsCILoginsAreTheFactorysFolderUnlessTheOlderOneIsThereAlone(t *testing.T) {
+	box := boxtest.Box(t)
+	home := t.TempDir()
+	w := cibox.Where{Root: t.TempDir(), Home: home, GOOS: "linux", Environ: []string{"XDG_CONFIG_HOME=" + filepath.Join(home, "cfg")}}
+	fresh, old := filepath.Join(home, "cfg", "efiongs-fomo", "ci"), filepath.Join(home, "cfg", "example-ci")
+	if got := box.Credentials(w); got != fresh {
+		t.Errorf("with neither folder the logins are in %q, want %q", got, fresh)
+	}
+	if err := os.MkdirAll(old, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := box.Credentials(w); got != old {
+		t.Errorf("with only the older folder the logins are in %q, want %q", got, old)
+	}
+	if got, want := box.CredentialsFor(w, "example-trial-1"), filepath.Join(old, "trials", "example-trial-1"); got != want {
+		t.Errorf("a trial's logins are in %q, want %q", got, want)
+	}
+	if err := os.MkdirAll(fresh, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := box.Credentials(w); got != fresh {
+		t.Errorf("with both folders the logins are in %q, want %q", got, fresh)
+	}
+	if _, err := os.Stat(filepath.Join(old, "ci")); err == nil {
+		t.Error("something was made in the older folder")
+	}
+}

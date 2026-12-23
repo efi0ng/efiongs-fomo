@@ -11,7 +11,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/words"
 )
 
-// The review of the branch found these (VRL-1285); each held a bug this branch fixed.
+// The review of the branch found these; each held a bug this branch fixed.
 
 func TestRunningRemovalIsNotOfferedAgain(t *testing.T) {
 	const id = "remove:runpod:abc"

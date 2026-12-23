@@ -38,6 +38,6 @@ The `[progress]` table of the project's `factory.toml` (`--config`, else the nea
 | `folder` | the bucket's folder that holds the logs, where the relay stores them (none when left out) |
 | `cistore` | the program that relays a spool, with its leading arguments (`cistore` on the path when left out) |
 
-The key values come only from the secrets files: `--secrets-file` (repeatable, a later one wins), else the files `SECRETS_FILES` names.
+The key values come from the shared lookup, a later layer winning and an empty value counting as unset: the Factory's secrets folder (`settings.env`, `secrets.env`, `secrets.<FOMO_IDENTITY>.env`), the current folder's `.env`, the project's files (`SETTINGS_FILE`, then `SECRETS_FILES`) and the process environment. `--secrets-file` (repeatable, a later one wins) replaces only the files `SECRETS_FILES` names.
 
 Exit status: 0 written or printed, 1 refused or not written, 2 a wrong command line or unusable settings.

@@ -10,8 +10,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 
+	"github.com/BurntSushi/toml"
+
+	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
 	"github.com/efi0ng/efiongs-fomo/internal/tomlstrict"
 )
@@ -63,6 +67,13 @@ type Settings struct {
 	File
 	// Path is the file they were read from.
 	Path string
+	// Default says which of the three keys the file left out, so the Factory's default stands in its place.
+	Default Defaults
+}
+
+// Defaults marks each key whose value is the Factory's default folder or files, not one the file names.
+type Defaults struct {
+	LoginFolder, SecretsFiles, BrokerLoginFolder bool
 }
 
 // Env is the computer the paths are expanded for.
@@ -88,7 +99,8 @@ func Load(path string, env Env) (Settings, error) {
 		return Settings{}, fmt.Errorf("the settings file %s cannot be read: %w", path, errors.Unwrap(err))
 	}
 	var f File
-	if err := tomlstrict.Decode(string(data), path, &f); err != nil {
+	md, err := tomlstrict.DecodeMeta(string(data), path, &f)
+	if err != nil {
 		return Settings{}, err
 	}
 	s := Settings{File: f, Path: path}
@@ -128,6 +140,9 @@ func Load(path string, env Env) (Settings, error) {
 		}
 		expand(label+": checkout", &p.Checkout)
 	}
+	if err := s.applyDefaults(env, md); err != nil {
+		problems = append(problems, err.Error())
+	}
 	if len(s.Projects) == 0 {
 		problems = append(problems, "no [[project]] is listed")
 	}
@@ -138,6 +153,35 @@ func Load(path string, env Env) (Settings, error) {
 		return Settings{}, fmt.Errorf("%s: %s", path, strings.Join(problems, "; "))
 	}
 	return s, nil
+}
+
+// applyDefaults fills each of the three keys the file leaves out (a key written empty stays as written: it turns that reader
+// off) from the Factory's folders on this computer: the logins folder, the base's settings and secrets files, and the CI folder
+// for the broker's login. A default folder that is not there is not a mistake: the readings say there is no login. A
+// computer with no base folder keeps the key empty.
+func (s *Settings) applyDefaults(env Env, md toml.MetaData) error {
+	system := machinedir.System{GOOS: runtime.GOOS, Home: func() (string, error) { return env.Home, nil },
+		Getenv: machinedir.Lookup(runtime.GOOS, env.Environ)}
+	if !md.IsDefined("login_folder") {
+		if dir, err := system.Logins(); err == nil {
+			s.LoginFolder, s.Default.LoginFolder = dir, true
+		}
+	}
+	if !md.IsDefined("secrets_files") {
+		files, err := secretfile.BaseFiles(system, system.Getenv(secretfile.IdentityKey))
+		if err != nil {
+			return err
+		}
+		if len(files) > 0 {
+			s.SecretsFiles, s.Default.SecretsFiles = files, true
+		}
+	}
+	if !md.IsDefined("broker_login_folder") {
+		if dir, err := system.CI(); err == nil {
+			s.BrokerLoginFolder, s.Default.BrokerLoginFolder = dir, true
+		}
+	}
+	return nil
 }
 
 // expandOne expands `~` and %NAME% in one path and holds the result to an absolute one.

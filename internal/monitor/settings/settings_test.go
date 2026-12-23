@@ -3,8 +3,11 @@ package settings
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 )
 
 // Claim: the file is read as written, with `~` and %NAME% expanded; an unknown key, a relative path or a project missing a key is
@@ -46,5 +49,39 @@ func TestLoadReadsTheFileAndRefusesWhatIsWrongByName(t *testing.T) {
 		if _, err := load(bad.text); err == nil || !strings.Contains(err.Error(), bad.want) {
 			t.Errorf("%s: %v, want %q", name, err, bad.want)
 		}
+	}
+}
+
+// Claim: a file with none of the three keys loads with no error where none of the Factory's folders exist, names the base's
+// logins folder, its settings and secrets files and its CI folder as defaults, and a key the file does give is not marked.
+func TestLoadFillsTheThreeKeysFromTheFactorysFoldersWhenTheFileLeavesThemOut(t *testing.T) {
+	home := t.TempDir()
+	env := Env{Home: home, Environ: []string{"FOMO_IDENTITY=eva"}}
+	base, _ := machinedir.System{GOOS: runtime.GOOS, Getenv: machinedir.Lookup(runtime.GOOS, env.Environ), Home: func() (string, error) { return home, nil }}.Base()
+	const project = "[[project]]\nname = \"a\"\nrepository = \"example-org/a\"\ncheckout = \"~/a\"\nlanding = false\n"
+	load := func(text string) Settings {
+		path := filepath.Join(t.TempDir(), "monitor.toml")
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := Load(path, env)
+		if err != nil {
+			t.Fatalf("no folders: %v", err)
+		}
+		return s
+	}
+	s := load(project)
+	want := []string{filepath.Join(base, "secrets", "settings.env"), filepath.Join(base, "secrets", "secrets.env"), filepath.Join(base, "secrets", "secrets.eva.env")}
+	if s.LoginFolder != filepath.Join(base, "logins") || s.BrokerLoginFolder != filepath.Join(base, "ci") || strings.Join(s.SecretsFiles, "|") != strings.Join(want, "|") ||
+		!s.Default.LoginFolder || !s.Default.BrokerLoginFolder || !s.Default.SecretsFiles {
+		t.Errorf("defaults read as %+v", s)
+	}
+	blank := load("login_folder = \"\"\nsecrets_files = []\nbroker_login_folder = \"\"\n" + project)
+	if blank.LoginFolder != "" || len(blank.SecretsFiles) != 0 || blank.BrokerLoginFolder != "" || blank.Default != (Defaults{}) {
+		t.Errorf("keys written empty read as %+v", blank)
+	}
+	given := load("login_folder = \"" + filepath.ToSlash(home) + "/l\"\nsecrets_files = [\"~/one.env\"]\n" + project)
+	if given.Default.LoginFolder || given.Default.SecretsFiles || !given.Default.BrokerLoginFolder || given.LoginFolder != filepath.ToSlash(home)+"/l" {
+		t.Errorf("given keys read as %+v", given)
 	}
 }

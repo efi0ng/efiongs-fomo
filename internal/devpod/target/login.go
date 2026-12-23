@@ -262,8 +262,5 @@ func (l *loginRun) put(ctx context.Context, program string, data []byte) error {
 
 // keyFile is the private key the target is logged in to with.
 func (q LoginRequest) keyFile() string {
-	if q.Target.KeyFile != "" {
-		return q.Target.KeyFile
-	}
-	return q.Config.SSHKeyFile
+	return q.Config.TargetKey(q.Target)
 }

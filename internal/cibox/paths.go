@@ -1,8 +1,12 @@
 package cibox
 
 import (
+	"fmt"
 	"path"
 	"regexp"
+	"strings"
+
+	"github.com/BurntSushi/toml"
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
 )
@@ -25,6 +29,38 @@ const (
 	// AppKeyEntry is the name the GitHub App's key file has in the dev pod's [files].
 	AppKeyEntry = "app_key"
 )
+
+// What a settings file that leaves out `[pc] folder`, `[users] sudoers` or `[pc] deploy_key_file` gets: the Factory's own names, never a project's.
+const (
+	DefaultPCFolder      = "efiongs-fomo-ci"
+	DefaultSudoers       = "/etc/sudoers.d/efiongs-fomo-ci"
+	DefaultDeployKeyFile = ".ssh/efiongs-fomo-ci-deploy"
+	// DefaultClaudeTokenFile is the Claude token's file in the Factory's logins folder (the Monitor writes it, internal/monitor/logins),
+	// for a `[dev_pod]` that names a model and no file. Its field is the pod's DefaultClaudeTokenField when the project names none.
+	DefaultClaudeTokenFile = "claude.json"
+)
+
+// withDefaults is the settings with the three optional names filled in where the file left them out; a name the file
+// writes empty is refused, as it was when the keys were required.
+func (s Settings) withDefaults(md toml.MetaData) (Settings, error) {
+	for _, n := range []struct {
+		table, key string
+		value      *string
+		def        string
+	}{
+		{"pc", "folder", &s.PC.Folder, DefaultPCFolder},
+		{"users", "sudoers", &s.Users.Sudoers, DefaultSudoers},
+		{"pc", "deploy_key_file", &s.PC.DeployKeyFile, DefaultDeployKeyFile},
+	} {
+		switch {
+		case !md.IsDefined(n.table, n.key):
+			*n.value = n.def
+		case strings.TrimSpace(*n.value) == "":
+			return s, fmt.Errorf("%s.%s is empty", n.table, n.key)
+		}
+	}
+	return s, nil
+}
 
 // SettingsFile is the box's own settings, which `settings set` changes.
 func (s Settings) SettingsFile() string { return path.Join(s.Folders.Home, SettingsName) }
@@ -72,8 +108,13 @@ func (s Settings) DaemonFile() string {
 	return path.Join("/etc/landing/daemons", s.Daemon.Name+".toml")
 }
 
-// CredsDir is the daemon user's credentials folder on the box.
-func (s Settings) CredsDir() string { return path.Join(s.Folders.Config, s.PC.Folder) }
+// CredsDir is the daemon user's credentials folder on the box: the setting, else `<config>/<[pc] folder>`, which is what every live box has.
+func (s Settings) CredsDir() string {
+	if s.Folders.Credentials != "" {
+		return s.Folders.Credentials
+	}
+	return path.Join(s.Folders.Config, s.PC.Folder)
+}
 
 // Program is where a pinned program is on the box.
 func (s Settings) Program(name string) string { return path.Join(s.Programs.Dir, name) }
