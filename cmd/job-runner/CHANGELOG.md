@@ -1,5 +1,9 @@
 # job-runner changelog
 
+## 0.3.1
+
+No change in what it does: it imports packages whose names and settings moved with the rename of map-audit to map-caretaker.
+
 ## 0.3.0
 
 The default folders are the Factory's own, under one machine folder (`efiongs-fomo` in the local app data folder on Windows, in the user config folder elsewhere); an older folder is used while it exists and the new one does not. Downloaded programs start afresh in the Factory's cache folder. `AFT_CACHE` and every path setting still win.

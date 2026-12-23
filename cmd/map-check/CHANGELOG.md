@@ -1,5 +1,9 @@
 # map-check changelog
 
+## 1.9.3
+
+The pull request message check reads the caretaker's title "Map caretaker: <card>" (it was "Map audit: <card>"); `Card-reviewed:` and `Card-invariants-judged:` keep their names and are still allowed only on the caretaker's branch.
+
 ## 1.9.2
 
 Starts its programs through the Factory's command starter, so a program started by one with no console window opens none. Nothing else changes.
