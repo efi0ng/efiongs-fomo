@@ -1,10 +1,10 @@
 {
- "read": "2026-12-10",
+ "read": "2026-12-23",
  "sources": {
   "anthropic": "https://platform.claude.com/docs/en/about-claude/pricing",
   "openai": "https://developers.openai.com/api/docs/pricing"
  },
- "notes": "USD per million tokens, standard prices read from the provider's page on 2026-12-10. OpenAI: short context (up to 272K input tokens); cache writes have no price there, so a model with cache-write tokens is unpriced. Haiku 5.5 over 100,000 prompt tokens: the long_prompt prices.",
+ "notes": "USD per million tokens, standard prices read from the provider's page on 2026-12-23. OpenAI: cache_write_5m holds the 30-minute cache-write rate and cache_write_1h the 12-hour one; a harness that gives one cache-write count with no duration is read as the shorter kind. Over 272,000 input tokens (cached input included) an OpenAI request has the long_prompt prices; Haiku 5.5 over 100,000 prompt tokens likewise. A usage that adds up several requests always has the short prices.",
  "per_million_usd": {
   "claude-fable-5-2": {
    "input": 8,
@@ -13,12 +13,26 @@
    "cache_read": 0.2,
    "output": 40
   },
+  "claude-opus-5-6": {
+   "input": 4,
+   "cache_write_5m": 5,
+   "cache_write_1h": 8,
+   "cache_read": 0.2,
+   "output": 20
+  },
   "claude-opus-5-5": {
    "input": 4,
    "cache_write_5m": 5,
    "cache_write_1h": 8,
    "cache_read": 0.2,
    "output": 20
+  },
+  "claude-sonnet-5-6": {
+   "input": 2,
+   "cache_write_5m": 2.5,
+   "cache_write_1h": 4,
+   "cache_read": 0.1,
+   "output": 10
   },
   "claude-sonnet-5-5": {
    "input": 2,
@@ -42,20 +56,65 @@
     "output": 2.5
    }
   },
+  "gpt-6.3-astra": {
+   "input": 8,
+   "cache_write_5m": 10,
+   "cache_write_1h": 20,
+   "cache_read": 0.4,
+   "output": 40,
+   "long_prompt": {
+    "over_tokens": 272000,
+    "input": 16,
+    "cache_write_5m": 20,
+    "cache_write_1h": 40,
+    "cache_read": 0.8,
+    "output": 60
+   }
+  },
   "gpt-6.2-sol": {
    "input": 2,
+   "cache_write_5m": 2.5,
+   "cache_write_1h": 5,
    "cache_read": 0.1,
-   "output": 10
+   "output": 10,
+   "long_prompt": {
+    "over_tokens": 272000,
+    "input": 4,
+    "cache_write_5m": 5,
+    "cache_write_1h": 10,
+    "cache_read": 0.2,
+    "output": 15
+   }
   },
   "gpt-6-astra": {
    "input": 10,
+   "cache_write_5m": 12.5,
+   "cache_write_1h": 25,
    "cache_read": 1,
-   "output": 50
+   "output": 50,
+   "long_prompt": {
+    "over_tokens": 272000,
+    "input": 20,
+    "cache_write_5m": 25,
+    "cache_write_1h": 50,
+    "cache_read": 2,
+    "output": 75
+   }
   },
   "gpt-6-luna": {
    "input": 0.1,
+   "cache_write_5m": 0.125,
+   "cache_write_1h": 0.25,
    "cache_read": 0.01,
-   "output": 0.5
+   "output": 0.5,
+   "long_prompt": {
+    "over_tokens": 272000,
+    "input": 0.2,
+    "cache_write_5m": 0.25,
+    "cache_write_1h": 0.5,
+    "cache_read": 0.02,
+    "output": 0.75
+   }
   }
  }
 }

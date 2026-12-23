@@ -199,7 +199,7 @@ type opencodeRow struct {
 	id                string
 	parent, directory *string
 	fork, unreadable  bool           // unreadable: a total that is not a number
-	total             prices.Message // the row's own total, at the session's model and the day it began
+	total             prices.Message // the row's own total, at the session's model and the day it began; Summed
 	created, updated  float64
 }
 
@@ -220,7 +220,7 @@ func opencodeRows(q queryer) (rows []opencodeRow, err error) {
 		}
 		forked := nullString(fork)
 		row := opencodeRow{id: jsonread.AsString(id), parent: nullString(parent), directory: nullString(directory), fork: forked != nil && *forked != "", created: millis(created), updated: millis(updated)}
-		row.total = prices.Message{Model: opencodeModel(model), Recorded: jsonread.RecordedCost(cost), At: jsonread.AtSeconds(created)}
+		row.total = prices.Message{Model: opencodeModel(model), Recorded: jsonread.RecordedCost(cost), At: jsonread.AtSeconds(created), Summed: true}
 		counts := [prices.Kinds]any{prices.KindInput: input, prices.KindCacheRead: read, prices.KindCacheWrite5m: write}
 		for kind, v := range counts {
 			var err error

@@ -2,6 +2,7 @@ package sessionusage
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -155,5 +156,24 @@ func TestAResumedRunsSubagentDoesNotReduceTheExcessOfAnEarlierTotal(t *testing.T
 	transcript(t, home, "p", "s/subagents/a.jsonl", message("s1", opus, "2026-12-11T10:05:00Z", 80, 0, 0))
 	if got, want := spent(t, home), map[string][prices.Kinds]int64{opus: kinds(240, 0, 0, 0, 0)}; !reflect.DeepEqual(got, want) {
 		t.Errorf("spent %v, want %v: 150 of the first run, 90 after the resume", got, want)
+	}
+}
+
+// What a total holds beyond the messages adds up several calls: it has the short rates, however many prompt tokens it holds.
+func TestAClaudeTotalsExcessHasTheShortRates(t *testing.T) {
+	home := t.TempDir()
+	const haiku = "claude-haiku-5-5"
+	transcript(t, home, "p", "s1.jsonl", message("m1", haiku, "2026-12-11T09:00:00Z", 1000, 0, 0), costState(map[string][5]int{haiku: {201000, 0, 0, 0, 0}}))
+	sessions, _, err := ClaudeSessions(home, 0, nil)
+	if err != nil || len(sessions) != 1 || len(sessions[0].Usages) != 2 {
+		t.Fatalf("sessions %+v, %v", sessions, err)
+	}
+	list, err := prices.Parse(prices.Builtin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra := sessions[0].Usages[1]
+	if usd, priced := list.CostOf(extra); extra.Tokens[prices.KindInput] != 200000 || !priced || math.Abs(usd-200000*0.1/1e6) > 1e-12 {
+		t.Errorf("the excess %+v costs %v, %v, want %v", extra, usd, priced, 200000*0.1/1e6)
 	}
 }

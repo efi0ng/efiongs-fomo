@@ -64,15 +64,18 @@ func TestModelUseAddsUpAndATimelessMessageCountsInModelsOnly(t *testing.T) {
 
 // Claim 3: a model's usd is null exactly when the model is in unpriced, never a false 0; its counts stay.
 func TestAModelWithAnUnpricedMessageHasNullUsdAndItsCounts(t *testing.T) {
-	list := builtin(t)
+	list, err := prices.Parse([]byte(`{"per_million_usd": {"model-x": {"input": 2, "output": 10}, "claude-opus-5-5": {"output": 20}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
 	usages := []prices.Message{
-		{Model: "gpt-6.2-sol", At: at(day10 + 1), Tokens: [prices.Kinds]int64{prices.KindInput: 1e6}},
-		{Model: "gpt-6.2-sol", At: at(day10 + 2), Tokens: [prices.Kinds]int64{prices.KindCacheWrite5m: 7}}, // a kind with no price
+		{Model: "model-x", At: at(day10 + 1), Tokens: [prices.Kinds]int64{prices.KindInput: 1e6}},
+		{Model: "model-x", At: at(day10 + 2), Tokens: [prices.Kinds]int64{prices.KindCacheWrite5m: 7}}, // a kind with no price
 		{Model: "claude-new-9", At: at(day10 + 3), Tokens: [prices.Kinds]int64{prices.KindOutput: 5}},
 		{Model: "claude-opus-5-5", At: at(day10 + 4), Tokens: [prices.Kinds]int64{prices.KindOutput: 1e6}},
 	}
 	totals := modelUse(usages, list)
-	for model, wantIn := range map[string]int64{"gpt-6.2-sol": 1e6, "claude-new-9": 0} {
+	for model, wantIn := range map[string]int64{"model-x": 1e6, "claude-new-9": 0} {
 		if got := totals.Models[model]; got.Usd != nil || got.Input != wantIn {
 			t.Errorf("%s: %+v", model, got)
 		}
@@ -80,14 +83,14 @@ func TestAModelWithAnUnpricedMessageHasNullUsdAndItsCounts(t *testing.T) {
 			t.Errorf("%s: a day's usd is null too", model)
 		}
 	}
-	if totals.Models["gpt-6.2-sol"].CacheWritten != 7 || totals.Models["claude-new-9"].Output != 5 {
+	if totals.Models["model-x"].CacheWritten != 7 || totals.Models["claude-new-9"].Output != 5 {
 		t.Errorf("counts kept: %+v", totals.Models)
 	}
 	if opus := totals.Models["claude-opus-5-5"]; opus.Usd == nil || *opus.Usd != 20 {
 		t.Errorf("a priced model keeps its dollars: %+v", opus)
 	}
 	listed := modelCost(usages, list, testNow(t), false, true).Unpriced
-	if len(listed) != 2 || listed[0] != "claude-new-9" || listed[1] != "gpt-6.2-sol" {
+	if len(listed) != 2 || listed[0] != "claude-new-9" || listed[1] != "model-x" {
 		t.Errorf("unpriced %v", listed)
 	}
 }

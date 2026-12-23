@@ -244,7 +244,7 @@ func (r claudeRead) beyond() []prices.Message {
 	sort.Strings(models)
 	var out []prices.Message
 	for _, model := range models {
-		extra := prices.Message{Model: model, At: r.total.at}
+		extra := prices.Message{Model: model, At: r.total.at, Summed: true}
 		for kind, n := range r.total.byModel[model] {
 			extra.Tokens[kind] = max(0, n-have[model][kind])
 		}
