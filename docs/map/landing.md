@@ -51,7 +51,7 @@ The [landing daemon](landing-daemon.md): one loop for each project starts `test`
 * Raising the spend ceiling outside a pull request the owner approves.
 
 ## Removed
-The by-hand merge and push of the target. The card conflict resolver: a merge that conflicts ends the job as `merge_conflict`, with nothing pushed.
+`[landing] release_tags` as a required key (now accepted and ignored). The spend ceiling read from a `release_tags` tag or the copy's `HEAD`: it is read only from the fetched `origin/<target>`. The by-hand merge and push of the target. The card conflict resolver: a merge that conflicts ends the job as `merge_conflict`, with nothing pushed.
 
 ## Quality
 * **What matters most:** reliability first (a verdict rests on a result that counts), then compatibility, maintainability, performance; a red names a cause the branch can act on.

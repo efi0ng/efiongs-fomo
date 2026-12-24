@@ -41,7 +41,6 @@ The settings file `monitor.toml` and the state folder (`state/monitor` in the Fa
 * Go back checks the kept program's sha256 against its release's manifest in that run before it swaps, and refuses otherwise.
 * No Remove button for a machine whose removal runs.
 * Matching today's window by design: Stop while the Droplet starts still runs the forced stop when the start could not be ended, and says so; the Pods count counts every row, a pod only the pool lists included.
-* The Droplet's update indicator reads only the release lines of the Droplet's own project; another project that cannot be read hides nothing.
 * Update and Go back say a line when the desktop entry could not be repointed at the running release; they do not pass it over.
 * The page's browser tests draw the model's JSON files: a change to the model changes them ([monitor page tests](monitor-page-tests.md)).
 * The pod feed (`podfeed/`) passes a feed record's `harness` through unchecked and renews every record the same way, so a record written when PI was run (`harness` `pi`) keeps being renewed; [pod-login](pod-login.md) ignores the value. Old PI sessions and spend still show in the history and spend cells under the `PI` word.
@@ -55,6 +54,7 @@ The settings file `monitor.toml` and the state folder (`state/monitor` in the Fa
 * Writing to a project's checkout or a provider from a reading; only a pressed button acts.
 
 ## Removed
+* The Droplet line's tag, "<tag> out" and amber "behind" words: the Droplet's copy follows the target's tip, so the line names commits (`words/tools.go`, `tools.json`'s `commit` and `failure.commit`).
 * `internal/monitor/podfeed/hide_*.go`, the Monitor's own hiding helper: every program it starts goes through the starter ([program starts](program-starts.md)).
 
 ## Quality

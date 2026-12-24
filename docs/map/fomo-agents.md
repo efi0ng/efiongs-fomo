@@ -28,7 +28,7 @@ Places the workflow package (skills and agents, `agentpkg.DefaultRepo`) into a p
 * The placed tree: `.fomo/skills` (every harness), `.fomo/agents` with `.claude-plugin` (Claude Code), `.fomo/opencode/` (`agents.json` and a fixed plugin) and `placed.json` (release, commit, hash of every file).
 
 **Where each kind of tooling comes from.**
-Two kinds, controlled apart (owner, 2026-12-24, FOMO-360): a product's choice never changes the Factory's tooling. For any project:
+Two kinds, controlled apart: a product's choice never changes the Factory's tooling. For any project:
 
 * **The Factory's tooling** (this package: `fomo`, its tools, skills and agents) is the highest release in the Factory's range: the host's own `package` if its host file names one, else `factory-range.toml` (`package = "^5.0.0"`) on the package repository's `main`, read by the same npm rules as a product's `[agents] package` (`agentpkg.Highest`). A breaking release reaches no Factory host until a reviewed pull request there raises the range. A host held below the highest release in the range says so at each `install`, and `daemon check` says it for the box.
 * **A product's own tooling** (the commands in its `factory.toml` and the scripts the Factory runs from its copy) is never read to choose the Factory's: the daemon's copy follows the tip of the target ([landing daemon](landing-daemon.md), Self-update). A `when = "landing"` release line still makes releases but moves nothing; `[landing] release_tags` is ignored with a `daemon check` note.
@@ -73,7 +73,7 @@ The project's `factory.toml` (`[account]` is a product's hooks and extra folders
 * Placing a branch, `main` or a partial version: only a `vX.Y.Z` release is placed.
 
 ## Removed
-The PI harness: `run pi`, `model pi`, `[agents.pi]`, the placed `.fomo/pi/` and the model check's `pi --list-models` are gone (a placed `.fomo/` of an older layout is placed again), and `check-package` no longer requires a PI extension or `inheritSkills`. The home-folder mode (earlier releases) and `--user-settings`: only project mode is left. The package cache `fomo-agents` in the user's cache folder: it is now `agents` in the Factory's cache folder, fetched again once; the old one is left in place.
+The project's `[agents] package` as the pin of the daemon, a pod the daemon rents or a Factory account's tooling: the host file's range replaces it there. The PI harness: `run pi`, `model pi`, `[agents.pi]`, the placed `.fomo/pi/` and the model check's `pi --list-models` are gone (a placed `.fomo/` of an older layout is placed again), and `check-package` no longer requires a PI extension or `inheritSkills`. The home-folder mode (earlier releases) and `--user-settings`: only project mode is left. The package cache `fomo-agents` in the user's cache folder: it is now `agents` in the Factory's cache folder, fetched again once; the old one is left in place.
 
 ## Quality
 * **Invariants:**
