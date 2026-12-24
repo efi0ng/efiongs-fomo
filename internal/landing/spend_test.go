@@ -75,6 +75,17 @@ func TestTheSpendCeilingComesOnlyFromTheFetchedTargetNeverTheWorkingTreeOrALocal
 		t.Errorf("a fetch that fails over a ref already read: 3.5 gave %v", got)
 	}
 
+	r.env.Git = func(ctx context.Context, dir string, args ...string) (int, string) {
+		if dir == r.env.Release && slices.Contains(args, "+refs/heads/main:refs/remotes/origin/main") { // origin cannot be reached: the ref read is the older one
+			return 128, "fatal: unable to access 'https://example.invalid/': Could not resolve host"
+		}
+		return realGit(ctx, dir, args...)
+	}
+	if got, err := r.env.NewSpend("main").Take(context.Background(), "3.5"); err == nil {
+		t.Errorf("an unrefreshed ceiling authorized %v", got)
+	}
+	r.env.Git = realGit
+
 	r.noApprovedRevision() // the approved revision cannot be read: no cap at all
 	for _, value := range []string{"1.5", ""} {
 		if got, err := r.env.NewSpend("main").Take(context.Background(), value); err == nil || !strings.HasPrefix(err.Error(), "No spend ceiling") {

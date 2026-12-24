@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
+	"github.com/efi0ng/efiongs-fomo/internal/landing"
 )
 
 // findMoves looks at each project whose target branch has a tip the copy is not at and that has not failed. It reads
@@ -25,10 +26,9 @@ func (u *Updater) findMoves(ctx context.Context) []move {
 
 func (u *Updater) look(ctx context.Context, p Project, failed map[string]bool) *move {
 	ref := "refs/remotes/origin/" + p.Target
-	if code, text := u.git(ctx, p.Checkout, "fetch", "-q", "--no-tags", "origin", "+refs/heads/"+p.Target+":"+ref); code != 0 {
-		// A fetch running at the same moment (a job's read of the spend ceiling) may hold the ref's lock and has then
-		// updated it itself: the ref is read either way, and a stale one only finds nothing newer.
-		u.say("could not fetch %s of %s: %s", p.Target, p.Repo, why(text))
+	if fresh, text := landing.FetchTarget(ctx, u.git, p.Checkout, p.Target); !fresh {
+		u.say("could not fetch %s of %s: %s; no move is made from the older ref", p.Target, p.Repo, why(text))
+		return nil
 	}
 	code, tip := u.git(ctx, p.Checkout, "rev-parse", "--verify", "-q", ref+"^{commit}")
 	if code != 0 {

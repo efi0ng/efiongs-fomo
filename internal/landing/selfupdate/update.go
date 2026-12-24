@@ -22,6 +22,9 @@ import (
 // update, which swaps the program. It says whether the program was replaced. A failure is recorded and said, never
 // returned.
 func (u *Updater) Update(ctx context.Context, forced bool) (bool, error) {
+	if forced {
+		u.forced.Store(true) // kept until a loop serves it: the loop holding the lock may be past its look already
+	}
 	if !u.mu.TryLock() {
 		return false, nil // another loop is updating; Holding keeps the tests back
 	}
@@ -29,17 +32,12 @@ func (u *Updater) Update(ctx context.Context, forced bool) (bool, error) {
 	if u.swapped.Load() {
 		return false, nil
 	}
-	if u.undoPending(ctx) { // a move cut short that could not be undone: tried again before anything is looked at
-		return false, nil
-	}
-	now := u.Now()
-	if forced || u.tipAt.IsZero() || now.Sub(u.tipAt) >= LookEvery { // while it waits, the look is made again every LookEvery
-		u.found, u.tipAt = u.findMoves(ctx), now
-	}
-	if u.relAt.IsZero() || now.Sub(u.relAt) >= LookEvery {
-		u.newer, u.relAt = u.findRelease(ctx), now
-	}
-	if len(u.found) == 0 && u.newer == "" {
+	forced = u.forced.Swap(false) || forced
+	// A move cut short that could not be undone is tried again before anything is looked at, but only with no job
+	// running and under the start guard: the undo checks the old commit out of the same copy a job reads.
+	undo := u.readRecord().UpdatingTo != nil
+	if !undo && !u.refresh(ctx, forced) {
+		u.hold.Store(false)
 		return false, nil
 	}
 	if u.busy(ctx) { // a start slipping in during this wait only lengthens it
@@ -50,6 +48,10 @@ func (u *Updater) Update(ctx context.Context, forced bool) (bool, error) {
 	busy := u.busy(ctx) // a loop that took its Guard just before the hold may have started a test: a move beside it never
 	u.gate.Unlock()
 	if busy {
+		return false, nil
+	}
+	if undo && (u.undoPending(ctx) || !u.refresh(ctx, forced)) {
+		u.hold.Store(false)
 		return false, nil
 	}
 	u.said = false
@@ -66,6 +68,18 @@ func (u *Updater) Update(ctx context.Context, forced bool) (bool, error) {
 		u.hold.Store(false)
 	}
 	return swapped, nil
+}
+
+// refresh makes the looks that are due and says whether a move or a release is known.
+func (u *Updater) refresh(ctx context.Context, forced bool) bool {
+	now := u.Now()
+	if forced || u.tipAt.IsZero() || now.Sub(u.tipAt) >= LookEvery { // while it waits, the look is made again every LookEvery
+		u.found, u.tipAt = u.findMoves(ctx), now
+	}
+	if u.relAt.IsZero() || now.Sub(u.relAt) >= LookEvery {
+		u.newer, u.relAt = u.findRelease(ctx), now
+	}
+	return len(u.found) > 0 || u.newer != ""
 }
 
 // busy says whether the job service runs a job or does not answer, and then sets the hold for the wait: held only
@@ -148,15 +162,23 @@ func (u *Updater) moveProject(ctx context.Context, rec Record, mv move) {
 		reason = "check of " + mv.project.Repo + " failed (" + strconv.Itoa(code) + "): " + why(text)
 	}
 	if reason != "" {
-		u.rollback(ctx, mv)
-		u.dropFrom()
+		back := u.rollback(ctx, mv)
 		if err := u.addFailed(mv.tip); err != nil {
 			u.say("could not record %s as failed: %v", short(mv.tip), err)
 		}
-		rec.UpdatingTo = nil
+		if back { // with the copy not put back the record and the note stay: the undo is tried again
+			u.dropFrom()
+			rec.UpdatingTo = nil
+		} else {
+			rec.UpdatingTo = ptr(mv.tip)
+		}
 		rec.Failure = &Failure{Commit: mv.tip, BackTo: ptr(mv.old), At: timeText(u.Now()), Reason: reason}
 		u.save(rec)
-		u.say("%s failed (%s); back on %s", short(mv.tip), reason, short(mv.old))
+		if back {
+			u.say("%s failed (%s); back on %s", short(mv.tip), reason, short(mv.old))
+		} else {
+			u.say("%s failed (%s); %s is not back on %s and the undo is tried again", short(mv.tip), reason, mv.project.Repo, short(mv.old))
+		}
 		return
 	}
 	u.dropFrom()
@@ -170,11 +192,13 @@ func (u *Updater) moveProject(ctx context.Context, rec Record, mv move) {
 
 func short(commit string) string { return commit[:min(7, len(commit))] }
 
-// rollback puts the old commit back.
-func (u *Updater) rollback(ctx context.Context, mv move) {
+// rollback puts the old commit back and says whether it did.
+func (u *Updater) rollback(ctx context.Context, mv move) bool {
 	if code, text := u.git(ctx, mv.project.Checkout, "checkout", "-q", "-f", "--detach", mv.old); code != 0 {
 		u.say("could not put %s back: %s", short(mv.old), why(text))
+		return false
 	}
+	return true
 }
 
 // finish records the new state once the program is replaced and tells the daemon to stop.

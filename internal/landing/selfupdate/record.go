@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/agentproject"
 )
 
 // File names in the daemon's folder.
@@ -73,7 +75,17 @@ func (u *Updater) writeRecord(r Record) error {
 	if err != nil {
 		return err
 	}
-	return writeFile(filepath.Join(u.Dir, ToolsFile), data, 0o644)
+	if err := writeFile(filepath.Join(u.Dir, ToolsFile), data, 0o644); err != nil {
+		return err
+	}
+	if r.Package != nil { // what the daemon runs, for the pods it rents: the copies may hold a candidate
+		for _, p := range u.Projects {
+			if err := agentproject.NoteRunning(p.Checkout, *r.Package); err != nil {
+				u.say("could not note the running release in %s: %v", p.Checkout, err)
+			}
+		}
+	}
+	return nil
 }
 
 func writeFile(path string, data []byte, mode os.FileMode) error {

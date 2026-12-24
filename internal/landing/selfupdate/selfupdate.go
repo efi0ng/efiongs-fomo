@@ -64,6 +64,7 @@ type Updater struct {
 
 	mu            sync.Mutex
 	hold, swapped atomic.Bool
+	forced        atomic.Bool // a settled merge asked for the tips' look and no loop has served it yet
 	said          bool
 	undoSaid      bool
 	tipAt, relAt  time.Time  // the last look at the projects' tips and at the Factory's release

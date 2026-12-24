@@ -26,7 +26,7 @@ func gitIn(root string, args ...string) (string, int, error) {
 	return strings.TrimSpace(string(out)), 0, err
 }
 
-// Exclude keeps .fomo and its siblings (.fomo.lock, and the swap's .fomo.new and .fomo.old) and the launcher's folder
+// Exclude keeps .fomo and its siblings (.fomo.lock, the running-release note .fomo.running, and the swap's .fomo.new and .fomo.old) and the launcher's folder
 // .fomo-bin out of git: for each of /.fomo, /.fomo.* and /.fomo-bin that no ignore rule (.gitignore, the exclude file or the user's global one) covers, it adds one
 // line to the clone's exclude file, unless that exact line is there. Call it before the lock file is created and
 // before the swap, so git never sees a sibling. It reads the file right before it appends, so two runs at once add a

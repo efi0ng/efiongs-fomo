@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/command"
-	"github.com/efi0ng/efiongs-fomo/internal/agentproject"
 	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
@@ -85,8 +84,8 @@ func absolute(path, def string) (string, error) {
 // passed are the flags handed on to review run: the settings checkout always, the daemon's own Factory release when the checkout holds one, the others when given.
 func passed(from, poolLogin, deployKeyFile string) []string {
 	args := []string{"--settings-from", from}
-	if rec, _ := agentproject.Current(from, false); rec.Package != "" { // the daemon's own release: its pods are made to take it
-		args = append(args, "--host-package", rec.Package)
+	if pkg := (landing.Env{Release: from}).DaemonPackage(); pkg != "" { // the daemon's own running release: its pods are made to take it
+		args = append(args, "--host-package", pkg)
 	}
 	if poolLogin != "" {
 		args = append(args, "--pool-login", poolLogin)

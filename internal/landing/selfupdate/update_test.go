@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/landing"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 )
 
@@ -73,8 +74,17 @@ func TestAFailedTipIsPutBackAndNotRetriedUntilTheTargetMoves(t *testing.T) {
 			if r.update() || head(t, c) != before || r.up.Holding() || r.swaps != 0 {
 				t.Fatalf("not back on %s: at %s", before, head(t, c))
 			}
-			os.Remove(lock)
 			rec := r.record()
+			if stage == "checkout" { // the copy was not put back while the lock held: the move stays recorded until it is
+				if rec["updating_to"] != bad {
+					t.Fatalf("a failed put-back dropped the record of the move: %v", rec)
+				}
+				os.Remove(lock)
+				r.later()
+				r.update()
+				rec = r.record()
+			}
+			os.Remove(lock)
 			failure, _ := rec["failure"].(map[string]any)
 			if failure["commit"] != bad || failure["back_to"] != before || failure["reason"] == "" || rec["commit"] != before || rec["updating_to"] != nil {
 				t.Fatalf("record %v", rec)
@@ -273,6 +283,10 @@ func TestFailedPackageIsRememberedAndANewerIsTried(t *testing.T) {
 	if pf["package"] != "v2.0.0" || pf["reason"] == "" || r.record()["package"] != "v1.0.0" || r.failed() != "" {
 		t.Fatalf("record %v", r.record())
 	}
+	// The copy now holds the refused candidate; the pods the daemon rents take the release it runs.
+	if got := (landing.Env{Release: c}).DaemonPackage(); got != "v1.0.0" {
+		t.Fatalf("pods would take %q while the daemon runs v1.0.0", got)
+	}
 	for _, restarted := range []bool{false, true} {
 		if restarted {
 			r.restart()
@@ -288,6 +302,9 @@ func TestFailedPackageIsRememberedAndANewerIsTried(t *testing.T) {
 	r.later()
 	if !r.update() || r.record()["package"] != "v3.0.0" || r.record()["package_failure"] != nil {
 		t.Fatalf("newer package: %v", r.record())
+	}
+	if got := (landing.Env{Release: c}).DaemonPackage(); got != "v3.0.0" {
+		t.Fatalf("after the swap pods take %q, want v3.0.0", got)
 	}
 }
 
@@ -465,10 +482,18 @@ func TestALookWithNothingNewerNeverHoldsTheProjects(t *testing.T) {
 	if r.update() || r.up.Holding() || len(r.calls) != 0 {
 		t.Fatalf("nothing newer exists, yet holding %v (calls %v)", r.up.Holding(), r.calls)
 	}
-	o.commit("a landing")
+	tip := o.commit("a landing")
 	r.later()
 	if r.update() || !r.up.Holding() {
 		t.Fatalf("a newer tip is known and only own tests run: holding %v", r.up.Holding())
+	}
+	// The tip is no longer one to move to (here it failed elsewhere): the refreshed look must free the projects.
+	if err := r.up.addFailed(tip); err != nil {
+		t.Fatal(err)
+	}
+	r.later()
+	if r.update() || r.up.Holding() {
+		t.Fatalf("the pending tip is gone, yet the projects stay held")
 	}
 }
 
@@ -603,6 +628,12 @@ func TestAFailedUndoIsRetriedWhileTheDaemonRuns(t *testing.T) {
 	if err := os.Remove(lock); err != nil {
 		t.Fatal(err)
 	}
+	r.setJobs([]daemon.Job{{ID: "9", Kind: "full-suite", State: "running"}})
+	r.later()
+	if r.update() || head(t, copy) != tip || r.record()["updating_to"] != tip {
+		t.Fatalf("the undo checked the old commit out underneath a running job: copy at %s, record %v", head(t, copy), r.record())
+	}
+	r.setJobs(nil)
 	lines := r.said()
 	r.later()
 	r.update() // the undo is retried, then the same pass moves again

@@ -29,10 +29,13 @@ func (s *Spend) read(ctx context.Context) {
 	s.loaded = true
 	s.ref = "origin/" + s.target
 	remote := "refs/remotes/origin/" + s.target
-	if code, text := s.e.git(ctx, s.e.Release, "fetch", "-q", "--no-tags", "origin", "+refs/heads/"+s.target+":"+remote); code != 0 {
-		// Another fetch of the same ref (the daemon's own update) may hold its lock and has then updated the ref itself,
-		// so the ref is read all the same; with none there, the read below fails and the run refuses.
+	fresh, text := FetchTarget(ctx, s.e.git, s.e.Release, s.target)
+	if text != "" {
 		s.e.Say(fmt.Sprintf("Could not fetch %s of the release copy before reading the spend ceiling: %s", s.target, strings.Join(strings.Fields(text), " ")))
+	}
+	if !fresh { // the cached ref may hold a ceiling since lowered: no approved figure is read from it
+		s.err = stopped("No spend ceiling can be read from %s:factory.toml: origin could not be fetched and the ref held is older. The run has no approved cap; nothing was rented or run.", s.ref)
+		return
 	}
 	code, text := s.e.git(ctx, s.e.Release, "show", remote+":factory.toml")
 	var doc struct {

@@ -139,9 +139,14 @@ func (e Env) Rent(ctx context.Context, p Prepared, r Rental) (Leased, error) {
 	return leased, nil
 }
 
-// DaemonPackage is the Factory package release the daemon runs, which the pods it rents are made to take: what its release copy's
-// .fomo holds ("" when it holds none, the pod then taking the Factory's range).
+// DaemonPackage is the Factory package release the daemon runs, which the pods it rents are made to take: the release the
+// daemon noted for its copy, never what the copy's .fomo holds, which a candidate under way or refused may have replaced.
+// A copy with no note (no updating daemon) gives what its .fomo holds, and "" when it holds none, the pod then taking the
+// Factory's range.
 func (e Env) DaemonPackage() string {
+	if pkg := agentproject.Running(e.Release); pkg != "" {
+		return pkg
+	}
 	rec, _ := agentproject.Current(e.Release, false)
 	return rec.Package
 }
