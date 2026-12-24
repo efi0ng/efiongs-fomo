@@ -11,12 +11,13 @@ import (
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/command"
+	"github.com/efi0ng/efiongs-fomo/internal/agentpkg"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/queue"
-	"github.com/efi0ng/efiongs-fomo/internal/landing/release"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/selfupdate"
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
+	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 	"github.com/efi0ng/efiongs-fomo/internal/manifest"
 )
 
@@ -29,17 +30,12 @@ func newUpdater(file daemon.File, service daemon.JobService, say func(string)) *
 	}
 	up := &selfupdate.Updater{
 		Dir: file.Host.Dir, Daemon: file.Path, Program: u.Program, Setup: u.Setup, Jobs: service,
-		Git: landing.ExecGit, Exec: execIn, Fill: fillCache(u.Tools), Now: time.Now, Say: say, Limits: selfupdate.DefaultLimits,
+		Git: landing.ExecGit, Exec: execIn, Fill: fillCache(u.Tools), Newest: factoryNewest, Now: time.Now, Say: say, Limits: selfupdate.DefaultLimits,
 	}
 	for _, e := range file.Host.Projects {
 		p := selfupdate.Project{Repo: e.Repo, Checkout: e.Checkout}
 		if facts, err := queue.LoadFacts(e.Checkout); err == nil {
-			for _, l := range facts.Releases {
-				if l.When == release.AtLanding {
-					p.Line = &l
-					break
-				}
-			}
+			p.Target = facts.Target
 		}
 		up.Projects = append(up.Projects, p)
 		up.Kinds = append(up.Kinds, e.JobKind)
@@ -51,6 +47,11 @@ func newUpdater(file daemon.File, service daemon.JobService, say func(string)) *
 		up.Kinds = append(up.Kinds, r.Kind)
 	}
 	return up
+}
+
+// factoryNewest is the highest Factory release this host's choice allows: its own version or range, else the Factory's range.
+func factoryNewest(context.Context) (string, error) {
+	return agentpkg.Highest(agentpkg.DefaultRepo, machinedir.Current().HostFiles())
 }
 
 // execIn runs a command in dir: its exit code, and its output with the error stream.

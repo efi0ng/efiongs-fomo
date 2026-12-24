@@ -55,8 +55,8 @@ func filesDeps(box *cibox.Box, out io.Writer) (files.Deps, error) {
 	}, nil
 }
 
-// approvedCeiling is the spend setting's highest value as the project's owner-approved revision gives it (its release tag, else origin's default branch),
-// never the working tree: no change of the checkout can raise it.
+// approvedCeiling is the spend setting's highest value as the project's owner-approved revision gives it (origin's default branch, fetched first),
+// never the working tree or a local commit: no change of the checkout can raise it.
 func approvedCeiling(ctx context.Context, box *cibox.Box, out io.Writer) (float64, error) {
 	env := landing.NewEnv(box.Landing, box.Root, "", nil, func(line string) { fmt.Fprintln(out, line) })
 	return env.NewSpend(defaultBranch(ctx, box.Root)).Within(ctx, math.MaxFloat64)

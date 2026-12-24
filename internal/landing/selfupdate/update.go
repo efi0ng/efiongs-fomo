@@ -8,19 +8,19 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 )
 
-// Update is the loop's hook. It looks when it is time (at the start, every LookEvery, and at once when forced or when a
-// look had to wait), and an update starts only while the job service runs no job. The look at the project's release
-// tags is cheap and runs first: the projects start nothing new only once it has found a newer tag, and only while this
-// daemon's own tests are what runs, so they end; any other job makes it wait and landings go on. A newer Factory
-// package can be known only by installing it, so that look holds the projects just for the install, after the job
-// service has been seen to run nothing, never while it waits. It says whether the program was replaced. A failure of
-// the update is recorded and said, never returned.
+// Update is the loop's hook. Two looks are made, each when it is due: at the start, every LookEvery, and for the
+// projects' tips at once when forced (the daemon settled a merge). Neither installs anything: the tip look fetches the
+// target, the release look asks the package repository's tags and range file. A move or an update starts only while the job
+// service runs no job; the projects start nothing new once a newer tip or release is known, and only while this
+// daemon's own tests are what runs, so they end; any other job makes it wait and landings go on. A project's move is
+// light (the copy, then the daemon's check of its settings): it restarts nothing. A newer Factory release is the heavy
+// update, which swaps the program. It says whether the program was replaced. A failure is recorded and said, never
+// returned.
 func (u *Updater) Update(ctx context.Context, forced bool) (bool, error) {
 	if !u.mu.TryLock() {
 		return false, nil // another loop is updating; Holding keeps the tests back
@@ -33,25 +33,35 @@ func (u *Updater) Update(ctx context.Context, forced bool) (bool, error) {
 		return false, nil
 	}
 	now := u.Now()
-	if !(forced || u.waiting || u.last.IsZero() || now.Sub(u.last) >= LookEvery) {
-		return false, nil
+	if forced || u.tipAt.IsZero() || now.Sub(u.tipAt) >= LookEvery { // while it waits, the look is made again every LookEvery
+		u.found, u.tipAt = u.findMoves(ctx), now
 	}
-	if forced || now.Sub(u.lookedAt) >= LookEvery { // while it waits, the look is made again every LookEvery
-		u.found, u.lookedAt = u.findMove(ctx), now
+	if u.relAt.IsZero() || now.Sub(u.relAt) >= LookEvery {
+		u.newer, u.relAt = u.findRelease(ctx), now
+	}
+	if len(u.found) == 0 && u.newer == "" {
+		return false, nil
 	}
 	if u.busy(ctx) { // a start slipping in during this wait only lengthens it
 		return false, nil
 	}
 	u.gate.Lock()
 	u.hold.Store(true)
-	busy := u.busy(ctx) // a loop that took its Guard just before the hold may have started a test: install beside it never
+	busy := u.busy(ctx) // a loop that took its Guard just before the hold may have started a test: a move beside it never
 	u.gate.Unlock()
 	if busy {
 		return false, nil
 	}
-	u.waiting, u.said, u.lookedAt, u.last = false, false, time.Time{}, now
-	swapped := u.update(ctx, u.found)
+	u.said = false
+	for _, mv := range u.found {
+		u.moveProject(ctx, u.readRecord(), mv)
+	}
 	u.found = nil
+	swapped := false
+	if u.newer != "" {
+		swapped = u.updateRelease(ctx)
+		u.newer = ""
+	}
 	if !swapped {
 		u.hold.Store(false)
 	}
@@ -59,14 +69,13 @@ func (u *Updater) Update(ctx context.Context, forced bool) (bool, error) {
 }
 
 // busy says whether the job service runs a job or does not answer, and then sets the hold for the wait: held only
-// when a newer release is known and only this daemon's own tests run.
+// when a newer tip or release is known and only this daemon's own tests run.
 func (u *Updater) busy(ctx context.Context) bool {
 	running, err := u.Jobs.Running(ctx)
 	if err == nil && len(running) == 0 {
 		return false
 	}
-	u.waiting = true
-	u.hold.Store(err == nil && u.found != nil && u.onlyOwn(running))
+	u.hold.Store(err == nil && (len(u.found) > 0 || u.newer != "") && u.onlyOwn(running))
 	if !u.said {
 		u.said = true
 		u.say("a job runs, or the job service does not answer; the update waits and looks again on a later pass")
@@ -94,17 +103,15 @@ const (
 
 type move struct {
 	project Project
-	tag     string
+	tip     string // the commit to move to
 	old     string // the commit before
-	oldTag  string
 }
 
-func (u *Updater) update(ctx context.Context, mv *move) bool {
+// updateRelease brings the Factory release the host's choice allows: the install, the new program's check, the set-up and
+// the replacing of the program.
+func (u *Updater) updateRelease(ctx context.Context) bool {
 	rec := u.readRecord()
-	if mv != nil {
-		return u.bringProject(ctx, rec, *mv)
-	}
-	got, reason, placed := u.bring(ctx, rec, false)
+	got, reason, placed := u.bring(ctx, rec)
 	switch got {
 	case done:
 		u.finish(ctx, rec, placed)
@@ -125,83 +132,55 @@ func (u *Updater) save(rec Record) {
 	}
 }
 
-// bringProject moves a project's release copy to a newer tag and brings the rest; a failure puts the old release back.
-func (u *Updater) bringProject(ctx context.Context, rec Record, mv move) bool {
+// moveProject moves a project's release copy to the tip of its target and has the running program check the moved
+// settings; a failure puts the old commit back and records the tip, so it is not tried again until the target moves. Nothing
+// else changes: no install, no set-up, no new program, no restart.
+func (u *Updater) moveProject(ctx context.Context, rec Record, mv move) {
 	moving := rec
-	moving.UpdatingTo = ptr(mv.tag)
+	moving.UpdatingTo = ptr(mv.tip)
 	u.save(moving)
 	u.noteFrom(mv)
-	u.say("moving %s from %s to %s", mv.project.Repo, orCommit(mv.oldTag, mv.old), mv.tag)
-	got, reason := done, ""
-	var placed string
-	underRefused := false
-	if code, text := u.git(ctx, mv.project.Checkout, "checkout", "-q", "-f", "--detach", mv.tag); code != 0 {
-		got, reason = refused, "checkout failed: "+why(text)
-	} else {
-		got, reason, placed = u.bring(ctx, rec, true)
-		underRefused = placed != "" && rec.PackageFailure != nil && rec.PackageFailure.Package == placed
+	u.say("moving %s from %s to %s", mv.project.Repo, short(mv.old), short(mv.tip))
+	reason := ""
+	if code, text := u.git(ctx, mv.project.Checkout, "checkout", "-q", "-f", "--detach", mv.tip); code != 0 {
+		reason = "checkout failed: " + why(text)
+	} else if code, text := u.run(ctx, u.Limits.Check, u.Dir, u.Program, "daemon", "check", "--file", u.Daemon, "--project", mv.project.Repo); code != 0 {
+		reason = "check of " + mv.project.Repo + " failed (" + strconv.Itoa(code) + "): " + why(text)
 	}
-	if got == refused && underRefused {
-		// The package was refused before and this release fails under it: it may be the package's fault, so the release
-		// is not recorded as failed; the pair is remembered and neither held for nor installed again.
-		u.rollback(ctx, mv, true)
+	if reason != "" {
+		u.rollback(ctx, mv)
 		u.dropFrom()
-		failure := *rec.PackageFailure
-		failure.Tags = append(slices.Clone(failure.Tags), mv.tag)
-		rec.PackageFailure, rec.UpdatingTo = &failure, nil
-		u.save(rec)
-		u.say("%s failed (%s) under package %s, which was refused before; %s stays on %s and is not tried again with that package", mv.tag, reason, placed, mv.project.Repo, orCommit(mv.oldTag, mv.old))
-		return false
-	}
-	switch got {
-	case done:
-		u.finish(ctx, rec, placed)
-		return true
-	case transient:
-		u.rollback(ctx, mv, false)
-		u.dropFrom()
-		u.say("%s; %s stays on %s and is tried again at the next look", reason, mv.project.Repo, orCommit(mv.oldTag, mv.old))
-		rec.UpdatingTo = nil
-		u.save(rec)
-		return false
-	}
-	u.rollback(ctx, mv, true)
-	u.dropFrom()
-	if err := u.addFailed(mv.tag); err != nil {
-		u.say("could not record %s as failed: %v", mv.tag, err)
-	}
-	rec.UpdatingTo = nil
-	rec.Failure = &Failure{Tag: mv.tag, BackTo: ptr(mv.oldTag), At: timeText(u.Now()), Reason: reason}
-	u.save(rec)
-	u.say("%s failed (%s); back on %s", mv.tag, reason, orCommit(mv.oldTag, mv.old))
-	return false
-}
-
-func orCommit(tag, commit string) string {
-	if tag != "" {
-		return tag
-	}
-	return commit[:min(7, len(commit))]
-}
-
-// rollback puts the old release back; setup runs again after a failure that may have reached the box, so it matches.
-func (u *Updater) rollback(ctx context.Context, mv move, setup bool) {
-	if code, text := u.git(ctx, mv.project.Checkout, "checkout", "-q", "-f", "--detach", mv.old); code != 0 {
-		u.say("could not put %s back: %s", mv.oldTag, why(text))
-	}
-	if setup {
-		if code, text := u.run(ctx, u.Limits.Setup, u.Dir, u.Setup...); code != 0 {
-			u.say("the set-up on the old release failed (%d): %s", code, why(text))
+		if err := u.addFailed(mv.tip); err != nil {
+			u.say("could not record %s as failed: %v", short(mv.tip), err)
 		}
+		rec.UpdatingTo = nil
+		rec.Failure = &Failure{Commit: mv.tip, BackTo: ptr(mv.old), At: timeText(u.Now()), Reason: reason}
+		u.save(rec)
+		u.say("%s failed (%s); back on %s", short(mv.tip), reason, short(mv.old))
+		return
+	}
+	u.dropFrom()
+	rec.UpdatingTo, rec.Failure = nil, nil
+	if commit := u.head(ctx, u.Projects[0]); commit != rec.Commit {
+		rec.Commit, rec.UpdatedAt = commit, ptr(timeText(u.Now()))
+	}
+	u.save(rec)
+	u.say("%s is on %s", mv.project.Repo, short(mv.tip))
+}
+
+func short(commit string) string { return commit[:min(7, len(commit))] }
+
+// rollback puts the old commit back.
+func (u *Updater) rollback(ctx context.Context, mv move) {
+	if code, text := u.git(ctx, mv.project.Checkout, "checkout", "-q", "-f", "--detach", mv.old); code != 0 {
+		u.say("could not put %s back: %s", short(mv.old), why(text))
 	}
 }
 
 // finish records the new state once the program is replaced and tells the daemon to stop.
 func (u *Updater) finish(ctx context.Context, rec Record, placed string) {
-	rec.Tag = ptr(u.currentTag(ctx, u.Projects[0]))
 	rec.Commit = u.head(ctx, u.Projects[0])
-	rec.UpdatedAt, rec.UpdatingTo, rec.Failure, rec.PackageFailure = ptr(timeText(u.Now())), nil, nil, nil
-	u.dropFrom()
+	rec.UpdatedAt, rec.UpdatingTo, rec.PackageFailure = ptr(timeText(u.Now())), nil, nil
 	if placed != "" {
 		rec.Package = ptr(placed)
 	}
@@ -213,27 +192,21 @@ func (u *Updater) finish(ctx context.Context, rec Record, placed string) {
 	}
 }
 
-// bring is the order after the project release: the install in each checkout, the cache for the new pins, the new
-// program's check, the set-up, the replacing of the program. refused is the release's fault; transient is not. The
-// package the checkouts now hold is given back.
-func (u *Updater) bring(ctx context.Context, rec Record, project bool) (outcome, string, string) {
+// bring is the order of a Factory release: the install in each checkout, the cache for the new pins, the new program's
+// check, the set-up, the replacing of the program. refused is the release's fault; transient is not. The package the
+// checkouts now hold is given back.
+func (u *Updater) bring(ctx context.Context, rec Record) (outcome, string, string) {
 	for _, p := range u.Projects {
 		bin := filepath.Join(p.Checkout, launcher.BinDir, "fomo")
 		if code, text := u.run(ctx, u.Limits.Install, p.Checkout, bin, "fomo-agents", "install"); code != 0 {
-			if project {
-				return refused, "install failed in " + p.Repo + ": " + why(text), ""
-			}
 			return transient, "the install failed in " + p.Repo + ": " + why(text), ""
 		}
 	}
 	placed, differ := u.placed()
 	if differ != "" {
-		if project {
-			return refused, differ, "" // the projects' disagreement is the release's, not one package's fault
-		}
 		return transient, differ + "; the daemon keeps its release", placed
 	}
-	if !project && (placed == "" || placed == str(rec.Package) || (rec.PackageFailure != nil && rec.PackageFailure.Package == placed)) {
+	if placed == "" || placed == str(rec.Package) || (rec.PackageFailure != nil && rec.PackageFailure.Package == placed) {
 		return nothing, "", placed
 	}
 	first := u.Projects[0].Checkout

@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"time"
 
 	starter "github.com/efi0ng/efiongs-fomo/command"
@@ -26,7 +25,6 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
-	"github.com/efi0ng/efiongs-fomo/internal/landing/release"
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 	"github.com/efi0ng/efiongs-fomo/internal/tsauth"
 )
@@ -36,7 +34,7 @@ func startCommand(args []string, out io.Writer) error {
 	flags.SetOutput(io.Discard)
 	region := flags.String("region", "", "a DigitalOcean region (default: the one with the lowest round trip from here)")
 	size := flags.String("size", "", "the Droplet's size (default: the project's)")
-	ref := flags.String("ref", "", "a branch or tag to clone onto the box instead of the newest tooling release (a trial: the tree of it is sent)")
+	ref := flags.String("ref", "", "a branch or tag to clone onto the box instead of the target's tip (a trial: the tree of it is sent)")
 	target := flags.String("target", "master", "the branch its daemon lands on")
 	name := flags.String("name", "", "a trial box's own name: a pool and no landing daemon; never the live box")
 	program := flags.String("program", "", "a trial box's own set-up program, built for linux-amd64 (a trial only)")
@@ -85,7 +83,6 @@ func startCommand(args []string, out io.Writer) error {
 		Folder:        box.CredentialsFor(where, *name),
 		DeployKeyFile: box.DeployKeyFile(where),
 		Archive:       func(ctx context.Context, ref string) ([]byte, error) { return gitArchive(ctx, box.Root, ref) },
-		NewestRelease: func(ctx context.Context) (string, error) { return newestRelease(ctx, box) },
 		AppLogin: func(ctx context.Context, id, keyFile string) (string, error) {
 			return (&githubapp.Client{ClientID: id, KeyFile: keyFile}).BotLogin(ctx)
 		},
@@ -126,24 +123,6 @@ func gitArchive(ctx context.Context, root, ref string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	return starter.Context(ctx, "git", "-C", root, "archive", "--format=tar", ref).Output()
-}
-
-// newestRelease is the newest annotated tag of the project's tooling release line (the [landing] release_tags pattern) on its origin.
-func newestRelease(ctx context.Context, box *cibox.Box) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
-	listing, err := starter.Context(ctx, "git", "-C", box.Root, "ls-remote", "--tags", "origin", box.Landing.ReleaseTags).Output()
-	if err != nil {
-		return "", err
-	}
-	var tags []string
-	for _, line := range strings.Split(string(listing), "\n") {
-		if _, ref, ok := strings.Cut(line, "\t"); ok && strings.HasSuffix(ref, "^{}") { // the peeled line of an annotated tag
-			tags = append(tags, strings.TrimSuffix(strings.TrimPrefix(ref, "refs/tags/"), "^{}"))
-		}
-	}
-	line := release.Line{Prefix: strings.TrimSuffix(box.Landing.ReleaseTags, "*")}
-	return line.NewestTag(tags), nil
 }
 
 // preflight proves the programs the box will fetch can be had, before anything is created: the pinned pool program for the box's platform, and the

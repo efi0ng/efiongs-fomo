@@ -16,9 +16,9 @@ const (
 	FailedFile = "update-failed.txt"
 )
 
-// Failure is the last failed project release.
+// Failure is the last tip of a project that failed its check: its commit, and the commit the copy was put back on.
 type Failure struct {
-	Tag    string  `json:"tag"`
+	Commit string  `json:"commit"`
 	BackTo *string `json:"back_to"`
 	At     string  `json:"at"`
 	Reason string  `json:"reason"`
@@ -29,15 +29,12 @@ type PackageFailure struct {
 	Package string `json:"package"`
 	At      string `json:"at"`
 	Reason  string `json:"reason"`
-	// Tags are the project releases that failed under this package after it was refused: that pair is not tried or
-	// held for again, while a newer tag or another placed package is.
-	Tags []string `json:"tags,omitempty"`
 }
 
-// Record is tools.json: what the daemon runs, for the monitor and the box's status. Tag is the project's release, as
-// before; Package and PackageFailure are the Factory package's. A key never goes missing: an absent value is null.
+// Record is tools.json: what the daemon runs, for the monitor and the box's status. Commit is the first project's copy
+// and UpdatingTo the commit a move is under way to; Package and PackageFailure are the Factory package's. A key never
+// goes missing: an absent value is null.
 type Record struct {
-	Tag            *string         `json:"tag"`
 	Commit         string          `json:"commit"`
 	UpdatedAt      *string         `json:"updated_at"`
 	UpdatingTo     *string         `json:"updating_to"`
@@ -98,24 +95,25 @@ func writeFile(path string, data []byte, mode os.FileMode) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-func (u *Updater) failedTags() map[string]bool {
+// failedTips are the commits that failed their check: one is not moved to again, and a tip that is another commit is.
+func (u *Updater) failedTips() map[string]bool {
 	out := map[string]bool{}
 	data, err := os.ReadFile(filepath.Join(u.Dir, FailedFile))
 	if err != nil {
 		return out
 	}
-	for _, tag := range strings.Fields(string(data)) {
-		out[tag] = true
+	for _, commit := range strings.Fields(string(data)) {
+		out[commit] = true
 	}
 	return out
 }
 
-func (u *Updater) addFailed(tag string) error {
+func (u *Updater) addFailed(commit string) error {
 	f, err := os.OpenFile(filepath.Join(u.Dir, FailedFile), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return err
 	}
-	_, werr := f.WriteString(tag + "\n")
+	_, werr := f.WriteString(commit + "\n")
 	if cerr := f.Close(); werr == nil {
 		werr = cerr
 	}
@@ -187,11 +185,11 @@ func (u *Updater) undoMove(ctx context.Context, rec Record) bool {
 			u.say("could not put %s back after a move cut short: %s", repo, why(text))
 			return false
 		}
-		u.say("a move of %s to %s was cut short; it is back on %s and tried again", repo, str(rec.UpdatingTo), commit[:min(7, len(commit))])
+		u.say("a move of %s to %s was cut short; it is back on %s and tried again", repo, short(str(rec.UpdatingTo)), short(commit))
 		u.dropFrom()
 		return true
 	}
-	u.say("a move to %s was cut short but the daemon has no project %s any more; it cannot be undone here and the note is dropped", str(rec.UpdatingTo), repo)
+	u.say("a move to %s was cut short but the daemon has no project %s any more; it cannot be undone here and the note is dropped", short(str(rec.UpdatingTo)), repo)
 	u.dropFrom()
 	return true
 }

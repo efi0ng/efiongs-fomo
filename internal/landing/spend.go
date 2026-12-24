@@ -9,9 +9,10 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-// Spend is the cap of a run. Its ceiling is read from an owner-approved revision, never the working tree: the
-// release tag when the checkout is exactly at one, else origin's target branch. So no pull request, and no run by
-// hand in a worktree, can raise its own cap.
+// Spend is the cap of a run. Its ceiling is read only from origin's target branch in the release copy, fetched just
+// before the read: never the working tree, a local commit or a tag, since the same folder is a hand run's checkout. So no
+// pull request, and no run by hand in a worktree, can raise its own cap; the target's protection (only approved
+// merges and the landing bot move it) is what makes the figure owner-approved.
 type Spend struct {
 	e       Env
 	target  string
@@ -27,10 +28,13 @@ func (e Env) NewSpend(target string) *Spend { return &Spend{e: e, target: target
 func (s *Spend) read(ctx context.Context) {
 	s.loaded = true
 	s.ref = "origin/" + s.target
-	if code, _ := s.e.git(ctx, s.e.Release, "describe", "--exact-match", "--match", s.e.Settings.ReleaseTags, "HEAD"); code == 0 {
-		s.ref = "HEAD"
+	remote := "refs/remotes/origin/" + s.target
+	if code, text := s.e.git(ctx, s.e.Release, "fetch", "-q", "--no-tags", "origin", "+refs/heads/"+s.target+":"+remote); code != 0 {
+		// Another fetch of the same ref (the daemon's own update) may hold its lock and has then updated the ref itself,
+		// so the ref is read all the same; with none there, the read below fails and the run refuses.
+		s.e.Say(fmt.Sprintf("Could not fetch %s of the release copy before reading the spend ceiling: %s", s.target, strings.Join(strings.Fields(text), " ")))
 	}
-	code, text := s.e.git(ctx, s.e.Release, "show", s.ref+":factory.toml")
+	code, text := s.e.git(ctx, s.e.Release, "show", remote+":factory.toml")
 	var doc struct {
 		Landing struct {
 			Default *float64 `toml:"spend_default"`

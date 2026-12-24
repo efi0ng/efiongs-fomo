@@ -36,7 +36,7 @@ func TestTheDropletsThreeReadsAreSeparateSSHCallsEachWithATimeLimitAndNoWritingC
 		t.Errorf("merge %+v", merge)
 	}
 	tools, err := ReadDropletTools(box)
-	if err != nil || !tools.Up || tools.Record == nil || tools.Record.Failure == nil || tools.Record.Failure.Tag != "tools-v1.21.0" || text(tools.Record.Tag) != "tools-v1.20.1" {
+	if err != nil || !tools.Up || tools.Record == nil || tools.Record.Failure == nil || tools.Record.Failure.Commit != "3f2a9c1d4e5b60718293a4b5c6d7e8f901234567" || tools.Record.Commit != "aa11bb22cc33dd44ee55ff66aa11bb22cc33dd44" {
 		t.Errorf("tools %+v %v", tools, err)
 	}
 	if len(f.calls) != 5 || strings.Count(strings.Join(f.calls, "\n"), "ssh root@100.64.0.5") != 3 {
@@ -82,9 +82,9 @@ func TestAFailedSSHCallReadsToolsAsNotKnown(t *testing.T) {
 }
 
 func TestEveryToolsJSONSampleReadsAsItsHandWrittenRecord(t *testing.T) {
-	want := map[string][3]string{ // tag, updating to, failed tag
-		"tools-release.json": {"tools-v1.21.0", "", ""}, "tools-updating.json": {"tools-v1.20.1", "tools-v1.21.0", ""},
-		"tools-failed.json": {"tools-v1.20.1", "", "tools-v1.21.0"}, "tools-not-release.json": {"", "", ""},
+	const old, tip = "aa11bb22cc33dd44ee55ff66aa11bb22cc33dd44", "3f2a9c1d4e5b60718293a4b5c6d7e8f901234567"
+	want := map[string][3]string{ // commit, updating to, failed commit
+		"tools-tip.json": {tip, "", ""}, "tools-updating.json": {old, tip, ""}, "tools-failed.json": {old, "", tip},
 	}
 	for name := range formats.Load(t).ToolsWords {
 		r := ParseToolsRecord([]byte(formats.Sample(t, name)))
@@ -93,9 +93,9 @@ func TestEveryToolsJSONSampleReadsAsItsHandWrittenRecord(t *testing.T) {
 		}
 		failed := ""
 		if r.Failure != nil {
-			failed = r.Failure.Tag
+			failed = r.Failure.Commit
 		}
-		if got := [3]string{text(r.Tag), text(r.UpdatingTo), failed}; got != want[name] {
+		if got := [3]string{r.Commit, text(r.UpdatingTo), failed}; got != want[name] {
 			t.Errorf("%s reads %v, want %v", name, got, want[name])
 		}
 	}

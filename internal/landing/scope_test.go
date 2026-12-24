@@ -165,6 +165,10 @@ func TestLoadRefusesAnUnknownAndAMissingKeyByNameAndIgnoresOtherToolsTables(t *t
 	if s, err := Load(folder); err != nil || s.StartScript != "ci/start.sh" || s.Limits.Scope != 20 || s.SuiteWorkers != 0 {
 		t.Errorf("a good table with another tool's: %v %#v", err, s)
 	}
+	os.WriteFile(filepath.Join(folder, "factory.toml"), []byte(strings.Replace(good, "[landing.limits]", "release_tags = \"v*\"\n\n[landing.limits]", 1)), 0o600)
+	if s, err := Load(folder); err != nil || s.ReleaseTags != "v*" { // accepted and ignored: a table that still has it loads
+		t.Errorf("release_tags: %v %q", err, s.ReleaseTags)
+	}
 	os.WriteFile(filepath.Join(folder, "factory.toml"), []byte(strings.Replace(good, "[landing.limits]", "suite_workers = 12\n\n[landing.limits]", 1)), 0o600)
 	if s, err := Load(folder); err != nil || s.SuiteWorkers != 12 {
 		t.Errorf("suite_workers = 12: %v %d", err, s.SuiteWorkers)

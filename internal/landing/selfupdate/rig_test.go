@@ -15,12 +15,9 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
-	"github.com/efi0ng/efiongs-fomo/internal/landing/release"
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 	"github.com/efi0ng/efiongs-fomo/internal/manifest"
 )
-
-var line = release.Line{Name: "main", Prefix: "xyz-v"}
 
 func git(t *testing.T, dir string, args ...string) string {
 	t.Helper()
@@ -32,7 +29,7 @@ func git(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// origin is a bare repository with a commit and the tag xyz-v1.0.0; clone makes a release copy at that tag.
+// origin is a bare repository whose main has the commits a test makes; clone makes a release copy at one of them.
 type origin struct {
 	t    *testing.T
 	bare string
@@ -43,26 +40,26 @@ func newOrigin(t *testing.T) *origin {
 	t.Helper()
 	root := t.TempDir()
 	o := &origin{t: t, bare: filepath.Join(root, "origin.git"), work: filepath.Join(root, "work")}
-	git(t, root, "init", "-q", "--bare", o.bare)
+	git(t, root, "init", "-q", "--bare", "-b", "main", o.bare)
 	git(t, root, "clone", "-q", o.bare, o.work)
-	o.release("xyz-v1.0.0")
+	git(t, o.work, "checkout", "-q", "-B", "main")
+	o.commit("base")
 	return o
 }
 
-// release commits on top of the tip and tags it with an annotated tag.
-func (o *origin) release(tag string) string {
+// commit adds a commit on top of main's tip and pushes it: the target moves. It gives the new tip.
+func (o *origin) commit(message string) string {
 	o.t.Helper()
-	if err := os.WriteFile(filepath.Join(o.work, "file"), []byte(tag), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(o.work, "file"), []byte(message), 0o644); err != nil {
 		o.t.Fatal(err)
 	}
 	git(o.t, o.work, "add", "-A")
-	git(o.t, o.work, "commit", "-q", "-m", tag)
-	git(o.t, o.work, "tag", "-a", "-m", tag, tag)
-	git(o.t, o.work, "push", "-q", "origin", "HEAD:refs/heads/main", tag)
+	git(o.t, o.work, "commit", "-q", "-m", message)
+	git(o.t, o.work, "push", "-q", "origin", "HEAD:refs/heads/main")
 	return git(o.t, o.work, "rev-parse", "HEAD")
 }
 
-// sideTag tags a commit that does not contain the tip, and pushes it.
+// sideTag tags a commit that is not on main, and pushes the tag only.
 func (o *origin) sideTag(tag, base string) {
 	o.t.Helper()
 	git(o.t, o.work, "checkout", "-q", "-b", "side-"+tag, base)
@@ -76,6 +73,7 @@ func (o *origin) sideTag(tag, base string) {
 	git(o.t, o.work, "checkout", "-q", "main")
 }
 
+// clone is a release copy, detached at a commit.
 func (o *origin) clone(at string) string {
 	dir := filepath.Join(o.t.TempDir(), "copy")
 	git(o.t, filepath.Dir(dir), "clone", "-q", o.bare, dir)
@@ -99,6 +97,8 @@ type rig struct {
 	onAsk   func(n int) // called with the number of the question as the job service is asked
 	jobsErr error
 	swaps   int
+	newest  string // the highest Factory release the host's choice allows
+	asks    int    // how many times it was asked
 	now     time.Time
 	mu      sync.Mutex
 }
@@ -187,27 +187,33 @@ func (r *rig) fill(_ context.Context, pin *manifest.Manifest) (string, error) {
 // newRig makes an updater for the projects (one checkout each, in order), the start path holding "old program".
 func newRig(t *testing.T, checkouts ...string) *rig {
 	t.Helper()
-	r := &rig{t: t, dir: t.TempDir(), fail: map[string]string{}, placed: map[string]string{}, now: time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)}
+	r := &rig{t: t, dir: t.TempDir(), fail: map[string]string{}, placed: map[string]string{}, newest: "v1.0.0", now: time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)}
 	r.program = filepath.Join(r.dir, "landing")
 	if err := os.WriteFile(r.program, []byte("old program"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	up := &Updater{Dir: r.dir, Daemon: filepath.Join(r.dir, "d.toml"), Program: r.program, Setup: []string{"setup-box"}, Jobs: r,
-		Git: landing.ExecGit, Exec: r.exec, Fill: r.fill, Now: func() time.Time { r.mu.Lock(); defer r.mu.Unlock(); return r.now }, Limits: DefaultLimits,
+		Git: landing.ExecGit, Exec: r.exec, Fill: r.fill, Newest: r.newestRelease, Now: func() time.Time { r.mu.Lock(); defer r.mu.Unlock(); return r.now }, Limits: DefaultLimits,
 		Say:        func(string) {},
 		RunningNow: func() []string { return r.running },
 		OnSwap:     func() { r.swaps++ }}
 	for i, c := range checkouts {
 		repo := fmt.Sprintf("acme/p%d", i+1)
-		l := line
-		up.Projects = append(up.Projects, Project{Repo: repo, Checkout: c, Line: &l})
+		up.Projects = append(up.Projects, Project{Repo: repo, Checkout: c, Target: "main"})
 		up.Kinds = append(up.Kinds, fmt.Sprintf("p%d-test", i+1))
 		r.running = append(r.running, repo)
-		r.placed[c] = "v1"
+		r.placed[c] = "v1.0.0"
 		r.writePlaced(c)
 	}
 	r.up = up
 	return r
+}
+
+func (r *rig) newestRelease(context.Context) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.asks++
+	return r.newest, nil
 }
 
 func (r *rig) said() *[]string {

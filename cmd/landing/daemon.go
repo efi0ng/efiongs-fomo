@@ -150,6 +150,18 @@ func checkDaemons(dir, file, project string, out io.Writer) int {
 	return daemon.Checker{Build: build, Out: out, Notes: releaseNotes, Only: project, Siblings: siblings, Desk: deskCheck}.Check(context.Background(), files)
 }
 
+// loadProject reads a project's facts and its [landing] settings from its release copy.
+func loadProject(checkout string) (queue.Facts, landing.Settings, error) {
+	facts, err := queue.LoadFacts(checkout)
+	if err != nil {
+		return queue.Facts{}, landing.Settings{}, err
+	}
+	settings, err := landing.Load(checkout)
+	return facts, settings, err
+}
+
+const releaseTagsIgnored = "[landing] release_tags is ignored: nothing reads it any more (the daemon's copy follows the tip of the target branch and the spend ceiling is read from it); remove it"
+
 func jobService(s daemon.Service) daemon.JobService {
 	return daemon.JobRunner{Binary: s.Runner, Config: s.Config, Credentials: s.Credentials}
 }
@@ -158,11 +170,7 @@ func jobService(s daemon.Service) daemon.JobService {
 // the folders are the host's.
 func projectBuilder(service daemon.JobService, every time.Duration, up *selfupdate.Updater) daemon.Builder {
 	return func(_ context.Context, host daemon.Host, e daemon.Entry) (daemon.Wiring, error) {
-		facts, err := queue.LoadFacts(e.Checkout)
-		if err != nil {
-			return daemon.Wiring{}, err
-		}
-		settings, err := landing.Load(e.Checkout)
+		facts, settings, err := loadProject(e.Checkout)
 		if err != nil {
 			return daemon.Wiring{}, err
 		}
@@ -170,7 +178,7 @@ func projectBuilder(service daemon.JobService, every time.Duration, up *selfupda
 			return &githubapp.Client{ClientID: e.ClientID, KeyFile: e.KeyFile, Repo: e.Repo, Permissions: p, Limit: daemon.CallLimit}
 		}
 		gh, pusher := as(githubapp.StatusWrite), as(githubapp.ContentsWrite)
-		loop := daemon.New(daemon.Project{Repo: e.Repo, Dir: e.Dir, Kind: e.JobKind, Facts: facts, Settings: settings, Interval: every}, gh, pusher, service)
+		loop := daemon.New(daemon.Project{Repo: e.Repo, Dir: e.Dir, Kind: e.JobKind, Facts: facts, Settings: settings, Interval: every, Reload: func() (queue.Facts, landing.Settings, error) { return loadProject(e.Checkout) }}, gh, pusher, service)
 		if up != nil {
 			loop.Hooks.Update, loop.Hooks.Holding, loop.Hooks.Guard = up.Update, up.Holding, up.Guard
 		}
@@ -195,6 +203,9 @@ func projectBuilder(service daemon.JobService, every time.Duration, up *selfupda
 		}
 		if facts.Audit != nil && facts.Audit.Land && loop.Merger == nil {
 			notes = append(notes, noAuditLands)
+		}
+		if settings.ReleaseTags != "" {
+			notes = append(notes, releaseTagsIgnored)
 		}
 		loop.Landed = daemon.LandedBranch{GitHub: gh, Pusher: pusher, Work: e.Work, Sleep: sleepCtx}.After
 		if len(facts.Releases) > 0 {

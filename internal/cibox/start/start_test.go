@@ -27,7 +27,6 @@ func TestARefusedStartSaysTodaysWordsAndCreatesAndDeletesNothing(t *testing.T) {
 		"missing secret":       {func(w *world, o *start.Options) { delete(w.values, "POOL_KEY") }, "missing: POOL_KEY"},
 		"missing key file":     {func(w *world, o *start.Options) { os.Remove(filepath.Join(w.home, "deploy")) }, "missing: %deploy%"},
 		"another App":          {func(w *world, o *start.Options) { w.appLogin = "someone[bot]" }, "the GitHub App in .env signs in as someone[bot]; the box's daemon must be example-bot[bot]"},
-		"no release":           {func(w *world, o *start.Options) { w.newest = "" }, "could not find the newest tooling release on GitHub; pass --ref to name one"},
 		"another box's logins": {func(w *world, o *start.Options) {
 			w.liveLogin = otherIP
 			w.extraPeers = append(w.extraPeers, peerAt("example-ci-1", otherIP))
@@ -66,8 +65,8 @@ func TestALiveStartBuildsTheBoxAndSaysItsLines(t *testing.T) {
 		t.Fatal(err, w.said())
 	}
 	wantLines := []string{"round trip to each region (ms): fra1 25, ams3 40, nyc1 90", "creating s-1vcpu-1gb in fra1", "on Tailscale as example-ci (" + boxIP + ")",
-		"box cloned: abc1234 on tools-v1.2.3", "pool installed on the box; this PC's logins are in " + w.liveDir, "dev-pod machine file: dev.toml",
-		"box ready on tools-v1.2.3: ssh root@" + boxIP + "  (Droplet 4001, $0.00893 an hour)"}
+		"box cloned: abc1234 on master", "pool installed on the box; this PC's logins are in " + w.liveDir, "dev-pod machine file: dev.toml",
+		"box ready on master: ssh root@" + boxIP + "  (Droplet 4001, $0.00893 an hour)"}
 	pos := 0
 	for _, line := range wantLines {
 		i := strings.Index(w.said()[pos:], line+"\n")

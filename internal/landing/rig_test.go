@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -39,7 +40,6 @@ deploy_key_proof = %q
 bot_login = "the-bot[bot]"
 bot_name = "The Bot"
 bot_email = "bot@example.invalid"
-release_tags = "v*"
 spend_key = "MAX_SPEND_USD"
 spend_default = 0.67
 spend_ceiling = %s
@@ -153,6 +153,18 @@ func (r *rig) branch(name, from string, files map[string]string) string {
 
 func (r *rig) request(branch, head, base string) Request {
 	return Request{Job: "job-1", Try: 1, Head: head, Base: base, Branch: branch, PR: 7, Plan: "plan-x", Target: "main"}
+}
+
+// noApprovedRevision leaves the copy with no origin target to read: the ref is gone and the fetch that would bring it back fails.
+func (r *rig) noApprovedRevision() {
+	r.git("update-ref", "-d", "refs/remotes/origin/main")
+	real := r.env.Git
+	r.env.Git = func(ctx context.Context, dir string, args ...string) (int, string) {
+		if dir == r.env.Release && slices.Contains(args, "+refs/heads/main:refs/remotes/origin/main") {
+			return 128, "fatal: unable to access origin"
+		}
+		return real(ctx, dir, args...)
+	}
 }
 
 func (r *rig) mainHead() string { return r.git("rev-parse", "main") }
