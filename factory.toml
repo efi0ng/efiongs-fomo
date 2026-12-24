@@ -12,10 +12,30 @@ linear_team = "FOMO"
 worktrees = "../efiongs-fomo-worktrees"
 base = "main"
 
+# The progress log's settings (`progress` reads this table from the working folder): the bucket files name key names only, never a value.
+# `dev_pod` is the pod file `progress` reads the spool folder from, so a pod's notes go through the relay.
+[progress]
+write = "cistore.toml"
+read = "cistore-read.toml"
+dev_pod = "dev-pod.toml"
+folder = "ci-logs"
+
+# `dev-pod` finds the project's pod settings through this table.
+[dev_pod]
+config = "dev-pod.toml"
+
 # Run by `dev-pod target setup` and by a pod whose project has no [commands] setup: a clone's git hooks are on. The private word
-# list stays the person's to set (CONTRIBUTING.md): a commit is refused without it.
+# list stays the person's to set (CONTRIBUTING.md): a commit is refused without it. On a pod (`FOMO_PLACE=pod`) the hook also
+# makes what the pod's guard and `progress` need: the progress spool, the temp folder, the Needs-you file, and `aft.denylist`.
 [account.setup]
-linux   = "git config core.hooksPath .githooks"
+linux = '''
+git config core.hooksPath .githooks || exit 1
+if [ "$FOMO_PLACE" = pod ]; then
+  mkdir -p "$HOME/.spool/progress" "${TMPDIR:-/tmp}/efiongs-fomo" "$HOME/.config/needs-you" "$HOME/.cache/needs-you" &&
+  printf 'source = "pod.dev"\nstate_dir = "%s"\n' "$HOME/.cache/needs-you" > "$HOME/.config/needs-you/pod.toml" &&
+  git config --global aft.denylist "$HOME/.config/efiongs-fomo/denylist.txt"
+fi
+'''
 windows = "git config core.hooksPath .githooks"
 
 # gofmt and the pinned staticcheck, as the check workflow runs them, so a session learns before GitHub does.
