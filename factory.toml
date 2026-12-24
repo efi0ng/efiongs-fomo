@@ -25,7 +25,7 @@ run = ["go", "run", "./internal/gostyle"]
 # The package this repository's own sessions and the Monitor's update use: the same range and models as the projects
 # that consume the package. A project's range changes by its own reviewed change.
 [agents]
-package = "^3.0.0"
+package = "^5.0.0"
 optional = ["efiongs-fomo-pm"]
 harnesses = ["claude", "opencode"]
 
