@@ -53,8 +53,6 @@ jobs:
         run: |
           sh .github/scripts/hooks-test.sh
           sh .github/scripts/denylist-scan-test.sh
-      - name: TEMP count commits
-        run: git rev-list --count --all --no-merges
 
       # Finds what the local hooks should have refused; it cannot prevent anything.
       - name: Secret scan of the full history
