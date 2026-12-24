@@ -84,5 +84,4 @@ The npm package `opencode-ai` (OpenCode 1): the pins install `@opencode/cli` (Op
   * The guard sends usage only when it is one JSON object of kind `usage` within 8 KB, so it never replaces the pod's last report (FOMO-124).
   * A usage run and send are time-limited, killed with their children, and delay no removal (FOMO-124).
   * `up` never fails because of model-use (FOMO-124).
-  * A pod whose report cannot be read never reads idle.
   * A model login, paid key or progress token reaches a pod or target only as a command's input or a file only its user can read, never in a command line or output.

@@ -54,7 +54,6 @@ The Python version of this tool and its job: deleted with the Python daemon; thi
 
 ## Quality
 * **What matters most:** reliability first (a pass never changes what it may not, and its failures are visible), then maintainability, then performance.
-* **Invariants:**
-  * The model runs on the subscription login the box is given; with no model key named in the settings, a run on a day without the login is refused and nothing is leased.
+* **Invariants:** None known.
 * **Evidence a change needs:** tests that build a repository and a report and check the judge's verdict, `go test ./internal/mapcaretaker/... ./cmd/map-caretaker`, `map-check check`.
 * **Only the owner checks:** the first run on a project's box, which spends real money.

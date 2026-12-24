@@ -57,5 +57,3 @@ None known.
   * Reading OpenCode's database changes neither the database nor its `-wal` (FOMO-124).
   * A Claude Code session's own total adds only what its messages lack, and nothing when another session owns its messages.
   * A model's `usd` in `usage` and `sessions` is null exactly when the model is in `unpriced`; counts are always kept (FOMO-124).
-  * A pod's usage report follows the harness its session started, whichever harness's files changed last.
-  * The report keeps each provider's estimated cost, marked plan use or money; the Monitor counts only money.

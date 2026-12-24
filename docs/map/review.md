@@ -20,6 +20,7 @@ A code review of a branch on a leased pod, with the project's own commands for t
 * The `harness` key (`pi` when left out, or `opencode`; an empty value is refused) picks the reader of the harness's output and the name the result, the lease record and the cost marker carry (`internal/review/harness`, `config`).
 * `needed`: `yes N` or `no N`: whether the branch adds at least `--min-lines` lines of code outside `--exclude` (`internal/review/needed`); with `--count-deleted`, deleted lines count too, so a branch that only deletes code needs a review. The recipe's test for "a branch that changes any code" is `--min-lines 1 --count-deleted` with the prose paths excluded.
 * `rate`: summarises a folder of records: findings by kind, confirmed code bugs, the wrong-test rate (`internal/review/rate`).
+* The pull request comment is the headline, at most four conditional bullets and the marker (owner, 2026-12-06): counts and cost go on the terminal, findings and tests in the record.
 * Parts of the run: `findings` (the harness's `findings.json`; a correctness finding is confirmed only when its test failed and was judged a code bug), `triage`, `testrun` with `pytest` and `gotest` (output readers for the two test formats), `harness` (the model's usage and spend, the plan's limit and a failure's reason read from its JSON event stream by the reader the key picks; steps priced by `internal/prices`; an OpenCode pass's database read by `model-use pass` on the pod, [model-use](model-use.md)), `scrub` (removes secrets' text from everything kept), `publish` (pushes a record to a branch with git), `result` (the result JSON and record layout), `config`.
 
 ## Runs on
@@ -76,6 +77,5 @@ None known.
   * The model cap counts every session of a pass, subagents included, and passes add up.
   * A review spends on the paid key only when the subscription is unavailable and the owner's paid-key switch is on, chosen once before the lease (FOMO-116).
   * With no answer from the login service, review uses the paid key only if the last switch value received on this machine was on (FOMO-116).
-  * The pull request comment is the headline, at most four bullets that appear only when they apply, and the marker (owner, 2026-12-06): counts and cost are on the terminal, findings and tests in the record, and a not-run marker carries `model_usd` when the run spent model money.
 * **Evidence a change needs:** a change to a project's review config commands or test entries is shown by one real run with the changed file (the Shipping review); only when none happens, one `--trial`.
 * **Not tested on purpose:** the origin check against a real origin; the pod-side time limits (the tool's caps and the pool's watchdog bound the spend).

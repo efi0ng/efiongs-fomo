@@ -52,5 +52,4 @@ None known.
 
 ## Quality
 **What matters most:** reliability (an answer is delivered once, to the question it was for, or says it was not), then maintainability (one list, one writer).
-* An answer is typed only while its question's key and revision still match.
 * Evidence a change here needs: the round trip through a real `nats-server` and a real session, and a mutation that turns each must-catch test red.

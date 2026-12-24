@@ -58,6 +58,5 @@ None known.
 ## Quality
 * **What matters most:** safety (no secret reaches the bucket), then portability across Windows, Linux and Mac, then simplicity (for `progress`).
 * **Invariants:**
-  * A record that cannot be stored never holds up `serve`'s job answers, and no file is lost while the bucket is down.
   * A job leaves at most one usage object: the write-once put under `usage/<yyyy-mm>/<job>.json`, with the job from the subject (FOMO-124).
 * **Evidence a change needs:** for a change to the broker or token path, a trial on a throwaway box shows that `serve` runs as the daemon user, a pod's job file is in a root-only folder the work user cannot read, the pod reaches the broker port and not ssh, an expired token and a reused tailnet key are refused, and no token or key is in the journal, pod output, `/tmp` or `/var/log`.
