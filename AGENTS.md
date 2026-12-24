@@ -4,7 +4,7 @@ For a FOMO plan, each rule here replaces the starting checkout's rule on the sam
 
 ## Start
 
-A session may start in this clone with `.fomo-bin/fomo fomo-agents run claude`. A FOMO plan still takes the App settings and the progress command from the private starting checkout, which carries the Linear client and the Linear login, until FOMO-355. `plan new` and `plan submit` take it as `--settings-from <starting checkout>`; the Linear client runs from its root with the Linear login; `--checkout` takes the worktree's absolute path.
+A session may start in this clone with `.fomo-bin/fomo fomo-agents run claude` (a clone without `.fomo-bin/fomo` first runs the first-download line of the package's joining guide, as [A fresh machine](cmd/fomo-agents/README.md#a-fresh-machine) says). A FOMO plan still takes the App settings and the progress command from the private starting checkout, which carries the Linear client and the Linear login, until FOMO-355. `plan new` and `plan submit` take it as `--settings-from <starting checkout>`; the Linear client runs from its root with the Linear login; `--checkout` takes the worktree's absolute path.
 
 ## Team and slugs
 
