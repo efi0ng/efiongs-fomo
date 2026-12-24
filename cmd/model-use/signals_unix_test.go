@@ -48,3 +48,6 @@ func TestRealProcessIgnoresStopsUntilItsInputClosesThenSendsTheLastPair(t *testi
 		t.Errorf("the last pair: state %v usage %v, %d final", state, usage, finals)
 	}
 }
+
+// TestProbeUnix is a throwaway test for the FOMO-368 scope probe (reverted in the step's last commit).
+func TestProbeUnix(t *testing.T) {}

@@ -206,6 +206,3 @@ func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
 		args = rest[1:]
 	}
 }
-
-// probeNonMac is a throwaway change for the FOMO-368 scope probe (reverted in the step's last commit).
-const probeNonMac = 1
