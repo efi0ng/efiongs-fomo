@@ -167,7 +167,8 @@ func jobService(s daemon.Service) daemon.JobService {
 }
 
 // projectBuilder makes a project's loop from its entry and its own factory.toml. Nothing is created: the clone and
-// the folders are the host's.
+// the folders are the host's. What is built from the copy's facts and settings is built again, with no restart, when
+// the loop's next pass finds the copy at another commit (see projectWiring).
 func projectBuilder(service daemon.JobService, every time.Duration, up *selfupdate.Updater) daemon.Builder {
 	return func(_ context.Context, host daemon.Host, e daemon.Entry) (daemon.Wiring, error) {
 		facts, settings, err := loadProject(e.Checkout)
@@ -178,39 +179,27 @@ func projectBuilder(service daemon.JobService, every time.Duration, up *selfupda
 			return &githubapp.Client{ClientID: e.ClientID, KeyFile: e.KeyFile, Repo: e.Repo, Permissions: p, Limit: daemon.CallLimit}
 		}
 		gh, pusher := as(githubapp.StatusWrite), as(githubapp.ContentsWrite)
-		loop := daemon.New(daemon.Project{Repo: e.Repo, Dir: e.Dir, Kind: e.JobKind, Facts: facts, Settings: settings, Interval: every, Reload: func() (queue.Facts, landing.Settings, error) { return loadProject(e.Checkout) }}, gh, pusher, service)
+		w := &projectWiring{e: e, host: host, gh: gh, pusher: pusher, review: &daemon.CardReview{Commits: gh.CommitMessages}}
+		w.loop = daemon.New(daemon.Project{Repo: e.Repo, Dir: e.Dir, Kind: e.JobKind, Facts: facts, Settings: settings, Interval: every, Reload: w.reload}, gh, pusher, service)
+		loop := w.loop
 		if up != nil {
 			loop.Hooks.Update, loop.Hooks.Holding, loop.Hooks.Guard = up.Update, up.Holding, up.Guard
 		}
-		review := &daemon.CardReview{Commits: gh.CommitMessages}
-		loop.Hooks.Prepare = review.Prepare
+		loop.Hooks.Prepare = w.review.Prepare
 		var schedules func(context.Context) []string
-		var notes []string
 		if len(e.Schedule) > 0 && host.LogStore != nil { // the daemon file's load refuses a schedule with no [logstore]
 			store := landing.Cistore{Program: host.LogStore.Program, Config: host.LogStore.Config, Secrets: host.LogStore.Secrets, Run: landing.ExecRunner}
-			records := filepath.Join(e.Dir, daemon.SweepRecords)
-			sched := schedule.New(e.Schedule, e.LogPrefix, records, store, service)
-			tasks, err := scheduleTasks(e, facts, store, records, githubClients{read: gh, write: pusher}, func(line string) { loop.Say(line) })
-			if err != nil {
-				return daemon.Wiring{}, err
-			}
-			sched.Tasks = tasks
-			if err := landAudits(loop, review, e, facts, tasks, gh, pusher); err != nil {
-				return daemon.Wiring{}, err
-			}
-			sched.Hold, sched.Now, sched.Say = loop.Hold, func() time.Time { return loop.Now() }, func(line string) { loop.Say(line) }
-			loop.Hooks.Sweeps, schedules = sched.Tick, sched.Status
+			w.store = store
+			w.records = filepath.Join(e.Dir, daemon.SweepRecords)
+			w.sched = schedule.New(e.Schedule, e.LogPrefix, w.records, store, service)
+			w.sched.Hold, w.sched.Now, w.sched.Say = loop.Hold, func() time.Time { return loop.Now() }, func(line string) { loop.Say(line) }
+			loop.Hooks.Sweeps, schedules = w.sched.Tick, w.sched.Status
 		}
-		if facts.Audit != nil && facts.Audit.Land && loop.Merger == nil {
-			notes = append(notes, noAuditLands)
-		}
-		if settings.ReleaseTags != "" {
-			notes = append(notes, releaseTagsIgnored)
+		notes, err := w.apply(facts, settings)
+		if err != nil {
+			return daemon.Wiring{}, err
 		}
 		loop.Landed = daemon.LandedBranch{GitHub: gh, Pusher: pusher, Work: e.Work, Sleep: sleepCtx}.After
-		if len(facts.Releases) > 0 {
-			setReleaseHooks(loop, e, host, facts, settings, pusher)
-		}
 		verify := func(ctx context.Context) error {
 			bot, err := gh.BotLogin(ctx)
 			if err != nil {
