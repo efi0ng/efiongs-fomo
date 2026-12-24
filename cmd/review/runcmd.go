@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
 	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
@@ -84,11 +85,17 @@ func (q *request) commonFlags(f *flag.FlagSet) {
 	f.StringVar(&q.deployKeyFile, "deploy-key-file", "", "a file holding the deploy key of an ssh repo_url, when neither the environment nor the secrets files have it")
 	f.StringVar(&q.factoryFile, "factory-file", "", "optional: the default branch's factory.toml, where the commit author and the counted logins come from when the config leaves them out; default origin/<base_branch>:factory.toml")
 	f.StringVar(&q.podTools, "pod-tools", "", "a folder with a linux-amd64 build of model-use to place on the pod instead of the release's, for a build not yet released")
-	f.StringVar(&q.hostPackage, "host-package", "", "the Factory package release the pod is made to take (the daemon's, which `review answer` hands on); default: the Factory's range")
+	f.StringVar(&q.hostPackage, "host-package", "", "the exact Factory package release (1.2.3 or v1.2.3, no range) the pod is made to take (the daemon's, which `review answer` hands on); default: the Factory's range")
 	q.origin = pool.OriginFlags(f)
 }
 
 func launch(q request, errs io.Writer) (int, error) {
+	// The review desk hands on the release it runs: one version, never a range.
+	if req, err := agentconf.ParseRequirement(q.hostPackage); err != nil {
+		return 0, usageError("--host-package " + err.Error())
+	} else if _, exact := req.Exact(); !exact && !req.Latest() {
+		return 0, usageError(fmt.Sprintf("--host-package %q is a range; it takes one exact version (1.2.3 or v1.2.3)", q.hostPackage))
+	}
 	load := config.LoadWith
 	if q.session {
 		load = config.LoadSessionWith

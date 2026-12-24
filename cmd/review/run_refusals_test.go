@@ -177,10 +177,23 @@ func TestKeysComeFromTheEnvironmentThenSecretsFilesThenTheDeployKeyFile(t *testi
 	}
 }
 
-// A config without [github] cannot take --pr: a usage error before anything is read or leased.
+// A config without [github] cannot take --pr, and --host-package takes an exact version, not a range, on both commands: a usage
+// error before anything is read or leased.
 func TestPRNeedsTheConfigsGitHubTable(t *testing.T) {
 	r := newRefusalRig(t)
 	var out, errs bytes.Buffer
+	session := []string{"session", "--config", "review.toml", "--plan", "p", "--branch", "wip/x", "--head", "0123456", "--prompt", r.prompt, "--result", "r.json", "--pool-login", r.login}
+	for name, base := range map[string][]string{"run": r.args("review.toml", "0123456"), "session": session} {
+		for _, bad := range []string{"^1.2.3", ">=1.0.0", "main"} {
+			out.Reset()
+			errs.Reset()
+			if code := runMain(append(base, "--host-package", bad), &out, &errs); code != 2 || !strings.Contains(errs.String(), "--host-package") || !strings.Contains(errs.String(), bad) {
+				t.Errorf("%s --host-package %q: exit %d: %s", name, bad, code, errs.String())
+			}
+		}
+	}
+	out.Reset()
+	errs.Reset()
 	code := runMain(append(r.args("review.toml", "0123456"), "--pr", "3"), &out, &errs)
 	if code != 2 || !strings.Contains(errs.String(), "--pr needs a [github] table") {
 		t.Errorf("exit %d: %s", code, errs.String())
