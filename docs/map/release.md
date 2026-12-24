@@ -37,6 +37,7 @@ Every tool's source change; [commit-hooks](commit-hooks.md) supplies the denylis
 * The release commit's own push runs the workflow again and finds no change files, so it makes nothing.
 * The build runs in a clean checkout of the tag with its output outside it, so build info carries the tag rather than "modified".
 * A failed dispatch shows only as a red run (the Release stays published); run the pin workflow by hand in `efiongs-fomo-agents` with the tag to recover it. A pin that stops after the dispatch opens one issue in `efiongs-fomo-agents` for that tag, not a failure here.
+* `gh release create --notes-from-tag` cannot be combined with `--repo`; the workflow passes the notes as a file.
 * A change file for a name that is not a folder under `cmd/` refuses the release.
 * A new tool needs `cmd/<tool>/version.go`, a `CHANGELOG.md` holding only its title, and a `--version` line ending `(efiongs-fomo <tag>)`; `release` has all three.
 * A tool that reads a project's `factory.toml` reads only its own table (and the top-level keys it needs) and ignores the rest; it refuses an unknown key only inside its own table, so a new tool adds its table with no change to the others. Every reader does so today: `[plan]` (`internal/planconf`), `[landing]`, `[daemon]`, `[quality]`, `[agents]`, `[account]` (FOMO-226).
@@ -45,6 +46,7 @@ Every tool's source change; [commit-hooks](commit-hooks.md) supplies the denylis
 ## Avoid
 * A session writing or tagging a release: only `release.yml` does.
 * A `factory.toml` reader that decodes the whole file strictly (`internal/tomlstrict`, or every `Undecoded` key refused): it would refuse every other tool's table.
+* A project value (team key, label, bot name) built into a tool, or a setting read at import: read the file where the value is used.
 * A card path of `changes/`: change files come and go with every pull request ([map-check](map-check.md)).
 
 ## Removed
