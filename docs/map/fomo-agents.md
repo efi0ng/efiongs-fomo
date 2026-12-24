@@ -9,6 +9,7 @@ paths:
   - internal/harnesssettings
   - internal/agentrender
   - internal/pkgcheck
+  - internal/podhost
 ---
 # fomo-agents
 
@@ -25,6 +26,22 @@ Places the workflow package (skills and agents, `agentpkg.DefaultRepo`) into a p
 * `check-package [DIR]` (`checkpackage.go`, `internal/pkgcheck`): checks a package folder against the format this tool reads and writes nothing. It prints one `error: <file>: <problem>` line for each problem; exit 1 on any, 2 a wrong command line, 3 no `package.json`. `agentpkg.Layout` (with `Extensions`) and `agentrender.Head` serve it.
 * Packages: `agentconf` reads the `[agents]` table (other tables ignored, an unknown key inside it refused); `agentpkg` lists release tags and clones one shallow and anonymous into the cache; `agentproject` builds and swaps the tree; `agentrender` renders each agent file with the harness's model; `agentcheck` asks the harness which models it takes.
 * The placed tree: `.fomo/skills` (every harness), `.fomo/agents` with `.claude-plugin` (Claude Code), `.fomo/opencode/` (`agents.json` and a fixed plugin) and `placed.json` (release, commit, hash of every file).
+
+**Where each kind of tooling comes from.**
+Two kinds, controlled apart (owner, 2026-12-24, FOMO-360): a product's choice never changes the Factory's tooling. For any project:
+
+* **The Factory's tooling** (this package: `fomo`, its tools, skills and agents) is the highest release in the Factory's range: the host's own `package` if its host file names one, else `factory-range.toml` (`package = "^5.0.0"`) on the package repository's `main`, read by the same npm rules as a product's `[agents] package` (`agentpkg.Highest`). A breaking release reaches no Factory host until a reviewed pull request there raises the range. A host held below the highest release in the range says so at each `install`, and `daemon check` says it for the box.
+* **A product's own tooling** (the commands in its `factory.toml` and the scripts the Factory runs from its copy) is never read to choose the Factory's: the daemon's copy follows the tip of the target ([landing daemon](landing-daemon.md), Self-update). A `when = "landing"` release line still makes releases but moves nothing; `[landing] release_tags` is ignored with a `daemon check` note.
+
+| Host | Factory tooling comes from | Written by |
+|---|---|---|
+| The CI box (the Droplet) | the daemon user's host file: the range, checked by the daemon before it moves; it stays on its old release if the new one fails the check | `ci-box start`, `ci-box set-up` ([ci-box](ci-box.md)) |
+| A pod the daemon or its review desk rents | the daemon's own release, in the machine-wide host file, as root, before any product script | the daemon's pod start, `review answer` ([landing](landing.md), [review](review.md)) |
+| Any other pod (a bare `review run`) | the Factory's range (host file with no `package`) | `internal/podhost` |
+| A dev pod's work user; a target account such as `fomo-factory` | the Factory's range; a broken release in it fails the set-up until withdrawn or fixed | `dev-pod up`, `dev-pod target setup` ([dev-pod](dev-pod.md)) |
+| A developer's own account | no host file: the product's `[agents] package` | nothing |
+
+A host's file is its user's own and outside the layered settings, so no checkout, project file or `.env` can change it ([factory folders](factory-folders.md)). The first release on a new host comes by the product's range (it admits the newest release); the set-up then writes the file.
 
 ## Runs on
 The work user on a dev pod, or any machine that wants the package; Linux, macOS and Windows (the `platform` job's Windows leg of `check.yml` tests the placing and fetching packages, which rename folders, hold an OS file lock and compare paths without case, and an install while a launcher runs).
