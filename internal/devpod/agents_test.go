@@ -156,7 +156,9 @@ func TestAgentsToolIsOnlyForARealAgentsTable(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			marked := len(r.pod.with(func(c call) bool { return strings.Contains(c.command, "/usr/local/bin/fomo-agents") && strings.Contains(c.command, "host set --keep") })) == 1
+			marked := len(r.pod.with(func(c call) bool {
+				return strings.Contains(c.command, "/usr/local/bin/fomo-agents") && strings.Contains(c.command, "host set --keep")
+			})) == 1
 			if ran := len(installs(r)) == 1; ran != c.runs || !marked || requests.Load() != 1 || (!c.runs && (up.Package != "" || len(up.Warnings) != 0)) {
 				t.Errorf("the install ran %v (want %v), host marked %v, %d downloads, up %+v", ran, c.runs, marked, requests.Load(), up)
 			}
