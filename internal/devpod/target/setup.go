@@ -96,6 +96,9 @@ func Setup(ctx context.Context, q SetupRequest) (SetupResult, error) {
 	if err := CheckHarnesses(ctx, q.Install); err != nil {
 		return res, err
 	}
+	if err := q.hostFile(ctx, l, change); err != nil {
+		return res, err
+	}
 	failed := map[string]bool{}
 	fail := func(who, why string) {
 		res.Failed = append(res.Failed, who+": "+why)
@@ -145,6 +148,30 @@ func Setup(ctx context.Context, q SetupRequest) (SetupResult, error) {
 		q.Say(fmt.Sprintf("%d changes", res.Changes))
 	}
 	return res, nil
+}
+
+// hostFile makes the account a Factory host, in the account's own place and by its own fomo-agents (so the file is the account's, in
+// the account's system's form, and the account's own `host set` can change it): its package release is then the Factory's range, whatever
+// a product's [agents] package says. A choice the account already made stands. A failure stops the set-up, which would otherwise
+// place whatever a product asks for.
+func (q SetupRequest) hostFile(ctx context.Context, l layout, change func(string)) error {
+	script := l.pathLines() + "\nfomo-agents host set --keep"
+	if l.win() {
+		script += "\nexit $LASTEXITCODE"
+	}
+	out, err := q.Remote.Run(ctx, script, nil)
+	if err != nil {
+		return fmt.Errorf("the account could not be made a Factory host (%v)", err)
+	}
+	for _, line := range strings.Split(strings.ReplaceAll(out, "\r", ""), "\n") {
+		switch line = strings.TrimSpace(line); {
+		case strings.HasPrefix(line, "host: kept "):
+			q.Say(line)
+		case strings.HasPrefix(line, "host: "):
+			change(line)
+		}
+	}
+	return nil
 }
 
 func (q SetupRequest) sessionPrograms() []string {

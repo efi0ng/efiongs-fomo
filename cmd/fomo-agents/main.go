@@ -7,7 +7,7 @@
 //	fomo-agents run     claude|opencode [--exe PATH] [--exe-arg A]... [--config F] [--repo URL] [--cache DIR] [-- args...]
 //	fomo-agents model   claude|opencode [--config F]
 //	fomo-agents hook    session_before|session_after [--config F]
-//	fomo-agents host    set [--package VALUE] [--machine] | show
+//	fomo-agents host    set [--package VALUE] [--machine] [--keep] | show
 //	fomo-agents settings --clone DIR [--clone DIR]... [--home DIR] [--temp DIR]
 package main
 
@@ -33,7 +33,7 @@ const usage = `usage: fomo-agents install [--project] [--config F] [--repo URL] 
        fomo-agents run claude|opencode [--exe PATH] [--exe-arg A]... [--config F] [--repo URL] [--cache DIR] [-- args...]
        fomo-agents model claude|opencode [--config F]
        fomo-agents hook session_before|session_after [--config F]
-       fomo-agents host set [--package VALUE] [--machine]
+       fomo-agents host set [--package VALUE] [--machine] [--keep]
        fomo-agents host show
        fomo-agents settings --clone DIR [--clone DIR]... [--home DIR] [--temp DIR]
        fomo-agents --version`

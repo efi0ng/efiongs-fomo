@@ -71,6 +71,10 @@ func (b *bringing) agents(ctx context.Context) error {
 		}
 		return err
 	}
+	// The work user is a Factory host before the package is placed for it: its choice is the Factory's range, whatever a project says.
+	if _, err := b.command(ctx, "the host file of the work user", agentsBinary+" host set --keep", b.limit(agentsSeconds)); err != nil {
+		return err
+	}
 	for _, s := range placing {
 		out, err := b.command(ctx, "the workflow package install in "+s.repo, agentsBinary+" install --project --config "+podssh.Quote(s.file)+" "+podssh.Quote(s.repo), b.limit(agentsSeconds))
 		b.read(out)

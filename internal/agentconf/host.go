@@ -56,14 +56,24 @@ func ReadHost(paths []string) (h Host, path string, found bool, err error) {
 	return Host{}, "", false, nil
 }
 
-// WriteHost writes the host file at path, whole or not at all: a value the resolver cannot read is refused first.
-func WriteHost(path string, h Host) error {
+// Text is the host file's text: the one format every writer of the file uses (`fomo-agents host set`, and the Factory's
+// set-ups that write it where `fomo-agents` is not yet placed).
+func (h Host) Text() (string, error) {
 	if _, err := ParseRequirement(h.Package); err != nil {
-		return err
+		return "", err
 	}
 	text := "# Marks a Factory host: fomo-agents takes the package release from the Factory's range, whatever a project's\n# [agents] package says. A package line below holds this host to a version or range of its own.\n"
-	if h.Package != "" {
-		text += fmt.Sprintf("package = %q\n", strings.TrimSpace(h.Package))
+	if p := strings.TrimSpace(h.Package); p != "" {
+		text += fmt.Sprintf("package = %q\n", p)
+	}
+	return text, nil
+}
+
+// WriteHost writes the host file at path, whole or not at all: a value the resolver cannot read is refused first.
+func WriteHost(path string, h Host) error {
+	text, err := h.Text()
+	if err != nil {
+		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err

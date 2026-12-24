@@ -80,6 +80,7 @@ func (l layout) folders() []owned {
 func (l layout) files() []owned {
 	ci, nats := l.ci(), l.Users.Broker
 	return []owned{
+		{l.HostFile(), ci, ci, 0o644},
 		{l.AppKey(), ci, ci, 0o600},
 		{l.CaretakerKey(), ci, ci, 0o600},
 		{l.cred(brokerconf.AgentCred), ci, ci, 0o600},

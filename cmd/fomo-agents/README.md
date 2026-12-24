@@ -118,11 +118,11 @@ opencode.json           {"skills": ["./.fomo/skills"], "plugins": ["./.fomo/open
 A machine marked as a Factory host takes the package release from the Factory's range, never from a project's `[agents] package`. The mark is `host.toml` beside `secrets` in the Factory's machine folder (not inside `secrets`); where the user's own is absent, the machine-wide one is read (`/etc/efiongs-fomo/host.toml` on Linux and macOS, `%ProgramData%\efiongs-fomo\host.toml` on Windows). No `.env`, project file or settings lookup changes it.
 
 ```
-fomo-agents host set [--package VALUE] [--machine]
+fomo-agents host set [--package VALUE] [--machine] [--keep]
 fomo-agents host show
 ```
 
-`set` writes the file (the machine-wide one with `--machine`, for every user, as root or an administrator); a `VALUE` that is not a version or a `^`, `~` or `>=` range is refused (exit 2) and nothing is written. `show` names the file that holds and its value.
+`set` writes the file (the machine-wide one with `--machine`, for every user, as root or an administrator); a `VALUE` that is not a version or a `^`, `~` or `>=` range is refused (exit 2) and nothing is written. `--keep` leaves the user's own file as it is when it reads (`host: kept ...`): a Factory set-up's call, so a host's own `package` stands. `show` names the file that holds and its value.
 
 * With no `package` line the host takes the Factory's range: `package` in `factory-range.toml` on `main` of the package repository, the same syntax as `[agents] package`, read at each `install` (a file that cannot be read stops the install with the reason).
 * With its own `package` the host takes that, and `install` says in one `note:` which release the Factory's range allows when the host is held below it.

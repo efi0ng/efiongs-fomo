@@ -142,8 +142,9 @@ func hostCommand(args []string, out, errs io.Writer, e env) int {
 	flags := flag.NewFlagSet("host "+args[0], flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	var pkg string
-	var machine bool
+	var machine, keep bool
 	if args[0] == "set" {
+		flags.BoolVar(&keep, "keep", false, "leave this user's file as it is when it exists: a Factory set-up's call, so a host's own choice stands")
 		flags.StringVar(&pkg, "package", "", "this host's own version or range (default: the Factory's range)")
 		flags.BoolVar(&machine, "machine", false, "write the machine-wide file, for every user (as root or an administrator)")
 	}
@@ -166,6 +167,12 @@ func hostCommand(args []string, out, errs io.Writer, e env) int {
 	path := places[0]
 	if machine {
 		path = places[len(places)-1]
+	}
+	if keep && !machine {
+		if h, _, found, err := agentconf.ReadHost([]string{path}); err == nil && found {
+			fmt.Fprintln(out, "host: kept "+describeHost(path, h.Package))
+			return exitDone
+		}
 	}
 	if err := agentconf.WriteHost(path, agentconf.Host{Package: pkg}); err != nil {
 		fmt.Fprintf(errs, "fomo-agents: host set: %v\n", err)

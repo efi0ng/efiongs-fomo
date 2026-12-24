@@ -428,3 +428,35 @@ func TestAPiOnlyHarnessListDoesNotReportPackageDefaults(t *testing.T) {
 		t.Errorf("a list holding only pi decided the defaults: %s", joined)
 	}
 }
+
+// The work user (not root: the package is placed as that user) is made a Factory host before the package is placed for it.
+func TestTheWorkUserIsMadeAFactoryHostBeforeThePackageIsPlaced(t *testing.T) {
+	binary := []byte("fake-binary")
+	url, _ := releases(t, binary, sum(binary), "fomo-agents")
+	r := newRig()
+	r.pod.on = agentsPod("[agents]\n", 0, "package: v1.2.0\n")
+	d := r.deps()
+	d.Suite, d.ReleasesURL = suiteTag, url
+	if _, err := bringWith(r, "claude", false, d); err != nil {
+		t.Fatal(err)
+	}
+	isHost := func(c call) bool {
+		return strings.Contains(c.command, "/usr/local/bin/fomo-agents") && strings.Contains(c.command, "host set --keep")
+	}
+	host := r.pod.with(isHost)
+	if len(host) != 1 || !strings.Contains(host[0].command, "setpriv --reuid=agent") {
+		t.Fatalf("the host file was not written once as the work user: %+v", host)
+	}
+	hostAt, installAt := -1, -1
+	for i, c := range r.pod.calls {
+		switch {
+		case isHost(c):
+			hostAt = i
+		case isInstall(c):
+			installAt = i
+		}
+	}
+	if hostAt < 0 || hostAt > installAt {
+		t.Errorf("the host file was written at call %d and the package placed at %d", hostAt, installAt)
+	}
+}

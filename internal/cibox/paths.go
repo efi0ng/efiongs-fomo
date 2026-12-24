@@ -9,6 +9,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
+	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 )
 
 // The names of the files the Factory's own programs keep on the box and on this computer: never a project's.
@@ -80,6 +81,9 @@ func (s Settings) SweepSetting(name string) bool {
 	}
 	return false
 }
+
+// HostFile is the daemon user's host file, where `fomo-agents` run as that user (HOME is its home) reads the Factory's choice.
+func (s Settings) HostFile() string { return machinedir.LinuxHostFile(s.Folders.Home) }
 
 // ToolsFile is the daemon's note of the tooling it runs.
 func (s Settings) ToolsFile() string { return path.Join(s.Folders.Daemon, ToolsName) }

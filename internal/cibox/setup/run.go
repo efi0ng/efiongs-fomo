@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 )
 
@@ -156,6 +157,9 @@ func (r *run) apply(units []unitFile, changed []bool) error {
 		return err
 	}
 	if err := r.ensureFiles(); err != nil {
+		return err
+	}
+	if err := r.putHostFile(); err != nil {
 		return err
 	}
 	if r.daemon != "" {
@@ -318,6 +322,23 @@ func (r *run) ensureFiles() error {
 		}
 	}
 	return nil
+}
+
+// putHostFile makes the daemon user a Factory host: its `fomo-agents install` then takes the Factory's range, whatever a project's
+// [agents] package says. A file the user already holds that reads is kept, so a host's own choice stands; it is the user's, so its
+// own `fomo-agents host set` can change it.
+func (r *run) putHostFile() error {
+	file := r.box.HostFile()
+	if old, found, err := read(r.h, file); err != nil {
+		return err
+	} else if _, perr := agentconf.ParseHost(string(old)); found && perr == nil {
+		return nil
+	}
+	text, err := agentconf.Host{}.Text()
+	if err != nil {
+		return err
+	}
+	return r.h.Write(file, []byte(text), Spec{Owner: r.l.ci(), Group: r.l.ci(), Mode: 0o644})
 }
 
 // own hands every file and folder of the daemon's user and the scope step's over with its mode: the last thing a root process writes, so a file the
