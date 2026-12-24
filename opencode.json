@@ -1,0 +1,65 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "permission": {
+    "read": {
+      "~/AppData/Local/efiongs-fomo/secrets/**": "deny",
+      "~/.config/efiongs-fomo/secrets/**": "deny",
+      "~/Library/Application Support/efiongs-fomo/secrets/**": "deny",
+      "~/AppData/Local/efiongs-fomo/logins/**": "deny",
+      "~/.config/efiongs-fomo/logins/**": "deny",
+      "~/Library/Application Support/efiongs-fomo/logins/**": "deny",
+      "~/AppData/Local/efiongs-fomo/ci/**": "deny",
+      "~/.config/efiongs-fomo/ci/**": "deny",
+      "~/Library/Application Support/efiongs-fomo/ci/**": "deny",
+      "~/AppData/Local/efiongs-fomo/backup/**": "deny",
+      "~/.config/efiongs-fomo/backup/**": "deny",
+      "~/Library/Application Support/efiongs-fomo/backup/**": "deny",
+      "~/AppData/Local/efiongs-fomo/keys/**": "deny",
+      "~/.config/efiongs-fomo/keys/**": "deny",
+      "~/Library/Application Support/efiongs-fomo/keys/**": "deny",
+      "~/AppData/Local/efiongs-fomo/state/**": "deny",
+      "~/.config/efiongs-fomo/state/**": "deny",
+      "~/Library/Application Support/efiongs-fomo/state/**": "deny",
+      "~/AppData/Local/fomo-factory/**": "deny",
+      "~/.config/fomo-factory/**": "deny",
+      "~/Library/Application Support/fomo-factory/**": "deny",
+      "~/AppData/Local/efiongs-fomo-linear/**": "deny",
+      "~/.cache/efiongs-fomo-linear/**": "deny",
+      "~/AppData/Local/linear-factory/**": "deny",
+      "~/.cache/linear-factory/**": "deny"
+    },
+    "edit": {
+      "~/AppData/Local/efiongs-fomo/secrets/**": "deny",
+      "~/.config/efiongs-fomo/secrets/**": "deny",
+      "~/Library/Application Support/efiongs-fomo/secrets/**": "deny",
+      "~/AppData/Local/efiongs-fomo/logins/**": "deny",
+      "~/.config/efiongs-fomo/logins/**": "deny",
+      "~/Library/Application Support/efiongs-fomo/logins/**": "deny",
+      "~/AppData/Local/efiongs-fomo/ci/**": "deny",
+      "~/.config/efiongs-fomo/ci/**": "deny",
+      "~/Library/Application Support/efiongs-fomo/ci/**": "deny",
+      "~/AppData/Local/efiongs-fomo/backup/**": "deny",
+      "~/.config/efiongs-fomo/backup/**": "deny",
+      "~/Library/Application Support/efiongs-fomo/backup/**": "deny",
+      "~/AppData/Local/efiongs-fomo/keys/**": "deny",
+      "~/.config/efiongs-fomo/keys/**": "deny",
+      "~/Library/Application Support/efiongs-fomo/keys/**": "deny",
+      "~/AppData/Local/efiongs-fomo/state/**": "deny",
+      "~/.config/efiongs-fomo/state/**": "deny",
+      "~/Library/Application Support/efiongs-fomo/state/**": "deny",
+      "~/AppData/Local/fomo-factory/**": "deny",
+      "~/.config/fomo-factory/**": "deny",
+      "~/Library/Application Support/fomo-factory/**": "deny",
+      "~/AppData/Local/efiongs-fomo-linear/**": "deny",
+      "~/.cache/efiongs-fomo-linear/**": "deny",
+      "~/AppData/Local/linear-factory/**": "deny",
+      "~/.cache/linear-factory/**": "deny"
+    }
+  },
+  "skills": [
+    "./.fomo/skills"
+  ],
+  "plugins": [
+    "./.fomo/opencode/plugin"
+  ]
+}
