@@ -180,7 +180,11 @@ func check(base string, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	// A base without the file is the change that creates it.
+	// An unreadable base must not read as "the change creates it".
+	if err := command.New("git", "rev-parse", "--verify", "--quiet", base+"^{commit}").Run(); err != nil {
+		return fmt.Errorf("cannot read the base %s: %w", base, err)
+	}
+	// A readable base without the file is the change that creates it.
 	if command.New("git", "cat-file", "-e", base+":"+File).Run() != nil {
 		fmt.Fprintf(w, "testplan: %s has no %s; this change creates it\n", base, File)
 		return nil

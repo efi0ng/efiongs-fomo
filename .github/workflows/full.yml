@@ -1,7 +1,7 @@
 name: Full check
 
-# The whole suite once a day on main, by hand, and on a pull request that changes this file or the exclusion file: every job of
-# check-jobs.yml, and on Linux, Windows and Mac every package, never from the test cache. Its name is its own so that pm-check,
+# The whole suite once a day on main, by hand, and on a pull request that changes this file, the exclusion file or what a full run
+# is made of: every job of check-jobs.yml and trial.yml, and on Linux, Windows and Mac every package, never from the test cache. Its name is its own so that pm-check,
 # which tells a failed run by workflow name, keeps showing a red full run until a full run passes.
 # It only restores the Go caches; a push to main saves them (.github/actions/go-cache-save).
 
@@ -12,6 +12,11 @@ on:
   pull_request:
     paths:
       - .github/workflows/full.yml
+      - .github/workflows/check-jobs.yml
+      - .github/workflows/trial.yml
+      - .github/actions/go-cache-*/**
+      - .github/scope.sh
+      - internal/testplan/**
       - .github/test-exclusions.txt
 
 permissions:
@@ -24,15 +29,21 @@ jobs:
       full: true
     secrets: inherit
 
+  # The Mac build and the release trial: not in check-jobs.yml, so a full run calls them beside it.
+  trial:
+    uses: ./.github/workflows/trial.yml
+
   # Red unless every job passed on all three systems.
   passed:
     if: always()
-    needs: full
+    needs: [full, trial]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed
         env:
-          PASSED: ${{ needs.full.outputs.full_passed }}
+          PASSED: ${{ needs.full.outputs.passed }}
+          TRIAL: ${{ needs.trial.outputs.passed }}
         run: |
-          echo "passed=$PASSED"
+          echo "passed=$PASSED trial=$TRIAL"
           test "$PASSED" = yes
+          test "$TRIAL" = yes

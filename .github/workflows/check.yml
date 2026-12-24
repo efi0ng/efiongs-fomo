@@ -20,6 +20,10 @@ jobs:
     uses: ./.github/workflows/check-jobs.yml
     secrets: inherit
 
+  # The Mac build and the release trial run on every pull request, but `check` does not wait for them: their own red shows on the PR.
+  trial:
+    uses: ./.github/workflows/trial.yml
+
   # The one required status. The jobs workflow says in `passed` whether every job a merge needs passed; anything else, including a
   # workflow that was cancelled or never ran, leaves it empty and fails here.
   check:

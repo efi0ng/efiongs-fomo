@@ -1,6 +1,7 @@
 name: Check jobs
 
-# Every job of the check, in one place: check.yml calls it for a pull request and a push to main, so no other run can drift from it.
+# Every job of the check that a merge waits for, in one place: check.yml calls it for a pull request and a push to main, full.yml for
+# the full run, so no other run can drift from it. The Mac build and the release trial are in trial.yml, off the waiting path.
 # Each job that builds keeps its own Go cache, saved on main and only restored by a pull request (.github/actions/go-cache-*).
 # Tests are scoped by Go's own test cache: a pull request runs `go test` over every package and Go reuses the result of each whose code,
 # imports and read files are unchanged. A change to the check's workflow files runs everything fresh (-count=1), as does a full run.
@@ -16,9 +17,6 @@ on:
       passed:
         description: "yes only when every required job passed and the browser job passed or was out of scope on purpose"
         value: ${{ jobs.verdict.outputs.passed }}
-      full_passed:
-        description: "yes only for a full run whose verdict is yes and whose Windows, Mac and release-trial jobs passed too"
-        value: ${{ jobs.fullverdict.outputs.passed }}
 
 permissions:
   contents: read
@@ -222,62 +220,11 @@ jobs:
         with:
           name: platform
 
-  # A trial of the release build: the Mac Monitor from a Mac runner, everything else from Linux, and the manifest over all of them.
-  # It has no token and publishes nothing; release.yml runs the same build jobs for a tag.
-  mac-window:
-    uses: ./.github/workflows/mac-build.yml
-    with:
-      ref: ${{ github.sha }}
-
-  release-trial:
-    needs: mac-window
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-
-      - name: Build the files that need no Mac
-        run: go run ./cmd/release build --dist "$RUNNER_TEMP/dist"
-
-      - name: Without the Mac Monitor there is no manifest
-        run: |
-          if go run ./cmd/release manifest --suite v0.0.0-trial --dist "$RUNNER_TEMP/dist" > "$RUNNER_TEMP/none.json"; then
-            echo "::error::a manifest was written without the Mac Monitor"
-            exit 1
-          fi
-          test ! -s "$RUNNER_TEMP/none.json"
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: mac-monitor
-          path: ${{ runner.temp }}/dist
-
-      - name: The manifest names every file of all three systems
-        run: |
-          go run ./cmd/release manifest --suite v0.0.0-trial --dist "$RUNNER_TEMP/dist" > "$RUNNER_TEMP/manifest.json"
-          ls -l "$RUNNER_TEMP/dist"
-          jq -e '.tools.monitor.files | keys == ["darwin-arm64","linux-amd64","windows-amd64"]' "$RUNNER_TEMP/manifest.json"
-
-      - name: The Windows Monitor is built as a window program
-        run: |
-          # The PE header's subsystem: 2 is a window program, 3 a console one (the other tools).
-          subsystem() {
-            offset=$(od -An -tu4 -j60 -N4 "$1" | tr -d ' ')
-            od -An -tu2 -j$((offset + 92)) -N2 "$1" | tr -d ' '
-          }
-          test "$(subsystem "$RUNNER_TEMP/dist/monitor-windows-amd64.exe")" = 2
-          test "$(subsystem "$RUNNER_TEMP/dist/map-check-windows-amd64.exe")" = 3
-
   # What the change can reach, from the files it touches against its base (a push to main: the commit before); the decisions are
   # in .github/scope.sh. `browser`: whether the browser tests run (a change elsewhere that alters a model the tests draw must
   # change the JSON files under internal/monitor/model/, so its list is enough). `platforms`: the matrix of the platform job, Windows
   # always and the Mac when `mac` says so. `fresh`: every test runs fresh. A base that cannot be read, or a listing that fails, says
-  # yes to all, and so does a full run.
+  # yes to all, and so does a full run; a scope.sh that fails fails the job.
   scope:
     runs-on: ubuntu-latest
     outputs:
@@ -296,8 +243,10 @@ jobs:
           FULL: ${{ inputs.full }}
         run: |
           browser=yes mac=yes fresh=yes
-          if [ "$FULL" != true ] && [ -n "$BASE" ] && git fetch --no-tags --depth=1 origin "$BASE" && git diff -z --name-only --no-renames "$BASE" HEAD > "$RUNNER_TEMP/changed" && decided=$(sh .github/scope.sh "$RUNNER_TEMP/changed"); then
+          if [ "$FULL" != true ] && [ -n "$BASE" ] && git fetch --no-tags --depth=1 origin "$BASE" && git diff -z --name-only --no-renames "$BASE" HEAD > "$RUNNER_TEMP/changed"; then
             echo "changed:"; tr "\0" "\n" < "$RUNNER_TEMP/changed"
+            # A script that fails fails this job (and `check`); it is not read as "yes to all".
+            decided=$(sh .github/scope.sh "$RUNNER_TEMP/changed") || exit 1
             eval "$decided"
           fi
           platforms='[{"os":"windows-latest","race":""}'
@@ -348,7 +297,7 @@ jobs:
   # What the required status judges. A skipped job counts as a pass to GitHub, so this says what passes: the five test jobs green
   # (platform is Windows, and the Mac when scope put it in the matrix, so the Mac is in scope exactly when scope says so), and the
   # browser job either green or out of scope on purpose (scope succeeded and said no, so the browser job was skipped).
-  # The mac-window and release-trial jobs are not judged here: they never held a merge, and their own red shows on the pull request.
+  # The Mac build and the release trial are not in this workflow (trial.yml): they never held a merge. A full run judges them in full.yml.
   verdict:
     if: always()
     needs: [gates, lint, race, build, platform, scope, browser]
@@ -376,26 +325,4 @@ jobs:
           if test "$BROWSER" != success && ! { test "$SAYS" = no && test "$BROWSER" = skipped; }; then
             exit 1
           fi
-          echo "passed=yes" >> "$GITHUB_OUTPUT"
-
-  # What a full run judges: the verdict (which holds Windows and, in a full run, the Mac) and the jobs it leaves out (the Mac build, the release trial).
-  fullverdict:
-    if: ${{ always() && inputs.full }}
-    needs: [verdict, mac-window, release-trial]
-    runs-on: ubuntu-latest
-    outputs:
-      passed: ${{ steps.verdict.outputs.passed }}
-    steps:
-      - id: verdict
-        name: Every job passed
-        env:
-          VERDICT: ${{ needs.verdict.outputs.passed }}
-          MAC_WINDOW: ${{ needs.mac-window.result }}
-          TRIAL: ${{ needs.release-trial.result }}
-        run: |
-          echo "verdict=$VERDICT mac-window=$MAC_WINDOW release-trial=$TRIAL"
-          test "$VERDICT" = yes || exit 1
-          for r in "$MAC_WINDOW" "$TRIAL"; do
-            test "$r" = success || exit 1
-          done
           echo "passed=yes" >> "$GITHUB_OUTPUT"
