@@ -53,6 +53,14 @@ type SetupResult struct {
 // failure named at the end, and a failed install stops the command.
 func Setup(ctx context.Context, q SetupRequest) (SetupResult, error) {
 	var res SetupResult
+	var repos []string
+	for _, p := range q.Products {
+		repos = append(repos, p.Repo)
+	}
+	var err error
+	if q.Remote.Target, err = q.Remote.Target.WithProducts(repos); err != nil {
+		return res, err
+	}
 	products, err := q.chosen()
 	if err != nil {
 		return res, err
@@ -154,15 +162,12 @@ func (q SetupRequest) sessionPrograms() []string {
 	return sessionPrograms
 }
 
-// chosen are the products to set up, in the entry's fixed order: every product of the entry when none is named. A product with
-// no folder in the entry is refused.
+// chosen are the products to set up, in the entry's fixed order: every product of the entry when none is named. Setup has given a
+// named product the entry does not list its default folder (config.Target.ProductDir).
 func (q SetupRequest) chosen() ([]Product, error) {
 	t := q.Remote.Target
 	named := map[string]bool{}
 	for _, p := range q.Products {
-		if _, ok := t.Products[p.Repo]; !ok {
-			return nil, fmt.Errorf("the product %s has no folder in the target %s's entry (its products)", p, t.Name)
-		}
 		named[p.Repo] = true
 	}
 	var out []Product
