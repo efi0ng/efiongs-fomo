@@ -16,13 +16,11 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/agentproject"
 )
 
-const threeModels = `[agents]
+const twoModels = `[agents]
 package = "1.0.0"
 [agents.claude]
 model = "opus"
 [agents.opencode]
-model = "openai/good:high"
-[agents.pi]
 model = "openai/good:high"
 `
 
@@ -83,8 +81,6 @@ func TestHarnessArgsPerHarnessAndTheModelRule(t *testing.T) {
 		{"claude, no model chosen", "claude", "", []string{"-p", "x"}, []string{"--plugin-dir", plugin, "-p", "x"}},
 		{"claude, model passed", "claude", "opus", []string{"--model", "haiku"}, []string{"--plugin-dir", plugin, "--model", "haiku"}},
 		{"claude, model= passed", "claude", "opus", []string{"--model=haiku", "-p", "x"}, []string{"--plugin-dir", plugin, "--model=haiku", "-p", "x"}},
-		{"pi takes the level as written", "pi", "openai/good:high", []string{"-p", "ok"}, []string{"--model", "openai/good:high", "-p", "ok"}},
-		{"pi, model passed", "pi", "openai/good", []string{"--model", "x"}, []string{"--model", "x"}},
 		{"opencode gets no model: the plugin sets it on build and plan", "opencode", "openai/good:high", []string{"run", "ok"}, []string{"run", "ok"}},
 		{"opencode, no command", "opencode", "openai/good", nil, nil},
 		{"opencode, -m passed reaches it untouched", "opencode", "openai/good", []string{"run", "-m", "x", "ok"}, []string{"run", "-m", "x", "ok"}},
@@ -100,21 +96,21 @@ func TestHarnessArgsPerHarnessAndTheModelRule(t *testing.T) {
 // Claims 1, 3 and 4: the first start places .fomo (checking only this harness's models, on stderr alone) with the lock
 // free when the harness starts; the second finds a .fomo that meets factory.toml and neither fetches nor swaps it.
 func TestRunPlacesOnceChecksOneHarnessAndNeverTouchesStdout(t *testing.T) {
-	s := placedProject(t, threeModels)
+	s := placedProject(t, twoModels)
 	st := &starts{}
 	s.fakeLaunch(filepath.Join(s.project, agentproject.LockFile), st)
 	var listed []string
 	s.e.lister = func(h string) ([]string, error) { listed = append(listed, h); return []string{"openai/good"}, nil }
 
-	out, errs, code := s.runCmd("pi", "--exe-arg", "pre", "--", "-p", "ok")
+	out, errs, code := s.runCmd("opencode", "--exe-arg", "pre", "--", "-p", "ok")
 	if code != 0 || out != "" || !strings.Contains(errs, "placed 2 skills and 2 agents in ") {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errs)
 	}
-	if !slices.Equal(listed, []string{"pi"}) {
-		t.Errorf("models asked of %v, want pi alone", listed)
+	if !slices.Equal(listed, []string{"opencode"}) {
+		t.Errorf("models asked of %v, want opencode alone", listed)
 	}
-	if len(st.calls) != 1 || !st.calls[0].lockFree || st.calls[0].program != filepath.Join("/bin", "pi") ||
-		!slices.Equal(st.calls[0].args, []string{"pre", "--model", "openai/good:high", "-p", "ok"}) {
+	if len(st.calls) != 1 || !st.calls[0].lockFree || st.calls[0].program != filepath.Join("/bin", "opencode") ||
+		!slices.Equal(st.calls[0].args, []string{"pre", "-p", "ok"}) {
 		t.Errorf("starts: %+v", st.calls)
 	}
 
@@ -143,7 +139,7 @@ func samePath(a, b string) bool {
 // Claims 4 and 5: the harness's own status comes back; nothing starts when .fomo cannot be placed, when the harness is
 // not on the PATH, or when it cannot be started; and none of these writes to stdout.
 func TestRunExitCodesAndWhatStopsAStart(t *testing.T) {
-	s := placedProject(t, threeModels)
+	s := placedProject(t, twoModels)
 	st := &starts{code: 9}
 	s.fakeLaunch(filepath.Join(s.project, agentproject.LockFile), st)
 	if out, _, code := s.runCmd("claude"); code != 9 || out != "" {
@@ -172,8 +168,8 @@ func TestRunExitCodesAndWhatStopsAStart(t *testing.T) {
 
 // The harness is named, and what is not a flag of run is a usage error: exit 2, stderr only.
 func TestRunUsageErrors(t *testing.T) {
-	s := placedProject(t, threeModels)
-	for _, args := range [][]string{{}, {"vim"}, {"claude", "stray"}, {"claude", "--nope"}} {
+	s := placedProject(t, twoModels)
+	for _, args := range [][]string{{}, {"vim"}, {"pi"}, {"claude", "stray"}, {"claude", "--nope"}} {
 		if out, _, code := s.runCmd(args...); code != exitUsage || out != "" {
 			t.Errorf("run %v: exit %d, stdout %q; want 2 and nothing", args, code, out)
 		}
@@ -183,7 +179,7 @@ func TestRunUsageErrors(t *testing.T) {
 // Claim 8, as far as a Linux run can show it: the shim rules (Windows only) on files this test builds. The real
 // Windows start of a shim is in run_windows_test.go.
 func TestRunStartsWhatAnNpmShimNamesAndRefusesOtherScripts(t *testing.T) {
-	s := placedProject(t, threeModels)
+	s := placedProject(t, twoModels)
 	st := &starts{}
 	s.fakeLaunch(filepath.Join(s.project, agentproject.LockFile), st)
 	s.e.launch.windows = true
@@ -196,13 +192,16 @@ func TestRunStartsWhatAnNpmShimNamesAndRefusesOtherScripts(t *testing.T) {
 	write("node.exe", "")
 	write("tool.exe", "")
 	script := write("cli.js", "")
+	plain := false // the next claude on the PATH is a .cmd that is no shim
 	s.e.launch.lookPath = func(name string) (string, error) {
 		switch name {
-		case "claude", "pi", "opencode":
+		case "claude", "opencode":
+			if plain {
+				return write(name+".cmd", "@echo off\r\necho not an npm shim\r\n"), nil
+			}
 			return write(name+".cmd", map[string]string{
 				"claude":   "@ECHO off\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%dp0%\\tool.exe\"   %*\r\n",
-				"pi":       "@ECHO off\r\nIF EXIST \"%dp0%\\node.exe\" (\r\n  SET \"_prog=%dp0%\\node.exe\"\r\n)\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\cli.js\" %*\r\n",
-				"opencode": "@echo off\r\necho not an npm shim\r\n",
+				"opencode": "@ECHO off\r\nIF EXIST \"%dp0%\\node.exe\" (\r\n  SET \"_prog=%dp0%\\node.exe\"\r\n)\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\cli.js\" %*\r\n",
 			}[name]), nil
 		}
 		if name == "my.cmd" {
@@ -213,10 +212,11 @@ func TestRunStartsWhatAnNpmShimNamesAndRefusesOtherScripts(t *testing.T) {
 	if _, errs, code := s.runCmd("claude", "--", "a\nb"); code != 0 || st.calls[0].program != filepath.Join(bin, "tool.exe") || st.calls[0].args[len(st.calls[0].args)-1] != "a\nb" {
 		t.Errorf("claude shim: exit %d, %+v\n%s", code, st.calls, errs)
 	}
-	if _, errs, code := s.runCmd("pi", "--exe-arg", "x"); code != 0 || st.calls[1].program != filepath.Join(bin, "node.exe") || !slices.Equal(st.calls[1].args[:2], []string{script, "x"}) {
-		t.Errorf("pi shim: exit %d, %+v\n%s", code, st.calls, errs)
+	if _, errs, code := s.runCmd("opencode", "--exe-arg", "x"); code != 0 || st.calls[1].program != filepath.Join(bin, "node.exe") || !slices.Equal(st.calls[1].args[:2], []string{script, "x"}) {
+		t.Errorf("opencode shim: exit %d, %+v\n%s", code, st.calls, errs)
 	}
-	if out, errs, code := s.runCmd("opencode"); code != exitFailed || out != "" || len(st.calls) != 2 || !strings.Contains(errs, "--exe") {
+	plain = true
+	if out, errs, code := s.runCmd("claude"); code != exitFailed || out != "" || len(st.calls) != 2 || !strings.Contains(errs, "--exe") {
 		t.Errorf("a .cmd that is no shim: exit %d, starts %d\n%s", code, len(st.calls), errs)
 	}
 	// --exe is used as given, and its --exe-arg values come before run's own arguments.
@@ -236,7 +236,7 @@ func (s setup) writeFactory(t *testing.T, text string) {
 // A .fomo placed by fomo-agents 0.3.0 (marketplace.json, a record without a layout or a config) is whole by its hashes
 // but is not a plugin folder: run places it again, and the next start leaves it.
 func TestRunPlacesAnOldLayoutAgain(t *testing.T) {
-	s := placedProject(t, threeModels)
+	s := placedProject(t, twoModels)
 	st := &starts{}
 	s.fakeLaunch(filepath.Join(s.project, agentproject.LockFile), st)
 	if _, errs, code := s.run("install"); code != 0 {
@@ -362,7 +362,7 @@ func TestRunKeepsAStaleWholeTreeWhenTheReleaseCannotBeFetched(t *testing.T) {
 
 // A tree placed at layout 1 (agents.json without primary_model) is placed again by the next run.
 func TestRunPlacesLayoutOneAgain(t *testing.T) {
-	s := placedProject(t, threeModels)
+	s := placedProject(t, twoModels)
 	st := &starts{}
 	s.fakeLaunch(filepath.Join(s.project, agentproject.LockFile), st)
 	if _, errs, code := s.run("install"); code != 0 {
@@ -378,38 +378,32 @@ func TestRunPlacesLayoutOneAgain(t *testing.T) {
 	}
 }
 
-// FOMO-90: where PI has only its ChatGPT login (openai-codex), run pi places the PI agents and starts PI on
-// openai-codex/<id>, listing PI once; with an openai login both keep openai/<id>.
-func TestRunPIUsesTheProviderOfPIsOpenAILogin(t *testing.T) {
-	const cfg = threeModels + "[agents.pi.models]\nx-reader = \"openai/small\"\n"
-	for _, c := range []struct {
-		name, provider string
-		listing        []string
-	}{
-		{"ChatGPT login only", "openai-codex", []string{"openai-codex/good", "good", "openai-codex/small", "small"}},
-		{"an openai login", "openai", []string{"openai/good", "good", "openai/small", "small", "openai-codex/good", "openai-codex/small"}},
-	} {
-		s := placedProject(t, cfg)
-		st := &starts{}
-		s.fakeLaunch(filepath.Join(s.project, agentproject.LockFile), st)
-		listed := 0
-		s.e.lister = func(h string) ([]string, error) { listed++; return c.listing, nil }
-		_, errs, code := s.runCmd("pi", "--", "-p", "ok")
-		if code != 0 || strings.Contains(errs, "warning") || listed != 1 {
-			t.Fatalf("%s: exit %d, listed %d, stderr %q", c.name, code, listed, errs)
-		}
-		if want := []string{"--model", c.provider + "/good:high", "-p", "ok"}; len(st.calls) != 1 || !slices.Equal(st.calls[0].args, want) {
-			t.Errorf("%s: starts %+v, want %q", c.name, st.calls, want)
-		}
-		if got := s.fomoFile(t, "pi", "agents", "x-reader.md"); !strings.Contains(got, `model: "`+c.provider+`/small"`) {
-			t.Errorf("%s: pi reader:\n%s", c.name, got)
-		}
-		// A placed .fomo that meets factory.toml: PI is listed for the orchestrator model alone; a passed model is not.
-		listed, st.calls = 0, nil
-		s.runCmd("pi")
-		s.runCmd("pi", "--", "--model", "x")
-		if listed != 1 || len(st.calls) != 2 || !slices.Equal(st.calls[0].args, []string{"--model", c.provider + "/good:high"}) || !slices.Equal(st.calls[1].args, []string{"--model", "x"}) {
-			t.Errorf("%s: second runs listed %d, starts %+v", c.name, listed, st.calls)
-		}
+// PI is no harness: run refuses it, naming the two that are.
+func TestRunPIIsRefusedNamingTheHarnesses(t *testing.T) {
+	s := placedProject(t, twoModels)
+	if out, errs, code := s.runCmd("pi"); code != exitUsage || out != "" || !strings.Contains(errs, "claude, opencode") {
+		t.Errorf("run pi: exit %d, stdout %q, stderr %q; want 2 naming claude and opencode", code, out, errs)
+	}
+}
+
+// A tree placed at layout 3 still has .fomo/pi; the next run places it again, without that folder.
+func TestRunPlacesLayoutThreeAgainWithoutThePIFolder(t *testing.T) {
+	s := placedProject(t, twoModels)
+	st := &starts{}
+	s.fakeLaunch(filepath.Join(s.project, agentproject.LockFile), st)
+	if _, errs, code := s.run("install"); code != 0 {
+		t.Fatalf("install: %d %s", code, errs)
+	}
+	var rec map[string]any
+	json.Unmarshal([]byte(s.fomoFile(t, "placed.json")), &rec)
+	rec["layout"] = 3
+	data, _ := json.Marshal(rec)
+	os.WriteFile(s.fomo("placed.json"), data, 0o644)
+	os.MkdirAll(s.fomo("pi", "agents"), 0o755)
+	if _, errs, code := s.runCmd("claude"); code != 0 || !strings.Contains(errs, "placed 2 skills") {
+		t.Fatalf("exit %d, stderr %q: layout 3 was not placed again", code, errs)
+	}
+	if _, err := os.Stat(s.fomo("pi")); err == nil {
+		t.Error(".fomo/pi is still there")
 	}
 }

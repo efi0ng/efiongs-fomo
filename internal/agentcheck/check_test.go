@@ -13,9 +13,9 @@ func TestCheckWarnsAndNeverStops(t *testing.T) {
 	list := func(h string) ([]string, error) { return []string{"openai/good", "good"}, nil }
 	got := Check([]Entry{
 		{"claude", "", "opus"}, {"claude", "a", "claude-opus-4-5[1m]"}, {"claude", "b", "gpt-x"},
-		{"opencode", "c", "openai/good"}, {"opencode", "d", "openai/bad"}, {"pi", "", "good:high"}, {"pi", "e", "nope"},
+		{"opencode", "c", "openai/good"}, {"opencode", "d", "openai/bad"},
 	}, list)
-	want := []string{`claude: agent b: model "gpt-x"`, `opencode: agent d: model "openai/bad"`, `pi: agent e: model "nope"`}
+	want := []string{`claude: agent b: model "gpt-x"`, `opencode: agent d: model "openai/bad"`}
 	if len(got) != len(want) {
 		t.Fatalf("warnings = %q", got)
 	}
@@ -44,18 +44,12 @@ func TestUnlistedProviderIsNotCheckedNorCalledWrong(t *testing.T) {
 	list := func(h string) ([]string, error) { return []string{"anthropic/a", "a"}, nil }
 	got := Check([]Entry{
 		{"opencode", "c", "openai/gpt-x"}, {"opencode", "d", "openai/gpt-y:high"}, {"opencode", "e", "anthropic/bad"},
-		{"pi", "", "openai/gpt-x"},
 	}, list)
-	if len(got) != 3 {
-		t.Fatalf("warnings = %q; want one per harness and unlisted provider, and one for the wrong model", got)
+	if len(got) != 2 {
+		t.Fatalf("warnings = %q; want one for the unlisted provider, and one for the wrong model", got)
 	}
-	for i, h := range []string{"opencode", "", "pi"} {
-		if i == 1 {
-			continue
-		}
-		if w := got[i]; !strings.Contains(w, h+`: models of provider "openai" are not checked`) || !strings.Contains(w, "not logged in") || strings.Contains(w, "gpt-") {
-			t.Errorf("warning %d = %q; want the provider unchecked for %s, no model named", i, w, h)
-		}
+	if w := got[0]; !strings.Contains(w, `opencode: models of provider "openai" are not checked`) || !strings.Contains(w, "not logged in") || strings.Contains(w, "gpt-") {
+		t.Errorf("warning 0 = %q; want the provider unchecked for opencode, no model named", w)
 	}
 	if !strings.Contains(got[1], `model "anthropic/bad" is not one opencode takes`) {
 		t.Errorf("warning 1 = %q; a listed provider's unknown model is still wrong", got[1])
@@ -64,43 +58,9 @@ func TestUnlistedProviderIsNotCheckedNorCalledWrong(t *testing.T) {
 
 func TestEmptyListingSaysNotLoggedIn(t *testing.T) {
 	for _, models := range [][]string{nil, {}} {
-		got := Check([]Entry{{"pi", "", "openai/gpt-x"}, {"pi", "a", "gpt-y"}}, func(string) ([]string, error) { return models, nil })
-		if len(got) != 1 || !strings.Contains(got[0], "pi lists no models (not logged in") || strings.Contains(got[0], "gpt-") {
+		got := Check([]Entry{{"opencode", "", "openai/gpt-x"}, {"opencode", "a", "gpt-y"}}, func(string) ([]string, error) { return models, nil })
+		if len(got) != 1 || !strings.Contains(got[0], "opencode lists no models (not logged in") || strings.Contains(got[0], "gpt-") {
 			t.Errorf("listing %#v: warnings = %q; want one saying nothing is checked, no model named", models, got)
-		}
-	}
-}
-
-func TestPIWithNoLoginListsNothing(t *testing.T) {
-	bin := t.TempDir()
-	os.WriteFile(filepath.Join(bin, "pi"), []byte("#!/bin/sh\necho 'provider model context max-out thinking images'\n"), 0o755)
-	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-	got := Check([]Entry{{"pi", "a", "openai/gpt-x"}}, Exec(5*time.Second))
-	if len(got) != 1 || !strings.Contains(got[0], "not logged in") {
-		t.Errorf("warnings = %q; want the not-logged-in warning", got)
-	}
-}
-
-func TestPIModelFollowsPIsOpenAILogin(t *testing.T) {
-	codex := []string{"openai-codex/gpt-6", "gpt-6", "anthropic/x", "x"}
-	both := append([]string{"openai/gpt-6", "gpt-6"}, codex...)
-	cases := []struct {
-		name   string
-		models []string
-		model  string
-		want   string
-	}{
-		{"ChatGPT login only: codex", codex, "openai/gpt-6", "openai-codex/gpt-6"},
-		{"the level stays", codex, "openai/gpt-6:high", "openai-codex/gpt-6:high"},
-		{"an openai login keeps openai", both, "openai/gpt-6:high", "openai/gpt-6:high"},
-		{"no OpenAI login at all: as written", []string{"anthropic/x", "x"}, "openai/gpt-6", "openai/gpt-6"},
-		{"no listing: as written", nil, "openai/gpt-6", "openai/gpt-6"},
-		{"another provider: as written", codex, "anthropic/x", "anthropic/x"},
-		{"already codex: as written", codex, "openai-codex/gpt-6", "openai-codex/gpt-6"},
-	}
-	for _, c := range cases {
-		if got := PIModel(c.models, c.model); got != c.want {
-			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
 	}
 }
@@ -108,8 +68,8 @@ func TestPIModelFollowsPIsOpenAILogin(t *testing.T) {
 func TestMemoAsksOncePerHarness(t *testing.T) {
 	calls := 0
 	list := Memo(func(h string) ([]string, error) { calls++; return []string{h + "/m"}, nil })
-	list("pi")
-	list("pi")
+	list("claude")
+	list("claude")
 	if got, _ := list("opencode"); calls != 2 || len(got) != 1 || got[0] != "opencode/m" {
 		t.Errorf("calls %d, opencode answered %q", calls, got)
 	}

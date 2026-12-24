@@ -22,7 +22,7 @@ type Entry struct {
 // ListTimeout bounds a harness's model listing.
 const ListTimeout = 20 * time.Second
 
-// Lister returns the models a harness lists, as provider/model (PI's also as the bare model). An empty list with a nil
+// Lister returns the models a harness lists, as provider/model. An empty list with a nil
 // error means the harness lists none: it is logged in to no provider, or it cannot list them.
 type Lister func(harness string) ([]string, error)
 
@@ -115,9 +115,6 @@ func Exec(timeout time.Duration) Lister {
 		case "opencode":
 			out, err := run(timeout, "opencode", "models", "--standalone")
 			return parseLines(out), err
-		case "pi":
-			out, err := run(timeout, "pi", "--list-models")
-			return parseTable(out), err
 		}
 		return nil, nil
 	}
@@ -151,19 +148,6 @@ func parseLines(out []byte) []string {
 	return models
 }
 
-// parseTable reads PI's table (provider, model, ...) and lists each model as provider/model and as model.
-func parseTable(out []byte) []string {
-	var models []string
-	sc := bufio.NewScanner(bytes.NewReader(out))
-	sc.Scan() // the header
-	for sc.Scan() {
-		if f := strings.Fields(sc.Text()); len(f) >= 2 {
-			models = append(models, f[0]+"/"+f[1], f[1])
-		}
-	}
-	return models
-}
-
 // Memo returns a Lister that asks list once per harness and answers again from what it got, error included.
 func Memo(list Lister) Lister {
 	type answer struct {
@@ -179,15 +163,4 @@ func Memo(list Lister) Lister {
 		}
 		return a.models, a.err
 	}
-}
-
-// PIModel is the name PI takes for model, given PI's listing: openai/<id> becomes openai-codex/<id> where PI lists
-// models of openai-codex and none of openai (PI signed in with a ChatGPT login only, which it names openai-codex).
-// Any other model, or listing, leaves model as written.
-func PIModel(models []string, model string) string {
-	id, ok := strings.CutPrefix(model, "openai/")
-	if !ok || hasProvider(models, "openai") || !hasProvider(models, "openai-codex") {
-		return model
-	}
-	return "openai-codex/" + id
 }

@@ -185,3 +185,27 @@ func TestPruneKeepsARecentlyUsedReleaseAndAReleaseItCannotRenameAway(t *testing.
 		t.Errorf("trash left behind: %v", left)
 	}
 }
+
+// A package released before the `fomo` key carries its list under `pi`; the `fomo` key wins where both are there.
+func TestReadLayoutTakesFomoKeyThenPiKey(t *testing.T) {
+	const fomo = `"fomo":{"skills":["./skills/new"],"agents":["./new-agents"]}`
+	const pi = `"pi":{"skills":["./skills/old"],"subagents":{"agents":["./old-agents"]}}`
+	for name, c := range map[string]struct{ json, skill, agents string }{
+		"fomo key":        {"{" + fomo + "}", "./skills/new", "./new-agents"},
+		"pi key only":     {"{" + pi + "}", "./skills/old", "./old-agents"},
+		"both: fomo wins": {"{" + pi + "," + fomo + "}", "./skills/new", "./new-agents"},
+		"fomo key, no pi": {"{" + fomo + `,"name":"x"}`, "./skills/new", "./new-agents"},
+	} {
+		dir := t.TempDir()
+		os.WriteFile(filepath.Join(dir, "package.json"), []byte(c.json), 0o644)
+		l, err := ReadLayout(dir)
+		if err != nil || len(l.Skills) != 1 || l.Skills[0] != c.skill || len(l.AgentDirs) != 1 || l.AgentDirs[0] != c.agents {
+			t.Errorf("%s: %+v, %v; want %s and %s", name, l, err, c.skill, c.agents)
+		}
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"fomo":{"skills":["a"]}}`), 0o644)
+	if _, err := ReadLayout(dir); err == nil {
+		t.Error("a fomo key with no agents was accepted")
+	}
+}

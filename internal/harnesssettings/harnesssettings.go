@@ -1,5 +1,5 @@
 // Package harnesssettings writes the user settings of Claude Code and OpenCode on the machine it runs on, the same on a
-// pod and in an account. PI gets nothing.
+// pod and in an account.
 //
 // The Factory owns a short list of keys (the *Keys variables); every other key a harness or a person wrote stays. The allowed
 // folders are one list for both harnesses, so a folder that drops out of it goes from both files. No key is ever written

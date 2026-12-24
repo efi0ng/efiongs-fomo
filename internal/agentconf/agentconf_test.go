@@ -2,6 +2,7 @@ package agentconf
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -13,7 +14,7 @@ func TestParse(t *testing.T) {
 	}{
 		"empty file":   {"", Config{Harness: map[string]Harness{}}},
 		"other tables": {"# c\nlinear_team = \"X\"\n[report]\nurl = \"u\"\n", Config{Harness: map[string]Harness{}}},
-		"partial":      {"[agents]\n[agents.pi]\nmodel = \"openai/m\"\n", Config{Harness: map[string]Harness{"pi": {Model: "openai/m"}}}},
+		"partial":      {"[agents]\n[agents.opencode]\nmodel = \"openai/m\"\n", Config{Harness: map[string]Harness{"opencode": {Model: "openai/m"}}}},
 		"full": {`[agents]
 package = "v1.2.3"
 [agents.claude]
@@ -21,7 +22,7 @@ model = "opus"
 [agents.claude.models]
 efiongs-fomo-step-executor = "sonnet"
 `, Config{Package: "v1.2.3", Harness: map[string]Harness{"claude": {Model: "opus", Models: map[string]string{"efiongs-fomo-step-executor": "sonnet"}}}}},
-		"harness list": {"[agents]\nharnesses = [\"claude\"]\n[agents.claude]\nmodel = \"opus\"\n[agents.pi]\nmodel = \"openai/m\"\n",
+		"harness list": {"[agents]\nharnesses = [\"claude\"]\n[agents.claude]\nmodel = \"opus\"\n[agents.opencode]\nmodel = \"openai/m\"\n",
 			Config{Harnesses: []string{"claude"}, Harness: map[string]Harness{"claude": {Model: "opus"}}}},
 	}
 	for name, c := range cases {
@@ -98,5 +99,26 @@ func TestRequirement(t *testing.T) {
 	}
 	if tag, ok := (Config{Package: "^1.2.3"}).Require().Exact(); ok {
 		t.Errorf("a range is not an exact version: %s", tag)
+	}
+}
+
+// A leftover PI setting is one warning naming what to remove; the rest of the file still counts.
+func TestParseWarnsOfLeftoverPISettings(t *testing.T) {
+	cases := map[string]struct{ text, warning string }{
+		"table":     {"[agents.pi]\nmodel = \"openai/m\"\n[agents.pi.models]\nx = \"y\"\n", "[agents.pi]"},
+		"harnesses": {"[agents]\nharnesses = [\"claude\", \"pi\"]\n", "agents.harnesses"},
+	}
+	for name, c := range cases {
+		cfg, err := Parse(c.text + "[agents.claude]\nmodel = \"opus\"\n")
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if len(cfg.Warnings) != 1 || !strings.HasPrefix(cfg.Warnings[0], "warning: ") || !strings.Contains(cfg.Warnings[0], c.warning) {
+			t.Errorf("%s: warnings %q, want one naming %s", name, cfg.Warnings, c.warning)
+		}
+		if cfg.Harness["claude"].Model != "opus" || slices.Contains(cfg.Harnesses, "pi") {
+			t.Errorf("%s: %+v", name, cfg)
+		}
 	}
 }

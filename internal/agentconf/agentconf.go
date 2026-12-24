@@ -15,7 +15,7 @@ import (
 )
 
 // Harnesses are the agent programs the package is placed for, in the order the tool reports them.
-var Harnesses = []string{"claude", "opencode", "pi"}
+var Harnesses = []string{"claude", "opencode"}
 
 // TagRe is the only form of a package release: vMAJOR.MINOR.PATCH.
 var TagRe = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
@@ -38,7 +38,7 @@ type Harness struct {
 // BuiltinAgents are the agents a harness ships, which its `models` table may name besides the package's agents. Only
 // those the placed plugin can set a model on are here. OpenCode 2.4.5 (`opencode debug agents`): the primary agents
 // build and plan take the orchestrator model; compaction, summary and title are hidden; explore and general are the
-// subagents. Claude Code and PI are not set through a plugin, so they have none.
+// subagents. Claude Code is not set through a plugin, so they have none.
 var BuiltinAgents = map[string][]string{"opencode": {"explore", "general"}}
 
 // Config is the [agents] table. Package is a version requirement (see Requirement), or empty for the latest release;
@@ -50,6 +50,8 @@ type Config struct {
 	// the package's defaults: its [agents.<harness>] choices are dropped.
 	Harnesses []string
 	Harness   map[string]Harness
+	// Warnings are lines for the user about what Parse accepted and dropped: a leftover PI setting.
+	Warnings []string
 }
 
 type file struct {
@@ -59,7 +61,7 @@ type file struct {
 		Harnesses []string `toml:"harnesses"`
 		Claude    Harness  `toml:"claude"`
 		Opencode  Harness  `toml:"opencode"`
-		Pi        Harness  `toml:"pi"`
+		Pi        *Harness `toml:"pi"`
 	} `toml:"agents"`
 }
 
@@ -84,16 +86,26 @@ func Parse(text string) (Config, error) {
 			return Config{}, fmt.Errorf("factory.toml: agents.optional names %q, which is not a skill folder name", name)
 		}
 	}
+	var warnings []string
+	if a.Pi != nil {
+		warnings = append(warnings, "warning: factory.toml: [agents.pi] is ignored (no tool runs PI); remove the table")
+	}
+	harnesses := a.Harnesses[:0:0]
 	for _, h := range a.Harnesses {
+		if h == "pi" {
+			warnings = append(warnings, `warning: factory.toml: agents.harnesses names "pi", which is ignored (no tool runs PI); remove it`)
+			continue
+		}
+		harnesses = append(harnesses, h)
 		if !slices.Contains(Harnesses, h) {
 			return Config{}, fmt.Errorf("factory.toml: agents.harnesses names %q, which is not one of %s", h, strings.Join(Harnesses, ", "))
 		}
 	}
-	cfg := Config{Package: a.Package, Optional: a.Optional, Harnesses: a.Harnesses, Harness: map[string]Harness{"claude": a.Claude, "opencode": a.Opencode, "pi": a.Pi}}
-	if len(a.Harnesses) > 0 {
+	cfg := Config{Package: a.Package, Optional: a.Optional, Harnesses: harnesses, Harness: map[string]Harness{"claude": a.Claude, "opencode": a.Opencode}, Warnings: warnings}
+	if len(harnesses) > 0 {
 		for _, h := range Harnesses {
 			c := cfg.Harness[h]
-			if !slices.Contains(a.Harnesses, h) && (c.Model != "" || len(c.Models) > 0) {
+			if !slices.Contains(harnesses, h) && (c.Model != "" || len(c.Models) > 0) {
 				cfg.Harness[h] = Harness{}
 			}
 		}

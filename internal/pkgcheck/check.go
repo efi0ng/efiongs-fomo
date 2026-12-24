@@ -3,9 +3,9 @@
 // nothing. The rules are the ones the package's tests held:
 //
 //   - every agent and skill header parses as the YAML subset these headers use, and has `name` and `description`;
-//   - package.json lists every skill but the optional ones, every agent folder and the extension, all existing;
-//   - an agent is one file with the keys every harness loads, named by its file, `mode: subagent`,
-//     `inheritSkills: true` and no bash rule;
+//   - package.json lists every skill but the optional ones, every agent folder, all existing;
+//   - an agent is one file with the keys every harness loads, named by its file, `mode: subagent`
+//     and no bash rule (`inheritSkills`, which the package still carries, is allowed);
 //   - a bundled-file path in a skill or an agent resolves, and an agent names no skill folder.
 package pkgcheck
 
@@ -26,12 +26,9 @@ import (
 // optionalSkills are in the package but not in package.json: the PM needs herdr-desktop.
 var optionalSkills = []string{"efiongs-fomo-pm"}
 
-// extension is the one PI extension package.json lists.
-const extension = "skills/efiongs-fomo-linear/pi-extension/deny-paths.ts"
-
-// agentKeys are the keys Claude Code, OpenCode and PI (pi-subagents) all load: `name`, `description`, `mode` and
-// `permission`; `disallowedTools` is read by Claude Code only and `inheritSkills` by pi-subagents only. A key a harness
-// does not know is ignored, but a missing `name`, a `model` or a bash rule makes an agent load in one harness and not
+// agentKeys are the keys Claude Code and OpenCode both load: `name`, `description`, `mode` and `permission`;
+// `disallowedTools` is read by Claude Code only. `inheritSkills` is accepted while the package still carries it (it
+// does nothing in either). A key a harness does not know is ignored, but a missing `name`, a `model` or a bash rule makes an agent load in one harness and not
 // in another.
 var agentKeys = []string{"name", "description", "mode", "permission", "disallowedTools", "inheritSkills"}
 
@@ -114,10 +111,7 @@ func manifestProblems(dir string) []string {
 	if !slices.Equal(layout.AgentDirs, []string{"./agents"}) {
 		problems = append(problems, fmt.Sprintf(`package.json: lists the agent folders %q, not ["./agents"]`, layout.AgentDirs))
 	}
-	if got := listed(layout.Extensions); !slices.Equal(got, []string{extension}) {
-		problems = append(problems, fmt.Sprintf("package.json: lists the extensions %q, not [%q]", got, extension))
-	}
-	for _, p := range append(listed(layout.Skills), listed(layout.Extensions)...) {
+	for _, p := range listed(layout.Skills) {
 		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(p))); err != nil {
 			problems = append(problems, fmt.Sprintf("package.json: lists %s, which does not exist", p))
 		}
@@ -152,9 +146,6 @@ func agentProblems(dir, file string) []string {
 	}
 	if keys["mode"] != "subagent" {
 		problems = append(problems, fmt.Sprintf("%s: mode is %q, not subagent", where, keys["mode"]))
-	}
-	if keys["inheritSkills"] != "true" {
-		problems = append(problems, where+": without inheritSkills: true a pi-subagents child sees no skills")
 	}
 	for _, line := range head {
 		if strings.HasPrefix(strings.TrimSpace(line), "bash") {

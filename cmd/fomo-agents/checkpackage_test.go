@@ -43,10 +43,10 @@ func TestCheckPackageExitsByWhatItFindsAndWritesNothing(t *testing.T) {
 	if code, out, errs := run1(); code != 0 || out != "" || errs != "" {
 		t.Errorf("the whole package, from its own folder: exit %d\n%s%s", code, out, errs)
 	}
-	files["agents/a.md"] = strings.Replace(files["agents/a.md"], "inheritSkills: true\n", "", 1)
+	files["agents/a.md"] = strings.Replace(files["agents/a.md"], "mode: subagent", "mode: primary", 1)
 	broken := writePackage(t, files)
 	before, _ := os.ReadFile(filepath.Join(broken, "agents/a.md"))
-	if code, out, _ := run1(broken); code != 1 || out != "error: agents/a.md: without inheritSkills: true a pi-subagents child sees no skills\n" {
+	if code, out, _ := run1(broken); code != 1 || out != "error: agents/a.md: mode is \"primary\", not subagent\n" {
 		t.Errorf("a broken package: exit %d\n%s", code, out)
 	}
 	if after, _ := os.ReadFile(filepath.Join(broken, "agents/a.md")); !bytes.Equal(before, after) {

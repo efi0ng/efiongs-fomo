@@ -1,7 +1,7 @@
 // Package agentproject places the workflow package into a project's own .fomo folder: one skills tree every harness
 // reads, agents rendered per harness with the models the project's factory.toml names, a Claude Code plugin manifest,
 // an OpenCode plugin that adds those agents, and a record. It writes nothing else in the project except the lock file .fomo.lock and entries in the git exclude file, and never
-// the project's own .claude, .opencode or .pi. The new tree is built beside .fomo and swapped in whole, so a session
+// the project's own .claude or .opencode. The new tree is built beside .fomo and swapped in whole, so a session
 // never reads a partial one.
 package agentproject
 
@@ -33,8 +33,9 @@ const (
 	// fomo-agents places a tree an older one cannot be used as: a tree with a lower number is placed again.
 	// 1: plugin.json in place of marketplace.json.
 	// 2: agents.json carries primary_model, which the OpenCode plugin sets on build and plan.
-	// 3: PI's agents name the provider of PI's OpenAI login (Request.PIModel).
-	LayoutVersion = 3
+	// 3: PI's agents name the provider of PI's OpenAI login.
+	// 4: no .fomo/pi/agents.
+	LayoutVersion = 4
 	mapSkill      = "efiongs-fomo-map"
 )
 
@@ -50,16 +51,6 @@ type Request struct {
 	Fold    bool // compare paths without case (Windows and macOS)
 	// Rename moves a folder; nil is os.Rename. A test gives one that refuses.
 	Rename func(oldPath, newPath string) error
-	// PIModel turns a model of factory.toml into the name this machine's PI takes (agentcheck.PIModel); nil keeps it.
-	PIModel func(model string) string
-}
-
-// model is the model harness is given for one chosen in factory.toml.
-func (r Request) model(harness, model string) string {
-	if harness == "pi" && model != "" && r.PIModel != nil {
-		return r.PIModel(model)
-	}
-	return model
 }
 
 // Result is what happened. Notes and Warnings are lines for the user; Entries are the models chosen, for the model
@@ -134,16 +125,14 @@ func (r Request) addAgents(t tree, agents []Agent, res *Result) error {
 	absLauncher := filepath.ToSlash(filepath.Join(r.Root, Dir, "skills", mapSkill, "scripts", "tools.py"))
 	var openCode []agentrender.OpenCodeAgent
 	for _, a := range agents {
-		for _, h := range []struct{ name, dir string }{{"claude", "agents"}, {"pi", "pi/agents"}} {
-			model := r.model(h.name, r.Config.Harness[h.name].Models[a.Name])
-			text, err := agentrender.Render(a.Text, agentrender.Options{Model: model})
-			if err != nil {
-				return fmt.Errorf("%s: %w", a.File, err)
-			}
-			t[h.dir+"/"+a.File] = file{data: []byte(text)}
-			if model != "" {
-				res.Entries = append(res.Entries, agentcheck.Entry{Harness: h.name, Agent: a.Name, Model: model})
-			}
+		claudeModel := r.Config.Harness["claude"].Models[a.Name]
+		text, err := agentrender.Render(a.Text, agentrender.Options{Model: claudeModel})
+		if err != nil {
+			return fmt.Errorf("%s: %w", a.File, err)
+		}
+		t["agents/"+a.File] = file{data: []byte(text)}
+		if claudeModel != "" {
+			res.Entries = append(res.Entries, agentcheck.Entry{Harness: "claude", Agent: a.Name, Model: claudeModel})
 		}
 		model := r.Config.Harness["opencode"].Models[a.Name]
 		oa, err := agentrender.RenderOpenCode(a.Text, agentrender.Options{Model: model}, launcher, absLauncher)
@@ -217,7 +206,7 @@ func (r Request) noteModels(agents []Agent, res *Result) {
 		c := r.Config.Harness[h]
 		builtin := agentconf.BuiltinAgents[h]
 		if c.Model != "" {
-			res.Entries = append(res.Entries, agentcheck.Entry{Harness: h, Model: r.model(h, c.Model)})
+			res.Entries = append(res.Entries, agentcheck.Entry{Harness: h, Model: c.Model})
 		}
 		names := make([]string, 0, len(c.Models))
 		for name := range c.Models {

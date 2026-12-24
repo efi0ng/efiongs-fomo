@@ -173,7 +173,7 @@ func TestCheckProjectWarnsWithExitZeroAndWritesNothing(t *testing.T) {
 	gitProject(t, s) // no pointers; it has a project agent but no .fomo
 	before := snapshot(t, s.project)
 	out, errs, code := s.run("check", "--project")
-	if code != 0 || errs != "" || !strings.Contains(out, "warning: opencode.json: plugins must hold") || !strings.Contains(out, "warning: .pi/settings.json: skills must hold") {
+	if code != 0 || errs != "" || !strings.Contains(out, "warning: opencode.json: plugins must hold") || strings.Contains(out, ".pi/settings.json") {
 		t.Fatalf("exit %d\n%s%s", code, out, errs)
 	}
 	after := snapshot(t, s.project)
@@ -230,4 +230,22 @@ func (s setup) runIn(args ...string) (string, string, int) {
 	n := len(args) - 1
 	code := run(append(append(append([]string{}, args[:n]...), "--repo", s.repo), args[n]), &out, &errs, s.e)
 	return out.String(), errs.String(), code
+}
+
+// A leftover PI setting warns once, naming what to remove, and install still places the tree.
+func TestInstallWarnsOfLeftoverPISettingsAndGoesOn(t *testing.T) {
+	for name, cfg := range map[string]struct{ text, named string }{
+		"table":     {"[agents]\npackage = \"1.0.0\"\n[agents.pi]\nmodel = \"openai/m\"\n", "[agents.pi]"},
+		"harnesses": {"[agents]\npackage = \"1.0.0\"\nharnesses = [\"claude\", \"pi\"]\n", "agents.harnesses"},
+	} {
+		s := newSetup(t, cfg.text, agentpkgtest.Commit{Tag: "v1.0.0", Files: release(nil)})
+		gitProject(t, s)
+		out, errs, code := s.run("install", "--project")
+		if code != 0 || strings.Count(out, "warning: factory.toml") != 1 || !strings.Contains(out, cfg.named) || !strings.Contains(out, "placed 2 skills") {
+			t.Errorf("%s: exit %d\n%s%s", name, code, out, errs)
+		}
+		if _, err := os.Stat(s.fomo("agents")); err != nil {
+			t.Errorf("%s: the tree was not placed: %v", name, err)
+		}
+	}
 }
