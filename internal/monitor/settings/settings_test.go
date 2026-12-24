@@ -51,6 +51,14 @@ func TestLoadReadsTheFileAndRefusesWhatIsWrongByName(t *testing.T) {
 			t.Errorf("%s: %v, want %q", name, err, bad.want)
 		}
 	}
+	// The refusal names the settings file and never the value.
+	path := filepath.Join(t.TempDir(), "monitor.toml")
+	if err := os.WriteFile(path, []byte(project+"identity = \"../x\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path, env); err == nil || !strings.Contains(err.Error(), path) || strings.Contains(err.Error(), "../x") {
+		t.Errorf("a path as identity: %v must name %s and not the value", err, path)
+	}
 }
 
 // Claim: a file with none of the three keys loads with no error where none of the Factory's folders exist, names the base's
