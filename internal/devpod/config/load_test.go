@@ -10,14 +10,19 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/config"
 )
 
-// isolateConfigFolder points the user config folder at an empty one, so the default machine file is not this machine's.
+// isolateConfigFolder points the user config folder at an empty one, so the default machine file is not this machine's,
+// and returns that folder (on a Mac it is under HOME, not HOME itself).
 func isolateConfigFolder(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	for _, v := range []string{"AppData", "XDG_CONFIG_HOME", "HOME"} {
 		t.Setenv(v, dir)
 	}
-	return dir
+	config, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return config
 }
 
 func write(t *testing.T, dir, name, text string) string {

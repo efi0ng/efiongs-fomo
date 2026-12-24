@@ -4,3 +4,9 @@
 # This is a baseline, set once on the first full run on Windows and Mac (owner, 2026-12-24). It only shrinks: a package
 # leaves when it is fixed, and nothing is ever added, since an entry loosens a check and that is the owner's word.
 # `check` fails a pull request that adds an entry or deletes this file. The file always exists, empty once all are fixed.
+
+# First full run (2026-12-24), left out until fixed; the catalog issue holds each failure's test and first error line.
+windows internal/devpod/guard FOMO-372
+windows internal/devpod/newaccount FOMO-372
+darwin internal/devpod/guard FOMO-372
+darwin internal/review/run FOMO-372

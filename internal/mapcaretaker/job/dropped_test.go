@@ -166,7 +166,7 @@ func TestTheCloneStaysAtTheNewMasterWhateverTheDroppedCommitChanged(t *testing.T
 		clone := filepath.Join(r.dir, "map-caretaker", "clone")
 		cloneHead = run(clone, "rev-parse", "HEAD")
 		data, _ := os.ReadFile(filepath.Join(clone, "docs", "map", "a.md"))
-		cloneCard = string(data)
+		cloneCard = strings.ReplaceAll(string(data), "\r\n", "\n") // a Windows checkout may turn line ends into CRLF
 		session(r, argv, result.Result{Ran: true}, nil)
 		return 0, nil
 	}
