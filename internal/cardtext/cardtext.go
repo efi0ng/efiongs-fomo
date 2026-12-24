@@ -151,3 +151,6 @@ func InvariantList(text string) (header int, items []Item) {
 	}
 	return header, items
 }
+
+// CacheProbe is a throwaway change for the cache measurement of FOMO-366.
+const CacheProbe = 1
