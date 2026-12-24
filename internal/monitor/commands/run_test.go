@@ -16,6 +16,7 @@ import (
 type run struct {
 	program, dir, log string
 	args              []string
+	env               []string
 }
 
 // fake runs nothing: it records the command line a press would have started.
@@ -27,8 +28,8 @@ func fake(t *testing.T, offered map[string]words.Action) (*Controls, *[]run, *[]
 		Offered: func() map[string]words.Action { return offered },
 		Refusal: func(id string) string { return "Can't " + id },
 		Command: r.Command, Logs: filepath.Join(t.TempDir(), "logs"), Exe: r.Exe,
-		Spawn: func(program string, args []string, dir, log string) error {
-			started = append(started, run{program, dir, log, args})
+		Spawn: func(program string, args []string, dir, log string, env []string) error {
+			started = append(started, run{program, dir, log, args, env})
 			return nil
 		},
 		Wake: func(name string) { woken = append(woken, name) },
@@ -126,7 +127,7 @@ func TestTwoPressesAtOnceStartOneCommandAndTheSecondIsRefused(t *testing.T) {
 		}
 		return offered()
 	}
-	c.Spawn = func(string, []string, string, string) error {
+	c.Spawn = func(string, []string, string, string, []string) error {
 		spawned++
 		if c.mu.TryLock() { // the press holds the lock from the decision to the start: that is what refuses the second one
 			c.mu.Unlock()
@@ -188,5 +189,25 @@ func TestTheUnattendedUpdateStartsOnlyWhileAllowedAndRunsTheMonitorsOwnUpdate(t 
 	want := "detached --timeout 10800 -- " + sample("linux").Exe + " update --settings " + sample("linux").Settings + " --state /state --window 4242 --mode auto"
 	if args != want {
 		t.Errorf("command line\n got %q\nwant %q", args, want)
+	}
+}
+
+// Claim 1: a press hands the project's identity to Spawn, through Controls; a project with none gets no environment of its own.
+func TestAPressHandsTheProjectsIdentityToSpawnAndAProjectWithNoneGetsNone(t *testing.T) {
+	t.Setenv("FOMO_IDENTITY", "monitor-own")
+	c, started, _ := fake(t, map[string]words.Action{"stop:droplet": {ID: "stop:droplet", Label: "Stop"}, "drop:bolt-dev-1": {ID: "drop:bolt-dev-1", Label: "Drop"}})
+	r := sample("linux")
+	r.Identities = map[string]string{"acme": "agent-one"}
+	c.Command = r.Command
+	for _, id := range []string{"stop:droplet", "drop:bolt-dev-1"} {
+		if got := c.Run(id); got != "" {
+			t.Fatalf("%s: %q", id, got)
+		}
+	}
+	if env := (*started)[0].env; len(env) == 0 || env[len(env)-1] != "FOMO_IDENTITY=agent-one" {
+		t.Errorf("the project with an identity was spawned with %d entries not ending in its identity", len(env))
+	}
+	if env := (*started)[1].env; env != nil {
+		t.Errorf("the project with none was spawned with an environment of its own")
 	}
 }

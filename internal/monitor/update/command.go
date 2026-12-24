@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/commands"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/settings"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/sources"
+	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
 )
 
 // The modes of the hidden `update` command.
@@ -50,7 +52,7 @@ func Projects(s settings.Settings) ([]Project, error) {
 		if err != nil {
 			return nil, fmt.Errorf("project %s: %w", p.Name, err)
 		}
-		out = append(out, Project{Name: p.Name, Checkout: p.Checkout, Agents: agents, Box: box})
+		out = append(out, Project{Name: p.Name, Checkout: p.Checkout, Identity: p.Identity, Agents: agents, Box: box})
 	}
 	return out, nil
 }
@@ -129,8 +131,7 @@ func realTool(out io.Writer) func(Project, ...string) error {
 	return func(p Project, args ...string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), toolLimit)
 		defer cancel()
-		cmd := command.Context(ctx, filepath.Join(p.Checkout, launcher.BinDir, launcher.Name(runtime.GOOS)), args...)
-		cmd.Dir, cmd.Stdout, cmd.Stderr = p.Checkout, out, out
+		cmd := toolCommand(ctx, out, p, args)
 		if err := cmd.Run(); err != nil {
 			if ctx.Err() != nil {
 				return fmt.Errorf("it took longer than %d minutes", int(toolLimit.Minutes()))
@@ -139,4 +140,12 @@ func realTool(out io.Writer) func(Project, ...string) error {
 		}
 		return nil
 	}
+}
+
+// toolCommand is one tool run of a project: its launcher, in its checkout, with the project's identity in this command's environment only.
+func toolCommand(ctx context.Context, out io.Writer, p Project, args []string) *exec.Cmd {
+	cmd := command.Context(ctx, filepath.Join(p.Checkout, launcher.BinDir, launcher.Name(runtime.GOOS)), args...)
+	cmd.Dir, cmd.Stdout, cmd.Stderr = p.Checkout, out, out
+	cmd.Env = secretfile.WithIdentity(os.Environ(), p.Identity)
+	return cmd
 }

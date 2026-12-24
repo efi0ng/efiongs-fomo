@@ -12,8 +12,9 @@ import (
 type Project struct {
 	Name     string
 	Checkout string
-	Agents   bool // has an [agents] table: it places the Factory's package
-	Box      bool // has a [ci_box] table: it has dev pod settings
+	Identity string // the project's FOMO_IDENTITY for its commands; "" keeps the Monitor's environment
+	Agents   bool   // has an [agents] table: it places the Factory's package
+	Box      bool   // has a [ci_box] table: it has dev pod settings
 }
 
 // Update is one run of the updater. Everything outside the process is a field.

@@ -7,6 +7,7 @@ package commands
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/sources"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/words"
+	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
 )
 
 // Hidden commands of the Monitor's own program. They are not in its usage: only a button's wrapped command line names them.
@@ -34,7 +36,12 @@ type Command struct {
 	Args    []string
 	Dir     string
 	Limit   time.Duration
+	// Identity is the FOMO_IDENTITY of the project the command belongs to, "" for none (and for the Monitor's own commands).
+	Identity string
 }
+
+// Environ is the environment the command starts with: the Monitor's own, with the project's identity; nil when it has none.
+func (c Command) Environ() []string { return secretfile.WithIdentity(os.Environ(), c.Identity) }
 
 // Wrapped is the command line that runs c apart from the window: the Monitor's own program as the hidden wrapper, which writes the pid and
 // the exit code to the log and, after the limit, ends the command and everything it started. A command line never carries a secret.
@@ -92,6 +99,7 @@ type Resolver struct {
 	Checkouts  map[string]string // each listed project's checkout, by the project's name
 	Names      sources.PodNames  // whose a pod is, by the beginning of its name
 	BoxProject string            // the project whose box settings name the Droplet
+	Identities map[string]string // each listed project's identity, by the project's name; a project with none is not in it
 	GOOS       string            // the system's name, for the launcher's file name
 	// NeedLauncher is whether a button is offered only where its project's checkout holds the launcher (the Mac); on Windows a missing
 	// launcher shows when the command fails, in its log.
@@ -152,7 +160,7 @@ func (r Resolver) Command(id string) (Command, error) {
 		return Command{}, err
 	}
 	launch, _ := r.Launcher(project)
-	c := Command{Dir: r.Checkouts[project], Limit: limit}
+	c := Command{Dir: r.Checkouts[project], Limit: limit, Identity: r.Identities[project]}
 	switch {
 	case id == "start:droplet":
 		c.Program, c.Args = launch, []string{"ci-box", "start"}

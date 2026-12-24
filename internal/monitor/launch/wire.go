@@ -36,7 +36,7 @@ type wiring struct {
 // buttons' command logs; exe is the Monitor's own program and path its settings file, which the hidden commands are given.
 func wire(s settings.Settings, c Config, exe, logs, state string) wiring {
 	var w wiring
-	w.commands = commands.Resolver{Exe: exe, Settings: c.SettingsPath, Logs: logs, State: state, Window: os.Getpid(), Checkouts: map[string]string{}, GOOS: runtime.GOOS,
+	w.commands = commands.Resolver{Exe: exe, Settings: c.SettingsPath, Logs: logs, State: state, Window: os.Getpid(), Checkouts: map[string]string{}, Identities: map[string]string{}, GOOS: runtime.GOOS,
 		NeedLauncher: runtime.GOOS != "windows", Exists: fileExists}
 	deps := sources.Deps{
 		Droplet: s.Droplet, Secrets: sources.SecretsFrom(s.SecretsFiles), HTTP: &http.Client{Timeout: httpTimeout},
@@ -57,11 +57,14 @@ func wire(s settings.Settings, c Config, exe, logs, state string) wiring {
 		deps.Projects = append(deps.Projects, sources.Project{Project: p, Facts: f})
 		facts[p.Name] = f
 		w.commands.Checkouts[p.Name] = p.Checkout
+		if p.Identity != "" {
+			w.commands.Identities[p.Name] = p.Identity
+		}
 		agents, box, err := update.Tables(p.Checkout)
 		if err != nil {
 			w.problems = append(w.problems, fmt.Sprintf("project %s: %v", p.Name, err))
 		}
-		w.updates = append(w.updates, update.Project{Name: p.Name, Checkout: p.Checkout, Agents: agents, Box: box})
+		w.updates = append(w.updates, update.Project{Name: p.Name, Checkout: p.Checkout, Identity: p.Identity, Agents: agents, Box: box})
 		w.setup.Projects = append(w.setup.Projects, p.Name)
 		if b := f.Box; b != nil && b.Name == s.Droplet && w.setup.BoxProject == "" {
 			w.setup.BoxProject = p.Name

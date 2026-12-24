@@ -39,6 +39,8 @@ type Project struct {
 	Repository string `toml:"repository"` // owner/name on GitHub; unique
 	Checkout   string `toml:"checkout"`   // the project's main checkout, which holds its factory.toml
 	Landing    *bool  `toml:"landing"`    // whether the project lands through the Factory's landing
+	// Identity is the FOMO_IDENTITY (a name) every command the Monitor runs for this project gets; none keeps the Monitor's environment.
+	Identity string `toml:"identity" optional:"true"`
 }
 
 // Limits are the daily limits in US dollars; a limit left out is not set.
@@ -139,6 +141,9 @@ func Load(path string, env Env) (Settings, error) {
 			problems = append(problems, fmt.Sprintf("%s: repository %q is not owner/name", label, p.Repository))
 		}
 		expand(label+": checkout", &p.Checkout)
+		if err := secretfile.CheckIdentity(p.Identity); err != nil {
+			problems = append(problems, fmt.Sprintf("%s: identity: %v", label, err))
+		}
 	}
 	if err := s.applyDefaults(env, md); err != nil {
 		problems = append(problems, err.Error())

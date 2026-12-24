@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
@@ -121,12 +122,29 @@ func Resolve(src Source) (*Values, error) {
 	return &Values{goos: goos, values: merged, secrets: secrets}, nil
 }
 
+// CheckIdentity refuses an identity that is a path; the value is not shown.
+func CheckIdentity(identity string) error {
+	if strings.ContainsAny(identity, `/\`) || identity == "." || identity == ".." {
+		return fmt.Errorf("%s is a name, not a path (the value is not shown)", IdentityKey)
+	}
+	return nil
+}
+
+// WithIdentity is environ with FOMO_IDENTITY set to identity, for one command only: the process's own environment is not changed. An
+// identity of "" gives nil, which a started command reads as "inherit the environment as it is".
+func WithIdentity(environ []string, identity string) []string {
+	if identity == "" {
+		return nil
+	}
+	return append(slices.Clone(environ), IdentityKey+"="+identity)
+}
+
 // BaseFiles are the Factory's own settings and secrets files in the base's secrets folder, in the order Resolve reads
 // them: settings.env, secrets.env and, with an identity, secrets.<identity>.env. None when the machine has no base folder;
 // an identity that is a path is refused, its value not shown.
 func BaseFiles(system machinedir.System, identity string) ([]string, error) {
-	if strings.ContainsAny(identity, `/\`) || identity == "." || identity == ".." {
-		return nil, fmt.Errorf("%s is a name, not a path (the value is not shown)", IdentityKey)
+	if err := CheckIdentity(identity); err != nil {
+		return nil, err
 	}
 	dir, err := system.Secrets()
 	if err != nil {

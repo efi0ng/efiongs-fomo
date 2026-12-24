@@ -44,11 +44,20 @@ func TestLoadReadsTheFileAndRefusesWhatIsWrongByName(t *testing.T) {
 		"no landing":           {strings.Replace(project, "landing = false\n", "", 1), "project a: landing is missing"},
 		"no checkout":          {strings.Replace(project, "checkout = \"~/a\"\n", "", 1), "project a: checkout is missing"},
 		"a bad repository":     {strings.Replace(project, "example-org/a", "example-org", 1), `repository "example-org" is not owner/name`},
+		"a path as identity":   {project + "identity = \"../x\"\n", "project a: identity: FOMO_IDENTITY is a name, not a path"},
 		"a negative limit":     {"[daily_limits]\nspend_usd = -1\n" + project, "daily_limits"},
 	} {
 		if _, err := load(bad.text); err == nil || !strings.Contains(err.Error(), bad.want) {
 			t.Errorf("%s: %v, want %q", name, err, bad.want)
 		}
+	}
+	// The refusal names the settings file and never the value.
+	path := filepath.Join(t.TempDir(), "monitor.toml")
+	if err := os.WriteFile(path, []byte(project+"identity = \"../x\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path, env); err == nil || !strings.Contains(err.Error(), path) || strings.Contains(err.Error(), "../x") {
+		t.Errorf("a path as identity: %v must name %s and not the value", err, path)
 	}
 }
 

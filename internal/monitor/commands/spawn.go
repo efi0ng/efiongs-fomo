@@ -7,15 +7,16 @@ import (
 )
 
 // Spawn starts program with args apart from this process: in dir, no input, its output appended to the log. It leads a session or a
-// console of its own and shows no window (detach), so it carries on if the window closes.
-func Spawn(program string, args []string, dir, log string) error {
+// console of its own and shows no window (detach), so it carries on if the window closes. env is its environment, which the hidden
+// wrapper hands on to the command it runs; nil is this process's own.
+func Spawn(program string, args []string, dir, log string, env []string) error {
 	out, err := os.OpenFile(log, os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
 	defer out.Close()
 	cmd := command.New(program, args...)
-	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, out, out
+	cmd.Dir, cmd.Stdout, cmd.Stderr, cmd.Env = dir, out, out, env
 	detach(cmd, false)
 	if err := cmd.Start(); err != nil {
 		return err

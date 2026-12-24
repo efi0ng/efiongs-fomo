@@ -29,6 +29,9 @@ func TestMain(m *testing.M) {
 				os.Exit(4)
 			}
 			beat(os.Args[2])
+		case "identity": // identity: says the FOMO_IDENTITY it was started with
+			fmt.Println("identity=" + os.Getenv("FOMO_IDENTITY"))
+			os.Exit(0)
 		case "waitfile": // waitfile FLAG: ends when FLAG exists
 			for {
 				if _, err := os.Stat(os.Args[2]); err == nil {
@@ -46,7 +49,7 @@ func TestMain(m *testing.M) {
 			os.Exit(0)
 		case "starter": // starter LOG FLAG: starts a wrapped command as the window does, and ends at once, as a closing window does
 			args := []string{DetachedCommand, "--timeout", "120", "--", os.Args[0], "waitfile", os.Args[3]}
-			if err := Spawn(os.Args[0], args, os.TempDir(), os.Args[2]); err != nil {
+			if err := Spawn(os.Args[0], args, os.TempDir(), os.Args[2], nil); err != nil {
 				os.Exit(3)
 			}
 			os.Exit(0)
@@ -131,4 +134,30 @@ func TestACommandStartedByTheWindowOutlivesItAndItsLogSaysSoThenHowItEnded(t *te
 		t.Fatal(err)
 	}
 	until(func(a sources.Activity) bool { return !a.Running && a.ExitCode != nil && *a.ExitCode == 0 }, "ended well")
+}
+
+// Claim 1: the identity reaches the command through Spawn and the hidden wrapper, whatever the Monitor's own environment holds; with none,
+// the command gets the Monitor's environment as it is.
+func TestTheIdentityReachesTheCommandThroughSpawnAndTheWrapper(t *testing.T) {
+	t.Setenv("FOMO_IDENTITY", "monitor-own")
+	for name, c := range map[string]struct{ identity, want string }{
+		"with an identity": {"agent-one", "identity=agent-one\n"}, "with none": {"", "identity=monitor-own\n"},
+	} {
+		log := filepath.Join(t.TempDir(), "log")
+		if err := os.WriteFile(log, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := Command{Program: os.Args[0], Args: []string{"identity"}, Limit: time.Minute, Identity: c.identity}
+		program, args := cmd.Wrapped(os.Args[0])
+		if err := Spawn(program, args, os.TempDir(), log, cmd.Environ()); err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(20 * time.Second)
+		for !strings.Contains(read(t, log), "# exit") && time.Now().Before(deadline) {
+			time.Sleep(50 * time.Millisecond)
+		}
+		if got := read(t, log); !strings.Contains(got, c.want) || !strings.Contains(got, "# exit 0") {
+			t.Errorf("%s: the log says %q, want %q", name, got, c.want)
+		}
+	}
 }

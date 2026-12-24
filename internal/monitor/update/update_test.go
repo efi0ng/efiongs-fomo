@@ -1,10 +1,12 @@
 package update
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 	"github.com/efi0ng/efiongs-fomo/internal/manifest"
+	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
 )
 
 const (
@@ -371,5 +374,23 @@ func TestAWayInThatCannotBeRepointedIsSaid(t *testing.T) {
 	}
 	if err := r.u.Back(); err != nil || !strings.Contains(strings.Join(said, "\n"), "still starts the earlier Monitor: no rights") {
 		t.Errorf("err %v, said %q", err, said)
+	}
+}
+
+// Claim 2: a project's identity is in its own tool run's environment and nowhere else: the next project's run, and the Monitor's own
+// environment, keep what they hold.
+func TestAProjectsIdentityReachesOnlyItsOwnToolRun(t *testing.T) {
+	t.Setenv(secretfile.IdentityKey, "monitor-own")
+	named := Project{Name: "alpha", Checkout: "/a", Identity: "agent-one"}
+	first := toolCommand(context.Background(), io.Discard, named, []string{"fomo-agents", "install"})
+	second := toolCommand(context.Background(), io.Discard, agents, []string{"fomo-agents", "install"})
+	if len(first.Env) == 0 || first.Env[len(first.Env)-1] != "FOMO_IDENTITY=agent-one" {
+		t.Errorf("the project's own run does not end its environment with its identity")
+	}
+	if second.Env != nil {
+		t.Errorf("a project with no identity got an environment of its own: %v", second.Env)
+	}
+	if got := os.Getenv(secretfile.IdentityKey); got != "monitor-own" {
+		t.Errorf("the Monitor's own environment now holds %q", got)
 	}
 }
