@@ -2,7 +2,7 @@
 paths:
   - browsertest
   - .github/workflows/check-jobs.yml
-  - .github/scripts/scope.sh
+  - .github/scope.sh
   - internal/monitor/model/sample_test.go
   - internal/monitor/model/variants_test.go
   - internal/monitor/model/testdata
@@ -14,7 +14,7 @@ The Monitor's page (`internal/monitor/window/page.html`) drawn in real browsers:
 
 * `browsertest/`: a test-only Go module of its own, using `playwright-go`. `page_test.go` holds the helper and the stand-in for the window's bindings; `view_test.go`, `pods_test.go`, `page_views_test.go` and `spend_test.go` hold the tests.
 * `internal/monitor/model/testdata/*.json`: every model the tests draw. The Monitor's own Go tests make each from readings (`sample_test.go`, `variants_test.go`) and fail when a file differs from the code's output.
-* The `scope` and `browser` jobs of `.github/workflows/check-jobs.yml` run it, judged by `check` in `check.yml` ([quality profile](quality-profile.md), Test levels). `scope` decides from one list of paths in `.github/scripts/scope.sh` (it also decides the Mac tests and fresh runs), reads the changed paths NUL-separated (`git diff -z`) so a path Git would quote still matches, and says yes when it cannot read the base. `browser` runs unless `scope` succeeded and said exactly `no`.
+* The `scope` and `browser` jobs of `.github/workflows/check-jobs.yml` run it, judged by `check` in `check.yml` ([quality profile](quality-profile.md), Test levels). `scope` decides from one list of paths in `.github/scope.sh` (it also decides the Mac tests and fresh runs), reads the changed paths NUL-separated (`git diff -z`) so a path Git would quote still matches, and says yes when it cannot read the base. `browser` runs unless `scope` succeeded and said exactly `no`.
 * Locally: set `PLAYWRIGHT_DRIVER_PATH` and `PLAYWRIGHT_BROWSERS_PATH`, then `go test -run '/chromium' .` in `browsertest/`.
 
 ## Runs on

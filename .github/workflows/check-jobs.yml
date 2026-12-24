@@ -274,7 +274,7 @@ jobs:
           test "$(subsystem "$RUNNER_TEMP/dist/map-check-windows-amd64.exe")" = 3
 
   # What the change can reach, from the files it touches against its base (a push to main: the commit before); the decisions are
-  # in .github/scripts/scope.sh. `browser`: whether the browser tests run (a change elsewhere that alters a model the tests draw must
+  # in .github/scope.sh. `browser`: whether the browser tests run (a change elsewhere that alters a model the tests draw must
   # change the JSON files under internal/monitor/model/, so its list is enough). `platforms`: the matrix of the platform job, Windows
   # always and the Mac when `mac` says so. `fresh`: every test runs fresh. A base that cannot be read, or a listing that fails, says
   # yes to all, and so does a full run.
@@ -296,7 +296,7 @@ jobs:
           FULL: ${{ inputs.full }}
         run: |
           browser=yes mac=yes fresh=yes
-          if [ "$FULL" != true ] && [ -n "$BASE" ] && git fetch --no-tags --depth=1 origin "$BASE" && git diff -z --name-only --no-renames "$BASE" HEAD > "$RUNNER_TEMP/changed" && decided=$(sh .github/scripts/scope.sh "$RUNNER_TEMP/changed"); then
+          if [ "$FULL" != true ] && [ -n "$BASE" ] && git fetch --no-tags --depth=1 origin "$BASE" && git diff -z --name-only --no-renames "$BASE" HEAD > "$RUNNER_TEMP/changed" && decided=$(sh .github/scope.sh "$RUNNER_TEMP/changed"); then
             echo "changed:"; tr "\0" "\n" < "$RUNNER_TEMP/changed"
             eval "$decided"
           fi
