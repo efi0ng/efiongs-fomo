@@ -2,6 +2,8 @@ name: Check jobs
 
 # Every job of the check, in one place: check.yml calls it for a pull request and a push to main, so no other run can drift from it.
 # Each job that builds keeps its own Go cache, saved on main and only restored by a pull request (.github/actions/go-cache-*).
+# Tests are scoped by Go's own test cache: a pull request runs `go test` over every package and Go reuses the result of each whose code,
+# imports and read files are unchanged. A change to the check's workflow files runs everything fresh (-count=1), as does a full run.
 
 on:
   workflow_call:
@@ -120,6 +122,7 @@ jobs:
 
   race:
     name: race test
+    needs: scope
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -136,7 +139,7 @@ jobs:
           name: race
 
       - name: Test
-        run: go test -race ${{ inputs.full && '-count=1' || '' }} ./...
+        run: go test -race ${{ needs.scope.outputs.fresh == 'yes' && '-count=1' || '' }} ./...
 
       - uses: ./.github/actions/go-cache-save
         with:
@@ -179,18 +182,15 @@ jobs:
   # Windows: the placing renames folders, holds an OS file lock and compares paths without case. Mac: the plan tools run
   # git and write folders and files there too (paths under /var that are /private/var, a case-insensitive disk).
   # -race only on the Mac: its runners ship the C toolchain it needs; the Windows runner is not relied on to have one,
-  # and the race job runs -race on Linux.
+  # and the race job runs -race on Linux. The matrix is scope's: Windows always, the Mac only when the change can reach it.
   platform:
     name: platform (${{ matrix.os }})
+    needs: scope
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            race: ""
-          - os: macos-latest
-            race: "-race"
+        include: ${{ fromJSON(needs.scope.outputs.platforms) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -205,21 +205,18 @@ jobs:
         with:
           name: platform
 
-      # The pull request keeps the hand-kept list below until the scoped run reads the exclusion file too.
-      - name: Test the placing and fetching packages, the release tool, the package check, the pin judge, the launcher, the plan tools, the Monitor and the no-Python gate
-        if: ${{ !inputs.full }}
-        run: go test ${{ matrix.race }} ./internal/agentproject ./internal/agentpkg ./internal/agentconf ./cmd/fomo-agents ./internal/nopython ./internal/githubapp ./internal/secretfile ./internal/planconf ./internal/planworktree ./internal/plansubmit ./internal/cardtext ./cmd/plan ./cmd/fomo ./cmd/release ./internal/pin ./internal/pkgcheck ./internal/launcher ./internal/machinedir ./internal/modellogin ./cmd/dev-pod ./internal/startproc ./internal/linear ./cmd/linear ./internal/pages ./cmd/pages ./internal/quality/... ./cmd/quality/... ./cmd/model-use/... ./cmd/pod-login/... ./internal/devpod/callerkey ./internal/privatefile ./internal/cibox/... ./cmd/ci-box ./internal/devpod/session ./internal/devpod/target ./internal/lease ./cmd/pod-pool ./internal/pool/client ./internal/landing ./internal/landing/queue ./internal/landing/daemon ./internal/landing/release ./internal/landing/selfupdate ./cmd/landing ./internal/needsyou/local ./command ./internal/jobs ./internal/pmcheck/... ./cmd/pm-check/... ./cmd/go-starts ./cmd/progress ./internal/progresslog/... ./internal/harnesssettings ./internal/devpod/newaccount ./cmd/monitor ./internal/monitor/...
-
-      # Every package, fresh, except this system's entries of .github/test-exclusions.txt (each with its catalog key).
-      # The list goes through a file: a failed `go run` inside $(...) would leave go test with no package, which means "."
+      # Every package except this system's entries of .github/test-exclusions.txt (each with its catalog key); Go reruns only
+      # the ones whose inputs changed. The list goes through a file: a failed `go run` inside $(...) would leave go test with
+      # no package, which means "."
       - name: Test every package
-        if: ${{ inputs.full }}
         shell: bash
+        env:
+          FRESH: ${{ needs.scope.outputs.fresh == 'yes' && '-count=1' || '' }}
         run: |
           go run ./internal/testplan packages > "$RUNNER_TEMP/packages"
           test -s "$RUNNER_TEMP/packages"
           wc -l < "$RUNNER_TEMP/packages"
-          go test -count=1 ${{ matrix.race }} $(cat "$RUNNER_TEMP/packages")
+          go test $FRESH ${{ matrix.race }} $(cat "$RUNNER_TEMP/packages")
 
       - uses: ./.github/actions/go-cache-save
         with:
@@ -276,35 +273,38 @@ jobs:
           test "$(subsystem "$RUNNER_TEMP/dist/monitor-windows-amd64.exe")" = 2
           test "$(subsystem "$RUNNER_TEMP/dist/map-check-windows-amd64.exe")" = 3
 
-  # Whether the browser tests can be affected: the files the change touches, against its base (a push to main: the commit before).
-  # A change elsewhere that alters a model the tests draw must change the JSON files under internal/monitor/model/, so this list is enough.
-  # A base that cannot be read, or a listing that fails, says yes.
+  # What the change can reach, from the files it touches against its base (a push to main: the commit before); the decisions are
+  # in .github/scripts/scope.sh. `browser`: whether the browser tests run (a change elsewhere that alters a model the tests draw must
+  # change the JSON files under internal/monitor/model/, so its list is enough). `platforms`: the matrix of the platform job, Windows
+  # always and the Mac when `mac` says so. `fresh`: every test runs fresh. A base that cannot be read, or a listing that fails, says
+  # yes to all, and so does a full run.
   scope:
     runs-on: ubuntu-latest
     outputs:
       browser: ${{ steps.decide.outputs.browser }}
+      fresh: ${{ steps.decide.outputs.fresh }}
+      platforms: ${{ steps.decide.outputs.platforms }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Do the browser tests run
+      - name: What the change can reach
         id: decide
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           FULL: ${{ inputs.full }}
         run: |
-          browser=yes
-          if [ "$FULL" != true ] && [ -n "$BASE" ] && git fetch --no-tags --depth=1 origin "$BASE" && git diff -z --name-only --no-renames "$BASE" HEAD > "$RUNNER_TEMP/changed"; then
+          browser=yes mac=yes fresh=yes
+          if [ "$FULL" != true ] && [ -n "$BASE" ] && git fetch --no-tags --depth=1 origin "$BASE" && git diff -z --name-only --no-renames "$BASE" HEAD > "$RUNNER_TEMP/changed" && decided=$(sh .github/scripts/scope.sh "$RUNNER_TEMP/changed"); then
             echo "changed:"; tr "\0" "\n" < "$RUNNER_TEMP/changed"
-            if grep -Ezq '^(internal/monitor/window/page\.html|\.github/workflows/check(-jobs)?\.yml|(internal/monitor/model|browsertest)/.*)$' "$RUNNER_TEMP/changed"; then
-              browser=yes
-            else
-              browser=no
-            fi
+            eval "$decided"
           fi
-          echo "the browser tests run: $browser"
-          echo "browser=$browser" >> "$GITHUB_OUTPUT"
+          platforms='[{"os":"windows-latest","race":""}'
+          [ "$mac" = yes ] && platforms="$platforms"',{"os":"macos-latest","race":"-race"}'
+          platforms="$platforms]"
+          echo "the browser tests run: $browser; the Mac tests run: $mac; every test fresh: $fresh"
+          { echo "browser=$browser"; echo "fresh=$fresh"; echo "platforms=$platforms"; } >> "$GITHUB_OUTPUT"
 
   # The Monitor's page in Chromium (the Windows window's engine) and WebKit (the Mac window's), from Microsoft's Playwright image.
   # The image tag and the playwright-go version in browsertest/go.mod move together (Playwright 1.64.1): bump both in one change.
@@ -345,12 +345,13 @@ jobs:
         working-directory: browsertest
         run: go test -count=1 -v ./...
 
-  # What the required status judges. A skipped job counts as a pass to GitHub, so this says what passes: the four check jobs green,
-  # and the browser job either green or out of scope on purpose (scope succeeded and said no, so the browser job was skipped).
-  # The platform, mac-window and release-trial jobs are not judged here: they never held a merge, and their own red shows on the pull request.
+  # What the required status judges. A skipped job counts as a pass to GitHub, so this says what passes: the five test jobs green
+  # (platform is Windows, and the Mac when scope put it in the matrix, so the Mac is in scope exactly when scope says so), and the
+  # browser job either green or out of scope on purpose (scope succeeded and said no, so the browser job was skipped).
+  # The mac-window and release-trial jobs are not judged here: they never held a merge, and their own red shows on the pull request.
   verdict:
     if: always()
-    needs: [gates, lint, race, build, scope, browser]
+    needs: [gates, lint, race, build, platform, scope, browser]
     runs-on: ubuntu-latest
     outputs:
       passed: ${{ steps.verdict.outputs.passed }}
@@ -362,24 +363,25 @@ jobs:
           LINT: ${{ needs.lint.result }}
           RACE: ${{ needs.race.result }}
           BUILD: ${{ needs.build.result }}
+          PLATFORM: ${{ needs.platform.result }}
           SCOPE: ${{ needs.scope.result }}
           SAYS: ${{ needs.scope.outputs.browser }}
           BROWSER: ${{ needs.browser.result }}
         run: |
-          echo "gates=$GATES lint=$LINT race=$RACE build=$BUILD scope=$SCOPE (browser: $SAYS) browser=$BROWSER"
-          for r in "$GATES" "$LINT" "$RACE" "$BUILD"; do
+          echo "gates=$GATES lint=$LINT race=$RACE build=$BUILD platform=$PLATFORM scope=$SCOPE (browser: $SAYS) browser=$BROWSER"
+          for r in "$GATES" "$LINT" "$RACE" "$BUILD" "$PLATFORM" "$SCOPE"; do
             test "$r" = success || exit 1
           done
           # Explicit exits: a failing test inside an || list does not stop a shell run with -e.
-          if test "$BROWSER" != success && ! { test "$SCOPE" = success && test "$SAYS" = no && test "$BROWSER" = skipped; }; then
+          if test "$BROWSER" != success && ! { test "$SAYS" = no && test "$BROWSER" = skipped; }; then
             exit 1
           fi
           echo "passed=yes" >> "$GITHUB_OUTPUT"
 
-  # What a full run judges: the verdict, and the jobs it leaves out (Windows, Mac, the release trial), so a red system fails the daily run.
+  # What a full run judges: the verdict (which holds Windows and, in a full run, the Mac) and the jobs it leaves out (the Mac build, the release trial).
   fullverdict:
     if: ${{ always() && inputs.full }}
-    needs: [verdict, platform, mac-window, release-trial]
+    needs: [verdict, mac-window, release-trial]
     runs-on: ubuntu-latest
     outputs:
       passed: ${{ steps.verdict.outputs.passed }}
@@ -388,13 +390,12 @@ jobs:
         name: Every job passed
         env:
           VERDICT: ${{ needs.verdict.outputs.passed }}
-          PLATFORM: ${{ needs.platform.result }}
           MAC_WINDOW: ${{ needs.mac-window.result }}
           TRIAL: ${{ needs.release-trial.result }}
         run: |
-          echo "verdict=$VERDICT platform=$PLATFORM mac-window=$MAC_WINDOW release-trial=$TRIAL"
+          echo "verdict=$VERDICT mac-window=$MAC_WINDOW release-trial=$TRIAL"
           test "$VERDICT" = yes || exit 1
-          for r in "$PLATFORM" "$MAC_WINDOW" "$TRIAL"; do
+          for r in "$MAC_WINDOW" "$TRIAL"; do
             test "$r" = success || exit 1
           done
           echo "passed=yes" >> "$GITHUB_OUTPUT"
