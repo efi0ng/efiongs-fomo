@@ -75,7 +75,7 @@ type Result struct {
 	Head           string                 `json:"head"`
 	RunID          string                 `json:"run_id"`
 	Model          string                 `json:"model"`
-	Harness        string                 `json:"harness,omitempty"`     // "pi" or "opencode": what the marker and the lease call the harness
+	Harness        string                 `json:"harness,omitempty"`     // what the marker and the lease call the harness
 	ModelRoute     string                 `json:"model_route,omitempty"` // "subscription" (the model cost is an estimate, not money) or "paid"
 	Trial          bool                   `json:"trial"`
 	Ran            bool                   `json:"ran"`
@@ -276,9 +276,9 @@ func tail(s string, n int) string {
 
 // failureOf is the line of a harness's output that says why it failed, read as that harness prints it.
 func failureOf(name, out string) string {
-	r, _ := harness.For(name)
-	if r == nil {
-		r, _ = harness.For("")
+	r, ok := harness.For(name)
+	if !ok {
+		r, _ = harness.For(harness.OpenCode)
 	}
 	return r.Failure(out)
 }

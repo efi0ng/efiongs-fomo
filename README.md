@@ -31,7 +31,7 @@ The Go tools. Each is one program in `cmd/<tool>/`, built for Windows, Linux and
 | `needs-you` | Keeps one list of what waits on the owner, and takes the owner's answers back to the agents. |
 | `cistore` | The one program that talks to a project's CI bucket. |
 | `pod-check` | Measures how busy a rented machine's host is. |
-| `fomo-agents` | Places the workflow package's skills and agents for Claude Code, OpenCode and PI, with the models a project chooses, and starts a session with them (`run`); `check-package` checks a package folder against the format it reads. |
+| `fomo-agents` | Places the workflow package's skills and agents for Claude Code and OpenCode, with the models a project chooses, and starts a session with them (`run`); `check-package` checks a package folder against the format it reads. |
 | `linear` | The Linear client: reads and changes issues, projects and milestones through Linear's API, with the same commands, text and `--json` as the Python client it replaces. |
 | `pages` | Publishes an agent page (HTML or Markdown) to a project's pages repository and prints its link, with `list` and `remove`. |
 | `release` | Makes a release and checks that a pull request asks for one: the suite's per-tool versions and dated tags, and the workflow package's single version, by a `release.toml` each repository commits. |

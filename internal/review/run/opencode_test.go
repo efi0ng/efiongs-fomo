@@ -160,22 +160,21 @@ func TestAnOpenCodeLimitEndsTheRunAndAFailedStartNamesItsMessage(t *testing.T) {
 	}
 }
 
-// Claim 6 and the done-when: the harness name is the same in the result, the lease's record and the marker; a file with
-// no harness key is PI in all three; an unknown harness is refused before a pod is asked for.
+// Claim 6 and the done-when: the harness name is the same in the result, the lease's record and the marker; a job with
+// no harness, "pi" or an unknown one is refused before a pod is asked for.
 func TestTheHarnessNameIsTheSameInTheResultTheLeaseAndTheMarker(t *testing.T) {
-	for _, c := range []struct{ key, want string }{{"", "pi"}, {"pi", "pi"}, {"opencode", "opencode"}} {
-		r := newRig(t)
-		r.job.Config.Harness = c.key
-		r.pod.on["writer"] = writes(message(0.25, 10))
-		_, res := r.run()
-		if got := r.pool.released.Ran; res.Harness != c.want || got == nil || got.Harness != c.want || !strings.Contains(opencodeMarker.Comment(res), `"harness":"`+c.want+`"`) {
-			t.Errorf("key %q: result %q, lease %+v, marker %s", c.key, res.Harness, got, opencodeMarker.Comment(res))
-		}
-	}
 	r := newRig(t)
-	r.job.Config.Harness = "claude"
-	if code, said := r.run0(); code != run.ExitRefused || len(r.pool.requests) != 0 || !strings.Contains(said, "pi or opencode") {
-		t.Errorf("an unknown harness: exit %d, %d requests: %s", code, len(r.pool.requests), said)
+	r.pod.on["writer"] = writes(message(0.25, 10))
+	_, res := r.run()
+	if got := r.pool.released.Ran; res.Harness != "opencode" || got == nil || got.Harness != "opencode" || !strings.Contains(opencodeMarker.Comment(res), `"harness":"opencode"`) {
+		t.Errorf("result %q, lease %+v, marker %s", res.Harness, got, opencodeMarker.Comment(res))
+	}
+	for _, name := range []string{"", "pi", "claude"} {
+		r := newRig(t)
+		r.job.Config.Harness = name
+		if code, said := r.run0(); code != run.ExitRefused || len(r.pool.requests) != 0 || !strings.Contains(said, `use harness = "opencode"`) {
+			t.Errorf("harness %q: exit %d, %d requests: %s", name, code, len(r.pool.requests), said)
+		}
 	}
 }
 

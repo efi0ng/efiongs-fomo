@@ -51,7 +51,7 @@ func (s State) CutWords() string {
 // at most the steps in flight.
 type Meter struct {
 	Cap    float64
-	Reader Reader      // nil is PI
+	Reader Reader      // nil is OpenCode
 	Model  string      // what a Strict reader's steps are priced by
 	Prices prices.List // what a Strict reader's steps are priced from
 
@@ -86,7 +86,7 @@ type State struct {
 	Stopped  bool    `json:"stopped,omitempty"`
 	Unpriced bool    `json:"unpriced,omitempty"`
 	// Known is how much of an OpenCode run's spend was read, the worst of its passes: one of the Known words, "" for
-	// all of it (and for PI, whose messages carry their own cost).
+	// all of it.
 	Known  string `json:"known,omitempty"`
 	Input  int    `json:"input_tokens"`
 	Output int    `json:"output_tokens"`
@@ -97,7 +97,7 @@ type State struct {
 
 func (m *Meter) reader() Reader {
 	if m.Reader == nil {
-		return piReader{}
+		return openCodeReader{}
 	}
 	return m.Reader
 }

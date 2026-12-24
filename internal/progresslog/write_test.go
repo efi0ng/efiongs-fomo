@@ -56,13 +56,13 @@ func TestEveryKeyFitsTheRelaysPatternAndBadInputIsRefused(t *testing.T) {
 // The entry's shape (two header lines, a blank line, the text), the key, the retry on a taken name (at most 3 tries), and
 // the 16 KB limit with the header counted.
 func TestAnEntryHasTheTwoLineHeaderTheRetryAndTheCap(t *testing.T) {
-	getenv := env("CLAUDE_CODE_SESSION_ID", "sess-1", "PI_PROVIDER", "prov", "PI_MODEL", "m1")
+	getenv := env("CLAUDE_CODE_SESSION_ID", "sess-1")
 	sink := memSink{demoKey: "taken"}
 	res, err := writerFor(sink, clean{}, getenv, "67c523", "aaaaaa").Append(context.Background(), Request{Step: "STEP-1", Role: "executor", Text: "a note\n\n"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = "## 2026-12-13T16:16:39.972Z | step STEP-1 | executor\nsession sess-1 | harness claude-code | model prov/m1 | head 83bb9ad791b8\n\na note\n"
+	const want = "## 2026-12-13T16:16:39.972Z | step STEP-1 | executor\nsession sess-1 | harness claude-code | model unknown | head 83bb9ad791b8\n\na note\n"
 	if res.Key != strings.Replace(demoKey, "67c523", "aaaaaa", 1) || sink[res.Key] != want || sink[demoKey] != "taken" {
 		t.Errorf("key %s, entry %q, taken one %q", res.Key, sink[res.Key], sink[demoKey])
 	}

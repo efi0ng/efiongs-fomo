@@ -12,7 +12,8 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/review/preflight"
 )
 
-const noBotsConfig = `model = "m"
+const noBotsConfig = `harness = "opencode"
+model = "m"
 ssh_key_file = "k"
 model_key_env = "M"
 deploy_key_env = "D"

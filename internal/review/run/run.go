@@ -14,7 +14,6 @@ import (
 	"os"
 	"path"
 	"regexp"
-	"strings"
 	"sync"
 	"time"
 
@@ -211,8 +210,8 @@ func Run(ctx context.Context, d Deps, j Job) int {
 
 func refusal(j Job) string {
 	switch {
-	case !knownHarness(j.Config.Harness):
-		return fmt.Sprintf("the harness %q is not one the review knows: %s", j.Config.Harness, strings.Join(harness.Names, " or "))
+	case harness.Refusal(j.Config.Harness) != "":
+		return harness.Refusal(j.Config.Harness)
 	case !j.Config.ModelLogin.Set() && scrub.Clean(j.ModelKey) == "":
 		return "the model key must be set"
 	case j.Config.NeedsDeployKey() && scrub.Clean(j.DeployKey) == "":
@@ -226,11 +225,6 @@ func refusal(j Job) string {
 		return fmt.Sprintf("%s already has a result (%s); a paid run is not repeated for a head", j.Head[:7], j.ResultPath)
 	}
 	return ""
-}
-
-func knownHarness(name string) bool {
-	_, ok := harness.For(name)
-	return ok
 }
 
 func emptySecret(secrets []Secret) bool {

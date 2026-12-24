@@ -315,7 +315,7 @@ type rig struct {
 }
 
 func testConfig() config.Config {
-	return config.Config{Model: "model-1", ModelKeyEnv: "MODEL_KEY", DeployKeyEnv: "DEPLOY_KEY", WaitMinutes: 20, RenewMinutes: 5,
+	return config.Config{Harness: "opencode", Model: "model-1", ModelKeyEnv: "MODEL_KEY", DeployKeyEnv: "DEPLOY_KEY", WaitMinutes: 20, RenewMinutes: 5,
 		ModelCapUSD: 2, PodCapUSD: 0.5, WorkDir: "/work/review", CatchDir: "test/catch", BaseBranch: "main", SSHKeyFile: "k", Pool: config.Pool{URL: "u", CredentialsFile: "c"},
 		Git:      config.Git{RepoURL: "git@example.com:o/r.git", RecordRef: "records", RecordFolder: "review", AuthorName: "a", AuthorEmail: "a@example.com"},
 		Commands: config.Commands{Setup: "SETUP-CMD", Install: "INSTALL-CMD", Check: "CHECK-CMD", Run: "HARNESS-CMD", Report: "REPORT-CMD", Test: "TEST-CMD"},
@@ -363,10 +363,8 @@ func (r *rig) output() string {
 	return strings.Join(r.said, "\n")
 }
 
-// message is a PI stream line that ends an assistant message at a price.
-func message(cost float64, tokens int) string {
-	return fmt.Sprintf(`{"type":"message_end","message":{"role":"assistant","usage":{"input":%d,"output":5,"cacheRead":0,"cacheWrite":0,"cost":{"total":%g}}}}`+"\n", tokens, cost)
-}
+// message is an OpenCode stream line that ends a model step at a price.
+func message(cost float64, tokens int) string { return ocStep(cost, tokens) }
 
 func writes(lines ...string) func(context.Context, io.Writer) (int, error) {
 	return func(_ context.Context, out io.Writer) (int, error) {

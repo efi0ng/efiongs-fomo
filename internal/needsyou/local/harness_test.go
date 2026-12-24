@@ -4,11 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
-	"testing"
 	"time"
 )
 
@@ -149,41 +146,7 @@ func (f *fakeOpenCode) prompt(text string, synthetic bool) {
 	f.msgs = append(f.msgs, ocMessage{"user", []ocPart{{kind: "text", text: text, synthetic: synthetic}}})
 }
 
-// piDir builds PI session files as PI writes them (session-format.md).
-type piDir struct {
-	t    *testing.T
-	dir  string
-	n    int
-	file string
-}
-
-func (p *piDir) add(v any) {
-	p.t.Helper()
-	data, _ := json.Marshal(v)
-	f, err := os.OpenFile(p.file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		p.t.Fatal(err)
-	}
-	defer f.Close()
-	f.Write(append(data, '\n'))
-}
-
-func (p *piDir) message(role string, content any) {
-	p.n++
-	p.add(map[string]any{"type": "message", "id": fmt.Sprint("e", p.n), "timestamp": t0.Add(time.Duration(p.n) * time.Minute).Format(time.RFC3339Nano),
-		"message": map[string]any{"role": role, "content": content}})
-}
-
-func (p *piDir) say(text string) {
-	p.message("assistant", []any{map[string]any{"type": "text", "text": text}})
-}
-
-// sayUse is a message with text that goes on to a tool call.
-func (p *piDir) sayUse(text string) {
-	p.message("assistant", []any{map[string]any{"type": "text", "text": text}, map[string]any{"type": "toolCall", "id": "call_1", "name": "bash", "arguments": map[string]any{}}})
-}
-
-// A harness is one of the three programs, with what a test does to its record.
+// A harness is one of the programs, with what a test does to its record.
 type harness struct {
 	name   string
 	rig    func(r *rig, address string) // adds a live terminal with an empty session
@@ -241,20 +204,5 @@ func (r *rig) harnesses() []harness {
 		owner:  map[string]func(){"typed": func() { oc2.prompt("go on", false) }},
 		notOwn: map[string]func(){"hc tag": func() { oc2.prompt(`<hc from="t1">go on</hc>`, false) }, "synthetic": func() { oc2.prompt("injected", true) }},
 	}
-	pi := &piDir{t: r.t, dir: r.t.TempDir()}
-	pi.file = filepath.Join(pi.dir, "sessions", piFolder("/work"), "2030-01-01T10-00-00_sess-p.jsonl")
-	os.MkdirAll(filepath.Dir(pi.file), 0o755)
-	pi.add(map[string]any{"type": "session", "version": 3, "id": "sess-p", "cwd": "/work"})
-	pii := harness{
-		name: "pi",
-		rig: func(r *rig, address string) {
-			r.s.Readers = append(r.s.Readers, Pi{Dir: pi.dir})
-			r.hc.set(Terminal{Address: address, Agent: "pi", Cwd: "/work", PID: 300})
-		},
-		say:    pi.say,
-		sayUse: pi.sayUse,
-		owner:  map[string]func(){"typed": func() { pi.message("user", "go on") }},
-		notOwn: map[string]func(){"hc tag": func() { pi.message("user", `<hc from="t1">go on</hc>`) }, "extension message": func() { pi.message("custom", "injected") }},
-	}
-	return []harness{claude, opencode, opencode2, pii}
+	return []harness{claude, opencode, opencode2}
 }

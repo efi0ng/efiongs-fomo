@@ -13,7 +13,6 @@ const Unknown = "unknown"
 // harnessVariables are the harnesses' own session ids, first set one wins.
 var harnessVariables = []struct{ Variable, Harness string }{
 	{"CLAUDE_CODE_SESSION_ID", "claude-code"},
-	{"PI_SESSION_ID", "pi"},
 	{"OPENCODE_SESSION_ID", "opencode"},
 }
 
@@ -72,14 +71,8 @@ func Identify(getenv func(string) string, table ProcTable, pid int) (session, ha
 	return Unknown, Unknown
 }
 
-// Model is PI's provider and model where set, else the one given, else "unknown".
-func Model(getenv func(string) string, given string) string {
-	if m := getenv("PI_MODEL"); m != "" {
-		if p := getenv("PI_PROVIDER"); p != "" {
-			return p + "/" + m
-		}
-		return m
-	}
+// Model is the one given, else "unknown".
+func Model(given string) string {
 	if given != "" {
 		return given
 	}

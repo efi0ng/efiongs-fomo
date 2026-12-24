@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
+	"github.com/efi0ng/efiongs-fomo/internal/review/harness"
 	"github.com/efi0ng/efiongs-fomo/internal/review/result"
 	"github.com/efi0ng/efiongs-fomo/internal/review/run"
 	"github.com/efi0ng/efiongs-fomo/internal/review/scrub"
@@ -333,10 +334,10 @@ func TestTheRulesOfTheRetiredPythonCatchingRunStillHold(t *testing.T) {
 				t.Fatalf("%q", res.NotRun)
 			}
 		}},
-		{"tokens with no cost are unpriced", func(r *rig) {
+		{"tokens with no cost and no price are counted and flagged as unknown spend", func(r *rig) {
 			r.pod.on["writer"] = writes(message(0, 500))
 		}, func(t *testing.T, r *rig, code int, res result.Result) {
-			if !res.ModelSpend.Unpriced || res.ModelSpend.Input != 500 {
+			if res.ModelSpend.Known != harness.KnownNothing || res.ModelSpend.Input != 500 {
 				t.Fatalf("%+v", res.ModelSpend)
 			}
 		}},
@@ -409,9 +410,9 @@ func TestTheRulesOfTheRetiredPythonCatchingRunStillHold(t *testing.T) {
 			}
 		}},
 		{"a harness that is not the one wanted fails before the model is called", func(r *rig) {
-			r.pod.on["install"] = exits(1, "added 1 package\nError: installed pi 0.74.2 is not the latest 1.7.0\n")
+			r.pod.on["install"] = exits(1, "added 1 package\nError: installed opencode 0.74.2 is not the latest 1.7.0\n")
 		}, func(t *testing.T, r *rig, code int, res result.Result) {
-			if res.NotRun != "the harness install failed (exit 1): Error: installed pi 0.74.2 is not the latest 1.7.0" || r.pod.count("writer") != 0 || res.Cost.ModelUSD != 0 {
+			if res.NotRun != "the harness install failed (exit 1): Error: installed opencode 0.74.2 is not the latest 1.7.0" || r.pod.count("writer") != 0 || res.Cost.ModelUSD != 0 {
 				t.Fatalf("%q, %d model passes", res.NotRun, r.pod.count("writer"))
 			}
 			for _, cmd := range r.pod.cmds {

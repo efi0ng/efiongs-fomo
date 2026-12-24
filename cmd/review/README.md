@@ -86,16 +86,11 @@ its folder's files (under `tests/`; with several entries under `tests/<dir>/`). 
 and no `[[tests]]` is one `pytest` entry, as before; giving both forms is an error. An older `review` refuses `[[tests]]`
 ("unknown key"), so move the pin before adding it.
 
-The harness is named by the optional key `harness`: `"pi"` (the default when the key is left out) or `"opencode"`; any
-other value is refused before a pod is leased, naming the two. The key picks how its output is read, and the name it
-gives is the result's `harness`, the lease's `ran.harness` and the cost marker's `harness`. An older `review` refuses the
-key ("unknown key"), so move the pin before adding it.
+The harness is named by the key `harness`, which is needed: `harness = "opencode"` is the only value. A file with no
+key, or with any other value (`"pi"` included), is refused before a pod is leased, naming `harness = "opencode"`. The name
+is the result's `harness`, the lease's `ran.harness` and the cost marker's `harness`.
 
-With `"pi"`, the harness's output is read as a JSON event stream in which `message_end` events of the assistant carry
-`usage.{input,output,cacheRead,cacheWrite,cost.total}`; that is how the model's spend is counted. The plan's limit is an
-`error` or `response.failed` event with the limit's code.
-
-With `"opencode"` (`opencode run --format json`), a `step_finish` event carries `part.cost` and `part.tokens`
+The harness's output is read as OpenCode prints it (`opencode run --format json`): a `step_finish` event carries `part.cost` and `part.tokens`
 (`input`, `output`, `reasoning`, `cache.read`, `cache.write`). OpenCode's cost is 0 on a ChatGPT login, so a step with
 tokens and no cost is priced from the Factory's own list (`internal/prices`, the list `model-use` uses): fresh input,
 cached input, cache writes (at the shorter cache-write rate: OpenCode gives no duration), and output with reasoning at
@@ -150,7 +145,7 @@ pool said there is no pod, or the model login is unavailable: nothing leased).
 
 ```toml
 model = "model-id"                 # told to the commands as $REVIEW_MODEL
-# harness = "opencode"             # optional: "pi" (the default) or "opencode"; picks how the harness's output is read
+harness = "opencode"               # needed: the harness the commands run; picks how its output is read
 ssh_key_file = "/home/me/.ssh/pod"   # its public key is in the pool's rental.public_keys; leave out with --pool-login
 model_key_env = "MODEL_API_KEY"
 # the model key: the only route without [model_login] below, else the paid fallback
@@ -225,14 +220,14 @@ The route is chosen once, before the lease:
 
 With no answer (the PC is off or rebooting) the switch value `review` last received on this machine counts, kept (value and time, never a token) in `model-login-switch.json` under `efiongs-fomo` in the user's cache folder, so a new process has it; none ever received counts as off.
 
-The run never moves to the other route: it asks again before each model pass (writer, triage, or the session's pass), uploads the new token as the mode-600 model key file and scrubs it like the key, and a limit at a later pass stops that pass (the result says so; the triage's verdicts are then missing). The pod's commands read the token from `$REVIEW_MODEL_KEY_FILE` and the route from `$REVIEW_MODEL_ROUTE` (`subscription` or `paid`; the key route always says `paid`): on `subscription` the `run` command gives PI the token in `~/.pi/agent/auth.json` under `openai` (`{"openai":{"type":"api_key","key":"<token>"}}`) and removes the file when the pass ends; on `paid` it sets `OPENAI_API_KEY`.
+The run never moves to the other route: it asks again before each model pass (writer, triage, or the session's pass), uploads the new token as the mode-600 model key file and scrubs it like the key, and a limit at a later pass stops that pass (the result says so; the triage's verdicts are then missing). The pod's commands read the token from `$REVIEW_MODEL_KEY_FILE` and the route from `$REVIEW_MODEL_ROUTE` (`subscription` or `paid`; the key route always says `paid`): on `subscription` the `run` command gives the harness the token and removes it when the pass ends; on `paid` it sets `OPENAI_API_KEY`.
 
 The result's `model_route` and the lease's `ran.route` name the route. A subscription run's model figure (`cost.model_usd`, `model_spend`) is the harness's estimate, not money: the spend line says `$0.00 billed`, the cost marker's `model_usd` is 0 and its `cost_usd` the pod's alone, and the marker names the `route`. The model cap still stops a pass.
 
 ### The result
 
 JSON at `--result`, scrubbed of both keys: `plan`, `branch`, `head`, `run_id`, `model`, `trial`, `ran`, `not_run`,
-`harness` (`pi` or `opencode`), `model_route` (`subscription` or `paid`; a subscription run's `cost.model_usd` is an estimate, not money), `record` (the folder on the records branch), `record_note` (set when the record came back empty or without the tool's own
+`harness` (`opencode`), `model_route` (`subscription` or `paid`; a subscription run's `cost.model_usd` is an estimate, not money), `record` (the folder on the records branch), `record_note` (set when the record came back empty or without the tool's own
 files, so zeros are not read as findings), `findings_note`, `published`, `publish_note`, `release_error` (the lease could
 not be released; the pod's cost is then its own time at its price, without the idle bound), `harness_version`;
 `counts` (`evidence_shown`, `evidence_gaps`, `correctness`, `confirmed`, `unconfirmed`, `push_back`); `confirmed` and

@@ -52,7 +52,7 @@ func (w Writer) Append(ctx context.Context, r Request) (Result, error) {
 		return Result{}, err
 	}
 	session, harness := Identify(w.Getenv, w.Procs, w.Pid)
-	model := Model(w.Getenv, r.Model)
+	model := Model(r.Model)
 	body := strings.TrimRight(r.Text, "\n") + "\n"
 	for range tries {
 		now := w.NowMS()

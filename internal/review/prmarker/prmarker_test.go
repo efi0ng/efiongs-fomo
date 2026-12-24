@@ -105,7 +105,7 @@ func TestPostLeavesOneMarkerOfARunAndOfAPaidFailureAndNothingWhenNothingLeased(t
 	if err := json.Unmarshal([]byte(inner), &fields); err != nil {
 		t.Fatalf("last line %q: %v", last, err)
 	}
-	for k, want := range map[string]any{"run_id": "run-1", "head": head, "cost_usd": 0.31, "model_usd": 0.9, "harness": "pi", "model": "m", "confirmed": 1.0, "push_back": 4.0} {
+	for k, want := range map[string]any{"run_id": "run-1", "head": head, "cost_usd": 0.31, "model_usd": 0.9, "harness": "opencode", "model": "m", "confirmed": 1.0, "push_back": 4.0} {
 		if fields[k] != want {
 			t.Errorf("marker %s = %v, want %v", k, fields[k], want)
 		}
@@ -241,7 +241,7 @@ func TestANotRunNoteNamesItsRequestAndAskReadsOldAndNew(t *testing.T) {
 	}
 }
 
-// Claim 3: the marker names the harness the result names (PI when an older result names none).
+// Claim 3: the marker names the harness the result names (OpenCode when an older result names none).
 func TestTheMarkerNamesTheHarness(t *testing.T) {
 	harnessOf := func(c string) any {
 		var f map[string]any
@@ -252,11 +252,11 @@ func TestTheMarkerNamesTheHarness(t *testing.T) {
 		return f["harness"]
 	}
 	r := ranResult()
-	if got := harnessOf(marker.Comment(r)); got != "pi" {
-		t.Errorf("a result with no harness named %v, want pi", got)
-	}
-	r.Harness = "opencode"
 	if got := harnessOf(marker.Comment(r)); got != "opencode" {
-		t.Errorf("harness %v, want opencode", got)
+		t.Errorf("a result with no harness named %v, want opencode", got)
+	}
+	r.Harness = "claude"
+	if got := harnessOf(marker.Comment(r)); got != "claude" {
+		t.Errorf("harness %v, want claude", got)
 	}
 }

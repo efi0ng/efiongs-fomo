@@ -172,7 +172,7 @@ func TestTheRouteIsTheSubscriptionAndThePaidKeyOnlyWhenItIsUnavailableTheSwitchI
 // the same way.
 func TestTheLoginIsAskedAgainBeforeEachPassAndALaterLimitNeverMovesToThePaidKey(t *testing.T) {
 	failing := "=== short test summary info ===\nFAILED t::bug - assert\n=== 1 failed, 1 passed in 1.00s ===\n"
-	limited := "{\"type\":\"error\",\"error\":{\"code\":\"" + modellogin.LimitCode + "\"}}\n"
+	limited := `{"type":"error","error":{"type":"provider.chatgpt-limit","message":"usage limit"}}` + "\n"
 	t.Run("a limit at the triage pass", func(t *testing.T) {
 		l := newLoginRig(t, 200, "", modellogin.Answer{Token: subA, UsePaidKey: true}, modellogin.Answer{Token: subB, UsePaidKey: true}, modellogin.Answer{Token: subC, UsePaidKey: true})
 		l.job.ModelKey = paidSentinel
