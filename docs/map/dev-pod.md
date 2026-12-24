@@ -4,6 +4,7 @@ paths:
   - internal/toolrelease
   - internal/devpod
   - internal/interrupt
+  - dev-pod.toml
 ---
 # dev-pod
 
@@ -58,6 +59,7 @@ The pool's broker (a lease for one pod) and, with `[model_login]`, the Monitor's
 * A session ends at submit: background commands do not wake OpenCode. After a failed landing a fresh pod's `fomo plan new` carries on from the pushed branch and reads the PR (owner, 2026-12-10).
 * A pod's clone is the default branch, so a change to the project's set-up hook reaches a pod only once landed.
 * Claude's token is one made by `claude setup-token`; an ordinary login's token was refused with 401.
+* The Factory's project file is the root `dev-pod.toml` (`factory.toml` `[dev_pod]`): its clone is `/home/agent/work/efiongs-fomo`, and the linux `[account.setup]` hook does the pod set-up when `FOMO_PLACE=pod`, so a change to either reaches a pod only once landed. A machine with no other checkout writes its machine file by hand, in the README's form.
 * The pod's word list is the file `dev-pod-settings` finds ([ci-box](ci-box.md)); without one the pod's commit hooks refuse every commit (owner, 2026-12-11).
 * A process of an ssh logon enforces RedirectionTrust: a junction made by a standard user cannot be walked (WinError 448); `subst` works.
 * An account's clone moves only when `target setup` runs, only on its default branch with no local change, so a changed session or set-up hook reaches an account only by `setup` after landing. A hook that refuses changes nothing, but `setup` has by then moved the clone and written the settings: run it with no session in the account.

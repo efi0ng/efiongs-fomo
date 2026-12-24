@@ -7,6 +7,8 @@ paths:
   - internal/s3
   - internal/sigv4
   - internal/tsauth
+  - cistore.toml
+  - cistore-read.toml
 ---
 # cistore
 
@@ -31,6 +33,7 @@ The landing daemon's schedules (`internal/landing/store.go`: `sync --only` fills
 The bucket (S3 API), the broker ([pod-pool](pod-pool.md) `broker-config` writes `serve`'s login, the driver login and the issuer seed), the Tailscale API (one key per job, for the pod tag only, through `internal/tsauth`), and `POD_POOL_RECORDS` files.
 
 ## Gotchas
+* The Factory's own progress log settings are the root files `cistore.toml` and `cistore-read.toml` (key names only, no value), named by `factory.toml` `[progress]` with `dev-pod.toml` and `ci-logs`; the write key names must match `dev-pod.toml` `[never_send]`, so a pod never holds the write key. A pod's progress spool is made by the `[account.setup]` linux hook when `FOMO_PLACE=pod`.
 * A job token's holder may publish only `cistore.job.<its id>.>`; a `report_kinds` token only `.report` and `.progress`. This rests on the broker's grant, not on `serve`'s list of issued tokens, which a restart empties.
 * `serve` keeps its issued ids, written events (for `cistore.lookup`, 12 h at most, a token's longest life) and reports in memory only; a restart loses them. Its token-signing key rests in `token_key_file` (made once, mode 0600, when missing), so tokens survive a restart only when that is set.
 * `wait` prints `event SHA` only for an event `serve` relayed for the job's token, and `stored SHA` when the object exists with no event; `stored` is a header anyone holding the bucket key can rewrite, so a caller that needs provenance accepts `event` alone.
