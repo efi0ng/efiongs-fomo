@@ -292,7 +292,7 @@ jobs:
       - name: What the change can reach
         id: decide
         env:
-          BASE: ${{ github.event.before || github.event.pull_request.base.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           FULL: ${{ inputs.full }}
         run: |
           browser=yes mac=yes fresh=yes

@@ -31,7 +31,7 @@ var lineBreaks = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 
 // IsCard is true for the name of a file in Dir that is a card.
 func IsCard(name string) bool {
-	return len(name) > 3 && strings.HasSuffix(name, ".md") && !notCards[name]
+	return strings.HasSuffix(name, ".md") && !notCards[name]
 }
 
 // Read returns the cards of the repository at root, sorted by name: as they are on disk when ref is "", else as they are
