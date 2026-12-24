@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/command"
@@ -104,6 +105,19 @@ func fillCache(tools []string) func(ctx context.Context, pin *manifest.Manifest)
 		}
 		return program, nil
 	}
+}
+
+// hostHeldNotes is the note of a box whose host choice holds it below the highest release in the Factory's range, the
+// same one `fomo-agents install` says. Nothing is looked up for a box with no host package of its own.
+func hostHeldNotes() []string {
+	note, err := agentpkg.HeldNote(agentpkg.DefaultRepo, machinedir.Current().HostFiles(), "")
+	switch {
+	case err != nil:
+		return []string{"could not tell whether the box's host choice holds it below the Factory's range: " + err.Error()}
+	case note != "":
+		return []string{strings.TrimPrefix(note, "note: ")} // the report prefixes each line
+	}
+	return nil
 }
 
 // releaseNotes says, for each daemon that serves several projects, which projects hold another Factory release than

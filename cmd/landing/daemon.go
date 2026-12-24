@@ -147,7 +147,7 @@ func checkDaemons(dir, file, project string, out io.Writer) int {
 	build := func(ctx context.Context, host daemon.Host, e daemon.Entry) (daemon.Wiring, error) {
 		return projectBuilder(jobService(host.Service), 30*time.Second, nil)(ctx, host, e)
 	}
-	return daemon.Checker{Build: build, Out: out, Notes: releaseNotes, Only: project, Siblings: siblings, Desk: deskCheck}.Check(context.Background(), files)
+	return daemon.Checker{Build: build, Out: out, Notes: func(files []daemon.File) []string { return append(releaseNotes(files), hostHeldNotes()...) }, Only: project, Siblings: siblings, Desk: deskCheck}.Check(context.Background(), files)
 }
 
 // loadProject reads a project's facts and its [landing] settings from its release copy.

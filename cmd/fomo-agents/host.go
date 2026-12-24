@@ -72,14 +72,9 @@ func applyHost(o options, e env, cfg agentconf.Config, mode hostMode) (agentconf
 
 // readFactory finds the highest release in the Factory's range, so a host held below it can be told.
 func (st *hostState) readFactory(o options) error {
-	r, err := agentpkg.FactoryRange(o.repo)
+	tag, r, err := agentpkg.FactoryHighest(o.repo)
 	if err != nil {
 		return err
-	}
-	req, _ := agentconf.ParseRequirement(r)
-	tag, _, err := agentpkg.Resolve(o.repo, req)
-	if err != nil {
-		return fmt.Errorf("the Factory's range %s: %w", r, err)
 	}
 	st.factoryRange, st.factoryHighest = r, tag
 	return nil
@@ -97,7 +92,7 @@ func (st *hostState) heldNote(placed string) []string {
 	if atLeast, _ := agentconf.ParseRequirement(">=" + st.factoryHighest); atLeast.Matches(placed) {
 		return nil
 	}
-	return []string{fmt.Sprintf("note: this host is held at %s by %s; the Factory's range %s allows %s", placed, st.path, st.factoryRange, st.factoryHighest)}
+	return []string{agentpkg.HeldWords(placed, st.path, st.factoryRange, st.factoryHighest)}
 }
 
 // The range install last read from the Factory is kept in the cache folder, so `run` needs no lookup to tell whether a
