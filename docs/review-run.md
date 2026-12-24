@@ -2,7 +2,7 @@
 
 How a session reviews a finished branch before it is submitted: one OpenCode session (model `gpt-6.2-sol`, thinking medium) on a leased pod reads the branch's diff against `origin/main`, with the whole source beside it, and reports whether the plan's claims are shown, what is wrong and what looks wrong. The tool, its flags and the result are in `cmd/review/README.md` and on the [review card](map/review.md); the settings are `review.toml` at the root. The tests the run writes for its findings are never added to the branch.
 
-`<launcher>` below is `<starting checkout>/.fomo-bin/fomo`.
+`<launcher>` below is the clone's `.fomo-bin/fomo`; the run takes its settings from the clone and needs no `--settings-from`.
 
 ## When
 
@@ -27,13 +27,13 @@ At Shipping, once the steps are done, the checks pass and the head is pushed wit
    <launcher> review run --config review.toml --plan <plan> --branch wip/<plan> --head <head> \
      --prompt tmp/review/review-prompt.md --triage-prompt tmp/review/triage-prompt.md \
      --result tmp/review/review-<head>.json --heartbeat tmp/review/review-<head>.heartbeat.json \
-     --pr <draft PR> --pool-login <login folder> --settings-from <starting checkout>
+     --pr <draft PR> --pool-login <login folder>
    ```
 
    `--pool-login` may be left out where `POD_POOL_LOGIN` names the folder. The run needs the owner's ChatGPT login (asked for over the broker from the Monitor, before anything is leased: `[model_login]` in `review.toml`; the paid key `model_key_env` names, in the environment or the settings checkout's secrets files, is only the fallback the Monitor's paid-key setting allows) and the head pushed to `origin`; with no login folder it is refused naming the missing login file. On a machine with no pool login (a dev pod) the command is instead:
 
    ```
-   <launcher> review ask --config review.toml --pr <draft PR> --plan <plan> --head <head> --result tmp/review/review-<head>.json --settings-from <starting checkout>
+   <launcher> review ask --config review.toml --pr <draft PR> --plan <plan> --head <head> --result tmp/review/review-<head>.json
    ```
 
    which asks the answering service on the pull request and reads the record from the CI bucket. `run --pr` and `ask` never both pay for one head.

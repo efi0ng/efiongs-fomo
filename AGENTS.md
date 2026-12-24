@@ -1,10 +1,10 @@
 # Agent rules for FOMO plans
 
-For a FOMO plan, each rule here replaces the starting checkout's rule on the same topic; that checkout's own quality profile, principles, submit, checks, map, release and landing rules do not apply here. The Factory's are the [quality profile](docs/map/quality-profile.md) and [principles](docs/map/principles.md).
+A FOMO plan runs wholly from this clone: the Factory's rules here are the plan's rules, and no other project's quality profile, principles, submit, checks, map, release or landing rules apply. They are the [quality profile](docs/map/quality-profile.md) and [principles](docs/map/principles.md).
 
 ## Start
 
-A session may start in this clone with `.fomo-bin/fomo fomo-agents run claude` (a clone without `.fomo-bin/fomo` first runs the first-download line of the package's joining guide, as [A fresh machine](cmd/fomo-agents/README.md#a-fresh-machine) says). A FOMO plan still takes the App settings and the progress command from the private starting checkout, which carries the Linear client and the Linear login, until FOMO-355. `plan new` and `plan submit` take it as `--settings-from <starting checkout>`; the Linear client runs from its root with the Linear login; `--checkout` takes the worktree's absolute path.
+A session may start in this clone with `.fomo-bin/fomo fomo-agents run claude` (a clone without `.fomo-bin/fomo` first runs the first-download line of the package's joining guide, as [A fresh machine](cmd/fomo-agents/README.md#a-fresh-machine) says). A FOMO plan runs wholly from this clone: `plan new`, `plan submit` and `review run` take no `--settings-from`, the Linear client runs from the clone, `.fomo-bin/fomo progress` runs from the clone's root with `--checkout <worktree>` (the worktree's absolute path), and a pod starts from the clone (`dev-pod up` or `dev-pod target session`, with the pod settings in `dev-pod.toml`). A fresh machine with no other checkout writes its dev-pod machine file by hand, in the form [The machine file](cmd/dev-pod/README.md#the-machine-file) shows.
 
 ## Team and slugs
 
@@ -12,7 +12,7 @@ Team `FOMO`: lists and creates use `--team FOMO` and no `--label`. A plan's slug
 
 ## Branch and worktree
 
-One branch per plan, `wip/<plan>`, made from the clone with `<starting checkout>/.fomo-bin/fomo plan new <plan> --settings-from <starting checkout>`: it makes `../efiongs-fomo-worktrees/<plan>` from `origin/main` and sets the worktree's push to go as the App, so a plain `git push` works. On a dev pod the clone and its worktrees sit whole under `/home/agent` (not `/tmp`, `/work`, a symlink or a dot-folder), where the idle guard sees unpushed work. Turn the hooks on in the clone (`git config core.hooksPath .githooks`, with a denylist as `CONTRIBUTING.md` says) and never bypass them. There is no rule to push after every commit.
+One branch per plan, `wip/<plan>`, made from the clone with `.fomo-bin/fomo plan new <plan>`: it makes `../efiongs-fomo-worktrees/<plan>` from `origin/main` and sets the worktree's push to go as the App, so a plain `git push` works. On a dev pod the clone and its worktrees sit whole under `/home/agent` (not `/tmp`, `/work`, a symlink or a dot-folder), where the idle guard sees unpushed work. Turn the hooks on in the clone (`git config core.hooksPath .githooks`, with a denylist as `CONTRIBUTING.md` says) and never bypass them. There is no rule to push after every commit.
 
 ## Language
 
@@ -28,7 +28,7 @@ The Factory's code is Go: `efiongs-fomo` holds no Python file (its `check` refus
 
 ## Progress log
 
-The log goes where the skills say, never on the branch. Where they name the project's progress command, it is the starting checkout's, run from its root with `--checkout <worktree>`; `--checkout` takes the worktree's absolute path. It holds nothing private and names worktrees by relative path.
+The log goes where the skills say, never on the branch. Where they name the project's progress command, it is this clone's `.fomo-bin/fomo progress`, run from the clone's root with `--checkout <worktree>`; `--checkout` takes the worktree's absolute path. It holds nothing private and names worktrees by relative path.
 
 ## Verification
 
@@ -42,7 +42,7 @@ A step of another project's plan whose branch lands here keeps its step key in t
 
 ## Landing
 
-One pull request into `main`, from the worktree: `<starting checkout>/.fomo-bin/fomo plan submit <plan> --draft --settings-from <starting checkout> [--review-file <file>]`. It pushes, opens the draft and writes `Closes FOMO-<plan>` itself. Before it, the review run at Shipping ([recipe](docs/review-run.md), settings `review.toml`): a branch that changes any code, deletions included, gets the pod review through `<starting checkout>/.fomo-bin/fomo review run` (`review ask` on a machine with no pool login), and the plan challenger in branch mode runs only where it does not run: for a prose-only branch, or when it prints `review: not run`.
+One pull request into `main`, from the worktree: `.fomo-bin/fomo plan submit <plan> --draft [--review-file <file>]`. It pushes, opens the draft and writes `Closes FOMO-<plan>` itself. Before it, the review run at Shipping ([recipe](docs/review-run.md), settings `review.toml`): a branch that changes any code, deletions included, gets the pod review through `.fomo-bin/fomo review run` (`review ask` on a machine with no pool login), and the plan challenger in branch mode runs only where it does not run: for a prose-only branch, or when it prints `review: not run`.
 
 When `check` is green, run the same command without `--draft`: it marks the pull request ready and turns on auto-merge, and refuses a review file that does not quote each card invariant the branch adds or changes in its section `Invariants, as on the cards`. Where `gh` is installed, wait for `check` first with `gh pr checks <n> --repo efi0ng/efiongs-fomo --watch` in the background; where it is not (a dev pod), do not wait: the ruleset and auto-merge hold the merge until `check` passes. Then the session sets the plan In Review with the client and stops. The owner's approval merges it (the one exception, a pure pin PR in `efiongs-fomo-agents`, is on the [quality profile](docs/map/quality-profile.md)), and Linear moves the plan to Done. There is no PR watch here.
 
