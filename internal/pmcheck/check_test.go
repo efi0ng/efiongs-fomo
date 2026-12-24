@@ -41,7 +41,7 @@ func workingRig(t *testing.T) (*rig, string) {
 	a["fomo dev-pod list --json"] = out(`[{"name":"p1","plan":"x","age_s":60,"cost":0.1,"state":"idle","unpushed":false}]`)
 	a["git fetch -q origin"] = out("")
 	a["git log --oneline -3 origin/main --"] = out("abc1234 first\n")
-	a["gh run list --repo acme/widgets --branch main --limit 20 --json workflowName,status,conclusion,headSha"] = out("[]")
+	a["gh run list --repo acme/widgets --branch main --limit 100 --json workflowName,status,conclusion,headSha"] = out("[]")
 	a["gh pr list --state open --limit 1000 --repo acme/widgets --json number,title,headRefName,isDraft,reviewDecision,mergeable,statusCheckRollup"] =
 		out(`[{"number":4,"title":"Add x","headRefName":"x","isDraft":false,"reviewDecision":"","mergeable":"MERGEABLE","statusCheckRollup":[]}]`)
 	return r, dir

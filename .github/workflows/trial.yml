@@ -1,0 +1,85 @@
+name: Release trial
+
+# The Mac build and the release trial, off the path a merge waits for: check.yml calls this beside check-jobs.yml and its required `check`
+# does not need it; full.yml calls it too and its own verdict judges `passed`. Free on a public repository.
+
+on:
+  workflow_call:
+    outputs:
+      passed:
+        description: "yes only when the Mac build and the release trial both passed"
+        value: ${{ jobs.verdict.outputs.passed }}
+
+permissions:
+  contents: read
+
+jobs:
+  # A trial of the release build: the Mac Monitor from a Mac runner, everything else from Linux, and the manifest over all of them.
+  # It has no token and publishes nothing; release.yml runs the same build jobs for a tag.
+  mac-window:
+    uses: ./.github/workflows/mac-build.yml
+    with:
+      ref: ${{ github.sha }}
+
+  release-trial:
+    needs: mac-window
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Build the files that need no Mac
+        run: go run ./cmd/release build --dist "$RUNNER_TEMP/dist"
+
+      - name: Without the Mac Monitor there is no manifest
+        run: |
+          if go run ./cmd/release manifest --suite v0.0.0-trial --dist "$RUNNER_TEMP/dist" > "$RUNNER_TEMP/none.json"; then
+            echo "::error::a manifest was written without the Mac Monitor"
+            exit 1
+          fi
+          test ! -s "$RUNNER_TEMP/none.json"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac-monitor
+          path: ${{ runner.temp }}/dist
+
+      - name: The manifest names every file of all three systems
+        run: |
+          go run ./cmd/release manifest --suite v0.0.0-trial --dist "$RUNNER_TEMP/dist" > "$RUNNER_TEMP/manifest.json"
+          ls -l "$RUNNER_TEMP/dist"
+          jq -e '.tools.monitor.files | keys == ["darwin-arm64","linux-amd64","windows-amd64"]' "$RUNNER_TEMP/manifest.json"
+
+      - name: The Windows Monitor is built as a window program
+        run: |
+          # The PE header's subsystem: 2 is a window program, 3 a console one (the other tools).
+          subsystem() {
+            offset=$(od -An -tu4 -j60 -N4 "$1" | tr -d ' ')
+            od -An -tu2 -j$((offset + 92)) -N2 "$1" | tr -d ' '
+          }
+          test "$(subsystem "$RUNNER_TEMP/dist/monitor-windows-amd64.exe")" = 2
+          test "$(subsystem "$RUNNER_TEMP/dist/map-check-windows-amd64.exe")" = 3
+
+  verdict:
+    if: always()
+    needs: [mac-window, release-trial]
+    runs-on: ubuntu-latest
+    outputs:
+      passed: ${{ steps.verdict.outputs.passed }}
+    steps:
+      - id: verdict
+        name: Both passed
+        env:
+          MAC_WINDOW: ${{ needs.mac-window.result }}
+          TRIAL: ${{ needs.release-trial.result }}
+        run: |
+          echo "mac-window=$MAC_WINDOW release-trial=$TRIAL"
+          for r in "$MAC_WINDOW" "$TRIAL"; do
+            test "$r" = success || exit 1
+          done
+          echo "passed=yes" >> "$GITHUB_OUTPUT"

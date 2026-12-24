@@ -247,7 +247,7 @@ func TestDefaultBranch(t *testing.T) {
 	a := r.sh.answers
 	a["git fetch -q origin"] = Result{Code: 128, Stderr: "fatal: unable to access\n"}
 	a["git log --oneline -3 origin/main --"] = out("c3 third\nc2 second\nc1 first\n")
-	a["gh run list --repo acme/widgets --branch main --limit 20 --json workflowName,status,conclusion,headSha"] = out(`[
+	a["gh run list --repo acme/widgets --branch main --limit 100 --json workflowName,status,conclusion,headSha"] = out(`[
 	 {"workflowName":"Check","status":"completed","conclusion":"failure","headSha":"aaaaaaa1111"},
 	 {"workflowName":"Check","status":"completed","conclusion":"success","headSha":"bbbbbbb2222"},
 	 {"workflowName":"Release","status":"completed","conclusion":"cancelled","headSha":"ccccccc"},

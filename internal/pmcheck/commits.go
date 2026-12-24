@@ -52,6 +52,10 @@ func (c *checker) branch(ctx context.Context, p Product) Part {
 	return Part{Heading: part.Heading, Lines: append(part.Lines, c.failedWorkflows(ctx, p)...)}
 }
 
+// runWindow is how many of the newest runs on the branch are read: the branch gets 12 to 28 runs a day, so a daily
+// workflow's red run stays among them for days, not hours.
+const runWindow = "100"
+
 type workflowRun struct {
 	WorkflowName string `json:"workflowName"`
 	Status       string `json:"status"`
@@ -60,9 +64,10 @@ type workflowRun struct {
 }
 
 // failedWorkflows is a line for each workflow whose newest finished run on the branch did not succeed. A skipped or
-// cancelled run does not count, so the run before it is the newest that does. The runs come newest first.
+// cancelled run does not count, so the run before it is the newest that does. The runs come newest first, and each workflow is
+// told by its own name, so a green run of one never hides a failed run of another (a daily full run among them).
 func (c *checker) failedWorkflows(ctx context.Context, p Product) []string {
-	r := c.Run.Run(ctx, Call{Argv: []string{"gh", "run", "list", "--repo", p.Repo, "--branch", p.Base, "--limit", "20",
+	r := c.Run.Run(ctx, Call{Argv: []string{"gh", "run", "list", "--repo", p.Repo, "--branch", p.Base, "--limit", runWindow,
 		"--json", "workflowName,status,conclusion,headSha"}, Dir: p.Dir, Timeout: ghLimit})
 	if why := r.reason("gh run list"); why != "" {
 		return []string{failed(why)}
