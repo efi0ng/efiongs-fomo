@@ -31,7 +31,7 @@ var lineBreaks = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 
 // IsCard is true for the name of a file in Dir that is a card.
 func IsCard(name string) bool {
-	return strings.HasSuffix(name, ".md") && !notCards[name]
+	return !notCards[name] && strings.HasSuffix(name, ".md")
 }
 
 // Read returns the cards of the repository at root, sorted by name: as they are on disk when ref is "", else as they are
@@ -151,6 +151,3 @@ func InvariantList(text string) (header int, items []Item) {
 	}
 	return header, items
 }
-
-// CacheProbe is a throwaway change for the cache measurement of FOMO-366.
-const CacheProbe = 1
