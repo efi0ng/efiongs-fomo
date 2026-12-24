@@ -39,7 +39,7 @@ The project's `factory.toml` (`[account]` is a product's hooks and extra folders
 * A failed fetch or swap keeps a whole `.fomo/` that still meets `package` (warning, exit 0); otherwise exit 3, and `.fomo/` is never left partial.
 * `run` never swaps in a newer release: that is `install`'s job, so sessions already running in the checkout keep their tree.
 * A leftover `[agents.pi]` or `pi` in `agents.harnesses` is one `warning:` line (`Config.Warnings`, printed by install, check, run and model) and is ignored; the run goes on.
-* `ReadLayout` takes the package's list from the `fomo` key (`{"skills","agents"}`), else from the `pi` key, which is a manifest name kept so every released package still installs; a `fomo` key with no skills or agents is an error, with no fall-through. `LayoutVersion` is 4.
+* `ReadLayout` takes the package's list from the `fomo` key (`{"skills","agents"}`), else from the `pi` key, which is a manifest name kept so every released package still installs; a `fomo` key with no skills or agents is an error, with no fall-through; a present `fomo` key (null included) is the layout, and `pi` is read only when `fomo` is absent. `[agents.pi]`'s contents are not validated, and repeated `pi` in `harnesses` warns once. `LayoutVersion` is 4.
 * The model check only warns; a model the harness does not take falls back to the harness's default. Claude Code cannot list models, so its models are checked against its aliases and the `claude-...` form.
 * OpenCode 2's `models` starts a managed service on one machine-wide port unless run with `--standalone`; the model check waited and failed without it.
 * Only OpenCode's read-only agents get a bash allowlist; Claude Code gets its limits from the package's own agent text.

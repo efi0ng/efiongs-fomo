@@ -6,7 +6,7 @@ A Dockerfile that adds two coding agents to a base image: Claude Code and OpenCo
 
 * Linux on amd64, with `curl`, `ca-certificates`, `git`, `python3` and `sha256sum`.
 * A Node and npm on the default PATH.
-* A non-root work user with a home folder (`WORK_USER`), and an ssh server for the sessions. A login by ssh must read `/etc/environment` (the usual `pam_env`).
+* A non-root work user with a home folder (`WORK_USER`), and an ssh server for the sessions.
 * No ssh host keys in any layer: the base makes them at boot.
 
 ## Build
@@ -24,7 +24,7 @@ docker build \
   -t <name> images/agent
 ```
 
-Test it: `docker run --rm <name> bash /opt/agent-image/smoke.sh`. It runs as the work user with the default PATH and `/etc/environment` only, as a login by ssh sees them, and fails unless each agent prints its pinned version.
+Test it: `docker run --rm <name> bash /opt/agent-image/smoke.sh`. It runs as the work user with the default PATH only, as a login by ssh sees it, and fails unless each agent prints its pinned version.
 
 ## What it holds
 

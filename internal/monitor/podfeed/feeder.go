@@ -117,7 +117,7 @@ func (f *Feeder) live() []Record {
 		var r Record
 		data, err := os.ReadFile(path)
 		if err != nil || json.Unmarshal(data, &r) != nil || !r.valid() {
-			f.note(path, "the feed record "+filepath.Base(path)+" can't be read (it needs name, address, port, user, harness, key_file and receiver)")
+			f.note(path, "the feed record "+filepath.Base(path)+" can't be read (it needs name, address, port, user, key_file and receiver)")
 			continue
 		}
 		info, err := os.Stat(path)
