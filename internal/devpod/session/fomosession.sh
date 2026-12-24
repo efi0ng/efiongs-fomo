@@ -24,7 +24,7 @@ prompt_file=$HOME/.fomo/session-prompt.txt
 say() { printf 'fomo-session: %s\n' "$*" >&2; }
 
 harness=${1:-}
-case $harness in claude|pi|opencode) ;; *) say "unknown harness '$harness' (claude, pi or opencode)"; exit 2 ;; esac
+case $harness in claude|opencode) ;; *) say "unknown harness '$harness' (claude or opencode)"; exit 2 ;; esac
 shift
 # Products are kept one to a line, "NAME=DIR", in the order given and in reverse.
 nl='
@@ -82,7 +82,6 @@ run_harness() {
   case $harness in
     # --disallowedTools takes a list: with the "=" it cannot swallow the prompt.
     claude) exec fomo-agents run claude -- --permission-mode auto --append-system-prompt "$(cat "$format")" --disallowedTools=AskUserQuestion "$prompt" ;;
-    pi) exec fomo-agents run pi -- --approve --append-system-prompt "$(cat "$format")" "$prompt" ;;
     opencode) exec fomo-agents run opencode -- --standalone --prompt "$prompt" ;;
   esac
 }

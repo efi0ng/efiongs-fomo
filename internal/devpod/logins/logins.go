@@ -1,7 +1,7 @@
 // Package logins is the model logins a pod is given, chosen before a pod is rented: the ChatGPT login the Monitor holds
-// (asked over the broker, proved against OpenAI for a PI or OpenCode session, the route chosen as `review` chooses it),
+// (asked over the broker, proved against OpenAI for an OpenCode session, the route chosen as `review` chooses it),
 // Claude's token (read from a local file the machine file names, never asked over the broker) and the paid key (only for a
-// PI or OpenCode pod, only when the Monitor's switch is on and the subscription is unavailable). A reason it returns
+// OpenCode pod, only when the Monitor's switch is on and the subscription is unavailable). A reason it returns
 // holds no token.
 package logins
 
@@ -22,7 +22,7 @@ import (
 // Logins is what a pod is given of the model logins. Every text but Notes is a secret.
 type Logins struct {
 	Set bool // the machine file names model logins; false: nothing here is used
-	// Route is how the session pays: modellogin.Subscription or modellogin.Paid for a PI or OpenCode pod, "" for a Claude pod.
+	// Route is how the session pays: modellogin.Subscription or modellogin.Paid for an OpenCode pod, "" for a Claude pod.
 	Route   string
 	ChatGPT string // the ChatGPT token: the session's own on the subscription route, else the other harness's, unchecked ("" when none)
 	PaidKey string // the paid key, on the paid route only

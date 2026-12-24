@@ -8,7 +8,7 @@ import (
 )
 
 func sessionConfig() config.Config {
-	return config.Config{Model: "m", ModelKeyEnv: "M", DeployKeyEnv: "D", WaitMinutes: 1, RenewMinutes: 1, ModelCapUSD: 1, PodCapUSD: 1,
+	return config.Config{Harness: "opencode", Model: "m", ModelKeyEnv: "M", DeployKeyEnv: "D", WaitMinutes: 1, RenewMinutes: 1, ModelCapUSD: 1, PodCapUSD: 1,
 		WorkDir: "/work", BaseBranch: "main", SSHKeyFile: "k", RecordDir: "/records", Pool: config.Pool{URL: "u", CredentialsFile: "c"},
 		Git:         config.Git{RepoURL: "r", AuthorName: "a", AuthorEmail: "a@example.com"},
 		Commands:    config.Commands{Setup: "s", Install: "i", Check: "c", Run: "r", After: "a"},
@@ -72,17 +72,17 @@ func TestStoreNeedsFourVariableNamesAndAPlainFolder(t *testing.T) {
 	}
 }
 
-// A second pass is OpenCode's alone and needs its own limit; without the key the file is as before.
+// A second pass needs OpenCode and its own limit; without the key the file is as before.
 func TestASecondPromptNeedsOpenCodeAndItsOwnLimit(t *testing.T) {
 	c := sessionConfig()
-	c.Harness, c.Commands.SecondPrompt, c.Limits.SecondS = "opencode", "p", 1
+	c.Commands.SecondPrompt, c.Limits.SecondS = "p", 1
 	if err := c.ValidateSession(); err != nil {
 		t.Fatal(err)
 	}
 	for want, mutate := range map[string]func(*config.Config){
-		"opencode harness": func(c *config.Config) { c.Harness = "pi" },
-		"second_seconds":   func(c *config.Config) { c.Limits.SecondS = 0 },
-		"second_prompt":    func(c *config.Config) { c.Commands.SecondPrompt = "" },
+		"harness":        func(c *config.Config) { c.Harness = "pi" },
+		"second_seconds": func(c *config.Config) { c.Limits.SecondS = 0 },
+		"second_prompt":  func(c *config.Config) { c.Commands.SecondPrompt = "" },
 	} {
 		d := c
 		mutate(&d)

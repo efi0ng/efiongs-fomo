@@ -1,10 +1,12 @@
 package harness
 
-import "github.com/efi0ng/efiongs-fomo/internal/modellogin"
+import (
+	"fmt"
+	"strconv"
+)
 
 // The harnesses a review can run in.
 const (
-	PI       = "pi"
 	OpenCode = "opencode"
 )
 
@@ -32,28 +34,24 @@ type Reader interface {
 }
 
 // Names are the harness names a review file may give.
-var Names = []string{PI, OpenCode}
+var Names = []string{OpenCode}
 
-// For is the reader of a harness by name, and false for a name no reader has. An empty name is PI.
+// For is the reader of a harness by name, and false for a name no reader has (an empty name included).
 func For(name string) (Reader, bool) {
-	switch name {
-	case "", PI:
-		return piReader{}, true
-	case OpenCode:
+	if name == OpenCode {
 		return openCodeReader{}, true
 	}
 	return nil, false
 }
 
-type piReader struct{}
-
-func (piReader) Name() string { return PI }
-func (piReader) Step(line string) (Usage, Step) {
-	if u, ok := UsageOf(line); ok {
-		return u, StepRead
+// Refusal is why a review file may not name this harness, or "" when it may. An empty name is refused too, with the fix.
+func Refusal(name string) string {
+	if _, ok := For(name); ok {
+		return ""
 	}
-	return Usage{}, NotStep
+	fix := "use harness = " + strconv.Quote(OpenCode)
+	if name == "" {
+		return "harness is needed: " + fix
+	}
+	return fmt.Sprintf("harness %q is not one the review knows: %s", name, fix)
 }
-func (piReader) Limit(out string) bool     { return ErrorCodeIn(out, modellogin.LimitCode) }
-func (piReader) Failure(out string) string { return FailureLine(out) }
-func (piReader) Strict() bool              { return false }

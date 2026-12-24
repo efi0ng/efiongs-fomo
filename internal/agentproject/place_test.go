@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -79,7 +78,7 @@ func TestPlaceThenUnchangedThenANewerReleaseThenADamagedTree(t *testing.T) {
 	if !res.Changed || res.Skills != 2 || res.Agents != 2 {
 		t.Fatalf("first place: %+v", res)
 	}
-	for _, p := range []string{"skills/s-map/scripts/tools.py", "agents/x-reader.md", "pi/agents/x-writer.md", "opencode/agents.json", "opencode/plugin/index.js", ".claude-plugin/plugin.json", "placed.json"} {
+	for _, p := range []string{"skills/s-map/scripts/tools.py", "agents/x-reader.md", "opencode/agents.json", "opencode/plugin/index.js", ".claude-plugin/plugin.json", "placed.json"} {
 		if _, err := os.Stat(filepath.Join(r.Root, Dir, filepath.FromSlash(p))); err != nil {
 			t.Errorf("not placed: %s", p)
 		}
@@ -183,8 +182,6 @@ x-writer = "sonnet"
 x-reader = "openai/gpt-6"
 x-writer = "gpt-6"
 x-nobody = "openai/x"
-[agents.pi.models]
-x-reader = "openai/small"
 `)
 	res := place(t, r)
 	if read(t, r, "skills/s-opt/SKILL.md") != "optional" || res.Skills != 3 {
@@ -195,9 +192,6 @@ x-reader = "openai/small"
 	}
 	if got := read(t, r, "agents/x-reader.md"); strings.Contains(got, "model:") || strings.Contains(got, "bash") {
 		t.Errorf("claude reader must be as shipped (its limit is the package's own disallowedTools):\n%s", got)
-	}
-	if got := read(t, r, "pi/agents/x-reader.md"); !strings.Contains(got, `model: "openai/small"`) {
-		t.Errorf("pi reader lacks its model:\n%s", got)
 	}
 	var oc struct {
 		Agents []struct {
@@ -375,40 +369,5 @@ func TestBuiltinAgentModelsReachAgentsJSON(t *testing.T) {
 	all := strings.Join(append(res.Notes, res.Warnings...), "\n")
 	if strings.Contains(all, "names agent explore") || !strings.Contains(all, "models names agent build, which neither the package nor opencode has") || !strings.Contains(all, "agent general: model") {
 		t.Errorf("notes: %s", all)
-	}
-}
-
-// FOMO-90: PIModel renames PI's models only, in its agents and in the entries the model check reads.
-func TestPIModelRenamesPIsModelsOnly(t *testing.T) {
-	r := request(t, `[agents.pi]
-model = "openai/big:high"
-[agents.pi.models]
-x-reader = "openai/small"
-[agents.opencode.models]
-x-reader = "openai/small"
-[agents.claude.models]
-x-reader = "sonnet"
-`)
-	r.PIModel = func(m string) string { return "codex:" + m }
-	res := place(t, r)
-	if got := read(t, r, "pi/agents/x-reader.md"); !strings.Contains(got, `model: "codex:openai/small"`) {
-		t.Errorf("pi reader:\n%s", got)
-	}
-	if got := read(t, r, "opencode/agents.json"); strings.Contains(got, "codex:") {
-		t.Errorf("opencode was renamed:\n%s", got)
-	}
-	if got := read(t, r, "agents/x-reader.md"); !strings.Contains(got, "model: sonnet\n") {
-		t.Errorf("claude reader:\n%s", got)
-	}
-	var pi []string
-	for _, e := range res.Entries {
-		if e.Harness == "pi" {
-			pi = append(pi, e.Agent+"="+e.Model)
-		} else if strings.Contains(e.Model, "codex:") {
-			t.Errorf("entry %+v was renamed", e)
-		}
-	}
-	if want := []string{"x-reader=codex:openai/small", "=codex:openai/big:high"}; !slices.Equal(pi, want) {
-		t.Errorf("pi entries %q, want %q", pi, want)
 	}
 }

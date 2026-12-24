@@ -14,7 +14,7 @@ import (
 )
 
 // Harnesses are the sessions a pod can be brought up for.
-var Harnesses = []string{"claude", "pi", "opencode"}
+var Harnesses = []string{"claude", "opencode"}
 
 // Config is the dev-pod file.
 type Config struct {
@@ -59,8 +59,30 @@ type Config struct {
 
 // Commands run on the pod as the work user, with bash. A command's own failure is a nonzero exit.
 type Commands struct {
-	Setup  string            `toml:"setup"`  // optional: makes the pod ready (the clone, the settings, the folders); left out, the product's own setup hook does
-	Update map[string]string `toml:"update"` // for `--latest`: one command for each harness it can bring up
+	Setup  string         `toml:"setup"`  // optional: makes the pod ready (the clone, the settings, the folders); left out, the product's own setup hook does
+	Update UpdateCommands `toml:"update"` // for `--latest`: one command for each harness it can bring up
+}
+
+// UpdateCommands is the update command of each harness. A retired harness's entry may be any value (a string or a table):
+// it is kept, empty, so that Load can warn once and drop it.
+type UpdateCommands map[string]string
+
+// UnmarshalTOML reads the table: a string for each harness, and anything for the retired "pi".
+func (u *UpdateCommands) UnmarshalTOML(data any) error {
+	table, ok := data.(map[string]any)
+	if !ok {
+		return fmt.Errorf("commands.update must be a table of commands, one for each harness")
+	}
+	out := make(UpdateCommands, len(table))
+	for harness, v := range table {
+		s, isString := v.(string)
+		if !isString && harness != "pi" {
+			return fmt.Errorf("commands.update.%s must be a string", harness)
+		}
+		out[harness] = s
+	}
+	*u = out
+	return nil
 }
 
 // Pool is how to reach the pod pool's broker: the agents' login (request, release) and the monitor's (list).

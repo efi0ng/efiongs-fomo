@@ -1,7 +1,7 @@
 // dev-pod brings up, lists and drops a dev pod: a rented machine for one agent session, kept until dropped, idle or at
 // the pool's cap. See README.md for the project file and the results.
 //
-//	dev-pod up [--config F] [--machine F] (--plan P | --quick-fix KEY --words W) --harness claude|pi|opencode [--no-session] [--idle-minutes N] [--gpu] [--latest] [--pod-tools DIR] [--asked-by BY] [--asked-for WHAT] [--json]
+//	dev-pod up [--config F] [--machine F] (--plan P | --quick-fix KEY --words W) --harness claude|opencode [--no-session] [--idle-minutes N] [--gpu] [--latest] [--pod-tools DIR] [--asked-by BY] [--asked-for WHAT] [--json]
 //	dev-pod drop [--config F] [--machine F] NAME [--force] [--json]
 //	dev-pod list [--config F] [--machine F] [--json]
 //	dev-pod target setup --target NAME [--product repo[:root]]... [--pod-tools DIR]

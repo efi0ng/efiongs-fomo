@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/efi0ng/efiongs-fomo/command"
@@ -64,9 +63,11 @@ func checkProject(o options, dir string, out io.Writer, e env) error {
 		return err
 	}
 	e.cwd = root
-	if _, _, err := loadConfig(o, e); err != nil {
+	cfg, _, err := loadConfig(o, e)
+	if err != nil {
 		return err
 	}
+	warn(out, cfg.Warnings)
 	warn(out, agentproject.CheckProject(root))
 	return nil
 }
@@ -82,7 +83,8 @@ func installProject(o options, dir string, out io.Writer, e env) error {
 	if err != nil {
 		return err
 	}
-	e.lister = agentcheck.Memo(e.lister) // PI is listed once for its model names and the model check
+	warn(out, cfg.Warnings)
+	e.lister = agentcheck.Memo(e.lister) // each harness is listed once for the model check
 	if err := placeInto(o, root, cfg, "", false, out, e); err != nil {
 		return err
 	}
@@ -111,12 +113,7 @@ func placeInto(o options, root string, cfg agentconf.Config, harness string, rec
 	if recheck && agentproject.Meets(root, cfg, e.foldCase) {
 		return nil
 	}
-	pi := cfg.Harness["pi"]
-	piModels := []string{pi.Model}
-	for _, m := range pi.Models {
-		piModels = append(piModels, m)
-	}
-	req := agentproject.Request{Root: root, Config: cfg, Fold: e.foldCase, PIModel: piModel(e.lister, piModels...)}
+	req := agentproject.Request{Root: root, Config: cfg, Fold: e.foldCase}
 	if err := req.Recover(); err != nil {
 		return err
 	}
@@ -190,14 +187,4 @@ func placeProject(o options, req agentproject.Request) (res agentproject.Result,
 	req.Package = pkg
 	res, err = req.Place()
 	return
-}
-
-// piModel turns a model of factory.toml into the name this machine's PI takes (agentcheck.PIModel). PI is listed only
-// when one of models is an openai/ model; a listing that fails keeps them as written.
-func piModel(list agentcheck.Lister, models ...string) func(string) string {
-	if !slices.ContainsFunc(models, func(m string) bool { return strings.HasPrefix(m, "openai/") }) {
-		return func(m string) string { return m }
-	}
-	listed, _ := list("pi")
-	return func(m string) string { return agentcheck.PIModel(listed, m) }
 }

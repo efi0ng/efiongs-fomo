@@ -220,7 +220,7 @@ func TestAFailingHookOnlyWarnsAndSessionAfterRunsWhenTheWindowsHarnessFails(t *t
 	w.hooks(w.cloneA, "a", "; exit 7")
 	w.write(filepath.Join(w.cloneB, "factory.toml"), "other_session_before=echo no\n")
 	w.write(filepath.Join(w.d, "harness-exit"), "3")
-	code, errs := w.run("pi")
+	code, errs := w.run("claude")
 	if code != 3 {
 		t.Errorf("exit %d, want the harness's 3", code)
 	}
@@ -235,7 +235,7 @@ func TestAFailingHookOnlyWarnsAndSessionAfterRunsWhenTheWindowsHarnessFails(t *t
 	}
 	os.RemoveAll(w.cloneB)
 	os.Remove(filepath.Join(w.d, "log"))
-	if code, errs := w.run("pi"); code != 3 || strings.Count(errs, "the clone "+w.cloneB+" does not exist") != 2 {
+	if code, errs := w.run("claude"); code != 3 || strings.Count(errs, "the clone "+w.cloneB+" does not exist") != 2 {
 		t.Errorf("a clone that is gone: exit %d, %q", code, errs)
 	}
 }

@@ -23,9 +23,6 @@ type pointer struct {
 var pointers = []pointer{
 	{"opencode.json", "skills", `"./.fomo/skills"`, listHas("./.fomo/skills", "skills")},
 	{"opencode.json", "plugins", `"./.fomo/opencode/plugin"`, listHas("./.fomo/opencode/plugin", "plugins")},
-	{".pi/settings.json", "skills", `"../.fomo/skills"`, listHas("../.fomo/skills", "skills")},
-	{".pi/settings.json", "subagents.agentScanDirs", `".fomo/pi/agents"`, listHas(".fomo/pi/agents", "subagents", "agentScanDirs")},
-	{".pi/settings.json", "extensions", `"../.fomo/skills/efiongs-fomo-linear/pi-extension/deny-paths.ts"`, listHas("../.fomo/skills/efiongs-fomo-linear/pi-extension/deny-paths.ts", "extensions")},
 }
 
 // staleSources are the settings files that may still register .fomo as a Claude Code plugin source, and the registration:
@@ -69,11 +66,11 @@ func listHas(want string, keys ...string) func(map[string]any) bool {
 	}
 }
 
-// Project folders, relative to the root, that a harness reads beside .fomo and that win over it (OpenCode and PI let
+// Project folders, relative to the root, that a harness reads beside .fomo and that win over it (OpenCode lets
 // the project's own definition shadow a package's of the same name). The agent places match the OpenCode plugin's.
 var (
-	skillFolders = []string{".opencode/skills", ".opencode/skill", ".claude/skills", ".agents/skills", ".pi/skills"}
-	agentFolders = []string{".opencode/agents", ".opencode/agent", ".claude/agents", ".pi/agents"}
+	skillFolders = []string{".opencode/skills", ".opencode/skill", ".claude/skills", ".agents/skills"}
+	agentFolders = []string{".opencode/agents", ".opencode/agent", ".claude/agents"}
 	configFiles  = []string{"opencode.json", "opencode.jsonc", ".opencode/opencode.json"}
 )
 
@@ -144,14 +141,14 @@ func shadows(root string) []string {
 	for _, f := range skillFolders {
 		for n := range names(filepath.Join(root, filepath.FromSlash(f)), true) {
 			if skills[n] {
-				warns = append(warns, fmt.Sprintf("warning: %s/%s has the name of the skill %s in %s; OpenCode and PI take the project's", f, n, n, Dir))
+				warns = append(warns, fmt.Sprintf("warning: %s/%s has the name of the skill %s in %s; OpenCode takes the project's", f, n, n, Dir))
 			}
 		}
 	}
 	for _, f := range agentFolders {
 		for n := range names(filepath.Join(root, filepath.FromSlash(f)), false) {
 			if agents[n] {
-				warns = append(warns, fmt.Sprintf("warning: %s/%s.md has the name of the agent %s in %s; OpenCode and PI take the project's", f, n, n, Dir))
+				warns = append(warns, fmt.Sprintf("warning: %s/%s.md has the name of the agent %s in %s; OpenCode takes the project's", f, n, n, Dir))
 			}
 		}
 	}

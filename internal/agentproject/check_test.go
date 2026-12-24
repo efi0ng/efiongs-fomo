@@ -8,7 +8,6 @@ import (
 )
 
 const goodOpenCode = `{"skills":["./.fomo/skills"],"plugins":["./.fomo/opencode/plugin"]}`
-const goodPI = `{"skills":["../.fomo/skills"],"subagents":{"agentScanDirs":[".fomo/pi/agents"]},"extensions":["../.fomo/skills/efiongs-fomo-linear/pi-extension/deny-paths.ts"]}`
 
 func put(t *testing.T, root, rel, text string) {
 	t.Helper()
@@ -24,7 +23,6 @@ func put(t *testing.T, root, rel, text string) {
 func cleanProject(t *testing.T) string {
 	root := t.TempDir()
 	put(t, root, "opencode.json", goodOpenCode)
-	put(t, root, ".pi/settings.json", goodPI)
 	put(t, root, ".fomo/skills/s-map/SKILL.md", "map")
 	put(t, root, ".fomo/agents/x-reader.md", "agent")
 	return root
@@ -33,18 +31,16 @@ func cleanProject(t *testing.T) string {
 func TestCheckProjectNamesEachMissingOrWrongPointerAndStaysQuietWhenClean(t *testing.T) {
 	root := cleanProject(t)
 	put(t, root, "opencode.json", `{"skills":["./.fomo/skill"],"plugins":["./.fomo/opencode/plugin","./mine"]}`) // wrong value; extra entry is fine
-	os.Remove(filepath.Join(root, ".pi", "settings.json"))
 	got := strings.Join(CheckProject(root), "\n")
 	for _, want := range []string{
 		"warning: opencode.json: skills must hold",
-		"warning: .pi/settings.json: skills must hold", "warning: .pi/settings.json: subagents.agentScanDirs must hold", "warning: .pi/settings.json: extensions must hold",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in:\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "opencode.json: plugins") || len(CheckProject(root)) != 4 {
-		t.Errorf("warnings differ from the four expected:\n%s", got)
+	if strings.Contains(got, "opencode.json: plugins") || len(CheckProject(root)) != 1 {
+		t.Errorf("warnings differ from the one expected:\n%s", got)
 	}
 
 	// An invalid file is one warning, not a crash, and its pointers are not reported as missing.
@@ -54,11 +50,11 @@ func TestCheckProjectNamesEachMissingOrWrongPointerAndStaysQuietWhenClean(t *tes
 		t.Errorf("invalid JSON:\n%s", got)
 	}
 
-	// A project with no pointer file names the five OpenCode and PI pointers, and none for Claude Code.
+	// A project with no pointer file names the two OpenCode pointers, and none for Claude Code.
 	bare := t.TempDir()
 	got = strings.Join(CheckProject(bare), "\n")
-	if n := len(CheckProject(bare)); n != 5 || strings.Contains(got, ".claude") {
-		t.Errorf("want the five OpenCode and PI pointers only, got %d:\n%s", n, got)
+	if n := len(CheckProject(bare)); n != 2 || strings.Contains(got, ".claude") {
+		t.Errorf("want the two OpenCode pointers only, got %d:\n%s", n, got)
 	}
 
 	if clean := CheckProject(cleanProject(t)); len(clean) != 0 {
@@ -91,15 +87,14 @@ func TestCheckProjectNamesProjectSkillsAndAgentsThatShadowFomo(t *testing.T) {
 	put(t, root, ".agents/skills/s-map/SKILL.md", "mine")
 	put(t, root, ".opencode/skills/own/SKILL.md", "not a clash")
 	put(t, root, ".claude/agents/x-reader.md", "mine")
-	put(t, root, ".pi/agents/x-reader.md", "mine")
 	put(t, root, ".opencode/opencode.json", `{"agent":{"x-reader":{}}}`)
 	got := strings.Join(CheckProject(root), "\n")
-	for _, want := range []string{".agents/skills/s-map has the name of the skill s-map", ".claude/agents/x-reader.md has the name of the agent x-reader", ".pi/agents/x-reader.md has", ".opencode/opencode.json agent.x-reader has"} {
+	for _, want := range []string{".agents/skills/s-map has the name of the skill s-map", ".claude/agents/x-reader.md has the name of the agent x-reader", ".opencode/opencode.json agent.x-reader has"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in:\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "own") || strings.Count(got, "\n") != 3 {
+	if strings.Contains(got, "own") || strings.Count(got, "\n") != 2 {
 		t.Errorf("unexpected warnings:\n%s", got)
 	}
 }

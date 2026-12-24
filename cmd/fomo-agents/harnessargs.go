@@ -8,7 +8,7 @@ import (
 )
 
 // harnessArgs is the argument list that starts harness with the Factory loaded: Claude Code gets --plugin-dir for the
-// placed .fomo, and Claude Code and PI get the orchestrator model unless passed already names one. OpenCode gets none:
+// placed .fomo, and Claude Code gets the orchestrator model unless passed already names one. OpenCode gets none:
 // its root command takes no --model, and the placed plugin sets it on build and plan. passed follows unchanged.
 func harnessArgs(harness, root, model string, passed []string) []string {
 	var args []string

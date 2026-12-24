@@ -131,7 +131,7 @@ func (m Marker) Comment(r result.Result) string {
 		}
 	}
 	fields := map[string]any{"run_id": r.RunID, "ran": r.Ran, "cost_usd": r.Cost.ChargedUSD, "head": r.Head,
-		"model_usd": r.BilledModelUSD(), "route": orElse(r.ModelRoute, modellogin.Paid), "harness": orElse(r.Harness, harness.PI), "model": r.Model}
+		"model_usd": r.BilledModelUSD(), "route": orElse(r.ModelRoute, modellogin.Paid), "harness": orElse(r.Harness, harness.OpenCode), "model": r.Model}
 	if r.Ran {
 		counts := map[string]any{}
 		raw, _ := json.Marshal(r.Counts)

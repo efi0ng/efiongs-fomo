@@ -115,7 +115,6 @@ func (w *shWorld) run(harness string) (int, string) {
 func TestTheLauncherRunsTheHooksAroundEachHarnessWithTheModelFileForTheHarnessOnly(t *testing.T) {
 	for _, c := range []struct{ harness, flags string }{
 		{"claude", "run\nclaude\n--\n--permission-mode\nauto\n--append-system-prompt\nFORMAT TEXT\n--disallowedTools=AskUserQuestion\n"},
-		{"pi", "run\npi\n--\n--approve\n--append-system-prompt\nFORMAT TEXT\n"},
 		{"opencode", "run\nopencode\n--\n--standalone\n--prompt\n"},
 	} {
 		t.Run(c.harness, func(t *testing.T) {
@@ -180,7 +179,7 @@ func TestAFailingHookOnlyWarnsAndSessionAfterRunsWhenTheHarnessFails(t *testing.
 	os.Remove(filepath.Join(w.d, "hook-session_before"))
 	os.Remove(filepath.Join(w.d, "hook-session_after"))
 	w.write(filepath.Join(w.d, "log"), "")
-	if code, errs := w.run("pi"); code != 3 || errs != "" || w.read("log") != "run\n" {
+	if code, errs := w.run("claude"); code != 3 || errs != "" || w.read("log") != "run\n" {
 		t.Errorf("a product with no hooks: exit %d, %q, log %q", code, errs, w.read("log"))
 	}
 }

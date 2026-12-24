@@ -9,7 +9,7 @@ paths:
 One list of what waits on the owner, and the owner's answers carried back to the agents. One program, `cmd/needs-you`; its TOML file (`--config`) is the service's or a computer's. The header of `cmd/needs-you/main.go` shows both.
 
 * `serve`: the service (`internal/needsyou`). Each source (an owner's computer, `pc.<computer>`, or a pod, `pod.<id>`) sends its whole list of open questions; the service merges them, takes answers, and a source collects its answers and confirms each delivery. It is the only writer of its bucket `needsyou`. Who a request is from is the subject it was sent on, never a field: a pod's token reaches only `needsyou.pod.<its id>.*`.
-* `sync`: on a computer or pod, reads every live session of `hc` (Claude Code, OpenCode and PI, `internal/needsyou/local`), works out what each waits on the owner for, sends this source's list when it changed, types waiting answers into the sessions that asked, and prints the merged list as JSON. `watch` runs it in the background; `list` reads the merged list; `answer` sends one answer (or `--dismiss`).
+* `sync`: on a computer or pod, reads every live session of `hc` (Claude Code and OpenCode, `internal/needsyou/local`), works out what each waits on the owner for, sends this source's list when it changed, types waiting answers into the sessions that asked, and prints the merged list as JSON. `watch` runs it in the background; `list` reads the merged list; `answer` sends one answer (or `--dismiss`).
 * The agent's side is only a message format (`local/format.go`): a `**Needs you**` marker, then `**Question A:**` blocks with `**Key:**`, `**Why:**`, `**Later:**`, numbered options (`(recommended)` marks one) and `Settled: <key>` lines. A `Settled` line counts in any text of a message; a question counts only when the message ends in that text, not when a tool call follows. Nothing enforces the format: a message that ends in a question shows as a plain line.
 * Clearing: only an answer, a dismissal or `Settled:` clears a question; the owner typing in the tab and agent messages clear nothing. A clearing is kept at its place in the record (`answers.json` `cleared`), not pruned with the 7-day delivery memory, so a later ask under the same key shows again.
 * Answers carry the question's key and revision, so a late one is never taken for another's. A repeat is one delivery; no answer is sent by itself (owner, 2026-12-11); delivery does not re-check the title on the computer, the service's revision does. An answer that cannot be delivered keeps its text, shows "not delivered", and goes after `answer_hours` more. A dismissal whose source is out of reach clears the line at once (the source clears it if it comes back).
@@ -33,14 +33,14 @@ The pool's broker and the `needsyou` bucket (logins from `pod-pool broker-config
 * A harness must be its terminal's foreground program: a wrapper script hides the session from the reader.
 * Claude Code writes a question box's record only when it closes; until then the line comes from `hc`'s `blocked`.
 * OpenCode 2 is read through its service (`opencode api`), after `opencode service status`, as `api` would start a stopped one; OpenCode 1 through `opencode db`.
-* Two sessions of OpenCode or PI in one folder cannot be told apart: the line says "answer in its tab" and its `where` lists every candidate.
+* Two sessions of OpenCode in one folder cannot be told apart: the line says "answer in its tab" and its `where` lists every candidate.
 * `go test -race` needs a C compiler, which a pod lacks: the race tests run in the PR check.
 * On a pod the file needs no `[broker]` and the output is not the list: the request lines go to `cistore`, root's session, which sends them under the pod's own job.
 * A pod's list goes `pod_list_hours` after it was last heard from; a source not heard from for `out_of_reach_seconds` is shown as out of reach; an answer not delivered is given up after `answer_hours` and then kept.
 * `ExecRunner` removes `HC_TERMINAL_ID` from the environment of `hc`: left set, `hc send` wraps the answer as another agent's note and the session would not take it as the owner's.
 * Typing an answer into a session may wait up to a minute on the owner's unfinished draft (`watch` runs `sync` in the background so a draft holds up nothing else).
 * Only sessions `hc` lists are seen.
-* Claude Code names its session record by its own process id. On Windows a launcher (`fomo`, `fomo-agents run`) stays in the foreground above it, so `sync` looks through the processes below when the foreground one has no record; elsewhere the launcher replaces itself. PI and OpenCode are found by folder, so a launcher does not matter to them.
+* Claude Code names its session record by its own process id. On Windows a launcher (`fomo`, `fomo-agents run`) stays in the foreground above it, so `sync` looks through the processes below when the foreground one has no record; elsewhere the launcher replaces itself. OpenCode is found by folder, so a launcher does not matter to them.
 * Exit codes: 0 done, 1 failed, 2 usage or config.
 
 ## Avoid
@@ -48,7 +48,7 @@ The pool's broker and the `needsyou` bucket (logins from `pod-pool broker-config
 * Giving a pod's login the answer subject: an answer goes through the broker, never another way back.
 
 ## Removed
-None known.
+The PI reader (`internal/needsyou/local/pi.go`): a PI session is no longer listed.
 
 ## Quality
 **What matters most:** reliability (an answer is delivered once, to the question it was for, or says it was not), then maintainability (one list, one writer).

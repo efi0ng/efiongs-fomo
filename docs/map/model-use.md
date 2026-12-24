@@ -9,7 +9,7 @@ paths:
 # model-use
 
 ## What it is
-Reports what the model harnesses on a machine (Claude Code, PI, OpenCode) have used, read from the files each keeps under a home folder. One program, `cmd/model-use`, five commands. Claude Code's and OpenCode's usage is read by one package, `internal/sessionusage` (JSON helpers in `internal/jsonread`); the program adds PI's reader and what only a pod guard needs:
+Reports what the model harnesses on a machine (Claude Code, OpenCode, and PI in old records) have used, read from the files each keeps under a home folder. One program, `cmd/model-use`, five commands. Claude Code's and OpenCode's usage is read by one package, `internal/sessionusage` (JSON helpers in `internal/jsonread`); the program adds PI's reader (history only: PI is no longer run by any Factory tool, and its old sessions and spend still show under the `PI` label) and what only a pod guard needs:
 
 * `status`: one short JSON line for a pod guard's report (`status.go`).
 * `sessions`: each top-level session changed since a given time, for an account reader, with `models` and `model_days`, a `now` and a `present` list per harness (null for a harness that could not be listed). Only changed sessions are opened (`sessions.go`).

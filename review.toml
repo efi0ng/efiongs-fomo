@@ -2,7 +2,7 @@
 # The commands run with bash in the clone, each on its own, so each puts what it needs on PATH itself.
 # setup, install and check run as root; the rest run as work_user. A public repository is cloned over https: no deploy key.
 model = "gpt-6.2-sol"
-harness = "opencode"            # how the commands' output is read and what the pull request names; leave out for PI
+harness = "opencode"            # how the commands' output is read and what the pull request names
 model_key_env = "OPENAI_CODEX_AGENT_KEY"
 wait_minutes = 20
 renew_minutes = 5

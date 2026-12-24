@@ -18,7 +18,8 @@ import (
 
 const modelSentinel = "sk-SENTINEL-from-a-secrets-file-0003"
 
-const reviewToml = `model = "m"
+const reviewToml = `harness = "opencode"
+model = "m"
 model_key_env = "TEST_MODEL_KEY"
 wait_minutes = 1
 renew_minutes = 1

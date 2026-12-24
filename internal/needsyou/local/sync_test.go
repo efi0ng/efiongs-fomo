@@ -209,7 +209,7 @@ func TestADeliveredAnswerClearsItsOwnQuestionOnly(t *testing.T) {
 // Claim 5: in each harness a question stays whatever the session records, an owner's prompt or the agent's next
 // message, until the agent settles it by its key; a question nobody keyed lasts until the agent's next message.
 func TestAKeyedQuestionStaysAcrossPromptsAndMessagesUntilSettled(t *testing.T) {
-	for _, name := range []string{"claude-code", "opencode", "opencode 2.x", "pi"} {
+	for _, name := range []string{"claude-code", "opencode", "opencode 2.x"} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t)
 			var h harness
@@ -251,7 +251,7 @@ func TestAKeyedQuestionStaysAcrossPromptsAndMessagesUntilSettled(t *testing.T) {
 // In each harness a message that goes on to a tool call settles the keys it names, and only those; what it asks before the
 // call is never a question, in the format or plain.
 func TestAMessageThatGoesOnToAToolCallSettlesButNeverAsks(t *testing.T) {
-	for i, name := range []string{"claude-code", "opencode", "opencode 2.x", "pi"} {
+	for i, name := range []string{"claude-code", "opencode", "opencode 2.x"} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t)
 			h := r.harnesses()[i]

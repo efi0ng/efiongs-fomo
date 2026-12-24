@@ -221,37 +221,51 @@ func removeStaleFetches(cache string) {
 	}
 }
 
-// Layout is what package.json (the PI package manifest) says the package holds: the skills to place (the optional
-// ones are left out of it) and the agent folders.
+// Layout is what package.json says the package holds: the skills to place (the optional ones are left out of it) and
+// the agent folders.
 type Layout struct {
-	Skills     []string // folders, relative to the package
-	AgentDirs  []string
-	Extensions []string // PI extension files, relative to the package
+	Skills    []string // folders, relative to the package
+	AgentDirs []string
 }
 
-// ReadLayout reads package.json of a fetched package.
+// ReadLayout reads package.json of a fetched package: the `fomo` key, or, where it is absent, the `pi` key that
+// packages released before it carry (a manifest name only; nothing runs PI).
 func ReadLayout(dir string) (Layout, error) {
 	data, err := os.ReadFile(filepath.Join(dir, "package.json"))
 	if err != nil {
 		return Layout{}, err
 	}
-	var manifest struct {
-		Pi struct {
-			Skills     []string `json:"skills"`
-			Extensions []string `json:"extensions"`
-			Subagents  struct {
-				Agents []string `json:"agents"`
-			} `json:"subagents"`
-		} `json:"pi"`
-	}
+	var manifest map[string]json.RawMessage
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		return Layout{}, fmt.Errorf("package.json: %w", err)
 	}
-	pi := manifest.Pi
-	if len(pi.Skills) == 0 || len(pi.Subagents.Agents) == 0 {
+	// A present key is the layout (a null one names nothing); the older key is decoded only when `fomo` is absent.
+	var l Layout
+	if raw, ok := manifest["fomo"]; ok {
+		var fomo struct {
+			Skills []string `json:"skills"`
+			Agents []string `json:"agents"`
+		}
+		if err := json.Unmarshal(raw, &fomo); err != nil {
+			return Layout{}, fmt.Errorf("package.json: fomo: %w", err)
+		}
+		l = Layout{Skills: fomo.Skills, AgentDirs: fomo.Agents}
+	} else if raw, ok := manifest["pi"]; ok {
+		var pi struct {
+			Skills    []string `json:"skills"`
+			Subagents struct {
+				Agents []string `json:"agents"`
+			} `json:"subagents"`
+		}
+		if err := json.Unmarshal(raw, &pi); err != nil {
+			return Layout{}, fmt.Errorf("package.json: pi: %w", err)
+		}
+		l = Layout{Skills: pi.Skills, AgentDirs: pi.Subagents.Agents}
+	}
+	if len(l.Skills) == 0 || len(l.AgentDirs) == 0 {
 		return Layout{}, fmt.Errorf("package.json names no skills or no agents")
 	}
-	return Layout{Skills: pi.Skills, AgentDirs: pi.Subagents.Agents, Extensions: pi.Extensions}, nil
+	return l, nil
 }
 
 // renameDir is os.Rename; a test gives one that refuses.

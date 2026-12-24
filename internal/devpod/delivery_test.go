@@ -152,7 +152,7 @@ func TestTheSubscriptionRouteDeliversTheLoginsAndWritesTheFeedRecord(t *testing.
 		}
 		return nil
 	}
-	up, err := l.bring("pi")
+	up, err := l.bring("opencode")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,11 +167,11 @@ func TestTheSubscriptionRouteDeliversTheLoginsAndWritesTheFeedRecord(t *testing.
 		t.Error("pod-login was not placed")
 	}
 	got := l.pushes()
-	if len(got) != 2 || got[0]["harness"] != "pi" || got[0]["access"] != chatgptCanary || got[1]["harness"] != "pi" {
+	if len(got) != 1 || got[0]["harness"] != "opencode" || got[0]["access"] != chatgptCanary {
 		t.Errorf("the pushes are %v", got)
 	}
 	if !has(l.pod.calls, devpod.AsWork, receiver+" prepare-opencode") {
-		t.Error("OpenCode's database was not prepared for the second push")
+		t.Error("OpenCode's database was not prepared for the push")
 	}
 	rec, ok := l.record(t)
 	want := `{
@@ -179,7 +179,7 @@ func TestTheSubscriptionRouteDeliversTheLoginsAndWritesTheFeedRecord(t *testing.
  "address": "203.0.113.5",
  "port": 22022,
  "user": "agent",
- "harness": "pi",
+ "harness": "opencode",
  "key_file": ` + jsonString(l.cfg.SSHKeyFile) + `,
  "known_hosts": ` + jsonString(l.cfg.KnownHostsFile) + `,
  "receiver": "` + receiver + `"
@@ -205,7 +205,7 @@ func TestARefusedLoginRentsNothingAndThePaidKeyIsTheRouteOnlyWhenTheSwitchIsOn(t
 			w.WriteHeader(http.StatusBadRequest)
 			w.Write([]byte(`{"error":{"code":"model_not_found","message":"no model for ` + chatgptCanary + `"}}`))
 		})
-		up, err := l.bring("pi")
+		up, err := l.bring("opencode")
 		if err == nil || !strings.Contains(err.Error(), "model_not_found") || strings.Contains(err.Error(), chatgptCanary) {
 			t.Errorf("the refusal is %v", err)
 		}
@@ -231,7 +231,7 @@ func TestARefusedLoginRentsNothingAndThePaidKeyIsTheRouteOnlyWhenTheSwitchIsOn(t
 	})
 	t.Run("the limit with the switch off refuses", func(t *testing.T) {
 		l := newLogin(t, modellogin.Answer{V: 1, Token: chatgptCanary}, limit)
-		_, err := l.bring("pi")
+		_, err := l.bring("opencode")
 		if err == nil || len(l.pool.requests) != 0 {
 			t.Errorf("err %v, %d requests", err, len(l.pool.requests))
 		}
@@ -239,7 +239,7 @@ func TestARefusedLoginRentsNothingAndThePaidKeyIsTheRouteOnlyWhenTheSwitchIsOn(t
 }
 
 // Claims 3 and 6: a Claude pod asks OpenAI nothing and is never given the paid key, reads Claude's token from the named
-// file alone, and its record says pi; the Monitor's token goes on, unchecked, as the second push.
+// file alone, and its record says opencode; the Monitor's token goes on, unchecked, as the second push.
 func TestAClaudePodAsksOpenAINothingAndNeverGetsThePaidKey(t *testing.T) {
 	l := newLogin(t, modellogin.Answer{V: 1, Token: chatgptCanary, UsePaidKey: true}, func(http.ResponseWriter, *http.Request) {})
 	up, err := l.bring("claude")
@@ -252,7 +252,7 @@ func TestAClaudePodAsksOpenAINothingAndNeverGetsThePaidKey(t *testing.T) {
 	}
 	got := l.pushes()
 	rec, ok := l.record(t)
-	if len(got) != 1 || got[0]["harness"] != "pi" || got[0]["access"] != chatgptCanary || !ok || !strings.Contains(rec, `"harness": "pi"`) {
+	if len(got) != 1 || got[0]["harness"] != "opencode" || got[0]["access"] != chatgptCanary || !ok || !strings.Contains(rec, `"harness": "opencode"`) {
 		t.Errorf("pushes %v, record %q", got, rec)
 	}
 	l.noCanary(t, up, err)
@@ -275,7 +275,7 @@ func TestAFailedFirstPushKeepsThePodAndAFailedSessionStartKeepsTheRecord(t *test
 		}
 		started := false
 		l.deps.Start = func(context.Context, devpod.Up) error { started = true; return nil }
-		up, err := l.bring("pi")
+		up, err := l.bring("opencode")
 		var kept devpod.Kept
 		if !errors.As(err, &kept) || kept.Up.Name != "dev-pod-1" || up.Name != "dev-pod-1" || started {
 			t.Fatalf("err %v, started %v", err, started)
@@ -291,13 +291,13 @@ func TestAFailedFirstPushKeepsThePodAndAFailedSessionStartKeepsTheRecord(t *test
 		on := l.pod.on
 		l.pod.on = func(c call) (int, string, error) {
 			if c.command == receiver {
-				if pushes++; pushes == 2 {
+				if pushes++; pushes == 1 {
 					return 1, "pod-login: down " + chatgptCanary, nil
 				}
 			}
 			return on(c)
 		}
-		up, err := l.bring("pi")
+		up, err := l.bring("claude")
 		if err != nil || len(up.Warnings) != 1 || !strings.Contains(up.Warnings[0], "second ChatGPT login push") {
 			t.Fatalf("err %v, warnings %v", err, up.Warnings)
 		}
@@ -372,7 +372,7 @@ func TestConcurrentPinsAllReachTheKnownHostsFile(t *testing.T) {
 }
 
 // A Claude pod with [model_login] and no token (or no model file to put it in) is refused before anything is rented, naming
-// the file or key, never a value; a pi pod without the token is still brought up.
+// the file or key, never a value; an opencode pod without the token is still brought up.
 func TestAClaudePodWithoutItsTokenIsRefusedBeforeRenting(t *testing.T) {
 	missing := func(l *login) { l.cfg.ModelLogin.ClaudeTokenFile = filepath.Join(l.dir, "nothing.json") }
 	noFile := func(l *login) { l.cfg.Session = nil }
@@ -392,7 +392,43 @@ func TestAClaudePodWithoutItsTokenIsRefusedBeforeRenting(t *testing.T) {
 	}
 	l := newLogin(t, modellogin.Answer{V: 1, Token: chatgptCanary}, completed)
 	missing(l)
-	if _, err := l.bring("pi"); err != nil {
-		t.Errorf("a pi pod: %v", err)
+	if _, err := l.bring("opencode"); err != nil {
+		t.Errorf("an opencode pod: %v", err)
+	}
+}
+
+// A receiver that says it wrote nothing ("no database yet") is not a delivered login: the OpenCode session does not start.
+func TestAnOpenCodePushThatWroteNothingIsNotDeliveredAndKeepsThePod(t *testing.T) {
+	l := newLogin(t, modellogin.Answer{V: 1, Token: chatgptCanary}, completed)
+	l.pod.on = func(c call) (int, string, error) {
+		switch c.command {
+		case "uname -m":
+			return 0, "x86_64\n", nil
+		case receiver:
+			return 0, "opencode: no database yet\n", nil
+		}
+		return 0, "", nil
+	}
+	started := false
+	l.deps.Start = func(context.Context, devpod.Up) error { started = true; return nil }
+	_, err := l.bring("opencode")
+	var kept devpod.Kept
+	if started || !errors.As(err, &kept) {
+		t.Errorf("the receiver wrote no login, but started=%t, error=%v", started, err)
+	}
+}
+
+// A Claude pod kept after its session failed to start has a feed record, so OpenCode's login store is prepared for the
+// renewals that record asks for.
+func TestAKeptClaudePodHasItsOpenCodeStorePrepared(t *testing.T) {
+	l := newLogin(t, modellogin.Answer{V: 1, Token: chatgptCanary}, completed)
+	l.deps.Start = func(context.Context, devpod.Up) error { return errors.New("tab did not open") }
+	_, err := l.bring("claude")
+	var kept devpod.Kept
+	if !errors.As(err, &kept) {
+		t.Fatalf("want a kept pod: %v", err)
+	}
+	if _, ok := l.record(t); !ok || !has(l.pod.calls, devpod.AsWork, receiver+" prepare-opencode") {
+		t.Errorf("the feed record exists but OpenCode's store was not prepared")
 	}
 }

@@ -26,7 +26,7 @@ type Record struct {
 // Reader finds the record of a terminal's session. peers are every live terminal on this computer. An error means the
 // record could not be read now; the caller keeps the session's questions.
 type Reader interface {
-	Agent() string // the name hc gives the program: claude-code, opencode, pi
+	Agent() string // the name hc gives the program: claude-code, opencode
 	Read(ctx context.Context, t Terminal, peers []Terminal) (Record, error)
 }
 

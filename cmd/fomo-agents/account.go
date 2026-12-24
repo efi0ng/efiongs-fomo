@@ -48,6 +48,7 @@ func printModel(harness, path string, out, errs io.Writer) int {
 		fmt.Fprintf(errs, "fomo-agents: %v\n", err)
 		return exitFailed
 	}
+	warn(errs, cfg.Warnings)
 	fmt.Fprintln(out, cfg.Harness[harness].Model)
 	return exitDone
 }

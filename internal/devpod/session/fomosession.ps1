@@ -16,7 +16,7 @@
 # in the reverse order when it exits, whatever its exit (a console window closed by hand ends the launcher with no chance to run it).
 # A failing hook warns and the session goes on. Variables here never share a name with a parameter: PowerShell ignores case.
 param(
-    [Parameter(Mandatory, Position = 0)][ValidateSet('claude', 'pi', 'opencode')][string]$Harness,
+    [Parameter(Mandatory, Position = 0)][ValidateSet('claude', 'opencode')][string]$Harness,
     [Parameter(Mandatory)][string]$PromptFile,
     [string]$Products,
     [string]$Cwd,
@@ -155,7 +155,6 @@ try {
     switch ($Harness) {
         # --disallowedTools takes a list: with the "=" it cannot swallow the prompt.
         'claude' { & fomo-agents run claude -- --permission-mode auto --append-system-prompt $formatText '--disallowedTools=AskUserQuestion' $first }
-        'pi' { & fomo-agents run pi -- --approve --append-system-prompt $formatText $first }
         'opencode' { & fomo-agents run opencode -- --standalone --prompt $first }
     }
     $status = $LASTEXITCODE

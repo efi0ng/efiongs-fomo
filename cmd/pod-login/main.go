@@ -1,8 +1,8 @@
 // pod-login is the receiver on a target machine for a ChatGPT login a Monitor pushes: it reads one JSON payload,
-// {"harness": "pi"|"opencode", "access": TOKEN}, on standard input and writes the token where both harnesses read it, PI's
-// auth.json and OpenCode's credential row. `pod-login prepare-opencode` makes OpenCode's database where the session did
-// not need it, so a later push can fill its row. `pod-login has pi|opencode` prints `present` or `missing` for the harness's
-// "openai" login. It prints which store was written, never a token.
+// {"harness": VALUE, "access": TOKEN}, on standard input and writes the token to OpenCode's credential row, whatever the
+// harness value says (it stays in the payload for a future harness's store). `pod-login prepare-opencode` makes OpenCode's
+// database where the session did not need it, so a later push can fill its row. `pod-login has opencode` prints `present` or
+// `missing` for its "openai" login. It prints which store was written, never a token.
 package main
 
 import (
@@ -32,7 +32,7 @@ func versionLine() string {
 
 const usage = `usage: pod-login                  (one JSON payload {"harness","access"} on standard input)
        pod-login prepare-opencode
-       pod-login has pi|opencode          (prints present or missing: the harness's "openai" login is there or not)
+       pod-login has opencode             (prints present or missing: the "openai" login is there or not)
        pod-login --version`
 
 const (
@@ -94,38 +94,27 @@ func receive(in io.Reader, out io.Writer, e env) int {
 		return exitUsage
 	}
 	access, _ := object["access"].(string)
-	harness, _ := object["harness"].(string)
 	if access == "" {
 		fmt.Fprintln(out, "pod-login: the input has no token")
 		return exitFailed
 	}
-	if harness != "pi" && harness != "opencode" {
-		fmt.Fprintln(out, "pod-login: the harness is pi or opencode")
-		return exitFailed
-	}
+	// A store that does not exist yet is not a failed renewal: the pod or target makes it, and the next push fills it.
+	line, err := writeOpenCode(e, access)
 	code := 0
-	// Both stores are filled whichever harness the payload names; only its own store's failure fails the run.
-	for _, store := range []struct {
-		name  string
-		write func() (string, error)
-	}{
-		{"pi", func() (string, error) { return writePI(e.home, access) }},
-		{"opencode", func() (string, error) { return writeOpenCode(e, access) }},
-	} {
-		line, err := store.write()
-		if err != nil {
-			line = storeFailure(store.name, err)
-			if store.name == harness {
-				code = exitFailed
-			}
+	if err != nil {
+		line = storeFailure("opencode", err)
+		if !errors.Is(err, errNoDatabase) {
+			code = exitFailed
 		}
-		fmt.Fprintln(out, line)
 	}
+	fmt.Fprintln(out, line)
 	return code
 }
 
 // refusal is a store left as it was, in words that never hold a value.
 type refusal string
+
+var errNoDatabase = refusal("opencode: no database yet")
 
 func (r refusal) Error() string { return string(r) }
 

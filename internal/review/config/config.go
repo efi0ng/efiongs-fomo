@@ -19,7 +19,7 @@ import (
 // Config is the review file.
 type Config struct {
 	Model        string       `toml:"model"`          // told to the commands as $REVIEW_MODEL and named in the result
-	Harness      string       `toml:"harness"`        // optional: "pi" (the default) or "opencode": how its stream is read and what the result, the lease and the marker name it
+	Harness      string       `toml:"harness"`        // needed, "opencode": how its stream is read and what the result, the lease and the marker name it
 	SSHKeyFile   string       `toml:"ssh_key_file"`   // this machine's private key; the pool puts its public key on every pod. Left out with a login folder (--pool-login)
 	ModelKeyEnv  string       `toml:"model_key_env"`  // the variable holding the model key
 	DeployKeyEnv string       `toml:"deploy_key_env"` // the variable holding the repository's deploy key (its text); only a non-https repo_url needs it
@@ -155,9 +155,6 @@ func load(path string, session bool, source Source) (Config, error) {
 	if keys := meta.Undecoded(); len(keys) > 0 {
 		return Config{}, fmt.Errorf("%s: unknown key %s", path, keys[0])
 	}
-	if meta.IsDefined("harness") && c.Harness == "" {
-		return Config{}, fmt.Errorf("%s: harness is empty: use %s, or leave the key out for PI", path, strings.Join(harness.Names, " or "))
-	}
 	if source != nil && c.needsBots() {
 		text, err := source(c.BaseBranch)
 		if err != nil {
@@ -220,8 +217,8 @@ func (c Config) validate(session bool) error {
 	if err := c.validateInactive(); err != nil {
 		return err
 	}
-	if _, ok := harness.For(c.Harness); !ok {
-		return fmt.Errorf("harness %q is not one the review knows: %s", c.Harness, strings.Join(harness.Names, " or "))
+	if why := harness.Refusal(c.Harness); why != "" {
+		return errors.New(why)
 	}
 	if err := c.validateSecond(); err != nil {
 		return err
@@ -429,10 +426,5 @@ func (s Store) validate() error {
 // Given is whether the file has a [store] table.
 func (s Store) Given() bool { return s != (Store{}) }
 
-// HarnessName is the harness the review runs in: the file's harness key, PI when it has none.
-func (c Config) HarnessName() string {
-	if c.Harness == "" {
-		return harness.PI
-	}
-	return c.Harness
-}
+// HarnessName is the harness the review runs in: the file's harness key.
+func (c Config) HarnessName() string { return c.Harness }

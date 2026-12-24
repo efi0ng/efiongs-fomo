@@ -44,7 +44,13 @@ test_seconds = 1
 triage_seconds = 1
 `
 
+// load is a file with the harness key a review file needs; loadRaw leaves it to top.
 func load(t *testing.T, top, commands string) (config.Config, error) {
+	t.Helper()
+	return loadRaw(t, "harness = \"opencode\"\n"+top, commands)
+}
+
+func loadRaw(t *testing.T, top, commands string) (config.Config, error) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "review.toml")
 	if err := os.WriteFile(path, []byte(strings.NewReplacer("\r", "").Replace(sprintf(top, commands))), 0o600); err != nil {
@@ -135,19 +141,17 @@ func TestRefuseIfFullIsOptionalAndOffByDefault(t *testing.T) {
 	}
 }
 
-// Claim: a file with no `harness` key is PI; "pi" and "opencode" are the harnesses; any other value is refused naming both.
-func TestTheHarnessKeyIsPIByDefaultAndRefusesAnythingButTheTwo(t *testing.T) {
-	for _, c := range []struct{ line, name string }{{"", "pi"}, {`harness = "pi"`, "pi"}, {`harness = "opencode"`, "opencode"}} {
-		cfg, err := load(t, "catch_dir = \"test/catch\"\n"+c.line, `test = "pytest x"`)
-		if err != nil || cfg.HarnessName() != c.name {
-			t.Errorf("%q: %q, %v", c.line, cfg.HarnessName(), err)
+// Claim: a file with no `harness` key, an empty one, "pi" or any other name is refused naming `harness = "opencode"`;
+// "opencode" loads. Without the refusal a PI command would run under OpenCode's reader and the cap would not hold.
+func TestTheHarnessKeyIsNeededAndOnlyOpenCodeLoads(t *testing.T) {
+	const catch = "catch_dir = \"test/catch\"\n"
+	for name, line := range map[string]string{"no key": "", "empty": `harness = ""`, "pi": `harness = "pi"`, "unknown": `harness = "claude"`} {
+		if _, err := loadRaw(t, catch+line, `test = "pytest x"`); err == nil || !strings.Contains(err.Error(), `use harness = "opencode"`) {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, err := load(t, "catch_dir = \"test/catch\"\nharness = \"\"", `test = "pytest x"`); err == nil || !strings.Contains(err.Error(), "pi or opencode") {
-		t.Errorf("an empty harness: %v", err)
-	}
-	if _, err := load(t, `catch_dir = "test/catch"
-harness = "claude"`, `test = "pytest x"`); err == nil || !strings.Contains(err.Error(), "pi or opencode") {
-		t.Errorf("an unknown harness: %v", err)
+	cfg, err := loadRaw(t, catch+`harness = "opencode"`, `test = "pytest x"`)
+	if err != nil || cfg.HarnessName() != "opencode" {
+		t.Errorf("opencode: %q, %v", cfg.HarnessName(), err)
 	}
 }

@@ -101,7 +101,7 @@ func agentsTable(text string) (section agentsRepo, has bool, err error) {
 	}
 	list, _ := f.Agents["harnesses"].([]any)
 	for _, h := range list {
-		if s, ok := h.(string); ok {
+		if s, ok := h.(string); ok && s != "pi" { // a retired name, as agentconf drops it
 			section.harnesses = append(section.harnesses, s)
 		}
 	}

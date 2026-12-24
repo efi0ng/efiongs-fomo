@@ -75,7 +75,7 @@ func openDB(path string) (*sql.DB, error) {
 func writeOpenCode(e env, access string) (string, error) {
 	path := e.opencodeDB()
 	if info, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) || (err == nil && info.IsDir()) {
-		return "", refusal("opencode: no database yet")
+		return "", errNoDatabase
 	} else if err != nil {
 		return "", err
 	}

@@ -4,8 +4,8 @@
 //	fomo-agents install [--project] [--config F] [--repo URL] [--cache DIR] [DIR]
 //	fomo-agents check   [--project] [--config F] [DIR]
 //	fomo-agents check-package [DIR]
-//	fomo-agents run     claude|opencode|pi [--exe PATH] [--exe-arg A]... [--config F] [--repo URL] [--cache DIR] [-- args...]
-//	fomo-agents model   claude|opencode|pi [--config F]
+//	fomo-agents run     claude|opencode [--exe PATH] [--exe-arg A]... [--config F] [--repo URL] [--cache DIR] [-- args...]
+//	fomo-agents model   claude|opencode [--config F]
 //	fomo-agents hook    session_before|session_after [--config F]
 //	fomo-agents settings --clone DIR [--clone DIR]... [--home DIR] [--temp DIR]
 package main
@@ -29,8 +29,8 @@ import (
 const usage = `usage: fomo-agents install [--project] [--config F] [--repo URL] [--cache DIR] [DIR]
        fomo-agents check [--project] [--config F] [DIR]
        fomo-agents check-package [DIR]
-       fomo-agents run claude|opencode|pi [--exe PATH] [--exe-arg A]... [--config F] [--repo URL] [--cache DIR] [-- args...]
-       fomo-agents model claude|opencode|pi [--config F]
+       fomo-agents run claude|opencode [--exe PATH] [--exe-arg A]... [--config F] [--repo URL] [--cache DIR] [-- args...]
+       fomo-agents model claude|opencode [--config F]
        fomo-agents hook session_before|session_after [--config F]
        fomo-agents settings --clone DIR [--clone DIR]... [--home DIR] [--temp DIR]
        fomo-agents --version`

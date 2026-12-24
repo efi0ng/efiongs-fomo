@@ -38,13 +38,16 @@ func TestModelAndHookAnswers(t *testing.T) {
 		want string
 	}{
 		{[]string{"model", "opencode"}, "openai/gpt-6:high\n"},
-		{[]string{"model", "pi"}, "\n"},
+		{[]string{"model", "claude"}, "\n"},
 		{[]string{"hook", "session_before"}, "echo before $HOME\n"},
 		{[]string{"hook", "session_after"}, "\n"},
 	} {
 		if code, out, errs := ask(file, c.args...); code != 0 || out != c.want {
 			t.Errorf("%v: exit %d, out %q (want %q), err %q", c.args, code, out, c.want, errs)
 		}
+	}
+	if code, out, errs := ask(file, "model", "pi"); code != exitUsage || out != "" || !strings.Contains(errs, "claude, opencode") {
+		t.Errorf("model pi: exit %d, out %q, err %q; want 2 naming claude and opencode", code, out, errs)
 	}
 	if code, out, errs := ask(file, "hook", "setup"); code != 0 || out != "echo setup\n" || errs != "" {
 		t.Errorf("hook setup: exit %d, out %q, err %q", code, out, errs)

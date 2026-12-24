@@ -54,6 +54,17 @@ func buildPackage(t *testing.T, edit map[string]string) string {
 	return dir
 }
 
+// The package keeps its `pi` key, its extension and `inheritSkills` until it drops them; a package without them
+// (the `fomo` key, no extension, no inheritSkills) passes as well.
+func TestAPackageWithoutPIPartsPasses(t *testing.T) {
+	fomo := `{"fomo":{"skills":["./skills/efiongs-fomo-linear","./skills/efiongs-fomo-quality"],"agents":["./agents"]}}`
+	agent := strings.Replace(agentText, "inheritSkills: true\n", "", 1)
+	dir := buildPackage(t, map[string]string{"package.json": fomo, "agents/efiongs-fomo-checker.md": agent})
+	if problems, err := Check(dir); err != nil || len(problems) != 0 {
+		t.Fatalf("got %q, %v", problems, err)
+	}
+}
+
 func TestAWellFormedPackagePasses(t *testing.T) {
 	if problems, err := Check(buildPackage(t, nil)); err != nil || len(problems) != 0 {
 		t.Fatalf("got %q, %v", problems, err)
@@ -74,9 +85,7 @@ func TestEachRuleRefusesItsBrokenPackage(t *testing.T) {
 		"an unlisted skill":            {map[string]string{"package.json": strings.Replace(packageJSON, `"./skills/efiongs-fomo-linear",`, ``, 1)}, "package.json: lists the skills"},
 		"a skill left out of the list": {map[string]string{"skills/efiongs-fomo-other/SKILL.md": "---\nname: efiongs-fomo-other\ndescription: O.\n---\n"}, "package.json: lists the skills"},
 		"a listed skill that is gone":  {map[string]string{"package.json": strings.Replace(packageJSON, `"./skills/efiongs-fomo-quality"`, `"./skills/efiongs-fomo-quality","./skills/efiongs-fomo-gone"`, 1)}, "package.json: lists skills/efiongs-fomo-gone, which does not exist"},
-		"an unlisted extension":        {map[string]string{"package.json": strings.Replace(packageJSON, `"./skills/efiongs-fomo-linear/pi-extension/deny-paths.ts"`, ``, 1)}, "package.json: lists the extensions"},
 		"an agent key outside the set": {map[string]string{"agents/efiongs-fomo-checker.md": strings.Replace(agentText, "mode: subagent\n", "mode: subagent\nmodel: opus\n", 1)}, `keys outside the shared set: ["model"]`},
-		"no inheritSkills":             {map[string]string{"agents/efiongs-fomo-checker.md": strings.Replace(agentText, "inheritSkills: true\n", "", 1)}, "without inheritSkills: true"},
 		"a name that is not the file":  {map[string]string{"agents/efiongs-fomo-checker.md": strings.Replace(agentText, "name: efiongs-fomo-checker", "name: other", 1)}, `name is "other"`},
 		"a bash rule":                  {map[string]string{"agents/efiongs-fomo-checker.md": strings.Replace(agentText, "permission:\n", "permission:\n  bash: allow\n", 1)}, "a bash rule is not shared"},
 		"an unresolved bundled path":   {map[string]string{"skills/efiongs-fomo-quality/SKILL.md": packageFiles["skills/efiongs-fomo-quality/SKILL.md"] + "See references/missing.md\n"}, "no such bundled file: efiongs-fomo-quality/references/missing.md"},

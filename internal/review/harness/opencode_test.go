@@ -191,7 +191,7 @@ func TestAReadingReplacesItsOwnPassesSpendPassesAddUpAndAnUnreadableSpendStopsNo
 		}
 	}
 	// a step with no price still counts its tokens; a final reading never stops a pass that has ended; a second pass of
-	// one name keeps the first's spend; PI is never judged
+	// one name keeps the first's spend
 	m0 := meterOf(100, "gpt-9-unlisted")
 	m0.Line("writer", good0)
 	if st := m0.State(); st.Input != 1000 || st.Output != 10 || !st.Seen {
@@ -203,11 +203,6 @@ func TestAReadingReplacesItsOwnPassesSpendPassesAddUpAndAnUnreadableSpendStopsNo
 	m.Begin("session")
 	if m.Note("session", usd(1.0), false) || math.Abs(m.State().Spent-2.5) > 1e-9 || len(m.State().Reads) != 2 {
 		t.Errorf("a second pass of the same name replaced the first's spend: %+v", m.State())
-	}
-	pi := &harness.Meter{Cap: 1}
-	pi.Begin("writer")
-	if st := pi.State(); st.Known != "" {
-		t.Errorf("PI judged: %+v", st)
 	}
 }
 

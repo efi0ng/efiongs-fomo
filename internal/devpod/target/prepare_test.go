@@ -157,13 +157,10 @@ func TestAMissingLoginIsRefusedByNameBeforeAnythingIsMade(t *testing.T) {
 			harness string
 			rule    rule
 		}{
-			"claude: no token line":     {"claude", rule{"CLAUDE_CODE_OAUTH_TOKEN", "", 1}},
-			"pi: no openai entry":       {"pi", rule{"has pi", "missing\n", 0}},
-			"opencode: no openai row":   {"opencode", rule{"has opencode", "missing\n", 0}},
-			"pi: an older pod-login":    {"pi", rule{"has pi", "usage: pod-login\n", 2}},
-			"opencode: no pod-login":    {"opencode", rule{"has opencode", "", 127}},
-			"claude: the file is gone":  {"claude", rule{"CLAUDE_CODE_OAUTH_TOKEN", "", 2}},
-			"pi: answers anything else": {"pi", rule{"has pi", "present?\n", 0}},
+			"claude: no token line":    {"claude", rule{"CLAUDE_CODE_OAUTH_TOKEN", "", 1}},
+			"opencode: no openai row":  {"opencode", rule{"has opencode", "missing\n", 0}},
+			"opencode: no pod-login":   {"opencode", rule{"has opencode", "", 127}},
+			"claude: the file is gone": {"claude", rule{"CLAUDE_CODE_OAUTH_TOKEN", "", 2}},
 		} {
 			t.Run(name, func(t *testing.T) {
 				p := newPrep(t, goos, tc.rule)
@@ -277,10 +274,10 @@ func TestAQuickFixMakesNoWorktreeAndACallersOwnTokenIsLeftToItsCaller(t *testing
 		}
 		own := newPrep(t, goos, rule{"CLAUDE_CODE_OAUTH_TOKEN", "", 1}, rule{"has ", "missing\n", 0})
 		file := map[bool]string{true: `C:\tokens\own.json`, false: "/tokens/own.json"}[own.w.windows()]
-		if err := own.start(plan(t, "p1"), "pi", p.clone, file); err != nil {
+		if err := own.start(plan(t, "p1"), "opencode", p.clone, file); err != nil {
 			t.Fatal(err)
 		}
-		if line := own.line(t); len(own.tokens.jobs) != 0 || own.ran("worktree list") || own.ran("has pi") || strings.Contains(strings.ToLower(line), "-report") || !strings.Contains(line, file) {
+		if line := own.line(t); len(own.tokens.jobs) != 0 || own.ran("worktree list") || own.ran("has opencode") || strings.Contains(strings.ToLower(line), "-report") || !strings.Contains(line, file) {
 			t.Errorf("jobs %v, line %s", own.tokens.jobs, line)
 		}
 	})

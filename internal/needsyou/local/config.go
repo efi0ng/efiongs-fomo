@@ -54,17 +54,14 @@ func (c Config) Kind() string { k, _, _ := strings.Cut(c.Source, "."); return k 
 
 func (c Config) Name() string { _, n, _ := strings.Cut(c.Source, "."); return n }
 
-// Readers are the three harnesses' records, from their usual places on this computer.
+// Readers are the harnesses' records, from their usual places on this computer.
 func Readers(run Runner) []Reader {
 	home, _ := os.UserHomeDir()
-	claude, pi := os.Getenv("CLAUDE_CONFIG_DIR"), os.Getenv("PI_CODING_AGENT_DIR")
+	claude := os.Getenv("CLAUDE_CONFIG_DIR")
 	if claude == "" {
 		claude = filepath.Join(home, ".claude")
 	}
-	if pi == "" {
-		pi = filepath.Join(home, ".pi", "agent")
-	}
-	return []Reader{Claude{Dir: claude}, &OpenCode{Run: run}, Pi{Dir: pi}}
+	return []Reader{Claude{Dir: claude}, &OpenCode{Run: run}}
 }
 
 // oldStateDir is where a source's state was kept before the Factory had one machine folder; "" when this system has no cache folder.

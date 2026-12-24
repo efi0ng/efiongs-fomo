@@ -59,24 +59,11 @@ func makeDB(t *testing.T, e env, stmts ...string) *sql.DB {
 	return db
 }
 
-func readPI(t *testing.T, e env) map[string]map[string]any {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(e.home, ".pi", "agent", "auth.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var entries map[string]map[string]any
-	if err := json.Unmarshal(data, &entries); err != nil {
-		t.Fatal(err)
-	}
-	return entries
-}
-
-func TestBothStoresFromEitherHarness(t *testing.T) {
+func TestAnyHarnessValueFillsOpenCodesStore(t *testing.T) {
 	for name, tc := range map[string]struct {
 		harness  string
 		dataHome bool
-	}{"pi harness, home folder": {"pi", false}, "opencode harness, XDG_DATA_HOME": {"opencode", true}} {
+	}{"pi, home folder": {"pi", false}, "opencode, XDG_DATA_HOME": {"opencode", true}, "another value": {"codex", false}, "empty": {"", false}} {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t)
 			if tc.dataHome {
@@ -85,20 +72,16 @@ func TestBothStoresFromEitherHarness(t *testing.T) {
 			db := makeDB(t, e,
 				`INSERT INTO credential (id, integration_id, label, value, active) VALUES ('own-login', 'openai', 'made by OpenCode', '{}', 1)`,
 				`INSERT INTO credential (id, integration_id, label, value, active) VALUES ('other-int', 'anthropic', 'x', '{}', 1)`)
-			piPath := filepath.Join(e.home, ".pi", "agent", "auth.json")
-			os.MkdirAll(filepath.Dir(piPath), 0o755)
-			os.WriteFile(piPath, []byte(`{"anthropic":{"type":"api_key","key":"keep-me"},"openai":{"type":"oauth"}}`), 0o600)
 
 			for round := 0; round < 2; round++ { // the second push updates the row; it is never added twice
 				code, out := push(t, e, payloadJSON(tc.harness, token))
-				want := "pi: written\nopencode: " + map[int]string{0: "created", 1: "updated"}[round] + "\n"
+				want := "opencode: " + map[int]string{0: "created", 1: "updated"}[round] + "\n"
 				if code != 0 || out != want {
 					t.Fatalf("round %d: code %d, output %q, want %q", round, code, out, want)
 				}
 			}
-			pi := readPI(t, e)
-			if pi["anthropic"]["key"] != "keep-me" || pi["openai"]["type"] != "api_key" || pi["openai"]["key"] != token || len(pi["openai"]) != 2 {
-				t.Fatalf("auth.json: %v", pi)
+			if _, err := os.Stat(filepath.Join(e.home, ".pi")); err == nil {
+				t.Fatal("PI's folder was made")
 			}
 			var n, active int
 			db.QueryRow(`SELECT count(*) FROM credential WHERE integration_id='openai'`).Scan(&n)
@@ -134,30 +117,12 @@ func TestBothStoresFromEitherHarness(t *testing.T) {
 	}
 }
 
-func TestOnlyTheOwnStoreFailsTheRun(t *testing.T) {
-	// No database: the OpenCode payload fails, the PI one carries the other store's failure as a line.
+func TestOnlyAFailedStoreFailsTheRun(t *testing.T) {
+	// No database yet is a line and exit 0, as a Claude Code pod's renewal before its OpenCode database exists.
 	e := newEnv(t)
 	code, out := push(t, e, payloadJSON("opencode", token))
-	if code != 1 || out != "pi: written\nopencode: no database yet\n" {
-		t.Fatalf("opencode payload: code %d, output %q", code, out)
-	}
-	e = newEnv(t)
-	code, out = push(t, e, payloadJSON("pi", token))
-	if code != 0 || out != "pi: written\nopencode: no database yet\n" {
-		t.Fatalf("pi payload: code %d, output %q", code, out)
-	}
-	// A PI file that is not JSON is left as it is: a failure for a pi payload, a line for an opencode one.
-	for harness, wantCode := range map[string]int{"pi": 1, "opencode": 0} {
-		e = newEnv(t)
-		makeDB(t, e)
-		piPath := filepath.Join(e.home, ".pi", "agent", "auth.json")
-		os.MkdirAll(filepath.Dir(piPath), 0o755)
-		os.WriteFile(piPath, []byte("not json"), 0o600)
-		code, out = push(t, e, payloadJSON(harness, token))
-		after, _ := os.ReadFile(piPath)
-		if code != wantCode || !strings.HasPrefix(out, "pi: auth.json is not JSON; left as it is\nopencode: created") || string(after) != "not json" {
-			t.Fatalf("%s payload: code %d, output %q, file %q", harness, code, out, after)
-		}
+	if code != 0 || out != "opencode: no database yet\n" {
+		t.Fatalf("code %d, output %q", code, out)
 	}
 	// A credential table of another shape is not touched, and its refusal does not name a value.
 	e = newEnv(t)
@@ -175,11 +140,9 @@ func TestRefusedInputWritesNothing(t *testing.T) {
 		input string
 		code  int
 	}{
-		"no token":         {`{"harness":"pi"}`, 1},
+		"no token":         {`{"harness":"opencode"}`, 1},
 		"empty token":      {payloadJSON("pi", ""), 1},
 		"token not text":   {`{"harness":"pi","access":5}`, 1},
-		"unknown harness":  {payloadJSON("codex", token), 1},
-		"no harness":       {`{"access":"` + token + `"}`, 1},
 		"not an object":    {`["pi"]`, 2},
 		"not JSON":         {"pi " + token, 2},
 		"empty":            {"", 2},
@@ -193,9 +156,6 @@ func TestRefusedInputWritesNothing(t *testing.T) {
 			code, out := push(t, e, tc.input)
 			if code != tc.code || out == "" {
 				t.Fatalf("code %d, output %q", code, out)
-			}
-			if _, err := os.Stat(filepath.Join(e.home, ".pi")); err == nil {
-				t.Fatal("PI's folder was made")
 			}
 			var n int
 			db, _ := openDB(e.opencodeDB())
@@ -223,7 +183,7 @@ func TestPrepareOpenCodeThenPushFillsTheRow(t *testing.T) {
 	if strings.Join(args, " ") != "opencode models --standalone" {
 		t.Fatalf("ran %v", args)
 	}
-	if code, out := push(t, e, payloadJSON("pi", token)); code != 0 || out != "pi: written\nopencode: created\n" {
+	if code, out := push(t, e, payloadJSON("pi", token)); code != 0 || out != "opencode: created\n" {
 		t.Fatalf("code %d, output %q", code, out)
 	}
 	// An OpenCode that fails or leaves no database is one failed line.

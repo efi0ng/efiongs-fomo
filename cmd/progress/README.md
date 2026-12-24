@@ -18,7 +18,7 @@ session <id> | harness <name> | model <m> | head <12-character commit>
 <the note>
 ```
 
-The session id is the harness's own (`CLAUDE_CODE_SESSION_ID`, `PI_SESSION_ID`, `OPENCODE_SESSION_ID`), else `proc-<hash>` of the first ancestor process that is no shell, no `fomo` launcher and not `progress`, else `unknown`; no transcript is read. The model is `PI_PROVIDER/PI_MODEL`, else `--model`, else `unknown`.
+The session id is the harness's own (`CLAUDE_CODE_SESSION_ID`, `OPENCODE_SESSION_ID`), else `proc-<hash>` of the first ancestor process that is no shell, no `fomo` launcher and not `progress`, else `unknown`; no transcript is read. The model is `--model`, else `unknown`.
 
 The whole note is scanned with `gitleaks` (on the path; stdin, `--ignore-gitleaks-allow`; exit 2 is a finding, any other failure a failed run). Its JSON report is read from standard output in memory and never printed, logged or kept: it holds the secrets. Each finding is replaced by `[REDACTED]`, the writer is told how many and never what, and a scan that cannot run refuses the note. A note is at most 16 KB with its header; a step or role is at most 32 letters, digits and `-`.
 

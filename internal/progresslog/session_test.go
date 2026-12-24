@@ -29,12 +29,12 @@ func TestTheSessionIsTheHarnessesOwnElseTheFirstAncestorThatIsNoShell(t *testing
 			t.Errorf("%s: %q %q", name, id, h)
 		}
 	}
-	for variable, want := range map[string]string{"CLAUDE_CODE_SESSION_ID": "claude-code", "PI_SESSION_ID": "pi", "OPENCODE_SESSION_ID": "opencode"} {
+	for variable, want := range map[string]string{"CLAUDE_CODE_SESSION_ID": "claude-code", "OPENCODE_SESSION_ID": "opencode"} {
 		if id, h := Identify(env(variable, "sess-9"), windows, 10); id != "sess-9" || h != want {
 			t.Errorf("%s: %q %q", variable, id, h)
 		}
 	}
-	if id, h := Identify(env("PI_SESSION_ID", "p", "CLAUDE_CODE_SESSION_ID", "c"), nil, 1); id != "c" || h != "claude-code" {
+	if id, h := Identify(env("OPENCODE_SESSION_ID", "o", "CLAUDE_CODE_SESSION_ID", "c"), nil, 1); id != "c" || h != "claude-code" {
 		t.Errorf("order: %q %q", id, h)
 	}
 }
