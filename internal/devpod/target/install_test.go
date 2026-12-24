@@ -10,7 +10,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/target"
 )
 
-// Claims 1 and 3, on each system: an empty account gets all seven pinned tools, the Factory's three programs and the needs-you file,
+// Claims 1 and 3, on each system: an empty account gets all seven pinned tools, the Factory's four programs and the needs-you file,
 // one line each; its harnesses then run as the launcher finds them; a second run downloads and uploads nothing; and one raised pin
 // installs that tool only.
 func TestAnEmptyAccountGetsEveryToolAtItsPinAndASecondRunChangesNothing(t *testing.T) {
@@ -21,7 +21,7 @@ func TestAnEmptyAccountGetsEveryToolAtItsPinAndASecondRunChangesNothing(t *testi
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(due.Items) != 11 || len(said) != 11 {
+		if len(due.Items) != 12 || len(said) != 12 {
 			t.Fatalf("an empty account is due %d things and said %d lines: %q", len(due.Items), len(said), due.Lines())
 		}
 		for _, line := range due.Lines() {
