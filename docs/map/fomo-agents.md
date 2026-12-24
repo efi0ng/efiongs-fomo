@@ -45,9 +45,11 @@ The project's `factory.toml` (`[account]` is a product's hooks and extra folders
 * The launcher lives in `.fomo-bin/`, never inside `.fomo/`: on Windows a folder holding a running program cannot be renamed, and the swap renames `.fomo/`. A running launcher is renamed aside (`fomo.exe.old-<pid>`), and a later install removes the leftover once it has ended.
 * This repository is a project of its own: its `factory.toml` has an `[agents]` table, and its tracked `.claude/settings.json` and `opencode.json` deny the folders `settings` denies (the list is kept by hand, [factory folders](factory-folders.md)). Its clone needs `.fomo-bin/fomo` before the Monitor updates it: once the clone's `main` holds `[agents]`, an update of a clone without the launcher stops at "the Factory's package was not placed".
 * A package whose pin has no `fomo` is installed with a note and no launcher; a launcher download whose sha256 is not the pin's fails the install (exit 3) after `.fomo/` is placed.
+* On a tree with no `.git` (a trial's tar) `install` has no git top level to find: name the folder, `install DIR`; with none given it refuses.
 * Exit codes: 0 done (with warnings), 2 a wrong command line, 3 a bad `factory.toml`, a requirement no release meets, a write failure or a harness that cannot start; `run` otherwise returns the harness's status.
 
 ## Avoid
+* Editing or tracking anything under the placed `.fomo/`, or keeping a copy of the package, its launcher or its tools pin in the project: the next `install` replaces `.fomo/`; a change goes to the package and `install` places it again.
 * `install` writing to the work user's home folders or the project's tracked settings (only `settings` writes there: the harnesses' user settings, never a login): the pointer settings are the project's, and `check` only names them.
 * Placing a branch, `main` or a partial version: only a `vX.Y.Z` release is placed.
 
@@ -57,3 +59,4 @@ The home-folder mode (earlier releases) and `--user-settings`: only project mode
 ## Quality
 * **Invariants:**
   * `check-package` holds the package format `fomo-agents` reads: header YAML subset, `package.json` lists, agent keys, bundled paths; one definition (FOMO-110).
+* **Evidence a change needs:** a fake-file probe per harness when a deny rule changes; the harnesses refuse to read a `*.env` path, so probe with another file name.

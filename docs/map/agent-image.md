@@ -22,7 +22,7 @@ The npm registry for the three agents, go.dev for the toolchain, and in the imag
 * The agents are npm packages in a folder the work user owns, so `npm install -g <package>@<version>` as that user updates one in place (`--latest` in [dev-pod](dev-pod.md)); the updated one is first on the PATH.
 * Each agent's own updating is turned off by a file or setting a login by ssh reads, not a Dockerfile `ENV`, which neither a login nor a command run over ssh sees: `DISABLE_AUTOUPDATER` in Claude Code's managed settings, `PI_SKIP_VERSION_CHECK=1` in `/etc/environment`, `"autoupdate": false` in OpenCode's config.
 * PI runs on a second, newer Node kept in its own folder (`PI_NODE_DIR`) and started by a small `pi` script, never put on anyone's PATH.
-* The base must hold no ssh host keys in any layer (it makes them at boot); the build removes the npm cache.
+* The base must hold no ssh host keys in any layer (it makes them at boot): its own build removes them in the same `RUN` that makes them, since a later `RUN` only hides them and the layer keeps the keys. The build removes the npm cache.
 
 ## Avoid
 * Publishing a built image: Claude Code's licence gives no right to redistribute it. No workflow here builds or pushes the image, so that no copy can come out public.

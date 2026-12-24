@@ -38,7 +38,7 @@ At Shipping, once the steps are done, the checks pass and the head is pushed wit
 
    which asks the answering service on the pull request and reads the record from the CI bucket. `run --pr` and `ask` never both pay for one head.
 3. **Read the result** (`tmp/review/review-<head>.json`, and the record in `tmp/review/_records/<run id>/`): the counts and cost from the command's own lines, then `findings.json` by field (`jq`), never whole. A confirmed finding (its test failed and was judged a code bug) goes back to the branch as one remediation; an evidence gap or push-back point is reported in the pull request. The run judges its own failures: do not re-judge the wrong tests. A run that did not run says why in `not_run`.
-4. **Report** in the progress log and the pull request: the counts, each confirmed bug with its fix, the pod and model costs. A run is not repeated after the fixes: a paid run per head, the owner's word for another.
+4. **Report** in the progress log and the pull request: the counts, each confirmed bug with its fix, the pod and model costs. A run is not repeated after the fixes: a paid run per head, the owner's word for another. When the wrong-test rate (`review rate`) is often high, tighten the review prompt, not the triage.
 
 ## Limits
 

@@ -8,7 +8,7 @@ paths:
 # fomo
 
 ## What it is
-The Factory's launcher, one Go program with no Python: `fomo <tool> [args...]` runs the tool the project's pin names, and `fomo pin` moves the pin. A project has it as `.fomo-bin/fomo` (`fomo.exe` on Windows), placed by `fomo-agents install` ([fomo-agents](fomo-agents.md)); the optional PATH install is not built (FOMO-108).
+The Factory's launcher, one Go program with no Python: `fomo <tool> [args...]` runs the tool the project's pin names, and `fomo pin` moves the pin. A project has it as `.fomo-bin/fomo` (`fomo.exe` on Windows), placed by `fomo-agents install` ([fomo-agents](fomo-agents.md)); the optional PATH install is not built (FOMO-108). A session runs the Factory's tools only through the pinned launcher and never downloads another copy.
 
 * `fomo <tool> [args...]` (`cmd/fomo`): reads the pin, takes the tool's binary for this machine from the per-user cache (`AFT_CACHE`, else `suites` in the Factory's cache folder: `cache\suites` in the base folder on Windows, `~/Library/Caches/efiongs-fomo/suites` on a Mac, `efiongs-fomo/suites` in `$XDG_CACHE_HOME` or `~/.cache` elsewhere; [factory folders](factory-folders.md)), downloads it from the suite's release when it is missing, checks its sha256 against the pin on every use, then starts it with the arguments unchanged (`internal/launcher`).
 * The pin is the package's tools manifest, `.fomo/skills/efiongs-fomo-map/scripts/tools-manifest.json`, in the `.fomo/` beside the executable's folder (`<exe dir>/../.fomo/...`), never the current folder's: it works from a worktree or a clone with no `.fomo/`.

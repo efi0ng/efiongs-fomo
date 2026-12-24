@@ -30,7 +30,7 @@ review rate --records DIR
 
 ## run
 
-`--pr N` (needs `[github] marker` and `logins` in the config; the repository is `origin`'s, the App is the settings checkout's): before any lease `run` also refuses (exit 3) when a comment on PR N by one of the logins ends with `<!-- <marker>: {json} -->` for this head or has a started note for it (see `ask`), or when the comments cannot be read; after a run that leased a pod (it ran, or failed after leasing) it posts one comment: the headline, the cost and counts, and that marker (`run_id`, `ran`, `head`, `cost_usd`, `model_usd`, `harness`, `model`, the counts). A failed post is said and does not change the exit status. The comment holds no prompt, plan text, finding text, path or link.
+`--pr N` (needs `[github] marker` and `logins` in the config; the repository is `origin`'s, the App is the settings checkout's): before any lease `run` also refuses (exit 3) when a comment on PR N by one of the logins ends with `<!-- <marker>: {json} -->` for this head or has a started note for it (see `ask`), or when the comments cannot be read; after a run that leased a pod (it ran, or failed after leasing) it posts one comment: the headline, at most four bullets that appear only when they apply (the model cut or its spend not known in full, a stop at the pod cap, a pod not released cleanly, a record not kept), and that marker, which holds the cost and counts (`run_id`, `ran`, `head`, `cost_usd`, `model_usd`, `harness`, `model`, the counts); the comment text has no cost line. A failed post is said and does not change the exit status. The comment holds no prompt, plan text, finding text, path or link.
 
 Refuses (exit 3, nothing leased, no result) when `--result` exists (one paid run per head: the caller names the file
 after the head), a key is not found, a pool login file is missing, `origin`'s branch is not at `--head` (`git ls-remote origin`, run in the
@@ -64,7 +64,7 @@ With `work_user` (optional, a user name that exists on the pod once `setup` has 
 and `check` runs as that user (`setpriv`, its own groups and home): both passes, `report`, `test`, the triage's git
 fingerprint of the clone and the packing of the record. `setup`, `install` and `check` stay root, and so does the clone;
 `setup` creates the user and hands it the clone, the out folder and the model key file; a file the review uploads later is
-handed over by the review. Without it every command runs as the pod user, as before.
+handed over by the review. Without it every command runs as the pod user, as before. The review uploads secret files as root under umask 077 and hands over only the files, so the project's `setup` must keep `<root>/keys` traversable by the work user (for example `chmod 711`).
 
 Every limit in the file is required; an unknown key is an error. The commands run with bash in the clone and read these
 variables (paths and names, never a key's text): `REVIEW_ROOT`, `REVIEW_REPO`, `REVIEW_OUT`, `REVIEW_MODEL`,
@@ -275,8 +275,8 @@ The exchange is comments on the pull request, each ending with a hidden marker a
 | --- | --- | --- |
 | request (the machine) | `<!-- <marker>-request: {"head":"<head>","plan":"<plan>"} -->` | the plan key and the head, one sentence |
 | started (the service) | `<!-- <marker>-started: {"head":"<head>"} -->` | that this head's one run is used |
-| not run (the service) | `<!-- <marker>-notrun: {"head":"<head>","reason":"<why>"} -->` | a fixed short reason; `ask` prints it as plain text and never acts on it |
-| result (the service) | the cost marker of `run --pr`: `<!-- <marker>: {"head":..,"run_id":..,"ran":true,"cost_usd":..,...} -->` | the headline, counts, cost and run id |
+| not run (the service) | `<!-- <marker>-notrun: {"head":"<head>","reason":"<why>","request":<id>} -->` | a fixed short reason; `ask` prints it as plain text and never acts on it. With `request` (the request comment's id) it answers that request only; without it, every ask of the head. A not-run headline of a run keeps only the tool's fixed opening of its reason |
+| result (the service) | the cost marker of `run --pr`: `<!-- <marker>: {"head":..,"run_id":..,"ran":true,"cost_usd":..,...} -->` | the headline; the marker holds the cost, counts and run id |
 
 No prompt, plan text, path or link is in any of them. `ran` is false for a run that leased a pod and did not run.
 
@@ -304,6 +304,8 @@ prefix = "ci-logs/catching"   # where the answering service keeps records: `revi
 `review answer --daemon-file FILE [--settings-from CHECKOUT] [--pool-login DIR] [--deploy-key-file FILE]` is the job the landing daemon's review desk starts for a request a session made (`ask`). It takes no request data: it finds, itself, the oldest request on the daemon file's `[reviews]` repositories that was started and has no answer, and checks it again just before the run (the request still unanswered, its plan the branch's `wip/<plan>`, its head the branch's present head, its own started note the only one, no result for the head). It reads, from each repository's default branch only (never from the request or the pull request's head, so neither can set a cap or a command), the review settings (`[reviews.repo] config`, with the daemon file's `[reviews.marks]` filled) and the two prompt templates (`template`, from `template_from` when set; the headings `## Review prompt template` and `## Triage prompt template`, each with one fenced block holding the blanks `<branch>`, `<the plan's description>`, `<each step's text and evidence plan>`, `<the progress log's path>`; a template that lacks one is not run). The plan and its steps (the sub-issues titled `Step N`) come from Linear (the login of `--settings-from`'s environment, as `linear` has it). The progress log's link comes from the `[reviews] progress` command, run with the plan's slug as its last argument: its first output line is the link, no output means the plan has no entries, and a failure or anything but a link is one sentence in the prompt (the review still runs).
 
 It then runs `review run` once for the head, as a child of this program in a git folder of its own (`<dir>/tmp/review/checkouts/<owner>_<name>`, `origin` the config's `repo_url`), with `--asked-by daemon`, and answers on the pull request with the run's cost comment, or `Review: not run: <reason>` (naming the request) when it did not run, with a reason from a fixed list; what a tool, GitHub or Linear said goes to the job's output only. A result file is used whatever the exit status. Without one, exit statuses 2 and 3 mean nothing was leased; any other leaves `<dir>/tmp/review/catching-<head>.running`, and the head is never run again until that file is deleted by hand. The record the run wrote goes to `catching/<run id>/` of the log store (the `ci-logs/` folder of `[store] prefix` of the repository's config; `catching` when it names none), without the tool's output, which is kept beside it. A comment that cannot be posted is kept in `<dir>/tmp/review/catching-<head>.comment.md`. The review's keys (the model key and the deploy key, read as `run` reads them) and the progress link are removed from everything said, posted and kept.
+
+A config key this `review` does not know (the repository's config needs a newer one) makes the child `run` refuse before leasing, and the request is answered `not run` with the refused reason.
 
 Exit status: 0 a request was answered, 1 there was none, 2 usage.
 

@@ -12,7 +12,7 @@ paths:
 Reports what the model harnesses on a machine (Claude Code, PI, OpenCode) have used, read from the files each keeps under a home folder. One program, `cmd/model-use`, five commands. Claude Code's and OpenCode's usage is read by one package, `internal/sessionusage` (JSON helpers in `internal/jsonread`); the program adds PI's reader and what only a pod guard needs:
 
 * `status`: one short JSON line for a pod guard's report (`status.go`).
-* `sessions`: each top-level session for an account reader, with `models` and `model_days` (`sessions.go`).
+* `sessions`: each top-level session changed since a given time, for an account reader, with `models` and `model_days`, a `now` and a `present` list per harness (null for a harness that could not be listed). Only changed sessions are opened (`sessions.go`).
 * `usage`: one JSON line `{"v":1,"kind":"usage","models","days","unreadable"}`: input, output, cache-read and cache-written counts and `usd`, by model and by UTC day (`usage.go`).
 
 * `pass --data DIR [--watch]`: one JSON line, the whole spend of an OpenCode data folder with its subagents' and summaries' sessions (`pass.go`, `internal/passreading`). With `--watch` it prints again whenever the figure changes. A folder it cannot read in full prints nothing and exits 1.
@@ -37,7 +37,10 @@ The harnesses' session files and OpenCode's database, read only.
 * A Claude Code session adds the last `cost-state` line of its file (read by its name, never by version) beyond its messages: subagents and unwritten calls. With no readable line, or a damaged one, the messages alone count; a subagent message written after a resumed run began is not in that total; one session id in two project folders is one session. So if Claude Code drops it the figures fall about 10% with no error.
 * A usage that adds up several requests (an OpenCode fork's total or a session's rest, a Claude Code total's excess) is `Summed`: never priced at a model's `long_prompt` rates, which apply to one request. OpenAI's 30-minute cache-write rate is in `cache_write_5m` and its 12-hour one in `cache_write_1h`; PI and OpenCode give one cache-write count with no duration, read as the shorter kind.
 * The `usage` line is capped at 8000 bytes (the guard drops past 8192): past it `days` is emptied with `"days_dropped":true`, then `models` with `"models_dropped":true`.
-
+* The harness file names the current harness: its turn and `stopped` are read, never another harness's; the harness whose files changed last decides only when the file is missing or names an unknown harness.
+* A damaged Claude usage line, a half-written last one too, makes the cost unknown (null) until a later read finds it whole. A Claude message id counts once: in the session whose first message is earliest, then whose first usage message is, then the lower session id.
+* The model use adds up every harness on the pod by provider: `claude-*` is Anthropic, `gpt-*` and `o<digit>` OpenAI, any other name `other`. Each provider and day entry is marked plan use (a subscription) or money: Anthropic is plan use, `other` is money, OpenAI is money only when the paid-key file names the paid key (`planUse` in `cost.go`). Every estimate is kept, plan use included (owner, 2026-12-14).
+* OpenCode's turn ends only with an `idle` message, so a permission prompt left unanswered reads as working. An OpenCode session's change is read from its rows' update times, never a file's time.
 
 ## Avoid
 * Reading Claude Code's unwritten calls with code that depends on a Claude Code version or a fragile format.
