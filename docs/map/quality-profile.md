@@ -29,6 +29,8 @@ Every plan: refinement before proposing steps, executors before writing or runni
 ## Gotchas
 * `coupling` needs the full history (`fetch-depth: 0`), never `--depth`, and reads `base_ref`, which a push to `main` lacks: it runs on pull requests only.
 * A bad `Card-checked:` line fails the pull request's `check`; no commit hook judges it.
+* `govulncheck` must be at least as new as the Go it scans, or the check job fails: keep it current.
+* A Go test server listens on `127.0.0.1`, never on all interfaces: Windows Firewall asks an administrator once per test binary.
 
 ## Avoid
 * Listing the checks again in `AGENTS.md`: it points here.
@@ -42,6 +44,7 @@ None known.
 * **Invariants:**
   * The ranking, the principles and the owner-check list are the owner's; an agent changes them only from an owner ruling its plan records, and never reorders, adds to or loosens them on its own.
   * Every merge needs the owner's approval except the kinds listed here; today one, a pure pin PR in efiongs-fomo-agents ([what makes a pin pure](https://github.com/efi0ng/efiongs-fomo-agents/blob/main/docs/map/map-launcher.md)). Adding a kind is a pull request the owner approves.
-  * A failing check is fixed, never silenced; skipping, silencing or loosening any check needs the owner first.
+  * A failing check is fixed, never silenced; skipping, silencing or loosening any check needs the owner first. Making a check stricter never needs the owner.
+  * The `main` ruleset (a pull request, one approval of the last push, the check `check`, merge commits only, no force-push or delete; the release App its only bypass, on this repository only), push protection and secret scanning stay on.
 * **Evidence a change needs:** the review run above for a branch that changes code, a diff review and `map-check check` and `coupling` with 0 problems; a change to `check.yml` is proved by its own pull request run.
 * **Only the owner checks:** new or changed principles; silencing, skipping or loosening any check; spend outside agreed caps; every merge except the listed kinds; card-format changes.
