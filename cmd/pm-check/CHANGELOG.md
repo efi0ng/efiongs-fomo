@@ -1,5 +1,9 @@
 # pm-check changelog
 
+## 0.2.2
+
+pm-check reads the newest 100 runs on a product's default branch instead of 20, so a red daily run stays in view.
+
 ## 0.2.1
 
 The shared identity check moved into the secrets package; no change in behaviour.
