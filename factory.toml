@@ -29,7 +29,7 @@ config = "dev-pod.toml"
 # makes what the pod's guard and `progress` need: the progress spool, the temp folder, the Needs-you file, and `aft.denylist`.
 [account.setup]
 linux = '''
-git config core.hooksPath .githooks
+git config core.hooksPath .githooks || exit 1
 if [ "$FOMO_PLACE" = pod ]; then
   mkdir -p "$HOME/.spool/progress" "${TMPDIR:-/tmp}/efiongs-fomo" "$HOME/.config/needs-you" "$HOME/.cache/needs-you" &&
   printf 'source = "pod.dev"\nstate_dir = "%s"\n' "$HOME/.cache/needs-you" > "$HOME/.config/needs-you/pod.toml" &&

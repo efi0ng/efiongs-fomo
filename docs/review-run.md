@@ -2,7 +2,7 @@
 
 How a session reviews a finished branch before it is submitted: one OpenCode session (model `gpt-6.2-sol`, thinking medium) on a leased pod reads the branch's diff against `origin/main`, with the whole source beside it, and reports whether the plan's claims are shown, what is wrong and what looks wrong. The tool, its flags and the result are in `cmd/review/README.md` and on the [review card](map/review.md); the settings are `review.toml` at the root. The tests the run writes for its findings are never added to the branch.
 
-`<launcher>` below is the clone's `.fomo-bin/fomo`; the run takes its settings from the clone and needs no `--settings-from`.
+`<launcher>` below is the clone's `.fomo-bin/fomo` (a worktree has none: run it by the clone's path, `../../efiongs-fomo/.fomo-bin/fomo` from inside the worktree in the usual layout); the run takes its settings from the clone and needs no `--settings-from`.
 
 ## When
 
