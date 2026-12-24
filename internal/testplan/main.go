@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"regexp"
 	"runtime"
 	"sort"
@@ -129,6 +130,14 @@ func readFile() ([]Entry, error) {
 	return Parse(f)
 }
 
+// fail says why a command failed, with what it wrote on stderr.
+func fail(what string, err error) error {
+	if ee, ok := err.(*exec.ExitError); ok && len(ee.Stderr) > 0 {
+		return fmt.Errorf("%s: %w\n%s", what, err, strings.TrimSpace(string(ee.Stderr)))
+	}
+	return fmt.Errorf("%s: %w", what, err)
+}
+
 func packages(w io.Writer) error {
 	entries, err := readFile()
 	if err != nil {
@@ -136,11 +145,11 @@ func packages(w io.Writer) error {
 	}
 	out, err := command.New("go", "list", "-f", "{{.ImportPath}}", "./...").Output()
 	if err != nil {
-		return fmt.Errorf("go list: %w", err)
+		return fail("go list", err)
 	}
 	mod, err := command.New("go", "list", "-m").Output()
 	if err != nil {
-		return fmt.Errorf("go list -m: %w", err)
+		return fail("go list -m", err)
 	}
 	prefix := strings.TrimSpace(string(mod))
 	var all []string
