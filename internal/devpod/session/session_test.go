@@ -158,13 +158,17 @@ func TestTheSessionStartsInTmuxWithoutHcAndInHerdrWithIt(t *testing.T) {
 			t.Errorf("local runs %v, said %q", local.runs, *said)
 		}
 	}
-	{ // Herdr's window is there, and it needs a moment to see the new machine
+	for _, notYet := range []string{ // Herdr's window is there, and it needs a moment to see the new machine
+		`{"error":"no machine called dev-pod-abcdef"}`,
+		`{"error":"dev-pod-abcdef is connecting"}`,
+		`{"error":"This machine's layout is unavailable. Try again when it reconnects."}`,
+	} {
 		pod, local := &fakePod{factory: factory}, &fakeLocal{has: map[string]bool{"hc": true, "herdr-app": true}}
 		tries := 0
 		local.ans = func(argv []string) (int, string) {
 			if argv[0] == "herdr-app" && tries == 0 {
 				tries++
-				return 1, `{"error":"no machine called dev-pod-abcdef"}`
+				return 1, notYet
 			}
 			return 0, ""
 		}
@@ -183,8 +187,8 @@ func TestTheSessionStartsInTmuxWithoutHcAndInHerdrWithIt(t *testing.T) {
 				space = r
 			}
 		}
-		if len(local.runs) != 3 || !strings.Contains(space[3], `"name":"my-plan"`) || !strings.Contains(space[3], `"tab":"my-plan"`) || !strings.Contains(space[3], `"/usr/local/bin/fomo-session","claude"`) || pod.running("tmux") != nil {
-			t.Errorf("runs %v, said %q", local.runs, *said)
+		if len(local.runs) != 3 || !strings.Contains(space[3], `"name":"my-plan"`) || !strings.Contains(space[3], `"tab":"my-plan"`) || !strings.Contains(space[3], `"/usr/local/bin/fomo-session","claude"`) || pod.running("tmux") != nil || !strings.Contains(strings.Join(*said, ""), "in Herdr's window") {
+			t.Errorf("after %s: runs %v, said %q", notYet, local.runs, *said)
 		}
 	}
 	{ // no window: `hc run` starts it in Herdr unseen
