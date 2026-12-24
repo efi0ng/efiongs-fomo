@@ -122,3 +122,16 @@ func TestParseWarnsOfLeftoverPISettings(t *testing.T) {
 		}
 	}
 }
+
+// The retired PI settings warn once and are never validated: a repeated "pi" entry is one warning, and the contents of
+// [agents.pi] are ignored whatever they hold.
+func TestParseRetiredPiSettingsWarnOnceAndAreNotValidated(t *testing.T) {
+	cfg, err := Parse("[agents]\nharnesses = ['claude', 'pi', 'pi']\n")
+	if err != nil || len(cfg.Warnings) != 1 {
+		t.Errorf("want one warning for agents.harnesses, got %q, %v", cfg.Warnings, err)
+	}
+	cfg, err = Parse("[agents.claude]\nmodel = 'opus'\n[agents.pi]\nmodel = 'openai/old'\nretired_option = true\n")
+	if err != nil || len(cfg.Warnings) != 1 || !strings.Contains(cfg.Warnings[0], "[agents.pi]") {
+		t.Errorf("want one warning for the ignored table, got %q, %v", cfg.Warnings, err)
+	}
+}

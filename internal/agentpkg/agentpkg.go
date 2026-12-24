@@ -235,24 +235,32 @@ func ReadLayout(dir string) (Layout, error) {
 	if err != nil {
 		return Layout{}, err
 	}
-	var manifest struct {
-		Fomo *struct {
+	var manifest map[string]json.RawMessage
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return Layout{}, fmt.Errorf("package.json: %w", err)
+	}
+	// A present key is the layout (a null one names nothing); the older key is decoded only when `fomo` is absent.
+	var l Layout
+	if raw, ok := manifest["fomo"]; ok {
+		var fomo struct {
 			Skills []string `json:"skills"`
 			Agents []string `json:"agents"`
-		} `json:"fomo"`
-		Pi struct {
+		}
+		if err := json.Unmarshal(raw, &fomo); err != nil {
+			return Layout{}, fmt.Errorf("package.json: fomo: %w", err)
+		}
+		l = Layout{Skills: fomo.Skills, AgentDirs: fomo.Agents}
+	} else if raw, ok := manifest["pi"]; ok {
+		var pi struct {
 			Skills    []string `json:"skills"`
 			Subagents struct {
 				Agents []string `json:"agents"`
 			} `json:"subagents"`
-		} `json:"pi"`
-	}
-	if err := json.Unmarshal(data, &manifest); err != nil {
-		return Layout{}, fmt.Errorf("package.json: %w", err)
-	}
-	l := Layout{Skills: manifest.Pi.Skills, AgentDirs: manifest.Pi.Subagents.Agents}
-	if manifest.Fomo != nil {
-		l = Layout{Skills: manifest.Fomo.Skills, AgentDirs: manifest.Fomo.Agents}
+		}
+		if err := json.Unmarshal(raw, &pi); err != nil {
+			return Layout{}, fmt.Errorf("package.json: pi: %w", err)
+		}
+		l = Layout{Skills: pi.Skills, AgentDirs: pi.Subagents.Agents}
 	}
 	if len(l.Skills) == 0 || len(l.AgentDirs) == 0 {
 		return Layout{}, fmt.Errorf("package.json names no skills or no agents")

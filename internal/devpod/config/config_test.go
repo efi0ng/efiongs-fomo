@@ -98,6 +98,14 @@ func TestTheProjectFileIsHeldToItsRules(t *testing.T) {
 	if err != nil || len(c.Notes) != 1 || !strings.Contains(c.Notes[0], "warning: ") || !strings.Contains(c.Notes[0], "[commands.update.pi]") || c.Commands.Update["claude"] == "" {
 		t.Errorf("a leftover [commands.update.pi]: %v, notes %q", err, c.Notes)
 	}
+	// The same leftover written as a table of its own is the same one warning.
+	if err := os.WriteFile(path, []byte(good+"\n[commands.update.pi]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err = config.Load(config.Source{Project: path})
+	if err != nil || len(c.Notes) != 1 || !strings.Contains(c.Notes[0], "[commands.update.pi]") || c.Commands.Update["claude"] == "" {
+		t.Errorf("a leftover [commands.update.pi] table: %v, notes %q", err, c.Notes)
+	}
 }
 
 // A project file without [commands] setup loads (the product's own setup hook makes the pod ready), one without setup_seconds

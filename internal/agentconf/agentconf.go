@@ -56,12 +56,12 @@ type Config struct {
 
 type file struct {
 	Agents struct {
-		Package   string   `toml:"package"`
-		Optional  []string `toml:"optional"`
-		Harnesses []string `toml:"harnesses"`
-		Claude    Harness  `toml:"claude"`
-		Opencode  Harness  `toml:"opencode"`
-		Pi        *Harness `toml:"pi"`
+		Package   string         `toml:"package"`
+		Optional  []string       `toml:"optional"`
+		Harnesses []string       `toml:"harnesses"`
+		Claude    Harness        `toml:"claude"`
+		Opencode  Harness        `toml:"opencode"`
+		Pi        toml.Primitive `toml:"pi"` // the retired table: only its presence is read
 	} `toml:"agents"`
 }
 
@@ -73,7 +73,7 @@ func Parse(text string) (Config, error) {
 		return Config{}, fmt.Errorf("factory.toml: %w", err)
 	}
 	for _, key := range meta.Undecoded() {
-		if len(key) > 0 && key[0] == "agents" {
+		if len(key) > 0 && key[0] == "agents" && (len(key) < 2 || key[1] != "pi") { // the retired table's contents are not read
 			return Config{}, fmt.Errorf("factory.toml: unknown key %q", key.String())
 		}
 	}
@@ -87,13 +87,17 @@ func Parse(text string) (Config, error) {
 		}
 	}
 	var warnings []string
-	if a.Pi != nil {
+	if meta.IsDefined("agents", "pi") {
 		warnings = append(warnings, "warning: factory.toml: [agents.pi] is ignored (no tool runs PI); remove the table")
 	}
 	harnesses := a.Harnesses[:0:0]
+	warnedPi := false
 	for _, h := range a.Harnesses {
 		if h == "pi" {
-			warnings = append(warnings, `warning: factory.toml: agents.harnesses names "pi", which is ignored (no tool runs PI); remove it`)
+			if !warnedPi {
+				warnings = append(warnings, `warning: factory.toml: agents.harnesses names "pi", which is ignored (no tool runs PI); remove it`)
+				warnedPi = true
+			}
 			continue
 		}
 		harnesses = append(harnesses, h)

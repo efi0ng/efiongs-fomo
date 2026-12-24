@@ -411,3 +411,20 @@ func TestHarnessPIIsRefusedBeforeAnythingIsRented(t *testing.T) {
 		t.Errorf("err %v, %d requests", err, len(r.pool.requests))
 	}
 }
+
+// "pi" in a project's agents.harnesses is a retired name: it does not make the list one that decides the package defaults.
+func TestAPiOnlyHarnessListDoesNotReportPackageDefaults(t *testing.T) {
+	binary := []byte("fake-binary")
+	url, _ := releases(t, binary, sum(binary), "fomo-agents")
+	r := newRig()
+	r.pod.on = agentsPod("[agents]\nharnesses = [\"pi\"]\n", 0, "package: v1.2.0\n")
+	d := r.deps()
+	d.Suite, d.ReleasesURL = suiteTag, url
+	up, err := bringWith(r, "claude", false, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if joined := strings.Join(up.Warnings, "\n"); strings.Contains(joined, "not one of the harnesses") {
+		t.Errorf("a list holding only pi decided the defaults: %s", joined)
+	}
+}

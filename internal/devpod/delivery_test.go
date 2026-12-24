@@ -396,3 +396,39 @@ func TestAClaudePodWithoutItsTokenIsRefusedBeforeRenting(t *testing.T) {
 		t.Errorf("an opencode pod: %v", err)
 	}
 }
+
+// A receiver that says it wrote nothing ("no database yet") is not a delivered login: the OpenCode session does not start.
+func TestAnOpenCodePushThatWroteNothingIsNotDeliveredAndKeepsThePod(t *testing.T) {
+	l := newLogin(t, modellogin.Answer{V: 1, Token: chatgptCanary}, completed)
+	l.pod.on = func(c call) (int, string, error) {
+		switch c.command {
+		case "uname -m":
+			return 0, "x86_64\n", nil
+		case receiver:
+			return 0, "opencode: no database yet\n", nil
+		}
+		return 0, "", nil
+	}
+	started := false
+	l.deps.Start = func(context.Context, devpod.Up) error { started = true; return nil }
+	_, err := l.bring("opencode")
+	var kept devpod.Kept
+	if started || !errors.As(err, &kept) {
+		t.Errorf("the receiver wrote no login, but started=%t, error=%v", started, err)
+	}
+}
+
+// A Claude pod kept after its session failed to start has a feed record, so OpenCode's login store is prepared for the
+// renewals that record asks for.
+func TestAKeptClaudePodHasItsOpenCodeStorePrepared(t *testing.T) {
+	l := newLogin(t, modellogin.Answer{V: 1, Token: chatgptCanary}, completed)
+	l.deps.Start = func(context.Context, devpod.Up) error { return errors.New("tab did not open") }
+	_, err := l.bring("claude")
+	var kept devpod.Kept
+	if !errors.As(err, &kept) {
+		t.Fatalf("want a kept pod: %v", err)
+	}
+	if _, ok := l.record(t); !ok || !has(l.pod.calls, devpod.AsWork, receiver+" prepare-opencode") {
+		t.Errorf("the feed record exists but OpenCode's store was not prepared")
+	}
+}

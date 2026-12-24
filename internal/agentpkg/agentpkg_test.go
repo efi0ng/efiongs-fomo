@@ -209,3 +209,20 @@ func TestReadLayoutTakesFomoKeyThenPiKey(t *testing.T) {
 		t.Error("a fomo key with no agents was accepted")
 	}
 }
+
+// A present `fomo` key is the layout, null included: it never falls back to `pi`, and an unused `pi` value is not decoded.
+func TestReadLayoutPresentFomoKeyNeverFallsBackAndLeavesPiUndecoded(t *testing.T) {
+	write := func(manifest string) string {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(manifest), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	if l, err := ReadLayout(write(`{"fomo":null,"pi":{"skills":["./skills/old"],"subagents":{"agents":["./agents"]}}}`)); err == nil || !strings.Contains(err.Error(), "names no skills") {
+		t.Errorf("a null fomo key fell back to pi: %+v, %v", l, err)
+	}
+	if _, err := ReadLayout(write(`{"fomo":{"skills":["./skills/new"],"agents":["./agents"]},"pi":{"skills":false}}`)); err != nil {
+		t.Errorf("an unused pi value blocked the fomo layout: %v", err)
+	}
+}

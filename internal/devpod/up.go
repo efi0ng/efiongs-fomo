@@ -128,13 +128,14 @@ type bringing struct {
 	keys  []string
 	stage string
 	// reportNote is why the pod will not report; "" when it will.
-	reportNote string
-	pkg        string
-	warnings   []string
-	logins     logins.Logins
-	pinned     string    // the known-hosts file the host key was pinned in
-	plan       hookPlan  // the hook route's clones, known before renting
-	deadline   time.Time // the hook route's set-up stage ends here
+	reportNote    string
+	pkg           string
+	warnings      []string
+	logins        logins.Logins
+	deliveredFeed bool      // the feed record was written
+	pinned        string    // the known-hosts file the host key was pinned in
+	plan          hookPlan  // the hook route's clones, known before renting
+	deadline      time.Time // the hook route's set-up stage ends here
 }
 
 func (b *bringing) access() Access {
