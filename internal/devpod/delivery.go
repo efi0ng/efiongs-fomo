@@ -73,8 +73,7 @@ func (b *bringing) deliver(ctx context.Context) error {
 	return nil
 }
 
-// deliverOther gives the other harness its login once the session has started: OpenCode's database, and a second push (the
-// receiver fills both stores). Each failure is one line and stops nothing; the Monitor's next renewal may fill it.
+// deliverOther gives the other harness its login once the session has started: OpenCode's database, and a second push. Each failure is one line and stops nothing; the Monitor's next renewal may fill it.
 func (b *bringing) deliverOther(ctx context.Context) {
 	l := b.logins
 	if !l.Feeds() || b.q.Harness == "opencode" {
@@ -86,7 +85,7 @@ func (b *bringing) deliverOther(ctx context.Context) {
 	if l.ChatGPT == "" {
 		return
 	}
-	answer, err := b.push(ctx, "pi", l.ChatGPT)
+	answer, err := b.push(ctx, "opencode", l.ChatGPT)
 	if err != nil {
 		b.warn("warning: the pod %s did not get its second ChatGPT login push (%v); the Monitor's next renewal may fill it", b.grant.Pod.Name, err)
 		return

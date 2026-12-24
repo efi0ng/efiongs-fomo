@@ -198,7 +198,7 @@ func (l *loginRun) feed(ctx context.Context) error {
 	if l.lg.ChatGPT == "" {
 		return nil
 	}
-	answer, err := feeder.Push(ctx, "pi", l.lg.ChatGPT)
+	answer, err := feeder.Push(ctx, "opencode", l.lg.ChatGPT)
 	if err != nil {
 		l.warn("warning: the target %s did not get its second ChatGPT login push (%v); the Monitor's next renewal may fill it", q.Target.Name, err)
 		return nil

@@ -3,6 +3,7 @@ package podfeed
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -70,6 +71,23 @@ const madeUpReceiver = "/made/up/pod-login"
 
 func ok(string) (int, string) { return 0, "pi: written" }
 
+func TestARecordIsFedWhateverItsHarnessSays(t *testing.T) {
+	f := newFeeder(t, ok)
+	for i, harness := range []string{"pi", "opencode", "a-future-harness", ""} {
+		f.record(t, fmt.Sprintf("sample-dev-%d", i), fmt.Sprintf("192.0.2.%d", i+1), harness, time.Hour)
+	}
+	f.Round()
+	got := map[string]bool{}
+	for _, c := range f.calls {
+		var in struct{ Harness string }
+		_ = json.Unmarshal([]byte(c.input), &in)
+		got[in.Harness] = true
+	}
+	if len(f.calls) != 4 || len(got) != 4 {
+		t.Errorf("every record is fed with its own value: %d pushes, values %v", len(f.calls), got)
+	}
+}
+
 func TestTwoPodsAreFedAFreshTokenOnStandardInputOnly(t *testing.T) {
 	f := newFeeder(t, ok)
 	f.record(t, "sample-dev-a", "192.0.2.1", "pi", time.Hour)
@@ -111,7 +129,7 @@ func TestTheRecordTheFactorysDevPodWritesIsTheRecordTheFeederReads(t *testing.T)
 		t.Fatal(err)
 	}
 	r, err := ReadRecord(f.Dir, written.Name)
-	if err != nil || r.Harness != "pi" || r.Port != 22 || r.Receiver != madeUpReceiver || r.KnownHosts != written.KnownHosts || r.Local {
+	if err != nil || r.Harness != "opencode" || r.Port != 22 || r.Receiver != madeUpReceiver || r.KnownHosts != written.KnownHosts || r.Local {
 		t.Errorf("the record the dev-pod wrote reads as %+v %v", r, err)
 	}
 	f.Round()

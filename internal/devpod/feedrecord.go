@@ -22,8 +22,8 @@ const (
 	loginReceiver = toolDir + loginTool
 )
 
-// FeedRecord is what the Monitor needs to renew a machine's ChatGPT login over ssh: the ssh line's parts, the harness (either
-// value fills both stores) and the receiver's command. It holds no secret. The field order is the file's. Local marks a
+// FeedRecord is what the Monitor needs to renew a machine's ChatGPT login over ssh: the ssh line's parts, the harness
+// (written as opencode for every session; the receiver ignores it) and the receiver's command. It holds no secret. The field order is the file's. Local marks a
 // machine that is no pool pod (a target): the pool never deletes its record.
 type FeedRecord struct {
 	Name       string `json:"name"`
@@ -51,7 +51,7 @@ func writeFeedRecord(c config.Config, name string, a Access, harness string) err
 // place, so the Monitor never reads half of it.
 func WriteFeed(c config.Config, r FeedRecord) error {
 	if r.Harness == "claude" {
-		r.Harness = "pi" // the receiver fills both stores, whichever the record says
+		r.Harness = "opencode" // older Monitors need a valid value, and the receiver ignores it: OpenCode holds every login
 	}
 	data, err := json.MarshalIndent(r, "", " ")
 	if err != nil {

@@ -89,6 +89,15 @@ func TestTheProjectFileIsHeldToItsRules(t *testing.T) {
 			t.Errorf("want %q, got %v", want, err)
 		}
 	}
+	// A leftover [commands.update.pi] is one warning naming the table, and the file loads without it.
+	path := filepath.Join(t.TempDir(), "dev-pod.toml")
+	if err := os.WriteFile(path, []byte(strings.Replace(good, `claude = "npm update"`, "claude = \"npm update\"\npi = \"npm update\"", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := config.Load(config.Source{Project: path})
+	if err != nil || len(c.Notes) != 1 || !strings.Contains(c.Notes[0], "warning: ") || !strings.Contains(c.Notes[0], "[commands.update.pi]") || c.Commands.Update["claude"] == "" {
+		t.Errorf("a leftover [commands.update.pi]: %v, notes %q", err, c.Notes)
+	}
 }
 
 // A project file without [commands] setup loads (the product's own setup hook makes the pod ready), one without setup_seconds

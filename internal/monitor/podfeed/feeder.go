@@ -36,7 +36,7 @@ type Record struct {
 	Address  string `json:"address"`
 	Port     int    `json:"port"`
 	User     string `json:"user"`
-	Harness  string `json:"harness"` // "pi" or "opencode": either value; the receiver writes both stores
+	Harness  string `json:"harness"` // passed to the receiver as it is; not checked here, so a record written before PI went still renews
 	KeyFile  string `json:"key_file"`
 	Receiver string `json:"receiver"`
 	// Local marks the fomo-factory account on this PC: no pool lists it, so its record is never deleted for the pool. KnownHosts names the
@@ -46,7 +46,7 @@ type Record struct {
 }
 
 func (r Record) valid() bool {
-	return r.Name != "" && r.Address != "" && r.Port > 0 && r.User != "" && r.KeyFile != "" && r.Receiver != "" && (r.Harness == "pi" || r.Harness == "opencode")
+	return r.Name != "" && r.Address != "" && r.Port > 0 && r.User != "" && r.KeyFile != "" && r.Receiver != ""
 }
 
 // Run runs a program with a time limit and input on its standard input; a negative code is a program that did not start or end in time.

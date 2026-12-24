@@ -14,7 +14,7 @@ import (
 )
 
 // Harnesses are the sessions a pod can be brought up for.
-var Harnesses = []string{"claude", "pi", "opencode"}
+var Harnesses = []string{"claude", "opencode"}
 
 // Config is the dev-pod file.
 type Config struct {

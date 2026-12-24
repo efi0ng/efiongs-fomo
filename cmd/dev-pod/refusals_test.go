@@ -124,3 +124,23 @@ func TestTargetSetupAcceptsAToolsFolderHoldingAnyToolItPlaces(t *testing.T) {
 		}
 	}
 }
+
+// A harness that was removed is refused by the target commands (`up` is refused by devpod.Bring, tested there), naming the ones that remain, before any file is read.
+func TestHarnessPIIsRefusedNamingClaudeAndOpenCode(t *testing.T) {
+	dir := t.TempDir()
+	project := filepath.Join(dir, "project.toml")
+	if err := os.WriteFile(project, []byte(projectText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	machine := filepath.Join(dir, "absent-machine.toml")
+	for name, args := range map[string][]string{
+		"target login":   {"target", "login", "--config", project, "--machine", machine, "--target", "acct", "--harness", "pi"},
+		"target session": {"target", "session", "--config", project, "--machine", machine, "--target", "acct", "--harness", "pi", "--plan", "p"},
+	} {
+		var out, errs bytes.Buffer
+		code := runMain(args, &out, &errs)
+		if code != exitUsage || !strings.Contains(errs.String(), "claude, opencode") {
+			t.Errorf("%s: exit %d, errors %q", name, code, errs.String())
+		}
+	}
+}

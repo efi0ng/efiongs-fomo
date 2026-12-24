@@ -72,6 +72,10 @@ func Load(s Source) (Config, error) {
 		c.IdleMinutes = s.IdleMinutes
 	}
 	c.ProjectConfig = ref
+	if _, ok := c.Commands.Update["pi"]; ok { // a leftover of a removed harness: a line, and the run goes on
+		delete(c.Commands.Update, "pi")
+		c.Notes = append(c.Notes, "warning: "+project+": [commands.update.pi] is ignored (no pod runs PI); remove the table")
+	}
 	c.settleReport()
 	if err := c.Validate(); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", project, err)

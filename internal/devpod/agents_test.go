@@ -93,17 +93,17 @@ func TestAgentsToolRunsAfterSetupAndUpdateAndItsWarningsReachTheResult(t *testin
 	binary := []byte("fake-binary")
 	url, _ := releases(t, binary, sum(binary), "fomo-agents")
 	r := newRig()
-	r.cfg.Commands.Update["pi"] = "update-pi"
+	r.cfg.Commands.Update["opencode"] = "update-oc"
 	r.pod.on = agentsPod("linear_team = \"X\"\n[agents]\nharnesses = [\"claude\"]\n", 0, "package: v1.2.0\nwarning: claude agent step-executor: model \"nope\" is not taken\nnote: x\nplaced 9 skills\n")
 	d := r.deps()
 	d.Suite, d.ReleasesURL = suiteTag, url
-	up, err := bringWith(r, "pi", true, d)
+	up, err := bringWith(r, "opencode", true, d)
 	if err != nil {
 		t.Fatal(err)
 	}
 	order := map[string]int{}
 	for i, c := range r.pod.calls {
-		for k, m := range map[string]string{"setup": "setup-cmd", "update": "update-pi", "install": "install --project", "guard": "setsid nohup"} {
+		for k, m := range map[string]string{"setup": "setup-cmd", "update": "update-oc", "install": "install --project", "guard": "setsid nohup"} {
 			if _, seen := order[k]; !seen && strings.Contains(c.command, m) {
 				order[k] = i
 			}
@@ -124,7 +124,7 @@ func TestAgentsToolRunsAfterSetupAndUpdateAndItsWarningsReachTheResult(t *testin
 	}
 	joined := strings.Join(up.Warnings, "\n")
 	if up.Package != "v1.2.0" || !strings.Contains(joined, `claude agent step-executor: model "nope"`) || !strings.Contains(joined, "note: x") ||
-		!strings.Contains(joined, "pi is not one of the harnesses in agents.harnesses") || !strings.Contains(joined, "claude") || len(r.pool.releases) != 0 {
+		!strings.Contains(joined, "opencode is not one of the harnesses in agents.harnesses") || !strings.Contains(joined, "claude") || len(r.pool.releases) != 0 {
 		t.Errorf("up is %+v, releases %v", up, r.pool.releases)
 	}
 }
@@ -400,5 +400,14 @@ func TestCheckToolsDirRefusesAMissingOrEmptyFolder(t *testing.T) {
 	}
 	if err := devpod.CheckToolsDir(empty, devpod.PodTools...); err != nil {
 		t.Error(err)
+	}
+}
+
+// A harness that was removed is refused before a pod is rented, naming the ones that remain.
+func TestHarnessPIIsRefusedBeforeAnythingIsRented(t *testing.T) {
+	r := newRig()
+	_, err := bringWith(r, "pi", false, r.deps())
+	if err == nil || !strings.Contains(err.Error(), "claude, opencode") || len(r.pool.requests) != 0 {
+		t.Errorf("err %v, %d requests", err, len(r.pool.requests))
 	}
 }

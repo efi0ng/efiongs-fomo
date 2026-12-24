@@ -159,7 +159,7 @@ func (w *world) reply(line string) (string, uint32, bool) {
 	case s == "uname -m":
 		return "x86_64\n", 0, true
 	case line == w.receiverLine() || line == w.receiverLine("prepare-opencode"):
-		return "pi: written\nopencode: created\n", 0, true
+		return "opencode: created\n", 0, true
 	}
 	if m := existsCheck.FindStringSubmatch(s); m != nil {
 		dir := m[1] + m[2]
@@ -230,14 +230,13 @@ func (w *world) noCanary(extra ...string) {
 }
 
 // Claims 1 and 7 for both systems, and the done-when's "the same files and record as a pod would": a Windows target and a Linux
-// target each get the target's own secret file, the model file with Claude's token, pod-login for the system, both pushes of the
-// ChatGPT login and a feed record marked local that names the pinned known-hosts file; nothing secret is on a command line. The
+// target each get the target's own secret file, the model file with Claude's token, pod-login for the system, the ChatGPT login pushed as opencode (a Claude Code target has only the second push) and a feed record marked local that names the pinned known-hosts file; nothing secret is on a command line. The
 // project's pod paths go to the Linux target only.
 func TestALoginDeliversTheSameFilesAndRecordAWindowsAndALinuxTargetEach(t *testing.T) {
 	for _, goos := range []string{config.Linux, config.Windows} {
 		t.Run(goos, func(t *testing.T) {
 			w := newWorld(t, goos, modellogin.Answer{V: 1, Token: chatgptCanary})
-			notes, err := w.login("pi")
+			notes, err := w.login("claude")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -266,7 +265,7 @@ func TestALoginDeliversTheSameFilesAndRecordAWindowsAndALinuxTargetEach(t *testi
 					pushes = append(pushes, c.Stdin)
 				}
 			}
-			if len(pushes) != 2 || pushes[0] != `{"access":"`+chatgptCanary+`","harness":"pi"}`+"\n" || pushes[1] != pushes[0] {
+			if len(pushes) != 1 || pushes[0] != `{"access":"`+chatgptCanary+`","harness":"opencode"}`+"\n" {
 				t.Errorf("the pushes are %q", pushes)
 			}
 			data, err := os.ReadFile(filepath.Join(w.feed, "dev_pod_feed-acct.json"))
@@ -275,7 +274,7 @@ func TestALoginDeliversTheSameFilesAndRecordAWindowsAndALinuxTargetEach(t *testi
 			}
 			var rec map[string]any
 			json.Unmarshal(data, &rec)
-			wantRec := map[string]any{"name": "acct", "address": w.tgt.Address, "port": float64(w.tgt.Port), "user": "u", "harness": "pi", "key_file": w.cfg.SSHKeyFile,
+			wantRec := map[string]any{"name": "acct", "address": w.tgt.Address, "port": float64(w.tgt.Port), "user": "u", "harness": "opencode", "key_file": w.cfg.SSHKeyFile,
 				"known_hosts": w.cfg.KnownHostsFile, "receiver": receiver, "local": true}
 			if len(rec) != len(wantRec) {
 				t.Errorf("the record is %v", rec)
@@ -304,7 +303,7 @@ func keys(m map[string]string) []string {
 // Claim: the paid route is refused for a target, before anything is sent, and the key is in no message.
 func TestTheRouteIsRefusedBeforeAnythingIsSentWhenItIsThePaidKey(t *testing.T) {
 	w := newWorld(t, config.Linux, modellogin.Answer{V: 1, Token: chatgptCanary, UsePaidKey: true})
-	_, err := w.login("pi")
+	_, err := w.login("opencode")
 	if err == nil || !strings.Contains(err.Error(), "paid key") {
 		t.Fatalf("the paid route was not refused: %v", err)
 	}
