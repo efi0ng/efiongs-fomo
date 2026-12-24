@@ -9,7 +9,7 @@ paths:
 One list of what waits on the owner, and the owner's answers carried back to the agents. One program, `cmd/needs-you`; its TOML file (`--config`) is the service's or a computer's. The header of `cmd/needs-you/main.go` shows both.
 
 * `serve`: the service (`internal/needsyou`). Each source (an owner's computer, `pc.<computer>`, or a pod, `pod.<id>`) sends its whole list of open questions; the service merges them, takes answers, and a source collects its answers and confirms each delivery. It is the only writer of its bucket `needsyou`. Who a request is from is the subject it was sent on, never a field: a pod's token reaches only `needsyou.pod.<its id>.*`.
-* `sync`: on a computer or pod, reads every live session of `hc` (Claude Code, OpenCode and PI, `internal/needsyou/local`), works out what each waits on the owner for, sends this source's list when it changed, types waiting answers into the sessions that asked, and prints the merged list as JSON. `watch` runs it in the background; `list` reads the merged list; `answer` sends one answer (or `--dismiss`).
+* `sync`: on a computer or pod, reads every live session of `hc` (Claude Code and OpenCode, `internal/needsyou/local`), works out what each waits on the owner for, sends this source's list when it changed, types waiting answers into the sessions that asked, and prints the merged list as JSON. `watch` runs it in the background; `list` reads the merged list; `answer` sends one answer (or `--dismiss`).
 * The agent's side is only a message format (`local/format.go`): a `**Needs you**` marker, then `**Question A:**` blocks with `**Key:**`, `**Why:**`, `**Later:**`, numbered options (`(recommended)` marks one) and `Settled: <key>` lines. A `Settled` line counts in any text of a message; a question counts only when the message ends in that text, not when a tool call follows. Nothing asks the agent anything.
 * `[prs]` in a computer's file lists pull requests that wait on the owner's approval, read with `gh`.
 * `internal/needsyou/relay`: on a pod, `sync --bus-stdio` writes each broker request as a line and reads the reply from its input, so the work user never holds the pod's login or a broker connection (see below).
@@ -36,7 +36,7 @@ The pool's broker and the `needsyou` bucket (logins from `pod-pool broker-config
 * A source named in a request body: the subject names it, and the broker's login rights decide which subjects a login may use.
 
 ## Removed
-None known.
+The PI reader (`internal/needsyou/local/pi.go`): a PI session is no longer listed.
 
 ## Quality
 Not assessed.

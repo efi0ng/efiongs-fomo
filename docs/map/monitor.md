@@ -40,6 +40,7 @@ The settings file `monitor.toml` and the state folder (`state/monitor` in the Fa
 * The Droplet's update indicator reads only the release lines of the Droplet's own project; another project that cannot be read hides nothing.
 * Update and Go back say a line when the desktop entry could not be repointed at the running release; they do not pass it over.
 * The page's browser tests draw the model's JSON files: a change to the model changes them ([monitor page tests](monitor-page-tests.md)).
+* The pod feed (`podfeed/`) passes a feed record's `harness` through unchecked and renews every record the same way, so a record written when PI was run (`harness` `pi`) keeps being renewed; [pod-login](pod-login.md) ignores the value. Old PI sessions and spend still show in the history and spend cells under the `PI` word.
 * A build with no release tag never updates, and only a released build installs.
 
 ## Avoid

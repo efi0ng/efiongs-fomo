@@ -20,7 +20,7 @@ One card per mechanism this repository owns, each listing the files it describes
 * [job-runner](job-runner.md): runs a project's long jobs as child processes and keeps their state.
 * [needs-you](needs-you.md): one list of what waits on the owner, and the answers carried back.
 * [model-use](model-use.md): what the model harnesses on a machine have spent: pod status, accounts' sessions, tokens and dollars by model.
-* [pod-login](pod-login.md): the receiver on a target that writes a pushed ChatGPT login for PI and OpenCode.
+* [pod-login](pod-login.md): the receiver on a target that writes a pushed ChatGPT login for OpenCode.
 * [cistore](cistore.md): the CI bucket and job broker: uploads, job tokens, reports.
 * [ci-box](ci-box.md): builds, sets up, stops and checks a project's CI Droplet; today its `status`.
 * [pod-check and soak-check](pod-check.md): a host load reading, and a refusal of untested counted files.
