@@ -50,4 +50,4 @@ func TestRealProcessIgnoresStopsUntilItsInputClosesThenSendsTheLastPair(t *testi
 }
 
 // TestProbeUnix is a throwaway test for the FOMO-368 scope probe (reverted in the step's last commit).
-func TestProbeUnix(t *testing.T) { _ = t.Name() }
+func TestProbeUnix(t *testing.T) { _ = t.Name() + "x" }
