@@ -30,6 +30,7 @@ The user's folders and the process environment. It reads the files and writes no
 * A project's own file may still set a Factory key, and wins over the base's files, so a project keeps working until its own move to the base.
 * A checkout's `.env` is below the project's files: a stale key left in a worktree's `.env` never beats the rotated one in a secrets file.
 * A default that moved is found in its old place while that exists, so a secret is never written in a new folder before the owner's deny rules cover it ([fomo-agents](fomo-agents.md) writes them for the base's folders); the paid-key switch file has no old-place fallback (a missing file is off).
+* This repository tracks its own `.claude/settings.json` and `opencode.json`, which name the same folders (and the Linear token folders) for sessions started in its clone, where `settings` has not written the owner's account. A new folder under the base that holds a secret is added to `machinedir` and to both files.
 
 ## Avoid
 * A per-program rule for a Factory default folder: take it from `machinedir`.
@@ -41,4 +42,4 @@ The folders `efiongs-fomo-monitor`, `efiongs-fomo-linear`, `needs-you` (in the u
 ## Quality
 * **What matters most:** security (no secret is shown, copied or written outside the deny rules), then reliability (the right key from the right layer), then compatibility on Windows, Mac and Linux.
 * **Evidence a change needs:** tests of the order, the empty-value rule, the identity refusal and that no refusal carries a value, built from files the test writes; the `platform` job runs `machinedir` and `secretfile`.
-* **Only the owner checks:** the move of a project's own files into the base.
+* **Only the owner checks:** the move of a project's own files into the base; rotating a credential an agent printed.

@@ -28,6 +28,7 @@ The denylist file, outside the repository: its path comes from `git config aft.d
 * A hook with no denylist, an unreadable one or one with no terms refuses the commit; it never skips.
 * The local hooks name the matching term in their refusal (the committer's own list); the workflows' scan never does, because its terms are a secret.
 * The workflows' scan without the secret passes with a warning, so on a pull request from a fork it checks nothing; the release job uses `--required`.
+* The workflows' `DENYLIST` secret is a copy of the denylist file: after a change the owner updates it by hand (an agent cannot set it); until then the scans use the old list.
 * `hooks-test.sh` builds its fake secret at run time so that this file itself passes the secret scan. It does not cover the missing-`gitleaks` branch.
 
 ## Avoid

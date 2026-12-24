@@ -4,7 +4,7 @@ For a FOMO plan, each rule here replaces the starting checkout's rule on the sam
 
 ## Start
 
-A session starts in a checkout of the private project that carries the synced `linear-factory-*` skills, the Linear client, the App's settings and `.fomo-bin/fomo`, with this repository's clone beside it. The package is installable, but a session still starts there for the GitHub App, the Linear login and the progress command. `plan new` and `plan submit` take it as `--settings-from <starting checkout>`; the Linear client runs from its root with the Linear login; `--checkout` takes the worktree's absolute path.
+A session may start in this clone with `.fomo-bin/fomo fomo-agents run claude` (a clone without `.fomo-bin/fomo` first runs the first-download line of the package's joining guide, as [A fresh machine](cmd/fomo-agents/README.md#a-fresh-machine) says). A FOMO plan still takes the App settings and the progress command from the private starting checkout, which carries the Linear client and the Linear login, until FOMO-355. `plan new` and `plan submit` take it as `--settings-from <starting checkout>`; the Linear client runs from its root with the Linear login; `--checkout` takes the worktree's absolute path.
 
 ## Team and slugs
 
@@ -36,7 +36,7 @@ The checks, the test levels and what only the owner checks are on the [quality p
 
 ## Closing
 
-Lasting facts go on the cards in `docs/map/`. The map steward closes the plan on its branch; then `go run ./cmd/map-check check` and `go run ./cmd/map-check coupling --base origin/main` pass, and a card a change leaves unedited is named in a `Card-checked: docs/map/<card>.md` line. No commit carries `Card-reviewed:`. The closing commit goes on the branch before the pull request is readied. After the merge, the worktree and the branch are removed from the clone, by whoever next works in the clone if the session has ended (for example a dev pod that went away).
+Lasting facts go on the cards in `docs/map/`. The map steward closes the plan on its branch; then `go run ./cmd/map-check check` and `go run ./cmd/map-check coupling --base origin/main` pass, and a card a change leaves unedited is named in a `Card-checked: docs/map/<card>.md` line. No commit carries `Card-reviewed:`. The closing commit goes on the branch before the pull request is readied. After the merge, the worktree and the branch are removed from the clone, by whoever next works in the clone if the session has ended (for example a dev pod that went away). That same person fast-forwards the clone's `main`, since the Monitor reads `factory.toml` from it.
 
 A step of another project's plan whose branch lands here keeps its step key in the branch name and is submitted with `plan submit` like any branch: its `Closes` line names the step's issue (never the plan's), so the merge closes the step and moves nothing else. Before `ready`, that branch updates the cards for the paths it changes, or names them in a `Card-checked:` line.
 

@@ -14,6 +14,8 @@ A project's map caretaker, which prunes and corrects its cards, with no model in
 * `submit` (`submit.go`): judges both passes again, applies the invariant decisions with [map-check](map-check.md), runs the settings' checks, commits as the project's App with `Card-reviewed:` (a card reviewed in full) and `Card-invariants-judged:` (a list with every line decided), pushes `<prefix><UTC date and time>` (a same-day rerun gets its own branch), opens the pull request and writes the result file. It requests no review and turns on no auto-merge: the [landing daemon](landing-daemon.md) lands it. `--trial` does all but push (the pod's after command gets it for a trial run).
 * `run RUN_ID CARD [DROPPED_PR]` (`internal/mapcaretaker/job`): the box's job for one card. With a dropped pull request's number (digits only, else exit 2; the job service matches each argument against any listed pattern) it reads that pull request with a read-only token. It must be the caretaker's, on the settings' branch prefix and name the card; the first pass's prompt then gets the diff of its first commit and its description, each clipped at 20,000 characters, as a starting point to keep only what still holds. One it cannot use gives a plain pass and the reason in the job's output. It makes its own clone at the target's head, reads both settings files from it, fills the session settings (refused without a `second_prompt` naming the card, or without a model) and starts one `review session`; it writes `job.json` for every ending. The box side is [ci-box](ci-box.md).
 
+The pull request and the schedule's record are the run's record.
+
 ## Runs on
 The box's job user for `run`; the leased pod for the other commands.
 
@@ -38,6 +40,9 @@ The project's `docs/map/`, its caretaker settings file and session settings, `ma
 * The guard stops on any untracked file: a clone where `.fomo/` is not ignored never passes it.
 * The settings file is strict TOML with every key required, and the box reads it from the target's head, never from the caretaker's branch.
 * A subscription run records model dollars 0; its cost is the pod's charge.
+* A first pass that hits the model cap lands nothing (no after command runs); the card comes round again.
+* A prompt file the settings name is read from the repository root of the clone that reads it: the first pass's by the box's job, the second pass's by `invariant-prompt` on the pod.
+* The caretaker may change a card's invariants without the owner seeing them (owner, 2026-12-21).
 
 ## Avoid
 * A model's say in whether an invariant line changes: a decision counts only when `map-check` finds its reason.

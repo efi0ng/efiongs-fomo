@@ -24,7 +24,7 @@ A Linux pod, placed by [dev-pod](dev-pod.md) like `model-use`, and a Windows or 
 OpenCode's `opencode.db` (the `credential` table), in the user's home.
 
 ## Gotchas
-* The row carries a placeholder refresh token and client id and an expiry ten years off: the target cannot renew, and OpenCode must never attempt a refresh. The Monitor sends the next token before this one lapses.
+* The row carries a placeholder refresh token and client id and an expiry ten years off: the target cannot renew, and OpenCode must never attempt a refresh. The pushed token is a one-hour access token; the Monitor sends the next before it lapses.
 * The Factory's own row (`cred_pushedlogin`) is updated, never added twice; OpenCode's own `openai` rows are made inactive, never overwritten. A missing database or a `credential` table of another shape is refused, never created or changed.
 * A running OpenCode reads the row again at each request.
 * `-race` needs cgo, so the race run is in CI only; the `platform` job runs this package ([quality-profile](quality-profile.md)).
