@@ -120,7 +120,7 @@ func (q SessionRequest) clones(ctx context.Context) (clonelist, error) {
 	var out clonelist
 	for _, p := range q.Products {
 		required := q.Plan != nil && p == *q.Plan
-		dir, ok := q.Target.Products[p.Repo]
+		dir, ok := q.Target.ProductDir(p.Repo)
 		if ok {
 			var err error
 			if ok, err = q.Remote.Exists(ctx, dir); err != nil {

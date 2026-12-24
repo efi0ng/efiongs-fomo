@@ -389,8 +389,8 @@ func TestASecondRunChangesNothingAndOneProductLeavesTheOthersSettings(t *testing
 	})
 }
 
-// Claim 1: each refusal comes before anything is sent or changed: a product with no folder in the entry (nothing sent), a changed host
-// key (nothing run), a missing clone with no known address, and git missing.
+// Claim 1: each refusal comes before anything is sent or changed: a changed host key (nothing run), a missing clone with no known
+// address, and git missing.
 func TestEveryRefusalComesBeforeAnythingIsChanged(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the Linux target's scripts are run by sh on a Linux machine")
@@ -401,7 +401,6 @@ func TestEveryRefusalComesBeforeAnythingIsChanged(t *testing.T) {
 		want  string
 		sent  bool // a command reached the target
 	}{
-		{"a product with no folder in the entry", func(e *setupEnv) []string { return []string{"ghost"} }, "ghost:. has no folder", false},
 		{"a changed host key", func(e *setupEnv) []string {
 			_, e.a.remote.Target.HostKey = sshtest.NewKey(t) // another key than the one the target shows
 			return nil
@@ -428,6 +427,34 @@ func TestEveryRefusalComesBeforeAnythingIsChanged(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A named product the entry does not list is cloned into <folder>/<repo>, and its hook runs there; a listed product keeps its folder.
+func TestAProductTheEntryDoesNotListIsClonedInTheTargetFolder(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the Linux target's scripts are run by sh on a Linux machine")
+	}
+	a := newAccount(t, config.Linux)
+	e := newSetupEnv(t, a)
+	e.product("alpha", false, false)
+	e.product("ghost", false, false)
+	delete(a.remote.Target.Products, "ghost") // only its clone_from stays
+	res, events, err := e.run("ghost:.", "alpha:.")
+	if err != nil || len(res.Failed) > 0 {
+		t.Fatalf("set-up: %v, failed %v, events %q", err, res.Failed, events)
+	}
+	if _, err := os.Stat(filepath.Join(a.remote.Target.Folder, "ghost", ".git")); err != nil {
+		t.Errorf("ghost is not cloned in the target's folder: %v", err)
+	}
+	if !e.cloned("alpha") {
+		t.Error("alpha is not cloned in its listed folder")
+	}
+	if index(events, "out: hook in ghost") < 0 || index(events, "out: hook in alpha") < 0 {
+		t.Errorf("both hooks should run: %q", events)
+	}
+	if _, ok := a.remote.Target.Products["ghost"]; ok {
+		t.Error("the set-up changed the caller's entry")
 	}
 }
 

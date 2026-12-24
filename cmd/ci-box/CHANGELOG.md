@@ -1,5 +1,9 @@
 # ci-box changelog
 
+## 1.0.3
+
+No change to ci-box itself: it shares dev-pod's target settings, where a product a target does not list now gets the default clone folder `<folder>/<repo>`.
+
 ## 1.0.2
 
 The shared identity check moved into the secrets package; no change in behaviour.

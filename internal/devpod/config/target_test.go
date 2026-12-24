@@ -116,3 +116,39 @@ func TestATargetsKeyIsItsOwnThenTheMachinesThenTheFactorys(t *testing.T) {
 		t.Errorf("a target and a machine with no key get %q, want keys/acct in the Factory's folder", got)
 	}
 }
+
+// A product the entry does not list has the clone folder <folder>/<repo> (a backslash on Windows); a listed one keeps its folder, and a
+// name that would leave the folder is refused.
+func TestAProductTheEntryDoesNotListHasItsFolderUnderTheTargets(t *testing.T) {
+	win := config.Target{Name: "acct", OS: config.Windows, Folder: `C:\fomo`, Products: map[string]string{"alpha": `C:\work\alpha`}}
+	lin := config.Target{Name: "acct", OS: config.Linux, Folder: "/home/u/fomo"}
+	for _, c := range []struct {
+		t    config.Target
+		repo string
+		want string
+		ok   bool
+	}{
+		{win, "alpha", `C:\work\alpha`, true},
+		{win, "efiongs-fomo", `C:\fomo\efiongs-fomo`, true},
+		{lin, "efiongs-fomo", "/home/u/fomo/efiongs-fomo", true},
+		{win, "..", "", false},
+		{lin, "..", "", false},
+		{lin, "a/b", "", false},
+		{win, `a\b`, "", false},
+		{lin, "", "", false},
+	} {
+		if got, ok := c.t.ProductDir(c.repo); ok != c.ok || ok && got != c.want {
+			t.Errorf("%s ProductDir(%q) = %q, %v; want %q, %v", c.t.OS, c.repo, got, ok, c.want, c.ok)
+		}
+	}
+	got, err := win.WithProducts([]string{"efiongs-fomo"})
+	if err != nil || got.Products["efiongs-fomo"] != `C:\fomo\efiongs-fomo` || got.Products["alpha"] != `C:\work\alpha` {
+		t.Errorf("WithProducts: %v, %v", got.Products, err)
+	}
+	if _, ok := win.Products["efiongs-fomo"]; ok {
+		t.Error("WithProducts changed the entry it was given")
+	}
+	if _, err := lin.WithProducts([]string{".."}); err == nil || !strings.Contains(err.Error(), "has no folder in the target acct's entry") {
+		t.Errorf("WithProducts(..): %v", err)
+	}
+}
