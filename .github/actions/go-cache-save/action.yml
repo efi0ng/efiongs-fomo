@@ -16,7 +16,7 @@ runs:
   using: composite
   steps:
     - id: paths
-      if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && github.event_name == 'push')
+      if: (github.event_name == 'pull_request' && github.workflow == 'Check') || (github.ref == 'refs/heads/main' && github.event_name == 'push')
       shell: bash
       env:
         EXTRA: ${{ inputs.extra-paths }}
@@ -28,7 +28,7 @@ runs:
           echo "EOF"
         } >> "$GITHUB_OUTPUT"
 
-    - if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && github.event_name == 'push')
+    - if: (github.event_name == 'pull_request' && github.workflow == 'Check') || (github.ref == 'refs/heads/main' && github.event_name == 'push')
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.paths.outputs.paths }}
