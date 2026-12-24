@@ -24,14 +24,15 @@ The pool's broker and its `jobs` bucket (logins from `pod-pool broker-config`, s
 
 ## Gotchas
 * An id the service already knows returns its record and starts nothing, so a retried start is safe. The start is held under one lock so an id never starts twice.
-* On open the service closes the records of jobs whose process is gone and keeps watching any still running (adopts them).
-* A stop or the time limit interrupts the job's process tree, then kills it after `grace_seconds`.
+* On open the service closes the records of jobs whose process is gone and keeps watching any still running (adopts them). An adopted job has no time limit (it ran in the service that started it) and, ending by itself, is `unknown`; on Windows no job is adopted (the job object kills its processes with the service).
+* A stop or the time limit interrupts the job's process tree, then kills it after `grace_seconds`. On Windows the interrupt is Ctrl-Break, which reaches only a job that shares the service's console; under a service with none the job ends at the kill.
 * `internal/jobs`' process code is shared with the Monitor: `StartHidden` starts a tree with no console window (the Monitor's buttons; `startTree` adds its flags to those of a command made by the [starter](program-starts.md)), and on Windows the job object lets a member that asks leave it (`JOB_OBJECT_LIMIT_BREAKAWAY_OK`), which only the Monitor's update does, so the window it starts outlives the update. A job of the service never asks, so it still ends with its tree.
 * Only the job-service login may write the bucket. The broker gives the job caller login `jobs.start|get|list|stop` and nothing else; agents and the monitor get no jobs.
 * Exit codes: 0 done, 1 the call failed, was refused or got no answer, 2 usage or config, 3 `get` or `stop` named an id the service has no record of.
 
 ## Avoid
 * A command or a folder taken from a caller: both belong to the kind.
+* A secret in a start's arguments: a job reads its keys from the box's files.
 
 ## Removed
 None known.

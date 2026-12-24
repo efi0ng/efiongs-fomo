@@ -41,4 +41,4 @@ The folders `efiongs-fomo-monitor`, `efiongs-fomo-linear`, `needs-you` (in the u
 ## Quality
 * **What matters most:** security (no secret is shown, copied or written outside the deny rules), then reliability (the right key from the right layer), then compatibility on Windows, Mac and Linux.
 * **Evidence a change needs:** tests of the order, the empty-value rule, the identity refusal and that no refusal carries a value, built from files the test writes; the `platform` job runs `machinedir` and `secretfile`.
-* **Only the owner checks:** the move of a project's own files into the base.
+* **Only the owner checks:** the move of a project's own files into the base; rotating a credential an agent printed.
