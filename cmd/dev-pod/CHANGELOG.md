@@ -1,5 +1,9 @@
 # dev-pod changelog
 
+## 2.0.2
+
+`dev-pod up` also waits while Herdr's window answers "This machine's layout is unavailable", so a new pod's session shows in the window instead of running unseen.
+
 ## 2.0.1
 
 The shared identity check moved into the secrets package; no change in behaviour.
