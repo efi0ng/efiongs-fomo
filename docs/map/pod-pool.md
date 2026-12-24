@@ -34,7 +34,7 @@ The providers' REST APIs (keys read from the variable each provider names in `ke
 
 ## Gotchas
 * Every state change is written to the bucket before the pool's lock is let go, so a restart finds what was held; provider calls are made outside the lock.
-* A pod is removed by its own watchdog first; the service removes an idle pod only after the extra `backstop_minutes`. A recorded pod its provider no longer lists is forgotten, and a listed pod with the pool's prefix and no record is removed (`reconcile`, every 15 s; the landing prefix counts, and a landing pod is saved before it is rented, so it is never unrecorded while the pool knows of it). A pod gone from its provider ends at its last listing (saved at most once a minute); its end reads `idle` only for a non-dev pod with no lease idle for `idle_minutes`, else `gone`.
+* A pod is removed by its own watchdog first; the service removes an idle pod only after the extra `backstop_minutes`. A recorded pod its provider no longer lists is forgotten, and a listed pod with the pool's prefix and no record (or a ready record held by another provider), and a listed pod marked for removal, are removed (`reconcile`, every 15 s; the landing prefix counts, and a landing pod is saved before it is rented, so it is never unrecorded while the pool knows of it). A pod gone from its provider ends at its last listing (saved at most once a minute); its end reads `idle` only for a non-dev pod with no lease idle for `idle_minutes`, else `gone`.
 * A provider whose list fails twice in a row (or fails before ever answering) is not used and shows in `pods.list` as failed; it is asked again after a growing pause. Its leased pods and records stay and count toward `max_pods`, so they hold up requests until it answers (accepted); with no provider answering `serve` still starts and a request is refused `no pod` naming each. Each list and each removal gets 10 s (`providerWait`); a cut-off or empty answer is an error, never "no pods", though a valid JSON answer without its `pods` field still reads as none (known gap). A pod whose removal failed keeps a saved mark and is removed at the next answering list; it is never leased again.
 * A caller that waits for a pod must ask in rounds (`internal/pool/rounds`): the broker refuses a reply later than its export's 2-minute window.
 * `broker-config` makes new logins each run: every earlier credentials file stops working.
@@ -65,9 +65,4 @@ The providers' REST APIs (keys read from the variable each provider names in `ke
 None known.
 
 ## Quality
-* **Invariants:**
-  * A pod released with removal is never granted to another lease; a pod whose removal failed is never leased again, also after a restart.
-  * A record that cannot be written never stops or delays a pod's removal; a pod's first known reason is kept with its saved entry, also when removal fails.
-  * A pod that vanished from its provider ends at its provider's last listing; its rent and last lease cost stop there.
-  * An answering list removes only prefix names with no record, never a pod being rented.
-  * Only the MONITOR account serves `models.login`, and only AGENT imports it (FOMO-116).
+* Only the MONITOR account serves `models.login`, and only AGENT imports it (FOMO-116).

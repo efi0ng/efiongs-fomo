@@ -27,6 +27,7 @@ The project's pages repository (a shallow clone and a push, in a temporary folde
 * Output is scrubbed by pattern: the user part of an address, the helper command, `Authorization`/`Bearer`/`Basic` values and GitHub token forms.
 * A link along the destination in the clone is refused (exit 3): Git for Windows checks links out as plain files, so that test runs on Linux and Mac only.
 * `list` never reads outside the clone: a link along `<team>` or `<team>/<issue>` lists nothing (exit 0), where the Python client listed files outside the clone. Kept on purpose (a refusal would add an error the Python client never had); a link to a file inside the folder is listed by name. `remove` and `publish` refuse a link (exit 3).
+* A settings file that is not valid UTF-8 gives `not published` (exit 3) and the page's file is printed for attaching; this replaces the crash the owner accepted (2026-12-11).
 * With the pages box stopped no page opens and nothing is lost: the repository holds every page. Old pages stay until removed with the client.
 * Accepted (owner, 2026-12-11): a base URL with credentials prints them in the link; `credential_helper = false` silently disables authentication instead of being refused.
 * The credential test uses `cat` as the helper, which Git for Windows provides to its own shell.

@@ -42,7 +42,7 @@ The project's `docs/map/`, its caretaker settings file and session settings, `ma
 * A subscription run records model dollars 0; its cost is the pod's charge.
 * A first pass that hits the model cap lands nothing (no after command runs); the card comes round again.
 * A prompt file the settings name is read from the repository root of the clone that reads it: the first pass's by the box's job, the second pass's by `invariant-prompt` on the pod.
-* The caretaker is the one agent that may change a card's invariants, and the owner need not see the change (owner, 2026-12-21).
+* The caretaker may change a card's invariants without the owner seeing them (owner, 2026-12-21).
 
 ## Avoid
 * A model's say in whether an invariant line changes: a decision counts only when `map-check` finds its reason.

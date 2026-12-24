@@ -59,5 +59,3 @@ None known.
 ## Quality
 * **What matters most:** compatibility with the Python report's figures, text, JSON and page, then reliability: a wrong cause or figure misleads the owner's reading of the landings.
 * **Evidence a change needs:** Go tests on records and repositories the test builds, asserting the figures, text and cause of each changed measure or rule; a change to a printed number form is compared with the Python's rules. A change to the `[quality]` settings is run through `quality report` or `quality landing` on a real or fixture run folder, and a printed-word change is asserted where it is printed.
-* **Invariants:**
-  * A `static_red` whose only failed lines are a pinned program's download failure is pod trouble; any other stays `static check`.
