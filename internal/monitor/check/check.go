@@ -43,7 +43,7 @@ func Run(out, errs io.Writer, path string, env settings.Env) int {
 // checkProject prints one project and what is read for it. facts is left nil when its checkout cannot be read.
 func checkProject(out io.Writer, p settings.Project, facts **project.Facts) []string {
 	landing := *p.Landing
-	fmt.Fprintf(out, "project %s (%s)\n  checkout: %s\n  landing: %s\n", p.Name, p.Repository, p.Checkout, yesNo(landing))
+	fmt.Fprintf(out, "project %s (%s)\n  checkout: %s\n  landing: %s\n  identity: %s\n", p.Name, p.Repository, p.Checkout, yesNo(landing), identityWords(p.Identity))
 	if info, err := os.Stat(p.Checkout); err != nil || !info.IsDir() {
 		fmt.Fprintln(out, "  not read: the checkout is missing")
 		return []string{fmt.Sprintf("project %s: the checkout %s is not a folder", p.Name, p.Checkout)}
@@ -190,4 +190,11 @@ func orNone(s string) string {
 		return "none"
 	}
 	return s
+}
+
+func identityWords(identity string) string {
+	if identity == "" {
+		return "none (commands run with the Monitor's own environment)"
+	}
+	return identity
 }

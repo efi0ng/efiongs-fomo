@@ -27,7 +27,7 @@ func fake(t *testing.T, offered map[string]words.Action) (*Controls, *[]run, *[]
 		Offered: func() map[string]words.Action { return offered },
 		Refusal: func(id string) string { return "Can't " + id },
 		Command: r.Command, Logs: filepath.Join(t.TempDir(), "logs"), Exe: r.Exe,
-		Spawn: func(program string, args []string, dir, log string) error {
+		Spawn: func(program string, args []string, dir, log string, _ []string) error {
 			started = append(started, run{program, dir, log, args})
 			return nil
 		},
@@ -126,7 +126,7 @@ func TestTwoPressesAtOnceStartOneCommandAndTheSecondIsRefused(t *testing.T) {
 		}
 		return offered()
 	}
-	c.Spawn = func(string, []string, string, string) error {
+	c.Spawn = func(string, []string, string, string, []string) error {
 		spawned++
 		if c.mu.TryLock() { // the press holds the lock from the decision to the start: that is what refuses the second one
 			c.mu.Unlock()

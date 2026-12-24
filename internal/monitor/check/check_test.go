@@ -126,7 +126,7 @@ func run(t *testing.T, settingsText string) (code int, out, errs string) {
 func TestCheckAcceptsOneLandingProjectAndTwoWithout(t *testing.T) {
 	gamma := checkout(t, "gamma", false, false)
 	write(t, filepath.Join(gamma, "review.toml"), "[github]\nmarker = \"gamma-review\"\nlogins = [\"g-eva[bot]\", \"g-one[bot]\"]\n")
-	text := entry("alpha", checkout(t, "alpha", true, true), true) +
+	text := entry("alpha", checkout(t, "alpha", true, true), true) + "identity = \"agent-one\"\n" +
 		entry("beta", checkout(t, "beta", true, false), false) +
 		entry("gamma", gamma, false)
 	code, out, errs := run(t, text)
@@ -134,7 +134,7 @@ func TestCheckAcceptsOneLandingProjectAndTwoWithout(t *testing.T) {
 		t.Fatalf("code %d, stderr %q", code, errs)
 	}
 	for _, want := range []string{
-		"project alpha (example-org/alpha)", "landing: yes", "reads: review marker acme-review",
+		"project alpha (example-org/alpha)", "landing: yes", "identity: agent-one", "identity: none", "reads: review marker acme-review",
 		"reads: bots sessions acme-dev[bot], landing acme-landing[bot]",
 		"reads: review pods begin alpha-review-", "reads: session pods begin alpha-dev-", "reads: landing pods begin alpha-ci-",
 		"reads: trial review pods begin alpha-trialpods-", "reads: trial session pods begin alpha-trialdev-", "reads: trial landing pods begin alpha-trialci-",

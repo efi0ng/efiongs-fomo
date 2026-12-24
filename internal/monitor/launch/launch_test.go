@@ -142,7 +142,7 @@ func TestAPressOfAnythingButASignInIsRefusedInWordsAndASignInNotOfferedIsNotRun(
 func TestAPressOfAButtonThatIsNotOfferedRunsNothingAndSaysWhy(t *testing.T) {
 	m := bare(t)
 	spawned := 0
-	m.controls.Spawn = func(string, []string, string, string) error { spawned++; return nil }
+	m.controls.Spawn = func(string, []string, string, string, []string) error { spawned++; return nil }
 	for _, id := range []string{"stop:droplet", "start:droplet", "drop:sample-dev-1", "remove:runpod:p1", "install:tools-v1.0.0", ""} {
 		if got := m.press(id); got == "" || spawned != 0 {
 			t.Errorf("%q gave %q and spawned %d", id, got, spawned)

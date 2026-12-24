@@ -44,6 +44,7 @@ func TestLoadReadsTheFileAndRefusesWhatIsWrongByName(t *testing.T) {
 		"no landing":           {strings.Replace(project, "landing = false\n", "", 1), "project a: landing is missing"},
 		"no checkout":          {strings.Replace(project, "checkout = \"~/a\"\n", "", 1), "project a: checkout is missing"},
 		"a bad repository":     {strings.Replace(project, "example-org/a", "example-org", 1), `repository "example-org" is not owner/name`},
+		"a path as identity":   {project + "identity = \"../x\"\n", "project a: identity: FOMO_IDENTITY is a name, not a path"},
 		"a negative limit":     {"[daily_limits]\nspend_usd = -1\n" + project, "daily_limits"},
 	} {
 		if _, err := load(bad.text); err == nil || !strings.Contains(err.Error(), bad.want) {

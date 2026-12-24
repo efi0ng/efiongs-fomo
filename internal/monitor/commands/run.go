@@ -14,8 +14,9 @@ type Controls struct {
 	Command func(id string) (Command, error)
 	Logs    string // this monitor's logs folder
 	Exe     string // the Monitor's own program, which runs the hidden wrapper
-	// Spawn starts the wrapped command line apart from the window, its output appended to the log.
-	Spawn func(program string, args []string, dir, log string) error
+	// Spawn starts the wrapped command line apart from the window, its output appended to the log, with env as its environment (nil: this
+	// process's own).
+	Spawn func(program string, args []string, dir, log string, env []string) error
 	Wake  func(source string) // asks a source again at once
 	// Reread (optional) reads the command logs again so Offered decides on them, under mu with the decision and the start.
 	Reread func()
@@ -63,7 +64,7 @@ func (c *Controls) start(id, title string) string {
 		return "Couldn't start that. Try again."
 	}
 	program, args := command.Wrapped(c.Exe)
-	if err := c.Spawn(program, args, command.Dir, log); err != nil {
+	if err := c.Spawn(program, args, command.Dir, log, command.Environ()); err != nil {
 		return "Couldn't start that. Try again."
 	}
 	c.Wake("activity")

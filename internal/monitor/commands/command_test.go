@@ -10,6 +10,7 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/project"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/sources"
+	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
 )
 
 // sample is a Monitor that lists two projects; only "acme" has the Droplet's box.
@@ -108,5 +109,32 @@ func TestAMacRunsAButtonOnlyWithItsProjectsLauncherThereAndWindowsAlways(t *test
 	}
 	if windows := sample("windows"); !windows.Runs("stop:droplet") || !windows.Runs("drop:bolt-dev-1") || windows.Runs("deploy:v1") {
 		t.Error("Windows runs the buttons that have a command, launcher or not")
+	}
+}
+
+// Claim 1: every button of a project that names an identity starts with it, the Monitor's own commands and a project with none with
+// nothing added.
+func TestEachButtonOfAProjectWithAnIdentityStartsWithItAndNoOtherDoes(t *testing.T) {
+	t.Setenv(secretfile.IdentityKey, "monitor-own")
+	r := sample("linux")
+	r.Identities = map[string]string{"acme": "agent-one"}
+	for _, id := range []string{"start:droplet", "stop:droplet", "stop_after:droplet", "stop_now:droplet", "stop_start:droplet", "drop:acme-dev-1", "drop_force:acme-dev-1"} {
+		c, err := r.Command(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		env := c.Environ()
+		if len(env) == 0 || env[len(env)-1] != "FOMO_IDENTITY=agent-one" {
+			t.Errorf("%s: does not end its environment with the project's identity", id)
+		}
+	}
+	for _, id := range []string{"drop:bolt-dev-1", "remove:runpod:p", "update:auto"} {
+		c, err := r.Command(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Environ() != nil {
+			t.Errorf("%s: got an environment of its own", id)
+		}
 	}
 }
