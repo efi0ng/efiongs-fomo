@@ -43,6 +43,7 @@ The project's `factory.toml` (`[account]` is a product's hooks and extra folders
 * OpenCode 2's `models` starts a managed service on one machine-wide port unless run with `--standalone`; the model check waited and failed without it.
 * Only OpenCode's read-only agents get a bash allowlist; Claude Code and PI get their limits from the package's own agent text.
 * The launcher lives in `.fomo-bin/`, never inside `.fomo/`: on Windows a folder holding a running program cannot be renamed, and the swap renames `.fomo/`. A running launcher is renamed aside (`fomo.exe.old-<pid>`), and a later install removes the leftover once it has ended.
+* This repository is a project of its own: its `factory.toml` has an `[agents]` table, and its tracked `.claude/settings.json` and `opencode.json` deny the folders `settings` denies (the list is kept by hand, [factory folders](factory-folders.md)). Its clone needs `.fomo-bin/fomo` before the Monitor updates it: once the clone's `main` holds `[agents]`, an update of a clone without the launcher stops at "the Factory's package was not placed".
 * A package whose pin has no `fomo` is installed with a note and no launcher; a launcher download whose sha256 is not the pin's fails the install (exit 3) after `.fomo/` is placed.
 * Exit codes: 0 done (with warnings), 2 a wrong command line, 3 a bad `factory.toml`, a requirement no release meets, a write failure or a harness that cannot start; `run` otherwise returns the harness's status.
 
