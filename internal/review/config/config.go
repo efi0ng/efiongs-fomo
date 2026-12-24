@@ -283,6 +283,8 @@ func (c Config) validateSecond() error {
 		return nil
 	case c.Commands.SecondPrompt == "":
 		return errors.New("limits.second_seconds is for commands.second_prompt")
+	case c.HarnessName() != harness.OpenCode:
+		return fmt.Errorf("commands.second_prompt is for the %s harness only", harness.OpenCode)
 	case c.Limits.SecondS <= 0:
 		return errors.New("limits.second_seconds is needed and must be above 0 with commands.second_prompt")
 	}

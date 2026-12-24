@@ -72,8 +72,8 @@ func TestStoreNeedsFourVariableNamesAndAPlainFolder(t *testing.T) {
 	}
 }
 
-// A second pass needs its own limit; without the key the file is as before.
-func TestASecondPromptNeedsItsOwnLimit(t *testing.T) {
+// A second pass needs OpenCode and its own limit; without the key the file is as before.
+func TestASecondPromptNeedsOpenCodeAndItsOwnLimit(t *testing.T) {
 	c := sessionConfig()
 	c.Commands.SecondPrompt, c.Limits.SecondS = "p", 1
 	if err := c.ValidateSession(); err != nil {
