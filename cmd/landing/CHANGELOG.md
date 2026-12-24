@@ -1,5 +1,9 @@
 # landing changelog
 
+## 1.0.1
+
+No change in what it does. It is built with the review packages, which no longer know PI (a review file needs `harness = "opencode"`).
+
 ## 1.0.0
 
 The daemon runs map-audit and map-check by bare name (set-up installs both in the box's program folder). A [daemon.audit] table with `program` or `map_check` is now refused by name. Remove both keys, and any shim or wrapper that put map-check on the daemon's path, before taking this release.

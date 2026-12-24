@@ -1,5 +1,9 @@
 # ci-box changelog
 
+## 1.0.1
+
+No change in what it does. It is built with the new `fomo-agents` internals, which no longer know PI (`factory.toml` lookup and the placed-tree record are unchanged).
+
 ## 1.0.0
 
 Set-up installs the pinned map-check beside the audit program on a box that lists the audit job, so the daily map pass finds it with no project setting.

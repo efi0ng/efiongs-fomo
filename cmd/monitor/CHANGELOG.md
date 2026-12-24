@@ -1,5 +1,11 @@
 # monitor changelog
 
+## 0.3.2
+
+No change in what it does. It is built with the new `fomo-agents` internals, which no longer know PI (`factory.toml` lookup and the placed-tree record are unchanged).
+
+The pod feeder no longer checks the feed record's `harness` value: a record that says `pi` (written before this release) or any other value is renewed, and the value is passed on unchanged.
+
 ## 0.3.1
 
 The Monitor carries the Factory's own logo: in its title bar, on its Windows icon (taskbar and Start menu) and, for the first time, as the Mac app's icon in Finder and the Dock. `install` writes the icon into the Mac app and refreshes it on a Mac that already had the app.

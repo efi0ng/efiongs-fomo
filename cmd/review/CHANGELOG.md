@@ -1,5 +1,9 @@
 # review changelog
 
+## 1.0.0
+
+A review file needs `harness = "opencode"`. A file with no `harness` key, or with `harness = "pi"`, is refused before a pod is leased, and the message names `harness = "opencode"`. PI's reader is gone: the key used to default to PI. A result with no harness is named OpenCode on the pull request. To move: add `harness = "opencode"` to each `review.toml` and move the `commands.run` of the review to OpenCode before updating the tool.
+
 ## 0.16.1
 
 No change in what it does: it imports a package whose settings reader no longer takes the optional program and map_check keys of [daemon.audit].

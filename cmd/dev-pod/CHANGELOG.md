@@ -1,5 +1,13 @@
 # dev-pod changelog
 
+## 2.0.0
+
+No change in what it does. It is built with the new `fomo-agents` internals, which no longer know PI (`factory.toml` lookup and the placed-tree record are unchanged).
+
+`dev-pod` no longer brings up or logs in PI. `--harness pi` is refused, naming `claude` and `opencode`; a `[commands.update.pi]` table in the project file gives one `warning:` line and is ignored. Every pod and target keeps its ChatGPT login through OpenCode's store: the feed record and the second push say `opencode` (also for Claude Code sessions), and `dev-pod target session` asks `pod-login has opencode`. The session launchers (`fomo-session`, `fomo-session.ps1`) lose their PI branch. Install the new `pod-login` and `dev-pod` together (a pod gets the matching `pod-login` from the same release).
+
+A first OpenCode push that the receiver answers with `opencode: no database yet` (it wrote nothing) is a failed delivery: the session does not start and the pod is kept. A Claude Code pod kept after its session failed to start still gets OpenCode's login store prepared for the Monitor's renewals. `[commands.update.pi]` written as a table is also a warning, not a load error.
+
 ## 1.5.0
 
 The default folders are the Factory's own, under one machine folder (`efiongs-fomo` in the local app data folder on Windows, in the user config folder elsewhere); an older folder is used while it exists and the new one does not. Downloaded programs start afresh in the Factory's cache folder. `AFT_CACHE` and every path setting still win.
