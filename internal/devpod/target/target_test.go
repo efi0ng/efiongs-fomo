@@ -405,6 +405,27 @@ func TestASessionLineNamesEachProductAndCarriesNoPromptTextOrSecret(t *testing.T
 			w.noCanary()
 		})
 	}
+	for _, goos := range []string{config.Linux, config.Windows} {
+		t.Run("a product the entry does not list starts in the target folder on "+goos, func(t *testing.T) {
+			w := newWorld(t, goos, modellogin.Answer{V: 1, Token: chatgptCanary})
+			delete(w.tgt.Products, "gamma")
+			dir := w.tgt.Folder + map[bool]string{true: `\`, false: "/"}[w.windows()] + "gamma"
+			w.exists[dir] = true
+			task, _ := session.ForQuickFix("ABC-12", words)
+			g := target.Product{Repo: "gamma", Root: "."}
+			tab := &openTab{}
+			q := w.request(task, "claude", []target.Product{g}, &g, "", "")
+			q.Local = tab
+			if err := target.Start(context.Background(), q); err != nil {
+				t.Fatal(err)
+			}
+			var space struct{ Argv []string }
+			json.Unmarshal([]byte(tab.argv[0][3]), &space)
+			if line := space.Argv[len(space.Argv)-1]; !strings.Contains(line, "gamma:.="+dir) {
+				t.Errorf("the launcher line %q does not name gamma's default clone %s", line, dir)
+			}
+		})
+	}
 	t.Run("the plan's product has no clone", func(t *testing.T) {
 		w := newWorld(t, config.Linux, modellogin.Answer{V: 1, Token: chatgptCanary})
 		task, _ := session.ForPlan("p1")

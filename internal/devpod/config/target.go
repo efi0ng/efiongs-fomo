@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -76,6 +77,40 @@ func (t Target) ProductOrder() []string {
 	}
 	slices.Sort(names)
 	return names
+}
+
+// ProductDir is a repository's clone folder on the target: its folder in products, else `<folder>/<repo>` (`<folder>\<repo>` on
+// Windows). false when repo is no plain name or the default is no plain path inside the folder.
+func (t Target) ProductDir(repo string) (string, bool) {
+	if dir, ok := t.Products[repo]; ok {
+		return dir, true
+	}
+	if !nameRe.MatchString(repo) || strings.Trim(repo, ".") == "" {
+		return "", false
+	}
+	sep := "/"
+	if t.Windows() {
+		sep = `\`
+	}
+	dir := t.Folder + sep + repo
+	return dir, t.PathOK(dir)
+}
+
+// WithProducts is t with each of repos in its products, at its ProductDir; a repository with none is refused.
+func (t Target) WithProducts(repos []string) (Target, error) {
+	out := maps.Clone(t.Products)
+	if out == nil {
+		out = map[string]string{}
+	}
+	for _, repo := range repos {
+		dir, ok := t.ProductDir(repo)
+		if !ok {
+			return t, fmt.Errorf("the product %s has no folder in the target %s's entry, and its name makes no plain folder under %s", repo, t.Name, t.Folder)
+		}
+		out[repo] = dir
+	}
+	t.Products = out
+	return t, nil
 }
 
 // Windows is whether the target runs Windows.
