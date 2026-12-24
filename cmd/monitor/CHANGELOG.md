@@ -1,5 +1,9 @@
 # monitor changelog
 
+## 0.4.0
+
+Monitor: a `[[project]]` in `monitor.toml` may name an `identity` (a name, not a path). Every command the Monitor runs for that project, its buttons and its update, starts with that `FOMO_IDENTITY`, so the Factory's tools read the base folder's `secrets.<identity>.env`; a checkout's `.env`, `SETTINGS_FILE`/`SECRETS_FILES` and the process environment still win for any key they set. A project with none runs as before. `monitor check` shows each project's identity. An earlier Monitor refuses `identity` as an unknown key: remove it from `monitor.toml` before going back to an older release.
+
 ## 0.3.2
 
 No change in what it does. It is built with the new `fomo-agents` internals, which no longer know PI (`factory.toml` lookup and the placed-tree record are unchanged).

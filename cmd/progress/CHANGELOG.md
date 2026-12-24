@@ -1,5 +1,9 @@
 # progress changelog
 
+## 0.3.1
+
+The shared identity check moved into the secrets package; no change in behaviour.
+
 ## 0.3.0
 
 No change in what it does. It is built with the new `fomo-agents` internals, which no longer know PI (`factory.toml` lookup and the placed-tree record are unchanged).

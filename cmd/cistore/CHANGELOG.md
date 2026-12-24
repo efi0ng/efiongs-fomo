@@ -1,5 +1,9 @@
 # cistore changelog
 
+## 0.8.2
+
+The shared identity check moved into the secrets package; no change in behaviour.
+
 ## 0.8.1
 
 No change in what it does. It is built with the review packages, which no longer know PI (a review file needs `harness = "opencode"`).
