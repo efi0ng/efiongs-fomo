@@ -19,7 +19,7 @@ const (
 
 var (
 	notThere    = regexp.MustCompile(`(?i)no such|not found|unknown`)
-	notYetKnown = regexp.MustCompile(`no machine called|is connecting`)
+	notYetKnown = regexp.MustCompile(`no machine called|is connecting|layout is unavailable`)
 )
 
 // MachineName is the pod as Herdr's machine: names are at most 32 characters, and the end of a pod's name is its own.
