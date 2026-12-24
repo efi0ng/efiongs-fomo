@@ -84,9 +84,21 @@ func installProject(o options, dir string, out io.Writer, e env) error {
 		return err
 	}
 	warn(out, cfg.Warnings)
+	cfg, host, err := applyHost(o, e, cfg, modeInstall)
+	if err != nil {
+		return err
+	}
+	if host != nil {
+		fmt.Fprintln(out, host.line(cfg))
+	}
 	e.lister = agentcheck.Memo(e.lister) // each harness is listed once for the model check
 	if err := placeInto(o, root, cfg, "", false, out, e); err != nil {
 		return err
+	}
+	if host != nil {
+		if rec, whole := agentproject.Current(root, e.foldCase); whole {
+			warn(out, host.heldNote(rec.Package))
+		}
 	}
 	return placeLauncher(root, out, e)
 }
@@ -177,8 +189,10 @@ func placeProject(o options, req agentproject.Request) (res agentproject.Result,
 		err = errors.New("fomo-agents: this user has no cache folder (no home folder): give --cache DIR")
 		return
 	}
-	if pkg, latest, err = fetchRelease(o, req.Config.Require()); err != nil {
-		err = keepable{err}
+	if pkg, latest, err = fetchRelease(o, req.Config); err != nil {
+		if !errors.As(err, new(hostRefusal)) { // a host's version or range nothing meets never falls back to a kept tree
+			err = keepable{err}
+		}
 		return
 	}
 	if req.Layout, err = agentpkg.ReadLayout(pkg.Dir); err != nil {

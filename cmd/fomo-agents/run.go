@@ -87,7 +87,16 @@ func runHarness(o options, harness, exe string, exeArgs, passed []string, errs i
 	}
 	warn(errs, cfg.Warnings)
 	e.lister = agentcheck.Memo(e.lister) // each harness is listed once for the model check
+	// A Factory host's range is the last one install read (no lookup at a session start); only a tree outside it is placed again.
+	projectCfg := cfg
+	cfg, _, err = applyHost(o, e, projectCfg, modeRunKeep)
+	if err != nil {
+		return 0, err
+	}
 	if !agentproject.Meets(root, cfg, e.foldCase) {
+		if cfg, _, err = applyHost(o, e, projectCfg, modeRunPlace); err != nil {
+			return 0, err
+		}
 		if err := placeInto(o, root, cfg, harness, true, errs, e); err != nil { // the lock is free again when it returns
 			return 0, err
 		}

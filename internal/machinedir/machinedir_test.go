@@ -67,3 +67,22 @@ func TestPreferUsesTheOldFolderOnlyWhileItExistsAndTheNewOneDoesNot(t *testing.T
 		t.Error("the rule wrote into the old folder")
 	}
 }
+
+// The host file sits beside secrets, not in it; the machine-wide place is read after the user's.
+func TestHostFilesAreBesideSecretsThenMachineWide(t *testing.T) {
+	j := filepath.Join
+	for _, c := range []struct {
+		goos string
+		env  map[string]string
+		want []string
+	}{
+		{"linux", nil, []string{j("h", "me", ".config", "efiongs-fomo", "host.toml"), j("/etc", "efiongs-fomo", "host.toml")}},
+		{"darwin", nil, []string{j("h", "me", "Library", "Application Support", "efiongs-fomo", "host.toml"), j("/etc", "efiongs-fomo", "host.toml")}},
+		{"windows", map[string]string{"LOCALAPPDATA": "l", "ProgramData": "p"}, []string{j("l", "efiongs-fomo", "host.toml"), j("p", "efiongs-fomo", "host.toml")}},
+	} {
+		got := fake(c.goos, c.env).HostFiles()
+		if len(got) != 2 || got[0] != c.want[0] || got[1] != c.want[1] {
+			t.Errorf("%s: %v, want %v", c.goos, got, c.want)
+		}
+	}
+}

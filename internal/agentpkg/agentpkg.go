@@ -96,12 +96,41 @@ func Resolve(repo string, req agentconf.Requirement) (tag string, latest bool, e
 	}
 	list := strings.Join(tags, ", ")
 	if want, exact := req.Exact(); exact {
-		return "", false, fmt.Errorf("unknown package tag %s (releases: %s)", want, list)
+		return "", false, NoMatch{fmt.Sprintf("unknown package tag %s (releases: %s)", want, list)}
 	}
 	if req.Latest() {
-		return "", false, fmt.Errorf("the package repository has no release tag vX.Y.Z yet")
+		return "", false, NoMatch{"the package repository has no release tag vX.Y.Z yet"}
 	}
-	return "", false, fmt.Errorf("no package release meets %s (releases: %s)", req, list)
+	return "", false, NoMatch{fmt.Sprintf("no package release meets %s (releases: %s)", req, list)}
+}
+
+// NoMatch is the error of a requirement the repository's releases do not meet, as opposed to a repository that could
+// not be listed.
+type NoMatch struct{ msg string }
+
+func (n NoMatch) Error() string { return n.msg }
+
+// FactoryRange reads the Factory's range file from the main branch of repo, by a shallow anonymous clone into a
+// temporary folder that is removed again. A repository, branch or file that cannot be read is an error with the reason.
+func FactoryRange(repo string) (string, error) {
+	tmp, err := os.MkdirTemp("", "fomo-range-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(tmp)
+	clone := filepath.Join(tmp, "clone")
+	if _, err := git("", "clone", "--quiet", "--depth", "1", "--branch=main", repo, clone); err != nil {
+		return "", fmt.Errorf("cannot read the Factory's range from main of %s: %w", repo, err)
+	}
+	data, err := os.ReadFile(filepath.Join(clone, agentconf.FactoryRangeFile))
+	if err != nil {
+		return "", fmt.Errorf("cannot read the Factory's range from main of %s: %w", repo, err)
+	}
+	r, err := agentconf.ParseFactoryRange(string(data))
+	if err != nil {
+		return "", fmt.Errorf("the Factory's range on main of %s: %w", repo, err)
+	}
+	return r, nil
 }
 
 // cacheDir is where repo at ref is cloned: cache/<short hash of repo>-<ref>, so another repository with the same tag

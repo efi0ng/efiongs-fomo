@@ -44,7 +44,10 @@ var BuiltinAgents = map[string][]string{"opencode": {"explore", "general"}}
 // Config is the [agents] table. Package is a version requirement (see Requirement), or empty for the latest release;
 // Optional names package skills outside the package's own list that project mode places too.
 type Config struct {
-	Package  string
+	Package string
+	// Origin is empty while Package is the project's own; a Factory host's choice (see Host) is replaced into Package
+	// and Origin says where it came from, for the line install prints and the errors it raises.
+	Origin   string
 	Optional []string
 	// Harnesses are the harnesses the project supports; empty means all of them. A harness outside the list is placed with
 	// the package's defaults: its [agents.<harness>] choices are dropped.

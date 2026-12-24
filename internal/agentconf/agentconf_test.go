@@ -1,6 +1,8 @@
 package agentconf
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -133,5 +135,32 @@ func TestParseRetiredPiSettingsWarnOnceAndAreNotValidated(t *testing.T) {
 	cfg, err = Parse("[agents.claude]\nmodel = 'opus'\n[agents.pi]\nmodel = 'openai/old'\nretired_option = true\n")
 	if err != nil || len(cfg.Warnings) != 1 || !strings.Contains(cfg.Warnings[0], "[agents.pi]") {
 		t.Errorf("want one warning for the ignored table, got %q, %v", cfg.Warnings, err)
+	}
+}
+
+// Claim 4: the user's host file wins over the machine-wide one, which is read only when the user's is absent; a file
+// the resolver cannot read is refused naming it.
+func TestReadHostUserFileWinsAndABadValueIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	user, machine := filepath.Join(dir, "u.toml"), filepath.Join(dir, "m.toml")
+	os.WriteFile(machine, []byte("package = \"^1.0.0\"\n"), 0o644)
+	if h, p, ok, err := ReadHost([]string{user, machine}); err != nil || !ok || p != machine || h.Package != "^1.0.0" {
+		t.Errorf("only the machine-wide file: %+v %s %v %v", h, p, ok, err)
+	}
+	os.WriteFile(user, []byte("# a Factory host, no package\n"), 0o644)
+	if h, p, ok, err := ReadHost([]string{user, machine}); err != nil || !ok || p != user || h.Package != "" {
+		t.Errorf("both files: %+v %s %v %v", h, p, ok, err)
+	}
+	for _, bad := range []string{"package = \"1.x\"\n", "pakage = \"1.0.0\"\n"} {
+		os.WriteFile(user, []byte(bad), 0o644)
+		if _, _, _, err := ReadHost([]string{user, machine}); err == nil || !strings.Contains(err.Error(), user) {
+			t.Errorf("%q: error %v, want one naming the file", bad, err)
+		}
+	}
+	if _, err := ParseFactoryRange("package = \"^5.0.0\"\n"); err != nil {
+		t.Error(err)
+	}
+	if _, err := ParseFactoryRange("# nothing\n"); err == nil {
+		t.Error("a Factory range file with no package was accepted")
 	}
 }

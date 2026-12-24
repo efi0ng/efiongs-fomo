@@ -7,6 +7,7 @@
 //	fomo-agents run     claude|opencode [--exe PATH] [--exe-arg A]... [--config F] [--repo URL] [--cache DIR] [-- args...]
 //	fomo-agents model   claude|opencode [--config F]
 //	fomo-agents hook    session_before|session_after [--config F]
+//	fomo-agents host    set [--package VALUE] [--machine] | show
 //	fomo-agents settings --clone DIR [--clone DIR]... [--home DIR] [--temp DIR]
 package main
 
@@ -32,6 +33,8 @@ const usage = `usage: fomo-agents install [--project] [--config F] [--repo URL] 
        fomo-agents run claude|opencode [--exe PATH] [--exe-arg A]... [--config F] [--repo URL] [--cache DIR] [-- args...]
        fomo-agents model claude|opencode [--config F]
        fomo-agents hook session_before|session_after [--config F]
+       fomo-agents host set [--package VALUE] [--machine]
+       fomo-agents host show
        fomo-agents settings --clone DIR [--clone DIR]... [--home DIR] [--temp DIR]
        fomo-agents --version`
 
@@ -52,7 +55,8 @@ type env struct {
 	foldCase   bool // paths compare without case: the file system has none (Windows, macOS)
 	launch     launchEnv
 	launcher   launcherEnv
-	beforeLock func() // a test's hook, run before the install lock is taken
+	beforeLock func()   // a test's hook, run before the install lock is taken
+	hostFiles  []string // where a Factory host's file may be, the user's first (machinedir.HostFiles)
 }
 
 // gitVariables are the ones a git hook sets: they would point this tool's git at the hook's repository, not the project's.
@@ -64,7 +68,7 @@ func environment() env {
 	}
 	cwd, _ := os.Getwd()
 	cache, _ := machinedir.Current().Cache("agents")
-	return env{cwd: cwd, cache: cache, lister: agentcheck.Exec(agentcheck.ListTimeout), foldCase: runtime.GOOS == "windows" || runtime.GOOS == "darwin", launch: systemLaunch(), launcher: systemLauncher()}
+	return env{cwd: cwd, cache: cache, hostFiles: machinedir.Current().HostFiles(), lister: agentcheck.Exec(agentcheck.ListTimeout), foldCase: runtime.GOOS == "windows" || runtime.GOOS == "darwin", launch: systemLaunch(), launcher: systemLauncher()}
 }
 
 func versionLine() string {
@@ -100,6 +104,9 @@ func run(args []string, out, errs io.Writer, e env) int {
 	}
 	if args[0] == "model" || args[0] == "hook" {
 		return accountCommand(args, out, errs, e)
+	}
+	if args[0] == "host" {
+		return hostCommand(args[1:], out, errs, e)
 	}
 	if args[0] == "settings" {
 		return settingsCommand(args[1:], out, errs, e)
@@ -161,14 +168,20 @@ func loadConfig(o options, e env) (agentconf.Config, string, error) {
 }
 
 // fetchRelease gets the highest release meeting req. An exact version already in the cache needs no network.
-func fetchRelease(o options, req agentconf.Requirement) (pkg agentpkg.Package, latest bool, err error) {
-	if tag, ok := req.Exact(); ok {
+// A Factory host's choice (cfg.Origin) lists the tags even for an exact version, so a withdrawn one is refused by name.
+func fetchRelease(o options, cfg agentconf.Config) (pkg agentpkg.Package, latest bool, err error) {
+	req := cfg.Require()
+	if tag, ok := req.Exact(); ok && cfg.Origin == "" {
 		if pkg, ok := agentpkg.Cached(o.repo, tag, o.cache); ok {
 			return pkg, false, nil
 		}
 	}
 	tag, latest, err := agentpkg.Resolve(o.repo, req)
 	if err != nil {
+		var nm agentpkg.NoMatch
+		if cfg.Origin != "" && errors.As(err, &nm) {
+			err = hostRefusal{fmt.Errorf("%s: package %q: %w", cfg.Origin, cfg.Package, err)}
+		}
 		return pkg, false, err
 	}
 	pkg, err = agentpkg.Fetch(o.repo, tag, o.cache)
