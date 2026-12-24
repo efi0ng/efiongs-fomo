@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -94,7 +95,8 @@ echo '{"type":"message_end","message":{"role":"assistant","usage":{"input":10,"o
 		t.Fatalf("the record did not come back whole: version %q, counts %+v, confirmed %d, triage %+v, note %q\n%s", res.HarnessVersion, res.Counts, len(res.Confirmed), res.Triage, res.RecordNote, r.output())
 	}
 	// The pod's host file was really written by the command, whole and readable by every user (the install user is not root).
-	if info, err := os.Stat(deps.PodHostFile); err != nil || info.Mode().Perm() != 0o644 {
+	// Windows reports 0666 for such a file, so the mode is checked elsewhere only.
+	if info, err := os.Stat(deps.PodHostFile); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o644) {
 		t.Errorf("the host file: %v, %v", info, err)
 	} else if data, _ := os.ReadFile(deps.PodHostFile); !strings.Contains(string(data), "Factory host") || strings.Contains(string(data), "package =") {
 		t.Errorf("the host file says %q", data)
