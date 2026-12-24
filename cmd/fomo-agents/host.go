@@ -139,7 +139,7 @@ func hostCommand(args []string, out, errs io.Writer, e env) int {
 	var pkg string
 	var machine, keep bool
 	if args[0] == "set" {
-		flags.BoolVar(&keep, "keep", false, "leave this user's file as it is when it exists: a Factory set-up's call, so a host's own choice stands")
+		flags.BoolVar(&keep, "keep", false, "write nothing when a host file (this user's or machine-wide) already holds a choice: a Factory set-up's call, so a host's own choice stands")
 		flags.StringVar(&pkg, "package", "", "this host's own version or range (default: the Factory's range)")
 		flags.BoolVar(&machine, "machine", false, "write the machine-wide file, for every user (as root or an administrator)")
 	}
@@ -164,8 +164,15 @@ func hostCommand(args []string, out, errs io.Writer, e env) int {
 		path = places[len(places)-1]
 	}
 	if keep && !machine {
-		if h, _, found, err := agentconf.ReadHost([]string{path}); err == nil && found {
-			fmt.Fprintln(out, "host: kept "+describeHost(path, h.Package))
+		// The whole lookup, so a per-user file never shadows a valid machine-wide choice, and a file that does not parse is no
+		// reason to write past it.
+		h, held, found, err := agentconf.ReadHost(places)
+		if err != nil {
+			fmt.Fprintf(errs, "fomo-agents: host set: %v\n", err)
+			return exitFailed
+		}
+		if found {
+			fmt.Fprintln(out, "host: kept "+describeHost(held, h.Package))
 			return exitDone
 		}
 	}

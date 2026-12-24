@@ -331,7 +331,10 @@ func (r *run) putHostFile() error {
 	file := r.box.HostFile()
 	if old, found, err := read(r.h, file); err != nil {
 		return err
-	} else if _, perr := agentconf.ParseHost(string(old)); found && perr == nil {
+	} else if found {
+		if _, perr := agentconf.ParseHost(string(old)); perr != nil {
+			return fmt.Errorf("the host file %s does not parse, so it is left as it is: %w", file, perr)
+		}
 		return nil
 	}
 	text, err := agentconf.Host{}.Text()

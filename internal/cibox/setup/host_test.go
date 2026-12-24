@@ -41,4 +41,15 @@ func TestTheSetUpMakesTheDaemonUserAFactoryHostAndKeepsItsOwnChoice(t *testing.T
 	if got := w.host.Text(file); got != own {
 		t.Errorf("a host's own choice was replaced by %q", got)
 	}
+
+	// A file that does not read stops the set-up with its path and the error; it is not replaced.
+	broken := "package = [\n"
+	w.host.Files[file].Data = []byte(broken)
+	err := w.run(master)
+	if err == nil || !strings.Contains(err.Error(), file) {
+		t.Errorf("an unreadable host file: set-up error %v, want one naming %s", err, file)
+	}
+	if got := w.host.Text(file); got != broken {
+		t.Errorf("an unreadable host file was replaced by %q", got)
+	}
 }

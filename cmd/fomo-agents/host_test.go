@@ -129,7 +129,23 @@ func TestHostSetRefusesAValueTheResolverCannotReadAndShowNamesTheFile(t *testing
 	if data, _ := os.ReadFile(hostFile); !strings.Contains(string(data), `package = "1.2.3"`) {
 		t.Errorf("--keep replaced the user's own choice: %q", data)
 	}
+	// --keep also leaves a valid machine-wide choice alone, so no per-user file shadows it, and says which file holds.
 	os.Remove(hostFile)
+	if out, _, code := s.host("set", "--keep"); code != 0 || !strings.Contains(out, "host: kept "+machine) {
+		t.Errorf("set --keep over a machine-wide choice: %d %q", code, out)
+	}
+	if _, err := os.Stat(hostFile); err == nil {
+		t.Error("--keep wrote a user file that shadows the machine-wide choice")
+	}
+	// A file that does not parse stops --keep with its path and writes nothing.
+	os.WriteFile(machine, []byte("package = [\n"), 0o644)
+	if _, errs, code := s.host("set", "--keep"); code != exitFailed || !strings.Contains(errs, machine) {
+		t.Errorf("set --keep over an unreadable file: %d %q", code, errs)
+	}
+	if _, err := os.Stat(hostFile); err == nil {
+		t.Error("--keep wrote past an unreadable host file")
+	}
+	os.Remove(machine)
 	if out, _, code := s.host("set", "--keep"); code != 0 || strings.Contains(out, "kept") {
 		t.Errorf("set --keep with no file: %d %q", code, out)
 	}
