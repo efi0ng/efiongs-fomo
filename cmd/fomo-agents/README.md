@@ -113,6 +113,22 @@ opencode.json           {"skills": ["./.fomo/skills"], "plugins": ["./.fomo/open
 
 `[agents] package` is an exact version (`1.2.0` or `v1.2.0`), or a range by npm's rules: `^1.2.0` (`^0.1.3` stays within `0.1.x`), `~1.2.0` or `>=1.2.0`. The highest matching release is placed; the `package:` line names it. Absent: the latest release. A version no release meets exits 3 naming the releases, unless a whole `.fomo/` that meets it is kept (see the failure rule above). A `fomo-agents` older than 0.3.0 refuses ranges and `optional` as unknown keys, so a project that uses them needs the release that brought them.
 
+## A Factory host
+
+A machine marked as a Factory host takes the package release from the Factory's range, never from a project's `[agents] package`. The mark is `host.toml` beside `secrets` in the Factory's machine folder (not inside `secrets`); where the user's own is absent, the machine-wide one is read (`/etc/efiongs-fomo/host.toml` on Linux and macOS, `%ProgramData%\efiongs-fomo\host.toml` on Windows). No `.env`, project file or settings lookup changes it.
+
+```
+fomo-agents host set [--package VALUE] [--machine]
+fomo-agents host show
+```
+
+`set` writes the file (the machine-wide one with `--machine`, for every user, as root or an administrator); a `VALUE` that is not a version or a `^`, `~` or `>=` range is refused (exit 2) and nothing is written. `show` names the file that holds and its value.
+
+* With no `package` line the host takes the Factory's range: `package` in `factory-range.toml` on `main` of the package repository, the same syntax as `[agents] package`, read at each `install` (a file that cannot be read stops the install with the reason).
+* With its own `package` the host takes that, and `install` says in one `note:` which release the Factory's range allows when the host is held below it.
+* `install` prints one `range:` line naming the range and its source. A host's version that was withdrawn, or a range nothing meets, fails `install` (exit 3) naming the file and the value; nothing is placed.
+* `run` looks nothing up: it keeps a placed tree inside the range `install` last read (kept in the cache folder, `factory-range`) and places one outside it again.
+
 ## A fresh machine
 
 Download the suite's release asset `fomo-agents-<os>-<arch>` for the machine (`windows-amd64`, `linux-amd64` or `darwin-arm64`, the three the release builds) from `https://github.com/efi0ng/efiongs-fomo/releases`, check its SHA-256 against the entry for the tool and platform in the same release's `manifest.json`, and put it on the path. Where a project already has a `.fomo/`, its launcher (`.fomo-bin/fomo`, [cmd/fomo](../fomo/README.md)) runs the tool. A clone with none takes the package's joining guide's first-download line, which fetches `fomo` the same checked way and runs `fomo fomo-agents install`. `dev-pod up` does this on a pod, from its own suite's release.
