@@ -167,6 +167,21 @@ func loadConfig(o options, e env) (agentconf.Config, string, error) {
 	return cfg, path, err
 }
 
+// loadHostConfig is loadConfig for install and run: on a Factory host (a host file is there) the project's [agents] package
+// is not read, since the host's choice is what places the package; a malformed value there must not stop the Factory's tooling.
+// Every other setting is read as before. A host file that cannot be read is applyHost's to refuse, with its own words.
+func loadHostConfig(o options, e env) (agentconf.Config, string, error) {
+	if _, _, found, err := agentconf.ReadHost(e.hostFiles); !found && err == nil {
+		return loadConfig(o, e)
+	}
+	path, err := agentconf.Find(o.config, e.cwd)
+	if err != nil {
+		return agentconf.Config{}, "", err
+	}
+	cfg, err := agentconf.LoadForHost(path)
+	return cfg, path, err
+}
+
 // fetchRelease gets the highest release meeting req. An exact version already in the cache needs no network.
 // A Factory host's choice (cfg.Origin) lists the tags even for an exact version, so a withdrawn one is refused by name.
 func fetchRelease(o options, cfg agentconf.Config) (pkg agentpkg.Package, latest bool, err error) {

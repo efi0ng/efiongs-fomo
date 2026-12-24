@@ -79,7 +79,7 @@ func installProject(o options, dir string, out io.Writer, e env) error {
 		return err
 	}
 	e.cwd = root
-	cfg, _, err := loadConfig(o, e)
+	cfg, _, err := loadHostConfig(o, e)
 	if err != nil {
 		return err
 	}

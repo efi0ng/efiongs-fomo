@@ -69,7 +69,14 @@ type file struct {
 }
 
 // Parse reads the text of a factory.toml. A key inside [agents] it does not know is an error naming the key.
-func Parse(text string) (Config, error) {
+func Parse(text string) (Config, error) { return parse(text, true) }
+
+// ParseForHost is Parse for a Factory host, whose package release is the host's choice and never the project's: the
+// project's agents.package is not read at all, so a value a release cannot meet does not stop the Factory's tooling. Every
+// other key is held to the same rules.
+func ParseForHost(text string) (Config, error) { return parse(text, false) }
+
+func parse(text string, readPackage bool) (Config, error) {
 	var f file
 	meta, err := toml.Decode(text, &f)
 	if err != nil {
@@ -81,6 +88,9 @@ func Parse(text string) (Config, error) {
 		}
 	}
 	a := f.Agents
+	if !readPackage {
+		a.Package = ""
+	}
 	if _, err := ParseRequirement(a.Package); err != nil {
 		return Config{}, fmt.Errorf("factory.toml: agents.package %w", err)
 	}
@@ -149,4 +159,13 @@ func Load(path string) (Config, error) {
 		return Config{}, err
 	}
 	return Parse(string(data))
+}
+
+// LoadForHost is Load for a Factory host (see ParseForHost).
+func LoadForHost(path string) (Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Config{}, err
+	}
+	return ParseForHost(string(data))
 }

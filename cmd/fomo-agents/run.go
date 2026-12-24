@@ -81,7 +81,7 @@ func runHarness(o options, harness, exe string, exeArgs, passed []string, errs i
 		return 0, err
 	}
 	e.cwd = root
-	cfg, _, err := loadConfig(o, e)
+	cfg, _, err := loadHostConfig(o, e)
 	if err != nil {
 		return 0, err
 	}

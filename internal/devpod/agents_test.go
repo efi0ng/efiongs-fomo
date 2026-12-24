@@ -129,8 +129,9 @@ func TestAgentsToolRunsAfterSetupAndUpdateAndItsWarningsReachTheResult(t *testin
 	}
 }
 
-// Claim 3 (must catch): only a real [agents] table starts the tool. A comment, a string, a table with a similar name and
-// a missing file leave the pod's set-up as it was today: fomo-agents is not downloaded, put on the pod or run.
+// Claim 3 (must catch): only a real [agents] table places the package. A comment, a string, a table with a similar name and
+// a missing file place nothing and warn of nothing, but the work user is still marked a Factory host (decision 2: on every
+// dev pod), so the tool is put on the pod and `host set` runs.
 func TestAgentsToolIsOnlyForARealAgentsTable(t *testing.T) {
 	for name, c := range map[string]struct {
 		toml string
@@ -155,8 +156,9 @@ func TestAgentsToolIsOnlyForARealAgentsTable(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if ran := len(installs(r)) == 1; ran != c.runs || (!c.runs && (requests.Load() != 0 || up.Package != "" || len(up.Warnings) != 0 || len(r.pod.with(func(c call) bool { return c.command == "upload /usr/local/bin/fomo-agents" })) != 0)) {
-				t.Errorf("the tool ran %v (want %v), %d downloads, up %+v", ran, c.runs, requests.Load(), up)
+			marked := len(r.pod.with(func(c call) bool { return strings.Contains(c.command, "/usr/local/bin/fomo-agents") && strings.Contains(c.command, "host set --keep") })) == 1
+			if ran := len(installs(r)) == 1; ran != c.runs || !marked || requests.Load() != 1 || (!c.runs && (up.Package != "" || len(up.Warnings) != 0)) {
+				t.Errorf("the install ran %v (want %v), host marked %v, %d downloads, up %+v", ran, c.runs, marked, requests.Load(), up)
 			}
 		})
 	}
