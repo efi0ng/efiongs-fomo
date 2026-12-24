@@ -82,7 +82,7 @@ func Parse(text string) (Config, error) {
 	}
 	a := f.Agents
 	if _, err := ParseRequirement(a.Package); err != nil {
-		return Config{}, fmt.Errorf("factory.toml: %w", err)
+		return Config{}, fmt.Errorf("factory.toml: agents.package %w", err)
 	}
 	for _, name := range a.Optional {
 		if !skillNameRe.MatchString(name) {

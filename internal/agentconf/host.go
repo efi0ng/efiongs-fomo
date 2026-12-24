@@ -31,7 +31,7 @@ func ParseHost(text string) (Host, error) {
 		return Host{}, fmt.Errorf("unknown key %q", u[0].String())
 	}
 	if _, err := ParseRequirement(h.Package); err != nil {
-		return Host{}, err
+		return Host{}, fmt.Errorf("package %w", err)
 	}
 	return h, nil
 }
@@ -60,7 +60,7 @@ func ReadHost(paths []string) (h Host, path string, found bool, err error) {
 // set-ups that write it where `fomo-agents` is not yet placed).
 func (h Host) Text() (string, error) {
 	if _, err := ParseRequirement(h.Package); err != nil {
-		return "", err
+		return "", fmt.Errorf("host file package %w", err)
 	}
 	text := "# Marks a Factory host: fomo-agents takes the package release from the Factory's range, whatever a project's\n# [agents] package says. A package line below holds this host to a version or range of its own.\n"
 	if p := strings.TrimSpace(h.Package); p != "" {
@@ -101,7 +101,7 @@ func ParseFactoryRange(text string) (string, error) {
 	var h Host
 	meta, err := toml.Decode(text, &h)
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", FactoryRangeFile, err)
+		return "", fmt.Errorf("%s: package %w", FactoryRangeFile, err)
 	}
 	if u := meta.Undecoded(); len(u) > 0 {
 		return "", fmt.Errorf("%s: unknown key %q", FactoryRangeFile, u[0].String())

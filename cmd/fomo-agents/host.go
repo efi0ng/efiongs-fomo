@@ -156,7 +156,7 @@ func hostCommand(args []string, out, errs io.Writer, e env) int {
 		return hostShow(out, errs, e)
 	}
 	if _, err := agentconf.ParseRequirement(pkg); err != nil {
-		fmt.Fprintf(errs, "fomo-agents: host set: %v\n", err)
+		fmt.Fprintf(errs, "fomo-agents: host set: --package %v\n", err)
 		return exitUsage
 	}
 	places := e.hostFiles
