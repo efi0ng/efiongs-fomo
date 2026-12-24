@@ -1,0 +1,328 @@
+name: Check jobs
+
+# Every job of the check that a merge waits for, in one place: check.yml calls it for a pull request and a push to main, full.yml for
+# the full run, so no other run can drift from it. The Mac build and the release trial are in trial.yml, off the waiting path.
+# Each job that builds keeps its own Go cache, saved on main and only restored by a pull request (.github/actions/go-cache-*).
+# Tests are scoped by Go's own test cache: a pull request runs `go test` over every package and Go reuses the result of each whose code,
+# imports and read files are unchanged. A change to the check's workflow files runs everything fresh (-count=1), as does a full run.
+
+on:
+  workflow_call:
+    inputs:
+      full:
+        description: "the daily full run: every job whole, every package tested fresh (-count=1) on all three systems, and the browser tests never skipped"
+        type: boolean
+        default: false
+    outputs:
+      passed:
+        description: "yes only when every required job passed and the browser job passed or was out of scope on purpose"
+        value: ${{ jobs.verdict.outputs.passed }}
+
+permissions:
+  contents: read
+
+jobs:
+  # The cheap checks, none of which build much: they fail within about a minute, ahead of the long jobs.
+  gates:
+    name: gates
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: 8.30.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the secret scan, coupling and the change-file check read the full history
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install gitleaks
+        run: sh .github/scripts/install-gitleaks.sh
+
+      # A tool whose source differs from the pull request's merge-base needs a new changes/<tool>/<name>.md.
+      - name: Change files
+        if: github.event_name == 'pull_request'
+        run: go run ./cmd/release check --base "origin/${{ github.base_ref }}"
+
+      # The exclusion file only shrinks (owner, 2026-12-24): an entry added, or the file deleted, fails here.
+      - name: Exclusion file
+        if: github.event_name == 'pull_request'
+        run: go run ./internal/testplan check --base "origin/${{ github.base_ref }}"
+
+      - name: Map check
+        run: go run ./cmd/map-check check
+
+      # A change under a card's paths comes with its card or a Card-checked: line; needs the full history.
+      - name: Map coupling
+        if: github.event_name == 'pull_request'
+        run: go run ./cmd/map-check coupling --base "origin/${{ github.base_ref }}"
+
+      # Reads the whole checkout, so it never runs scoped; ./... in the race job runs it again.
+      - name: No Python
+        run: go test ./internal/nopython
+
+      - name: Hook and scan tests
+        run: |
+          sh .github/scripts/hooks-test.sh
+          sh .github/scripts/denylist-scan-test.sh
+
+      # Finds what the local hooks should have refused; it cannot prevent anything.
+      - name: Secret scan of the full history
+        run: gitleaks git --redact --no-banner --verbose .
+
+      # The terms are secret, so a match is reported without naming the term or the line.
+      - name: Denylist scan of the full history
+        env:
+          DENYLIST: ${{ secrets.DENYLIST }}
+        run: |
+          git log --all -p --format='%an <%ae>%n%cn <%ce>%n%B' > "$RUNNER_TEMP/history"
+          git ls-files > "$RUNNER_TEMP/names"
+          sh .github/scripts/denylist-scan.sh "$RUNNER_TEMP/history" "$RUNNER_TEMP/names"
+
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: ./.github/actions/go-cache-restore
+        with:
+          name: lint
+          extra-paths: ~/.cache/staticcheck
+
+      - name: Vet
+        run: go vet ./...
+
+      # The browser tests are a module of their own, which ./... skips; they get the same checks with the root's Go and no image.
+      - name: Vet the browser tests
+        working-directory: browsertest
+        run: go vet ./...
+
+      # gofmt names each file to format; staticcheck runs at the version internal/gostyle pins. plan submit runs it too.
+      - name: Format and staticcheck
+        run: go run ./internal/gostyle
+
+      - name: Format and staticcheck the browser tests
+        run: go run ./internal/gostyle -root browsertest
+
+      - uses: ./.github/actions/go-cache-save
+        with:
+          name: lint
+          extra-paths: ~/.cache/staticcheck
+
+  race:
+    name: race test
+    needs: scope
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: ./.github/actions/go-cache-restore
+        with:
+          name: race
+
+      - name: Test
+        run: go test -race ${{ needs.scope.outputs.fresh == 'yes' && '-count=1' || '' }} ./...
+
+      - uses: ./.github/actions/go-cache-save
+        with:
+          name: race
+
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: ./.github/actions/go-cache-restore
+        with:
+          name: build
+
+      # Known vulnerabilities in the modules and the standard library the tools call; the first third-party
+      # modules arrived with pod-pool.
+      - name: Vulnerability scan
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+      - name: Cross-compile
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          for target in windows/amd64 linux/amd64 darwin/arm64; do
+            GOOS=${target%/*} GOARCH=${target#*/} go build -trimpath ./...
+          done
+
+      - uses: ./.github/actions/go-cache-save
+        with:
+          name: build
+
+  # Windows: the placing renames folders, holds an OS file lock and compares paths without case. Mac: the plan tools run
+  # git and write folders and files there too (paths under /var that are /private/var, a case-insensitive disk).
+  # -race only on the Mac: its runners ship the C toolchain it needs; the Windows runner is not relied on to have one,
+  # and the race job runs -race on Linux. The matrix is scope's: Windows always, the Mac only when the change can reach it.
+  platform:
+    name: platform (${{ matrix.os }})
+    needs: scope
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.scope.outputs.platforms) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: ./.github/actions/go-cache-restore
+        with:
+          name: platform
+
+      # Every package except this system's entries of .github/test-exclusions.txt (each with its catalog key); Go reruns only
+      # the ones whose inputs changed. The list goes through a file: a failed `go run` inside $(...) would leave go test with
+      # no package, which means "."
+      - name: Test every package
+        shell: bash
+        env:
+          FRESH: ${{ needs.scope.outputs.fresh == 'yes' && '-count=1' || '' }}
+        run: |
+          go run ./internal/testplan packages > "$RUNNER_TEMP/packages"
+          test -s "$RUNNER_TEMP/packages"
+          wc -l < "$RUNNER_TEMP/packages"
+          go test $FRESH ${{ matrix.race }} $(cat "$RUNNER_TEMP/packages")
+
+      - uses: ./.github/actions/go-cache-save
+        with:
+          name: platform
+
+  # What the change can reach, from the files it touches against its base (a push to main: the commit before); the decisions are
+  # in .github/scope.sh. `browser`: whether the browser tests run (a change elsewhere that alters a model the tests draw must
+  # change the JSON files under internal/monitor/model/, so its list is enough). `platforms`: the matrix of the platform job, Windows
+  # always and the Mac when `mac` says so. `fresh`: every test runs fresh. A base that cannot be read, or a listing that fails, says
+  # yes to all, and so does a full run; a scope.sh that fails fails the job.
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      browser: ${{ steps.decide.outputs.browser }}
+      fresh: ${{ steps.decide.outputs.fresh }}
+      platforms: ${{ steps.decide.outputs.platforms }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: What the change can reach
+        id: decide
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          FULL: ${{ inputs.full }}
+        run: |
+          browser=yes mac=yes fresh=yes
+          if [ "$FULL" != true ] && [ -n "$BASE" ] && git fetch --no-tags --depth=1 origin "$BASE" && git diff -z --name-only --no-renames "$BASE" HEAD > "$RUNNER_TEMP/changed"; then
+            echo "changed:"; tr "\0" "\n" < "$RUNNER_TEMP/changed"
+            # A script that fails fails this job (and `check`); it is not read as "yes to all".
+            decided=$(sh .github/scope.sh "$RUNNER_TEMP/changed") || exit 1
+            eval "$decided"
+          fi
+          platforms='[{"os":"windows-latest","race":""}'
+          [ "$mac" = yes ] && platforms="$platforms"',{"os":"macos-latest","race":"-race"}'
+          platforms="$platforms]"
+          echo "the browser tests run: $browser; the Mac tests run: $mac; every test fresh: $fresh"
+          { echo "browser=$browser"; echo "fresh=$fresh"; echo "platforms=$platforms"; } >> "$GITHUB_OUTPUT"
+
+  # The Monitor's page in Chromium (the Windows window's engine) and WebKit (the Mac window's), from Microsoft's Playwright image.
+  # The image tag and the playwright-go version in browsertest/go.mod move together (Playwright 1.64.1): bump both in one change.
+  # The browsers are the image's; only the driver is fetched, and only on a cache miss. A test never downloads.
+  browser:
+    needs: scope
+    if: ${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.browser != 'no') }}
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: browsertest/go.sum
+
+      - name: Keep the driver out of the checkout
+        run: echo "PLAYWRIGHT_DRIVER_PATH=$RUNNER_TEMP/playwright-driver" >> "$GITHUB_ENV"
+
+      - name: Restore the driver
+        id: driver
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/playwright-driver
+          key: playwright-driver-${{ hashFiles('browsertest/go.sum') }}
+
+      # The driver only (its own Node and the Playwright package), never a browser.
+      - name: Install the driver
+        if: steps.driver.outputs.cache-hit != 'true'
+        working-directory: browsertest
+        run: go run github.com/mxschmitt/playwright-go/cmd/playwright --version
+
+      - name: Test the page
+        working-directory: browsertest
+        run: go test -count=1 -v ./...
+
+  # What the required status judges. A skipped job counts as a pass to GitHub, so this says what passes: the five test jobs green
+  # (platform is Windows, and the Mac when scope put it in the matrix, so the Mac is in scope exactly when scope says so), and the
+  # browser job either green or out of scope on purpose (scope succeeded and said no, so the browser job was skipped).
+  # The Mac build and the release trial are not in this workflow (trial.yml): they never held a merge. A full run judges them in full.yml.
+  verdict:
+    if: always()
+    needs: [gates, lint, race, build, platform, scope, browser]
+    runs-on: ubuntu-latest
+    outputs:
+      passed: ${{ steps.verdict.outputs.passed }}
+    steps:
+      - id: verdict
+        name: Everything in scope passed
+        env:
+          GATES: ${{ needs.gates.result }}
+          LINT: ${{ needs.lint.result }}
+          RACE: ${{ needs.race.result }}
+          BUILD: ${{ needs.build.result }}
+          PLATFORM: ${{ needs.platform.result }}
+          SCOPE: ${{ needs.scope.result }}
+          SAYS: ${{ needs.scope.outputs.browser }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          echo "gates=$GATES lint=$LINT race=$RACE build=$BUILD platform=$PLATFORM scope=$SCOPE (browser: $SAYS) browser=$BROWSER"
+          for r in "$GATES" "$LINT" "$RACE" "$BUILD" "$PLATFORM" "$SCOPE"; do
+            test "$r" = success || exit 1
+          done
+          # Explicit exits: a failing test inside an || list does not stop a shell run with -e.
+          if test "$BROWSER" != success && ! { test "$SAYS" = no && test "$BROWSER" = skipped; }; then
+            exit 1
+          fi
+          echo "passed=yes" >> "$GITHUB_OUTPUT"
