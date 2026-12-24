@@ -65,6 +65,7 @@ func realRig(t *testing.T) (*rig, run.Deps) {
 	cfg.WorkDir, cfg.BaseBranch, cfg.Git.RepoURL = slash(filepath.Join(dir, "work")), "main", slash(origin)
 	cfg.Commands.Setup, cfg.Commands.Install, cfg.Commands.Check = "true", "true", "true"
 	deps := r.deps()
+	deps.PodHostFile = slash(filepath.Join(dir, "etc", "host.toml"))
 	deps.Dial = func(pool.PodAccess) run.Pod {
 		return podssh.Pod{Client: client, Target: podssh.Target{Address: server.Address, Port: server.Port, User: "root"}, HostKey: server.HostKey}
 	}
@@ -91,6 +92,12 @@ echo '{"type":"message_end","message":{"role":"assistant","usage":{"input":10,"o
 	res := r.result()
 	if res.HarnessVersion != "harness-1.2.3" || res.Counts.Correctness != 1 || res.Counts.PushBack != 1 || len(res.Confirmed) != 1 || res.Triage.Status != "triaged" || res.RecordNote != "" {
 		t.Fatalf("the record did not come back whole: version %q, counts %+v, confirmed %d, triage %+v, note %q\n%s", res.HarnessVersion, res.Counts, len(res.Confirmed), res.Triage, res.RecordNote, r.output())
+	}
+	// The pod's host file was really written by the command, whole and readable by every user (the install user is not root).
+	if info, err := os.Stat(deps.PodHostFile); err != nil || info.Mode().Perm() != 0o644 {
+		t.Errorf("the host file: %v, %v", info, err)
+	} else if data, _ := os.ReadFile(deps.PodHostFile); !strings.Contains(string(data), "Factory host") || strings.Contains(string(data), "package =") {
+		t.Errorf("the host file says %q", data)
 	}
 	for _, name := range []string{"harness.txt", "findings.json", "verdicts.json", "setup.out", "tests/test_a.py"} {
 		if _, ok := r.pub.files[0][name]; !ok {

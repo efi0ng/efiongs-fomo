@@ -182,6 +182,8 @@ type fakePod struct {
 
 func kindOf(cmd string) string {
 	switch {
+	case strings.Contains(cmd, "host.toml"):
+		return "host"
 	case strings.Contains(cmd, "tar -cf -"):
 		return "fetch"
 	case strings.Contains(cmd, "kill -TERM"):

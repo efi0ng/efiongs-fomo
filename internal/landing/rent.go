@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/agentproject"
 	"github.com/efi0ng/efiongs-fomo/internal/lease"
 )
 
@@ -99,7 +100,8 @@ func (e Env) Rent(ctx context.Context, p Prepared, r Rental) (Leased, error) {
 		kind = "scheduled"
 	}
 	spec := Spec{RunID: r.RunID, LogKind: kind, DeployKey: deployFile, StartScript: startFile, StartName: startName, ScopeEnv: ScopeEnv(p.Scope),
-		Environment: e.StartEnvironment(p, r, origin), ReadingCommand: reading, Out: folder, StageFile: r.StageFile, Cistore: r.Cistore}
+		Environment: e.StartEnvironment(p, r, origin), ReadingCommand: reading, Out: folder, StageFile: r.StageFile, Cistore: r.Cistore,
+		HostPackage: e.DaemonPackage()}
 	data, _ := json.Marshal(spec)
 	specFile := filepath.Join(folder, "spec.json")
 	if err := os.WriteFile(specFile, data, 0o600); err != nil {
@@ -135,6 +137,13 @@ func (e Env) Rent(ctx context.Context, p Prepared, r Rental) (Leased, error) {
 	}
 	leased.Results = filepath.Join(folder, "results")
 	return leased, nil
+}
+
+// DaemonPackage is the Factory package release the daemon runs, which the pods it rents are made to take: what its release copy's
+// .fomo holds ("" when it holds none, the pod then taking the Factory's range).
+func (e Env) DaemonPackage() string {
+	rec, _ := agentproject.Current(e.Release, false)
+	return rec.Package
 }
 
 func forWords(r Request) string {

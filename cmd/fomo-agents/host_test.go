@@ -121,6 +121,21 @@ func TestHostSetRefusesAValueTheResolverCannotReadAndShowNamesTheFile(t *testing
 	if out, _, _ := s.host("show"); !strings.Contains(out, hostFile) || !strings.Contains(out, "takes the Factory's range") {
 		t.Errorf("show with both files: %q", out)
 	}
+	// --keep, a Factory set-up's call, leaves a choice the user already made and writes only where there is none.
+	s.host("set", "--package", "1.2.3")
+	if out, _, code := s.host("set", "--keep"); code != 0 || !strings.Contains(out, "host: kept ") {
+		t.Errorf("set --keep over an own choice: %d %q", code, out)
+	}
+	if data, _ := os.ReadFile(hostFile); !strings.Contains(string(data), `package = "1.2.3"`) {
+		t.Errorf("--keep replaced the user's own choice: %q", data)
+	}
+	os.Remove(hostFile)
+	if out, _, code := s.host("set", "--keep"); code != 0 || strings.Contains(out, "kept") {
+		t.Errorf("set --keep with no file: %d %q", code, out)
+	}
+	if _, err := os.Stat(hostFile); err != nil {
+		t.Error("--keep wrote nothing where there was no file")
+	}
 }
 
 // Claims 1 and 5: `run` places again a tree outside the host's range (the one install last read), keeps one inside it, and

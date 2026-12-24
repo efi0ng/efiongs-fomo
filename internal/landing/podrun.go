@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/podhost"
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
 )
 
@@ -50,6 +51,9 @@ type Spec struct {
 	Out            string            `json:"out"`
 	StageFile      string            `json:"stage_file,omitempty"`
 	Cistore        CistoreSpec       `json:"cistore"`
+	// HostPackage is the Factory package release the daemon runs: the pod is made a Factory host that takes it, as root, before the
+	// start script. "" leaves the pod on the Factory's range.
+	HostPackage string `json:"host_package,omitempty"`
 }
 
 // CistoreSpec is how the pod command reaches ci-logs: the program and its config for this side, the program for the pod.
@@ -303,6 +307,13 @@ func takeReading(ctx context.Context, pod podssh.Pod, command string) (map[strin
 func (d PodDeps) startPod(ctx context.Context, spec Spec, pod podssh.Pod) (*podLogs, error) {
 	if _, err := pod.Client.Run(ctx, pod.Target, pod.HostKey, "mkdir -p /root/.ssh "+podCI, nil); err != nil {
 		return nil, err
+	}
+	hostCommand, hostText, err := podhost.Command("", spec.HostPackage)
+	if err != nil {
+		return nil, fmt.Errorf("the pod's host file cannot be made: %w", err)
+	}
+	if _, err := pod.Client.Run(ctx, pod.Target, pod.HostKey, hostCommand, hostText); err != nil {
+		return nil, fmt.Errorf("the pod could not be made a Factory host: %w", err)
 	}
 	key, err := os.ReadFile(spec.DeployKey)
 	if err != nil {

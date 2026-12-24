@@ -50,6 +50,7 @@ None known.
   * **Separate identities hold secrets.** Services and agents run as their own system users, never root.
     * A secret kept from agents is readable only by a deterministic service's identity, never an agent's; a key kept from an agent is used only by a service under another user, never by a program the agent runs; no setuid.
     * A credential issued to the agent for its own use is the agent's to use and must not be blocked; the floor below still keeps it out of what the agent prints.
+    * The Factory's choice of package release is written as the user who runs the package, never root; the one exception is the machine-wide host file on a pod the daemon or its review desk rents, written once as root before the product's scripts run, so an install by any user there reads it (FOMO-360, decision 3).
     * Rules out: a daemon, a pod job or an agent run as root.
   * **Secrets are kept out of normal work.** The floor on every host: what an agent reads can end up in its kept transcript, so secrets live outside every checkout and anything it reads in normal work, are never copied into a worktree and never printed; deny rules are a backstop.
     * Alone it is not a hard wall: the separate identities add the wall where the host has them.

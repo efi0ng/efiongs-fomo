@@ -63,6 +63,7 @@ type request struct {
 	configFile, plan, branch, head, resultPath, heartbeatPath string
 	prompt, triagePrompt                                      string // files
 	poolLogin, settingsFrom, deployKeyFile, podTools          string
+	hostPackage                                               string // the daemon's Factory release, handed on by `review answer`
 	factoryFile                                               string // optional: the default branch's factory.toml, already fetched
 	pr                                                        int
 	trial, session                                            bool
@@ -83,6 +84,7 @@ func (q *request) commonFlags(f *flag.FlagSet) {
 	f.StringVar(&q.deployKeyFile, "deploy-key-file", "", "a file holding the deploy key of an ssh repo_url, when neither the environment nor the secrets files have it")
 	f.StringVar(&q.factoryFile, "factory-file", "", "optional: the default branch's factory.toml, where the commit author and the counted logins come from when the config leaves them out; default origin/<base_branch>:factory.toml")
 	f.StringVar(&q.podTools, "pod-tools", "", "a folder with a linux-amd64 build of model-use to place on the pod instead of the release's, for a build not yet released")
+	f.StringVar(&q.hostPackage, "host-package", "", "the Factory package release the pod is made to take (the daemon's, which `review answer` hands on); default: the Factory's range")
 	q.origin = pool.OriginFlags(f)
 }
 
@@ -183,7 +185,7 @@ func launch(q request, errs io.Writer) (int, error) {
 	}
 	code := run.Run(ctx, deps, run.Job{Config: cfg, Plan: q.plan, Branch: q.branch, Head: q.head, Prompt: text["prompt"], TriagePrompt: text["triage prompt"],
 		ModelKey: modelKey, DeployKey: deployKey, ResultPath: q.resultPath, HeartbeatPath: q.heartbeatPath, Trial: q.trial, Origin: asked,
-		Session: q.session, AfterArgs: q.afterArgs, Secrets: secrets, UsageTool: usage})
+		Session: q.session, AfterArgs: q.afterArgs, Secrets: secrets, UsageTool: usage, HostPackage: q.hostPackage})
 	if gh != nil && leftACost(code) {
 		postCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second) // an interrupted run still leaves its marker
 		_, note := marker.Post(postCtx, gh, q.pr, q.resultPath)

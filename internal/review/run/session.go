@@ -14,6 +14,7 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
 	"github.com/efi0ng/efiongs-fomo/internal/passreading"
+	"github.com/efi0ng/efiongs-fomo/internal/podhost"
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
 	"github.com/efi0ng/efiongs-fomo/internal/review/config"
 	"github.com/efi0ng/efiongs-fomo/internal/review/harness"
@@ -226,9 +227,30 @@ func (s *session) stages(ctx context.Context) string {
 	return s.reviewStages(ctx)
 }
 
+// putHostFile makes the pod a Factory host before any script of the project runs, so its own install of the package takes the
+// Factory's choice whichever user runs it: the daemon's release when the daemon asked for this review, else the Factory's range.
+func (s *session) putHostFile(ctx context.Context) string {
+	command, text, err := podhost.Command(s.d.PodHostFile, s.j.HostPackage)
+	if err != nil {
+		return "the pod's host file cannot be made (" + err.Error() + ")"
+	}
+	var out bytes.Buffer
+	rc, lost := s.exec(ctx, command, text, &out)
+	switch {
+	case lost != "":
+		return lost
+	case rc != 0:
+		return s.failed("host file", 60, rc, out.String())
+	}
+	return ""
+}
+
 // prepare uploads the files, clones and sets up, installs and checks, and hands the secret files to the work user.
 func (s *session) prepare(ctx context.Context, files map[string]string) string {
 	cfg := s.j.Config
+	if why := s.putHostFile(ctx); why != "" {
+		return why
+	}
 	for p, data := range files {
 		if err := s.pod.Upload(ctx, p, []byte(data)); err != nil {
 			return fmt.Sprintf("the pod could not be used (%v)", err)

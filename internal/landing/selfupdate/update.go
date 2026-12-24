@@ -268,7 +268,8 @@ func (u *Updater) bring(ctx context.Context, rec Record, project bool) (outcome,
 	return done, "", placed
 }
 
-// placed is the package every project's .fomo holds; differ names the projects when they hold different ones.
+// placed is the package every project's .fomo holds; differ names the projects when they hold different ones. The box's own choice
+// (the host file) gives every copy the same release, so a difference is only a guard: something has put a copy outside the choice.
 func (u *Updater) placed() (placed, differ string) {
 	seen := map[string][]string{}
 	var order []string
@@ -284,9 +285,9 @@ func (u *Updater) placed() (placed, differ string) {
 	}
 	var parts []string
 	for _, pkg := range order {
-		parts = append(parts, strings.Join(seen[pkg], ", ")+" pick "+pkg)
+		parts = append(parts, strings.Join(seen[pkg], ", ")+" hold "+pkg)
 	}
-	return u.placedFirst(), "projects pick different Factory releases (" + strings.Join(parts, "; ") + ")"
+	return u.placedFirst(), "projects hold different Factory releases (" + strings.Join(parts, "; ") + "); the box's choice puts one release in every copy, so this is a guard"
 }
 
 func (u *Updater) placedFirst() string { return placedPackage(u.Projects[0].Checkout) }

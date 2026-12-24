@@ -98,8 +98,9 @@ func fillCache(tools []string) func(ctx context.Context, pin *manifest.Manifest)
 	}
 }
 
-// releaseNotes says, for each daemon that serves several projects, which projects pick another Factory release than
-// the others: the daemon keeps the release it runs, so such a project needs a daemon of its own.
+// releaseNotes says, for each daemon that serves several projects, which projects hold another Factory release than
+// the others. The box's own choice puts one release in every copy, so this is a guard: the daemon keeps the release it runs,
+// and such a project is held apart until its copy is as the others (or it has a daemon of its own).
 func releaseNotes(files []daemon.File) []string {
 	var lines []string
 	for _, f := range files {
@@ -126,7 +127,7 @@ func releaseNotes(files []daemon.File) []string {
 		}
 		for i, e := range f.Host.Projects {
 			if placed[i] != common {
-				lines = append(lines, fmt.Sprintf("%s picks Factory release %s, others on daemon %s pick %s: %s needs its own daemon",
+				lines = append(lines, fmt.Sprintf("%s holds Factory release %s, others on daemon %s hold %s (the box's choice puts one release in every copy): %s needs its own daemon",
 					e.Repo, orElse(placed[i], "(none)"), f.Name, orElse(common, "(none)"), e.Repo))
 			}
 		}

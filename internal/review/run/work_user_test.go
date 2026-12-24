@@ -25,7 +25,7 @@ func TestTheWorkUserRunsEveryCommandAfterInstallAndNoneIsSwitchedWithoutOne(t *t
 		for _, cmd := range r.pod.cmds {
 			kind := kindOf(cmd)
 			switched := strings.HasPrefix(cmd, asUser)
-			rootKind := kind == "setup" || kind == "install" || kind == "other"
+			rootKind := kind == "host" || kind == "setup" || kind == "install" || kind == "other"
 			if user == "" || rootKind {
 				if switched {
 					t.Errorf("work user %q: %s command was switched: %.80s", user, kind, cmd)

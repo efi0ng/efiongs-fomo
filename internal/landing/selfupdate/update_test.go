@@ -303,7 +303,7 @@ func TestAProjectThatRunsNowAndFailsUnderTheNewProgramRefusesIt(t *testing.T) {
 	}
 }
 
-// Projects whose ranges pick different releases: the daemon keeps the one it runs, says so, and records no failure.
+// Projects whose copies hold different releases (a guard: the box's choice puts one in every copy): the daemon keeps the one it runs, says so, and records no failure.
 func TestProjectsPickingDifferentPackagesKeepTheRunningRelease(t *testing.T) {
 	o := newOrigin(t)
 	a, b := o.clone("xyz-v1.0.0"), o.clone("xyz-v1.0.0")

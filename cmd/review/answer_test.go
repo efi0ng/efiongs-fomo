@@ -47,4 +47,15 @@ func TestAnswerHandsOnAbsolutePathsAndAlwaysTheSettingsCheckout(t *testing.T) {
 	if got := passed(from, "pool", key); len(got) != 6 {
 		t.Errorf("all three: %v", got)
 	}
+	// The daemon's own Factory release (the settings checkout's placed package) goes on, so the pods this review rents take it.
+	checkout := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(checkout, ".fomo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(checkout, ".fomo", "placed.json"), []byte(`{"package":"v0.20261225.1"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := passed(checkout, "", ""); len(got) != 4 || got[2] != "--host-package" || got[3] != "v0.20261225.1" {
+		t.Errorf("the daemon's release: %v", got)
+	}
 }
