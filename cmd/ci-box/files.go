@@ -21,6 +21,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
+	"github.com/efi0ng/efiongs-fomo/internal/planconf"
 )
 
 // positional parses a command line where options may come before or after its words (as `settings set KEY=VALUE --once` is typed), and gives the words.
@@ -55,22 +56,15 @@ func filesDeps(box *cibox.Box, out io.Writer) (files.Deps, error) {
 	}, nil
 }
 
-// approvedCeiling is the spend setting's highest value as the project's owner-approved revision gives it (origin's default branch, fetched first),
-// never the working tree or a local commit: no change of the checkout can raise it.
+// approvedCeiling is the spend setting's highest value as the project's owner-approved revision gives it: origin's landing
+// target ([plan] base), fetched first, never the working tree or a local commit: no change of the checkout can raise it.
 func approvedCeiling(ctx context.Context, box *cibox.Box, out io.Writer) (float64, error) {
-	env := landing.NewEnv(box.Landing, box.Root, "", nil, func(line string) { fmt.Fprintln(out, line) })
-	return env.NewSpend(defaultBranch(ctx, box.Root)).Within(ctx, math.MaxFloat64)
-}
-
-// defaultBranch is the project's default branch on its origin ("master" when the checkout does not say).
-func defaultBranch(ctx context.Context, root string) string {
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
-	ref, err := starter.Context(ctx, "git", "-C", root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD").Output()
-	if branch, ok := strings.CutPrefix(strings.TrimSpace(string(ref)), "origin/"); err == nil && ok && branch != "" {
-		return branch
+	plan, err := planconf.Load(box.Root)
+	if err != nil {
+		return 0, err
 	}
-	return "master"
+	env := landing.NewEnv(box.Landing, box.Root, "", nil, func(line string) { fmt.Fprintln(out, line) })
+	return env.NewSpend(plan.Base).Within(ctx, math.MaxFloat64)
 }
 
 func settingsCommand(args []string, out io.Writer) error {

@@ -29,7 +29,7 @@ func (s *Spend) read(ctx context.Context) {
 	s.loaded = true
 	s.ref = "origin/" + s.target
 	remote := "refs/remotes/origin/" + s.target
-	fresh, text := FetchTarget(ctx, s.e.git, s.e.Release, s.target)
+	fresh, text := RefreshTarget(ctx, s.e.git, s.e.Release, s.target)
 	if text != "" {
 		s.e.Say(fmt.Sprintf("Could not fetch %s of the release copy before reading the spend ceiling: %s", s.target, strings.Join(strings.Fields(text), " ")))
 	}

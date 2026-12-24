@@ -35,6 +35,19 @@ type Project struct {
 	Repo     string
 	Checkout string
 	Target   string
+	// Current gives the target the project's copy names now, "" when it cannot say: the loop adopts a changed target, and
+	// the update follows it. Target is the fallback.
+	Current func() string
+}
+
+// target is the branch whose tip the project's copy follows now.
+func (p Project) target() string {
+	if p.Current != nil {
+		if t := p.Current(); t != "" {
+			return t
+		}
+	}
+	return p.Target
 }
 
 // Updater updates one daemon. It is shared by every project's loop: Run is its hook, Holding says whether the

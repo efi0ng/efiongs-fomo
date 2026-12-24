@@ -33,10 +33,8 @@ func newUpdater(file daemon.File, service daemon.JobService, say func(string)) *
 		Git: landing.ExecGit, Exec: execIn, Fill: fillCache(u.Tools), Newest: factoryNewest, Now: time.Now, Say: say, Limits: selfupdate.DefaultLimits,
 	}
 	for _, e := range file.Host.Projects {
-		p := selfupdate.Project{Repo: e.Repo, Checkout: e.Checkout}
-		if facts, err := queue.LoadFacts(e.Checkout); err == nil {
-			p.Target = facts.Target
-		}
+		p := selfupdate.Project{Repo: e.Repo, Checkout: e.Checkout, Current: func() string { return currentTarget(e.Checkout) }}
+		p.Target = currentTarget(e.Checkout)
 		up.Projects = append(up.Projects, p)
 		up.Kinds = append(up.Kinds, e.JobKind)
 		for _, sc := range e.Schedule {
@@ -47,6 +45,15 @@ func newUpdater(file daemon.File, service daemon.JobService, say func(string)) *
 		up.Kinds = append(up.Kinds, r.Kind)
 	}
 	return up
+}
+
+// currentTarget is the target branch the copy's factory.toml names now, "" when it cannot be read.
+func currentTarget(checkout string) string {
+	facts, err := queue.LoadFacts(checkout)
+	if err != nil {
+		return ""
+	}
+	return facts.Target
 }
 
 // factoryNewest is the highest Factory release this host's choice allows: its own version or range, else the Factory's range.

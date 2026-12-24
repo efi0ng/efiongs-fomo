@@ -14,7 +14,7 @@ func (u *Updater) findMoves(ctx context.Context) []move {
 	failed := u.failedTips()
 	var moves []move
 	for _, p := range u.Projects {
-		if p.Target == "" {
+		if p.target() == "" {
 			continue
 		}
 		if mv := u.look(ctx, p, failed); mv != nil {
@@ -25,9 +25,10 @@ func (u *Updater) findMoves(ctx context.Context) []move {
 }
 
 func (u *Updater) look(ctx context.Context, p Project, failed map[string]bool) *move {
-	ref := "refs/remotes/origin/" + p.Target
-	if fresh, text := landing.FetchTarget(ctx, u.git, p.Checkout, p.Target); !fresh {
-		u.say("could not fetch %s of %s: %s; no move is made from the older ref", p.Target, p.Repo, why(text))
+	target := p.target()
+	ref := "refs/remotes/origin/" + target
+	if fresh, text := landing.RefreshTarget(ctx, u.git, p.Checkout, target); !fresh {
+		u.say("could not fetch %s of %s: %s; no move is made from the older ref", target, p.Repo, why(text))
 		return nil
 	}
 	code, tip := u.git(ctx, p.Checkout, "rev-parse", "--verify", "-q", ref+"^{commit}")

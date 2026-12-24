@@ -12,12 +12,12 @@ const (
 	refLockWait    = 150 * time.Millisecond
 )
 
-// FetchTarget refreshes origin's tracking ref of a target branch in dir. It says whether the ref may be read as fresh and,
+// RefreshTarget refreshes origin's tracking ref of a target branch in dir. It says whether the ref may be read as fresh and,
 // when it may not, why. A fetch that fails only because another fetch of the same ref holds its lock (the daemon's own
 // update and a job's read of the spend ceiling meet there) is tried again briefly and then reads as fresh, since the
 // other fetch has written the ref; any other failure (origin cannot be reached) leaves the ref as old as it was, which no
 // decision may rest on.
-func FetchTarget(ctx context.Context, git func(ctx context.Context, dir string, args ...string) (int, string), dir, target string) (fresh bool, text string) {
+func RefreshTarget(ctx context.Context, git func(ctx context.Context, dir string, args ...string) (int, string), dir, target string) (fresh bool, text string) {
 	for try := 0; ; try++ {
 		code, out := git(ctx, dir, "fetch", "-q", "--no-tags", "origin", "+refs/heads/"+target+":refs/remotes/origin/"+target)
 		if code == 0 {
