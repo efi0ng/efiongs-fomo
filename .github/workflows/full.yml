@@ -1,0 +1,38 @@
+name: Full check
+
+# The whole suite once a day on main, by hand, and on a pull request that changes this file or the exclusion file: every job of
+# check-jobs.yml, and on Linux, Windows and Mac every package, never from the test cache. Its name is its own so that pm-check,
+# which tells a failed run by workflow name, keeps showing a red full run until a full run passes.
+# It only restores the Go caches; a push to main saves them (.github/actions/go-cache-save).
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/full.yml
+      - .github/test-exclusions.txt
+
+permissions:
+  contents: read
+
+jobs:
+  full:
+    uses: ./.github/workflows/check-jobs.yml
+    with:
+      full: true
+    secrets: inherit
+
+  # Red unless every job passed on all three systems.
+  passed:
+    if: always()
+    needs: full
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed
+        env:
+          PASSED: ${{ needs.full.outputs.full_passed }}
+        run: |
+          echo "passed=$PASSED"
+          test "$PASSED" = yes

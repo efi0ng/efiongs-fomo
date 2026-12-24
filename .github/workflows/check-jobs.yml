@@ -5,10 +5,18 @@ name: Check jobs
 
 on:
   workflow_call:
+    inputs:
+      full:
+        description: "the daily full run: every job whole, every package tested fresh (-count=1) on all three systems, and the browser tests never skipped"
+        type: boolean
+        default: false
     outputs:
       passed:
         description: "yes only when every required job passed and the browser job passed or was out of scope on purpose"
         value: ${{ jobs.verdict.outputs.passed }}
+      full_passed:
+        description: "yes only for a full run whose verdict is yes and whose Windows, Mac and release-trial jobs passed too"
+        value: ${{ jobs.fullverdict.outputs.passed }}
 
 permissions:
   contents: read
@@ -36,6 +44,11 @@ jobs:
       - name: Change files
         if: github.event_name == 'pull_request'
         run: go run ./cmd/release check --base "origin/${{ github.base_ref }}"
+
+      # The exclusion file only shrinks (owner, 2026-12-24): an entry added, or the file deleted, fails here.
+      - name: Exclusion file
+        if: github.event_name == 'pull_request'
+        run: go run ./internal/testplan check --base "origin/${{ github.base_ref }}"
 
       - name: Map check
         run: go run ./cmd/map-check check
@@ -123,7 +136,7 @@ jobs:
           name: race
 
       - name: Test
-        run: go test -race ./...
+        run: go test -race ${{ inputs.full && '-count=1' || '' }} ./...
 
       - uses: ./.github/actions/go-cache-save
         with:
@@ -192,8 +205,21 @@ jobs:
         with:
           name: platform
 
+      # The pull request keeps the hand-kept list below until the scoped run reads the exclusion file too.
       - name: Test the placing and fetching packages, the release tool, the package check, the pin judge, the launcher, the plan tools, the Monitor and the no-Python gate
+        if: ${{ !inputs.full }}
         run: go test ${{ matrix.race }} ./internal/agentproject ./internal/agentpkg ./internal/agentconf ./cmd/fomo-agents ./internal/nopython ./internal/githubapp ./internal/secretfile ./internal/planconf ./internal/planworktree ./internal/plansubmit ./internal/cardtext ./cmd/plan ./cmd/fomo ./cmd/release ./internal/pin ./internal/pkgcheck ./internal/launcher ./internal/machinedir ./internal/modellogin ./cmd/dev-pod ./internal/startproc ./internal/linear ./cmd/linear ./internal/pages ./cmd/pages ./internal/quality/... ./cmd/quality/... ./cmd/model-use/... ./cmd/pod-login/... ./internal/devpod/callerkey ./internal/privatefile ./internal/cibox/... ./cmd/ci-box ./internal/devpod/session ./internal/devpod/target ./internal/lease ./cmd/pod-pool ./internal/pool/client ./internal/landing ./internal/landing/queue ./internal/landing/daemon ./internal/landing/release ./internal/landing/selfupdate ./cmd/landing ./internal/needsyou/local ./command ./internal/jobs ./internal/pmcheck/... ./cmd/pm-check/... ./cmd/go-starts ./cmd/progress ./internal/progresslog/... ./internal/harnesssettings ./internal/devpod/newaccount ./cmd/monitor ./internal/monitor/...
+
+      # Every package, fresh, except this system's entries of .github/test-exclusions.txt (each with its catalog key).
+      # The list goes through a file: a failed `go run` inside $(...) would leave go test with no package, which means "."
+      - name: Test every package
+        if: ${{ inputs.full }}
+        shell: bash
+        run: |
+          go run ./internal/testplan packages > "$RUNNER_TEMP/packages"
+          test -s "$RUNNER_TEMP/packages"
+          wc -l < "$RUNNER_TEMP/packages"
+          go test -count=1 ${{ matrix.race }} $(cat "$RUNNER_TEMP/packages")
 
       - uses: ./.github/actions/go-cache-save
         with:
@@ -266,9 +292,10 @@ jobs:
         id: decide
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          FULL: ${{ inputs.full }}
         run: |
           browser=yes
-          if [ -n "$BASE" ] && git fetch --no-tags --depth=1 origin "$BASE" && git diff -z --name-only --no-renames "$BASE" HEAD > "$RUNNER_TEMP/changed"; then
+          if [ "$FULL" != true ] && [ -n "$BASE" ] && git fetch --no-tags --depth=1 origin "$BASE" && git diff -z --name-only --no-renames "$BASE" HEAD > "$RUNNER_TEMP/changed"; then
             echo "changed:"; tr "\0" "\n" < "$RUNNER_TEMP/changed"
             if grep -Ezq '^(internal/monitor/window/page\.html|\.github/workflows/check(-jobs)?\.yml|(internal/monitor/model|browsertest)/.*)$' "$RUNNER_TEMP/changed"; then
               browser=yes
@@ -347,4 +374,27 @@ jobs:
           if test "$BROWSER" != success && ! { test "$SCOPE" = success && test "$SAYS" = no && test "$BROWSER" = skipped; }; then
             exit 1
           fi
+          echo "passed=yes" >> "$GITHUB_OUTPUT"
+
+  # What a full run judges: the verdict, and the jobs it leaves out (Windows, Mac, the release trial), so a red system fails the daily run.
+  fullverdict:
+    if: ${{ always() && inputs.full }}
+    needs: [verdict, platform, mac-window, release-trial]
+    runs-on: ubuntu-latest
+    outputs:
+      passed: ${{ steps.verdict.outputs.passed }}
+    steps:
+      - id: verdict
+        name: Every job passed
+        env:
+          VERDICT: ${{ needs.verdict.outputs.passed }}
+          PLATFORM: ${{ needs.platform.result }}
+          MAC_WINDOW: ${{ needs.mac-window.result }}
+          TRIAL: ${{ needs.release-trial.result }}
+        run: |
+          echo "verdict=$VERDICT platform=$PLATFORM mac-window=$MAC_WINDOW release-trial=$TRIAL"
+          test "$VERDICT" = yes || exit 1
+          for r in "$PLATFORM" "$MAC_WINDOW" "$TRIAL"; do
+            test "$r" = success || exit 1
+          done
           echo "passed=yes" >> "$GITHUB_OUTPUT"
