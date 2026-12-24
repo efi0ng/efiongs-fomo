@@ -1,0 +1,87 @@
+# This project's settings for a dev pod, read by the Factory's `dev-pod` (`factory.toml`'s [dev_pod] config names this file): project facts only.
+# This machine's facts (the pool login, the keys, the report broker, the model logins, the secret files' places) are in the machine file, which a
+# fresh machine writes by hand in the form `cmd/dev-pod/README.md` shows ("The machine file"). A hand-written file names every [files] alias this file uses
+# (`eva_secrets`, `secrets`, `app_key`, `settings` and the optional `denylist`: a missing alias is refused before `optional` is looked at), and needs a [report] with a broker and driver login:
+# without it `dev-pod` skips [progress] and [needs_you], yet the set-up hook still makes the spool, so `progress append` writes notes there that nothing sends (they stay on the pod and go with it).
+# A dev pod idle for idle_minutes with everything pushed is removed; idle with unpushed work, it is kept; the pool's 12 hours is the hard limit.
+work_user = "agent"                        # the image's user: never root, no sudo
+wait_minutes = 10
+idle_minutes = 30                          # owner, 2026-12-09; `dev-pod up --idle-minutes` lowers it for a trial
+clone_from = { efiongs-fomo = "efi0ng/efiongs-fomo" }   # the clone's folder is `efiongs-fomo`; the set-up is `factory.toml`'s [account.setup] hook
+repos = ["/home/agent/work/efiongs-fomo"]   # one level below the work user's home: `up` refuses a clone directly in it. The look reads it, every other clone with a `.git` folder under the home, and all their worktrees
+# The guard counts any other program of the work user as work only while it is new, unreadable or using CPU; a blocked one is no work. The harnesses (`claude`, `opencode` and its server child `opencode.exe`, as the kernel names them), the shells, sshd and
+# tmux's server are no work; `hc` is Herdr's own core on the pod. Not tried on a pod: `hc` and `herdr-core` (hc's other name). What a harness
+# keeps running while it waits for a prompt shows under the harness's own name, except OpenCode's terminal helper `opencode-pty`, which ticks while
+# idle; a command run in its terminal still counts. `pod-login` is the Factory's receiver of the model logins, which names its own process so.
+idle_ignore = ["claude", "opencode", "opencode.exe", "opencode-pty", "bash", "sh", "dash", "sshd", "tmux:", "hc", "herdr-core", "pr-watch", "pod-login"]
+# Herdr on the pod runs git every minute by itself: what these two run is no work.
+idle_ignore_children = ["hc", "herdr-core"]
+setup_seconds = 600
+update_seconds = 300
+
+# `--latest`: the harness updated in place by the agent user (the image's ~/.npmrc points npm at the harness folder), with the image's Node 24.
+[commands.update]
+claude = "export PATH=/opt/node24/bin:$PATH; npm install -g --no-fund --no-audit @anthropic-ai/claude-code@latest"
+opencode = "export PATH=/opt/node24/bin:$PATH; npm install -g --no-fund --no-audit @opencode/cli@latest"
+
+# What reaches a pod (`cmd/dev-pod/README.md`, "Secret files"): agent-eva's logins, the settings the tools read, the CI records' read-only key, and the private word list where this PC has one. The
+# local files are keys of the machine file's [files] (the owner's secrets and settings folder, where `ci-box dev-pod-settings` finds them); nothing here is a value. The model file
+# is made by `dev-pod` from the Monitor's Claude token and the paid key (`[session] model_file`): only the Factory's launcher reads it, into the one harness's environment.
+[[secret_files]]
+path = "eva_secrets"
+keys = ["GITHUB_AGENT_CLIENT_ID", "LINEAR_CLIENT_ID", "LINEAR_CLIENT_SECRET"]
+set = { GITHUB_AGENT_APP_KEY_FILE = "/home/agent/.config/efiongs-fomo/secrets/github-app.pem" }
+file = "/home/agent/.config/efiongs-fomo/secrets/secrets.env"
+
+# The CI read-only pair under the names `cistore-read.toml` reads, so `.fomo-bin/fomo cistore get --config cistore-read.toml ci-logs/...` works on a pod as on this PC. The bucket's writing key never goes (`[never_send]`).
+[[secret_files]]
+path = "secrets"
+keys = ["CI_STORE_ENDPOINT", "CI_STORE_BUCKET", "CI_STORE_READ_KEY_ID", "CI_STORE_READ_SECRET"]
+file = "/home/agent/.config/efiongs-fomo/secrets/secrets.env"
+
+[[secret_files]]
+path = "app_key"
+file = "/home/agent/.config/efiongs-fomo/secrets/github-app.pem"
+
+[[secret_files]]
+path = "settings"
+keys = ["GITHUB_OWNER_LOGIN", "LINEAR_OWNER"]
+file = "/home/agent/.config/efiongs-fomo/secrets/settings.env"
+
+# The Factory's hooks read this list's path from aft.denylist (set by the `[account.setup]` hook on a pod); without a list they refuse every commit (fail closed), and `dev-pod up` says so.
+[[secret_files]]
+path = "denylist"
+optional = true
+file = "/home/agent/.config/efiongs-fomo/denylist.txt"
+
+# Held before any pod is rented: agent-one's secrets file by name, and the bucket's writing key by value, under whatever name a value is sent.
+[never_send]
+files = ["secrets.agent-one.env"]
+equal_to = [{ path = "secrets", key = "CI_STORE_WRITE_KEY_ID" }, { path = "secrets", key = "CI_STORE_WRITE_SECRET" }]
+
+# The session (the Factory's launcher, `fomo-session`, runs it: the model file, the needs-you format, OpenCode's model check, `fomo-agents run`; the project's own hooks are `factory.toml`'s [account]).
+# `note` is added to the first prompt, after a blank line.
+[session]
+model_file = "/home/agent/.config/efiongs-fomo/secrets/model.env"
+note = "The owner is not at the keyboard. On a rented dev pod the Factory clone is /home/agent/work/efiongs-fomo (worktrees in /home/agent/work/efiongs-fomo-worktrees) and the pod removes itself; on a PC account the clone and worktrees are the account's own and nothing is removed for you. Your work ends when the pull request is submitted: do not watch it, and leave nothing running, since a landing needs nothing from you. On a rented pod, any other repository the plan needs is cloned whole in /home/agent/work, beside the Factory clone, never directly in the home folder: git signs in for each repository the agent App is on. A step that must wait on the owner pushes, sets the label `needs owner` and stops. A landing that failed leaves its records in the CI bucket, which this machine may read (`cistore` and `progress` read the keys from the Factory's own secrets folder): `.fomo-bin/fomo cistore get --config cistore-read.toml ci-logs/runs/<run id>/<file>` prints a record, and a review's record is `.fomo-bin/fomo cistore list --config cistore-read.toml ci-logs/catching/` then `get` of `ci-logs/catching/<run id>/findings.json` (or `result.json`). Every harness's login is on this machine, but a bare `claude` or `opencode` loads no Factory and could pass a check for the wrong reason: to use another harness, start it with `.fomo-bin/fomo fomo-agents run <harness> -- <flags>`, never bare."
+
+# Each pod reports its state to the monitor through cistore, and `needs-you sync` sends the pod's questions to the owner's list through
+# the same session. The broker and driver login are in the machine file (from the login `ci-box start` keeps in this PC's credentials folder); without them `dev-pod` skips `[needs_you]` and
+# `[progress]` with one line and brings the pod up, which then does not report.
+# `status` reads the harness the Factory's launcher wrote (`~/.fomo/session-harness`); `status` and `usage` are run by the guard as the work user from its home, read only, with the Factory's `model-use` (`dev-pod up` places it): `status` one JSON line (turn, tests,
+# model cost; the paid key's name on the pod is OPENAI_API_KEY, in the model file), `usage` the pod's tokens by model, sent apart and kept in the pod's record .
+[needs_you]
+file = "/home/agent/.config/needs-you/pod.toml"   # written by the set-up hook
+every_seconds = 60
+timeout_seconds = 120
+keep_hours = 12   # a pod with an unanswered question is kept this long idle: the pool's own limit (`[dev]` in pod-pool.toml)
+
+[report]
+kind = "dev"
+status = "model-use status --harness-file .fomo/session-harness --paid-env-file .config/efiongs-fomo/secrets/model.env --paid-key OPENAI_API_KEY --process pr-watch"
+usage = "model-use usage"
+
+# The plan's log notes: the Factory's `progress append` (`factory.toml`'s [progress]) writes one file each here (the work user's), and the guard scans, redacts and sends them through cistore's
+# relay, oldest first. `progress` reads this same line through `factory.toml` and uses it only where the folder exists, which the set-up hook makes.
+[progress]
+spool = "/home/agent/.spool/progress"

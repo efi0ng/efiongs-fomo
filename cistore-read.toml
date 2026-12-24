@@ -1,0 +1,6 @@
+# The read-only pair: what a session reads the CI records with (`progress show`, `cistore get|list`), on a machine and on a pod. The values never live here.
+[keys]
+endpoint = "CI_STORE_ENDPOINT"
+bucket = "CI_STORE_BUCKET"
+key_id = "CI_STORE_READ_KEY_ID"
+secret = "CI_STORE_READ_SECRET"

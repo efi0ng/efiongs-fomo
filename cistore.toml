@@ -1,0 +1,6 @@
+# The writing pair: what `progress append` and `cistore` write the CI records with. The values never live here; they are in the secrets files.
+[keys]
+endpoint = "CI_STORE_ENDPOINT"
+bucket = "CI_STORE_BUCKET"
+key_id = "CI_STORE_WRITE_KEY_ID"
+secret = "CI_STORE_WRITE_SECRET"
