@@ -8,12 +8,17 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/manifest"
 )
 
-// Auto is the unattended update: the Monitor moves to the newest Factory release first, then the package in each project that has an
-// [agents] table and the dev pod settings of each project that has a [ci_box] table. Every part runs whatever the others do; the failure
-// returned (and shown) names each one that failed.
+// Auto is the unattended update: the Monitor moves to the newest Factory release first (before any project's file is read, so a slow or
+// broken project never holds it back), then the package in each project that has an [agents] table and the dev pod settings of each
+// project that has a [ci_box] table. Every part runs whatever the others do; the failure returned (and shown) names each one that failed.
 func (u Update) Auto() error {
 	failed := u.monitor()
 	failed = append(failed, u.Earlier...)
+	if u.Load != nil {
+		projects, errs := u.Load()
+		u.Projects = projects
+		failed = append(failed, errs...)
+	}
 	failed = append(failed, u.projectParts()...)
 	err := joinFailures(failed)
 	u.finish(err)
@@ -101,13 +106,12 @@ func (u Update) monitor() []error {
 		u.Say("Release " + m.Suite + " is not tried again by itself: Install offers it")
 		return nil
 	}
-	have, _, err := u.Source.Manifest(u.Running)
-	if err != nil {
-		return []error{fmt.Errorf("the running release %s could not be read: %w", u.Running, err)}
-	}
-	if have.Tools["monitor"].SourceSHA256 == m.Tools["monitor"].SourceSHA256 && have.Tools["monitor"].SourceSHA256 != "" {
-		u.Say("Release " + m.Suite + " has the same Monitor as " + u.Running + ": the window stays")
-		return nil
+	// A running release whose manifest is gone (withdrawn) only loses the same-Monitor shortcut: the newer release still comes in.
+	if have, _, err := u.Source.Manifest(u.Running); err == nil {
+		if sha := have.Tools["monitor"].SourceSHA256; sha != "" && sha == m.Tools["monitor"].SourceSHA256 {
+			u.Say("Release " + m.Suite + " has the same Monitor as " + u.Running + ": the window stays")
+			return nil
+		}
 	}
 	if err := u.moveTo(m); err != nil {
 		return []error{err}

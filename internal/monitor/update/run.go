@@ -2,6 +2,8 @@ package update
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 	"github.com/efi0ng/efiongs-fomo/internal/manifest"
@@ -19,6 +21,8 @@ type Project struct {
 // Update is one run of the updater. Everything outside the process is a field.
 type Update struct {
 	Projects []Project
+	// Load reads the projects after the Monitor's own step, and returns the failures to name; nil leaves Projects as given.
+	Load func() ([]Project, []error)
 	// Tool runs the Factory's tool of a project (`fomo <args>` from its own launcher, in its checkout) and returns its failure.
 	Tool func(p Project, args ...string) error
 	// Earlier are the failures of what the update needed before it ran (a refused monitor.toml, a factory.toml that cannot be read), named
@@ -59,6 +63,8 @@ func (u Update) moveTo(m *manifest.Manifest) error {
 	}
 	if err := u.Check(u.Store.File(m.Suite)); err != nil {
 		u.Say("Monitor " + m.Suite + " is held back: " + err.Error())
+		// A program that never ran is not kept: it would use a Go back slot and Go back could pick it. Install downloads it again.
+		_ = os.RemoveAll(filepath.Dir(u.Store.File(m.Suite)))
 		return u.hold(m.Suite, err)
 	}
 	u.Say("Starting Monitor " + m.Suite)

@@ -503,6 +503,9 @@ func TestAReleaseThatRefusesThePCsSettingsIsHeldWithItsReasonUntilInstallPassesO
 	if err := r.u.Auto(); err == nil || len(r.swapped) != 0 || len(r.checked) != 1 || r.checked[0] != r.u.Store.File(newTag) {
 		t.Fatalf("a refused release: err %v, swapped %v, checked %v", err, r.swapped, r.checked)
 	}
+	if _, err := os.Stat(r.u.Store.File(newTag)); err == nil {
+		t.Errorf("the refused program stayed placed: it would use a Go back slot and Go back could pick it")
+	}
 	view := View{Store: r.u.Store, State: r.u.State, Running: oldTag, latest: newTag}
 	for look := 0; look < 2; look++ { // the run that held it, then a run that does not try it again
 		got := view.Factory()
@@ -542,6 +545,48 @@ func TestAReleaseThatRefusesThePCsSettingsIsHeldWithItsReasonUntilInstallPassesO
 	_ = r.u.Auto()
 	if s := LoadState(r.u.State); !s.Holds(newTag) || !strings.Contains(s.Reasons[newTag], "ended before") || len(r.checked) != 1 {
 		t.Errorf("state %+v, checked %v", s, r.checked)
+	}
+}
+
+// A held release's reason is shown with a project part's failure and through a failed reading of "latest" (Install stays offered), and a
+// "latest" older than the running release is not shown as a newer Monitor.
+func TestAHeldReasonStaysWithAProjectFailureAndAFailedLatestReading(t *testing.T) {
+	r := newRig(t, oldTag, agents)
+	r.checkErr = errors.New("unknown key")
+	_ = r.u.Auto()
+	r.checkErr = nil
+	r.toolErr["beta fomo-agents install"] = errors.New("package failed")
+	r.latest = newTag
+	_ = r.u.Auto() // held: not tried again; the project part fails
+	view := &View{Store: r.u.Store, State: r.u.State, Running: oldTag, Source: r.u.Source, Tags: func() ([]string, error) { return nil, nil }}
+	view.Refresh()
+	for look, step := range []func(){func() {}, func() { r.latestErr = errors.New("offline"); view.Refresh() }} {
+		step()
+		got := view.Factory()
+		if got.Install != newTag || !strings.Contains(got.Failure, "unknown key") || !strings.Contains(got.Failure, "package failed") {
+			t.Errorf("look %d: Install %q, failure %q", look, got.Install, got.Failure)
+		}
+	}
+	r.latestErr, r.latest = nil, oldTag
+	older := &View{Store: r.u.Store, State: r.u.State, Running: midTag, Source: r.u.Source, Tags: func() ([]string, error) { return nil, nil }}
+	older.Refresh()
+	if got := older.Factory().Monitor.Newest; got != "" {
+		t.Errorf("an older latest release is shown as newer: %q", got)
+	}
+}
+
+// A running release whose manifest is gone (withdrawn) does not stop a newer release from coming in, and a day's number too large for an int
+// still compares exactly, so Install never moves down.
+func TestAWithdrawnRunningReleaseDoesNotBlockTheNewerOneAndHugeNumbersCompareExactly(t *testing.T) {
+	r := newRig(t, "v0.20261205.0") // no manifest is served for it
+	if err := r.u.Auto(); err != nil || len(r.swapped) != 1 || r.swapped[0] != r.u.Store.File(newTag) {
+		t.Errorf("withdrawn running release: err %v, swapped %v", err, r.swapped)
+	}
+	const big, bigger = "v0.20261225.9223372036854775807", "v0.20261225.9223372036854775808"
+	r = newRig(t, bigger)
+	r.monitors[big], r.latest = "other", big
+	if err := r.u.Install(); err == nil || len(r.swapped) != 0 {
+		t.Errorf("Install moved down: err %v, swapped %v", err, r.swapped)
 	}
 }
 

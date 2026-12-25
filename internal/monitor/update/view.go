@@ -2,6 +2,8 @@ package update
 
 import (
 	"runtime"
+	"slices"
+	"strings"
 	"sync"
 
 	"github.com/efi0ng/efiongs-fomo/internal/agentpkg"
@@ -32,10 +34,13 @@ type View struct {
 // Refresh reads what is not at hand: the newest release's Monitor, the newest package release, and each project's placed package. A reading
 // that fails leaves the last one (or none: nothing is said of what is not known).
 func (v *View) Refresh() {
-	newest, latest := "", ""
+	v.mu.Lock()
+	newest, latest := v.newest, v.latest
+	v.mu.Unlock()
 	if m, _, err := v.Source.Manifest("latest"); err == nil {
-		latest = m.Suite
-		if m.Tools["monitor"].Version != "" {
+		latest, newest = m.Suite, ""
+		// An older "latest" (a takedown) is not a newer Monitor: the Last update row says it, the Monitor row does not offer it.
+		if m.Tools["monitor"].Version != "" && !(ValidTag(m.Suite) && ValidTag(v.Running) && older(m.Suite, v.Running)) {
 			newest = "v" + m.Tools["monitor"].Version
 		}
 	}
@@ -68,11 +73,16 @@ func (v *View) Factory() words.Factory {
 	// Install offers the newest release when it is held and is a release newer than the running one: never one that is not a release or older.
 	if ValidTag(v.latest) && ValidTag(v.Running) && older(v.Running, v.latest) && state.Holds(v.latest) {
 		f.Install = v.latest
-		if f.Failure == "" {
-			f.Failure = state.Reasons[v.latest]
+		// The held release's reason is shown with the last run's failure unless that failure already says it (the run that held it).
+		if reason := state.Reasons[v.latest]; reason != "" && !strings.Contains(f.Failure, reason) {
+			f.Failure = strings.Join(nonEmpty(f.Failure, reason), "; ")
 		}
 	}
 	return f
+}
+
+func nonEmpty(parts ...string) []string {
+	return slices.DeleteFunc(parts, func(s string) bool { return s == "" })
 }
 
 // PackageTags lists the package's releases, lowest first.

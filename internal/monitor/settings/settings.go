@@ -138,7 +138,7 @@ func Load(path string, env Env) (Settings, error) {
 			problems = append(problems, fmt.Sprintf("%s: landing is missing (true or false)", label))
 		}
 		if p.Repository != "" && !repositoryName.MatchString(p.Repository) {
-			problems = append(problems, fmt.Sprintf("%s: repository %q is not owner/name", label, p.Repository))
+			problems = append(problems, fmt.Sprintf("%s: repository is not owner/name (the value is not shown)", label))
 		}
 		expand(label+": checkout", &p.Checkout)
 		if err := secretfile.CheckIdentity(p.Identity); err != nil {

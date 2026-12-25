@@ -60,6 +60,20 @@ func Projects(s settings.Settings) ([]Project, error) {
 	return out, errors.Join(skipped...)
 }
 
+// loadProjects reads monitor.toml and each project's factory.toml. A monitor.toml this Monitor refuses, or a project whose factory.toml cannot
+// be read, does not stop the update: it runs with the projects that could be read, and the failure is named.
+func loadProjects(file string, env settings.Env) ([]Project, []error) {
+	s, err := settings.Load(file, env)
+	if err != nil {
+		return nil, []error{err}
+	}
+	projects, err := Projects(s)
+	if err != nil {
+		return projects, []error{err}
+	}
+	return projects, nil
+}
+
 // Run is the hidden `update` command: args are what the button's command line gives (--settings FILE --state DIR --window PID --mode MODE),
 // its output is the command's log. It returns the exit code: 0 done, 1 stopped with a reason (said on out), 2 a wrong command line. suite
 // is the release of this program.
@@ -77,16 +91,6 @@ func Run(args []string, out io.Writer, env settings.Env, suite string) int {
 	if err != nil {
 		return fail(err)
 	}
-	// A monitor.toml this Monitor refuses, or a project whose factory.toml cannot be read, does not stop the Monitor's own update: it runs
-	// with the projects that could be read, and the failure is named.
-	var earlier []error
-	s, err := settings.Load(*file, env)
-	var projects []Project
-	if err != nil {
-		earlier = append(earlier, err)
-	} else if projects, err = Projects(s); err != nil {
-		earlier = append(earlier, err)
-	}
 	key, ok := launcher.PlatformKey(runtime.GOOS, runtime.GOARCH)
 	cache, cacheErr := launcher.CacheRoot(os.Getenv, runtime.GOOS, os.UserHomeDir)
 	if !ok || cacheErr != nil {
@@ -95,10 +99,10 @@ func Run(args []string, out io.Writer, env settings.Env, suite string) int {
 	store := Store{Dir: *state, GOOS: runtime.GOOS}
 	installer := Installer{Store: store, Entry: SystemEntry()}
 	u := Update{
-		Projects: projects, Tool: realTool(out), Earlier: earlier,
+		Load: func() ([]Project, []error) { return loadProjects(*file, env) }, Tool: realTool(out),
 		Source: launcher.Default(), Cache: cache, Key: key, Store: store, State: *state, Running: suite, Exe: exe, Say: say,
 		Check: SettingsCheck{File: *file}.Run,
-		Swap: Swap{State: *state, Window: *window, OldExe: exe, Start: func(program string) (int, error) { return commands.Start(program) },
+		Swap: Swap{State: *state, Window: *window, OldExe: exe, Start: func(program string) (int, error) { return commands.Start(program, "--settings", *file) },
 			End:   func(pid int) bool { return commands.End(pid, sources.PidAlive) },
 			Alive: sources.PidAlive, Now: time.Now, Sleep: time.Sleep}.To,
 		Repoint: installer.Repoint,
