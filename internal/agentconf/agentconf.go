@@ -44,7 +44,10 @@ var BuiltinAgents = map[string][]string{"opencode": {"explore", "general"}}
 // Config is the [agents] table. Package is a version requirement (see Requirement), or empty for the latest release;
 // Optional names package skills outside the package's own list that project mode places too.
 type Config struct {
-	Package  string
+	Package string
+	// Origin is empty while Package is the project's own; a Factory host's choice (see Host) is replaced into Package
+	// and Origin says where it came from, for the line install prints and the errors it raises.
+	Origin   string
 	Optional []string
 	// Harnesses are the harnesses the project supports; empty means all of them. A harness outside the list is placed with
 	// the package's defaults: its [agents.<harness>] choices are dropped.
@@ -56,7 +59,7 @@ type Config struct {
 
 type file struct {
 	Agents struct {
-		Package   string         `toml:"package"`
+		Package   toml.Primitive `toml:"package"` // read as text only when the project's own package is read: on a Factory host its type does not matter
 		Optional  []string       `toml:"optional"`
 		Harnesses []string       `toml:"harnesses"`
 		Claude    Harness        `toml:"claude"`
@@ -66,7 +69,14 @@ type file struct {
 }
 
 // Parse reads the text of a factory.toml. A key inside [agents] it does not know is an error naming the key.
-func Parse(text string) (Config, error) {
+func Parse(text string) (Config, error) { return parse(text, true) }
+
+// ParseForHost is Parse for a Factory host, whose package release is the host's choice and never the project's: the
+// project's agents.package is not read at all, so a value a release cannot meet does not stop the Factory's tooling. Every
+// other key is held to the same rules.
+func ParseForHost(text string) (Config, error) { return parse(text, false) }
+
+func parse(text string, readPackage bool) (Config, error) {
 	var f file
 	meta, err := toml.Decode(text, &f)
 	if err != nil {
@@ -78,8 +88,14 @@ func Parse(text string) (Config, error) {
 		}
 	}
 	a := f.Agents
-	if _, err := ParseRequirement(a.Package); err != nil {
-		return Config{}, fmt.Errorf("factory.toml: %w", err)
+	pkg := ""
+	if readPackage && meta.IsDefined("agents", "package") {
+		if err := meta.PrimitiveDecode(a.Package, &pkg); err != nil {
+			return Config{}, fmt.Errorf("factory.toml: agents.package: %w", err)
+		}
+	}
+	if _, err := ParseRequirement(pkg); err != nil {
+		return Config{}, fmt.Errorf("factory.toml: agents.package %w", err)
 	}
 	for _, name := range a.Optional {
 		if !skillNameRe.MatchString(name) {
@@ -105,7 +121,7 @@ func Parse(text string) (Config, error) {
 			return Config{}, fmt.Errorf("factory.toml: agents.harnesses names %q, which is not one of %s", h, strings.Join(Harnesses, ", "))
 		}
 	}
-	cfg := Config{Package: a.Package, Optional: a.Optional, Harnesses: harnesses, Harness: map[string]Harness{"claude": a.Claude, "opencode": a.Opencode}, Warnings: warnings}
+	cfg := Config{Package: pkg, Optional: a.Optional, Harnesses: harnesses, Harness: map[string]Harness{"claude": a.Claude, "opencode": a.Opencode}, Warnings: warnings}
 	if len(harnesses) > 0 {
 		for _, h := range Harnesses {
 			c := cfg.Harness[h]
@@ -146,4 +162,13 @@ func Load(path string) (Config, error) {
 		return Config{}, err
 	}
 	return Parse(string(data))
+}
+
+// LoadForHost is Load for a Factory host (see ParseForHost).
+func LoadForHost(path string) (Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Config{}, err
+	}
+	return ParseForHost(string(data))
 }

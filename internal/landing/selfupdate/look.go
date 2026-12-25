@@ -2,84 +2,74 @@ package selfupdate
 
 import (
 	"context"
-	"slices"
-	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
+	"github.com/efi0ng/efiongs-fomo/internal/landing"
 )
 
-// findMove looks for the first project release worth moving to: a tag of the project's line that is newer than the one
-// its copy is at, has not failed, and contains the commit the copy is at.
-func (u *Updater) findMove(ctx context.Context) *move {
+// findMoves looks at each project whose target branch has a tip the copy is not at and that has not failed. It reads
+// only the refreshed tracking ref of the target, never a local branch of the copy, so a commit the copy holds ahead of
+// its origin is never moved to.
+func (u *Updater) findMoves(ctx context.Context) []move {
+	failed := u.failedTips()
+	var moves []move
 	for _, p := range u.Projects {
-		if p.Line == nil {
+		if p.target() == "" {
 			continue
 		}
-		if mv := u.look(ctx, p); mv != nil {
-			return mv
+		if mv := u.look(ctx, p, failed); mv != nil {
+			moves = append(moves, *mv)
 		}
 	}
-	return nil
+	return moves
 }
 
-func (u *Updater) look(ctx context.Context, p Project) *move {
-	glob := p.Line.Prefix + "*"
-	code, text := u.git(ctx, p.Checkout, "ls-remote", "--tags", "origin", glob)
+func (u *Updater) look(ctx context.Context, p Project, failed map[string]bool) *move {
+	target := p.target()
+	ref := "refs/remotes/origin/" + target
+	if fresh, text := landing.RefreshTarget(ctx, u.git, p.Checkout, target); !fresh {
+		u.say("could not fetch %s of %s: %s; no move is made from the older ref", target, p.Repo, why(text))
+		return nil
+	}
+	code, tip := u.git(ctx, p.Checkout, "rev-parse", "--verify", "-q", ref+"^{commit}")
 	if code != 0 {
-		u.say("could not read the release tags of %s: %s", p.Repo, why(text))
 		return nil
 	}
-	current := u.currentTag(ctx, p)
-	failed := u.failedTags()
-	rec := u.readRecord()
-	if rec.PackageFailure != nil && rec.PackageFailure.Package == placedPackage(p.Checkout) {
-		for _, tag := range rec.PackageFailure.Tags {
-			failed[tag] = true // it failed under the package the copy holds: not tried until another package is placed
-		}
-	}
-	var candidates []string
-	for _, tag := range annotated(text) {
-		if p.Line.Pattern().MatchString(tag) && !failed[tag] && !u.skipped[p.Repo+" "+tag] && (current == "" || p.Line.Newer(tag, current)) {
-			candidates = append(candidates, tag)
-		}
-	}
-	if len(candidates) == 0 {
+	old := u.head(ctx, p)
+	if tip == old || failedIn(failed, p.Repo, tip) {
 		return nil
 	}
-	slices.SortFunc(candidates, func(a, b string) int {
-		switch {
-		case p.Line.Newer(a, b):
-			return -1
-		case p.Line.Newer(b, a):
-			return 1
-		}
-		return 0
-	})
-	if code, text := u.git(ctx, p.Checkout, "fetch", "-q", "--no-tags", "origin", "+refs/tags/"+glob+":refs/tags/"+glob); code != 0 {
-		u.say("could not fetch the release tags of %s: %s", p.Repo, why(text))
-		return nil
-	}
-	for _, tag := range candidates {
-		if code, _ := u.git(ctx, p.Checkout, "merge-base", "--is-ancestor", "HEAD", tag); code == 0 {
-			return &move{project: p, tag: tag, old: u.head(ctx, p), oldTag: current}
-		}
-		if u.skipped == nil {
-			u.skipped = map[string]bool{}
-		}
-		u.skipped[p.Repo+" "+tag] = true // it does not contain the running commit, now or later
-	}
-	return nil
+	return &move{project: p, tip: tip, old: old}
 }
 
-// annotated is the tags of `git ls-remote --tags` that are annotated (they have a peeled ^{} line).
-func annotated(listing string) []string {
-	var out []string
-	for _, line := range strings.Split(listing, "\n") {
-		_, ref, ok := strings.Cut(line, "\t")
-		if !ok {
-			continue
-		}
-		if name, peeled := strings.CutSuffix(ref, "^{}"); peeled {
-			out = append(out, strings.TrimPrefix(name, "refs/tags/"))
-		}
+// findRelease is the Factory release the host's choice allows when it is newer than the one the daemon runs, "" when it
+// is not, was refused before or cannot be read. It asks no install: the answer is the package repository's tag list and
+// its range file.
+func (u *Updater) findRelease(ctx context.Context) string {
+	if u.Newest == nil {
+		return ""
 	}
-	return out
+	tag, err := u.Newest(ctx)
+	if err != nil {
+		u.say("could not look for a newer Factory release: %s", why(err.Error()))
+		return ""
+	}
+	rec := u.readRecord()
+	if rec.PackageFailure != nil && rec.PackageFailure.Package == tag {
+		return ""
+	}
+	running := str(rec.Package)
+	if running == "" {
+		running = u.placedFirst()
+	}
+	if tag == "" || running != "" && atLeast(running, tag) {
+		return ""
+	}
+	return tag
+}
+
+// atLeast says whether release a is the same as or above release b.
+func atLeast(a, b string) bool {
+	req, err := agentconf.ParseRequirement(">=" + b)
+	return err == nil && req.Matches(a)
 }

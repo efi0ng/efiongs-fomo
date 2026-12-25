@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 )
@@ -32,14 +33,14 @@ func daemonOf(name string, checkouts ...string) daemon.File {
 	return f
 }
 
-// Projects that share a daemon but pick different Factory releases: check names the one that needs its own daemon.
+// Projects that share a daemon but hold different Factory releases (a guard: the box's choice puts one in every copy): check names the one that needs its own daemon.
 func TestCheckNamesTheProjectThatNeedsADaemonOfItsOwn(t *testing.T) {
 	notes := releaseNotes([]daemon.File{
 		daemonOf("a", placed(t, "v2.1.0"), placed(t, "v2.1.0"), placed(t, "v2.2.0")),
 		daemonOf("b", placed(t, "v2.1.0"), placed(t, "v2.1.0")),
 		daemonOf("c", placed(t, "v1.0.0")),
 	})
-	if len(notes) != 1 || !strings.Contains(notes[0], "acme/p3 picks Factory release v2.2.0") || !strings.HasSuffix(notes[0], "acme/p3 needs its own daemon") {
+	if len(notes) != 1 || !strings.Contains(notes[0], "acme/p3 holds Factory release v2.2.0") || !strings.HasSuffix(notes[0], "acme/p3 needs its own daemon") {
 		t.Fatalf("notes %q", notes)
 	}
 }
@@ -119,6 +120,32 @@ func TestTheUpdaterCountsTheScheduleAndReviewKindsAsTheDaemonsOwn(t *testing.T) 
 	for _, want := range []string{"p1-test", "p2-test", "p1-nightly", "p1-weekly", "review"} {
 		if !slices.Contains(up.Kinds, want) {
 			t.Errorf("kinds %v lack %q", up.Kinds, want)
+		}
+	}
+}
+
+// A table with the old `release_tags` still loads: `daemon check` says to remove it, and one without it says nothing.
+func TestReleaseTagsIsAcceptedWithANoteToRemoveIt(t *testing.T) {
+	daemonTable := "\n[daemon]\nowner = \"the-owner\"\naccept_label = \"accept-flaky\"\nresult_marker = \"acme-landing\"\nsoak_marker = \"acme-soak\"\n" +
+		"review_marker = \"acme-review\"\nhead_result_marker = \"acme-head-result\"\nsession_bot = \"acme-dev[bot]\"\n"
+	for name, c := range map[string]struct {
+		extra string
+		notes []string
+	}{
+		"with it":    {"release_tags = \"v*\"\n", []string{releaseTagsIgnored}},
+		"without it": {"", nil},
+	} {
+		checkout := t.TempDir()
+		keys := filepath.ToSlash(filepath.VolumeName(checkout)) + "/keys/"
+		table := strings.Replace(strings.ReplaceAll(landingTOML, `"/keys/`, `"`+keys), "spend_key =", c.extra+"spend_key =", 1)
+		text := "[plan]\nworktrees = \"../trees\"\nbase = \"main\"\n\n" + table + daemonTable
+		if err := os.WriteFile(filepath.Join(checkout, "factory.toml"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		e := daemon.Entry{Repo: "acme/widgets", Checkout: checkout, Dir: t.TempDir(), Work: t.TempDir(), JobKind: "w-test", LogPrefix: "w"}
+		w, err := projectBuilder(nil, time.Minute, nil)(context.Background(), daemon.Host{}, e)
+		if err != nil || !slices.Equal(w.Notes, c.notes) {
+			t.Errorf("%s: notes %q, error %v", name, w.Notes, err)
 		}
 	}
 }

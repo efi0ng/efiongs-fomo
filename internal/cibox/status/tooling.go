@@ -31,23 +31,19 @@ func ToolingLine(rec *selfupdate.Record) string {
 	}
 	commit := firstRunes(rec.Commit, 7)
 	var b strings.Builder
-	if rec.Tag != nil && *rec.Tag != "" {
-		fmt.Fprintf(&b, "tooling: %s (%s)", *rec.Tag, commit)
-	} else {
-		fmt.Fprintf(&b, "tooling: not a release (%s)", commit)
-	}
+	fmt.Fprintf(&b, "tooling: commit %s", commit)
 	if text(rec.Package) != "" {
 		fmt.Fprintf(&b, ", Factory package %s", *rec.Package)
 	}
 	if text(rec.UpdatingTo) != "" {
-		fmt.Fprintf(&b, ", updating to %s", *rec.UpdatingTo)
+		fmt.Fprintf(&b, ", updating to %s", firstRunes(*rec.UpdatingTo, 7))
 	}
 	if f := rec.Failure; f != nil {
 		back := commit
 		if f.BackTo != nil && *f.BackTo != "" {
-			back = *f.BackTo
+			back = firstRunes(*f.BackTo, 7)
 		}
-		fmt.Fprintf(&b, "; update to %s failed at %s and went back to %s: %s", f.Tag, f.At, back, f.Reason)
+		fmt.Fprintf(&b, "; update to %s failed at %s and went back to %s: %s", firstRunes(f.Commit, 7), f.At, back, f.Reason)
 	}
 	if f := rec.PackageFailure; f != nil {
 		fmt.Fprintf(&b, "; Factory package %s failed at %s: %s", f.Package, f.At, f.Reason)

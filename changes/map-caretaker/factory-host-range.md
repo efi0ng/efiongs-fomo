@@ -1,0 +1,2 @@
+MINOR
+No change in what it does: it imports packages that gained the Factory host file's place and reader (`machinedir.HostFiles`, `agentconf.ReadHost`). `map-caretaker run` takes an optional `--release-from DIR` (the daemon's release checkout, which the box's job command gives): its noted Factory release is handed to the review pod as `--host-package`, so the scheduled audit's pod takes the daemon's release.

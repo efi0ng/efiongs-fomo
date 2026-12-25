@@ -226,3 +226,33 @@ func TestReadLayoutPresentFomoKeyNeverFallsBackAndLeavesPiUndecoded(t *testing.T
 		t.Errorf("an unused pi value blocked the fomo layout: %v", err)
 	}
 }
+
+// A host's newest release is its own file's version or range when it has one, else the highest in the Factory's range
+// on main; v2.0.0 is out of that range until a reviewed change to the range file allows it.
+func TestHighestIsTheHostsOwnRangeElseTheFactorys(t *testing.T) {
+	pkg := map[string]string{"package.json": `{"pi":{}}`}
+	repo := agentpkgtest.NewRepo(t,
+		agentpkgtest.Commit{Tag: "v1.0.0", Files: pkg},
+		agentpkgtest.Commit{Tag: "v1.4.0", Files: pkg},
+		agentpkgtest.Commit{Tag: "v2.0.0", Files: map[string]string{"package.json": pkg["package.json"], "factory-range.toml": "package = \"^1.0.0\"\n"}})
+	dir := t.TempDir()
+	own := filepath.Join(dir, "host.toml")
+	for name, c := range map[string]struct{ host, want string }{
+		"no host file":       {"", "v1.4.0"},
+		"a file without one": {"# a Factory host\n", "v1.4.0"},
+		"its own range":      {"package = \"^2.0.0\"\n", "v2.0.0"},
+		"its own version":    {"package = \"v1.0.0\"\n", "v1.0.0"},
+	} {
+		os.Remove(own)
+		if c.host != "" {
+			os.WriteFile(own, []byte(c.host), 0o644)
+		}
+		if got, err := Highest(repo, []string{own}); err != nil || got != c.want {
+			t.Errorf("%s: %q, %v, want %q", name, got, err, c.want)
+		}
+	}
+	os.WriteFile(own, []byte("package = \"^9.0.0\"\n"), 0o644)
+	if got, err := Highest(repo, []string{own}); err == nil {
+		t.Errorf("a range nothing meets gave %q", got)
+	}
+}

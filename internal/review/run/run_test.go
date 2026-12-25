@@ -451,7 +451,13 @@ func TestAnHttpsCloneUsesNoKeyAndAnSSHCloneWithoutOneIsRefused(t *testing.T) {
 				t.Fatalf("an https clone is given an ssh command or a key file: %.300s", cmd)
 			}
 		}
-		if setup := r.pod.cmds[0]; !strings.Contains(setup, "git clone") || !strings.Contains(setup, "https://example.com/o/r.git") {
+		setup := ""
+		for _, cmd := range r.pod.cmds {
+			if kindOf(cmd) == "setup" {
+				setup = cmd
+			}
+		}
+		if !strings.Contains(setup, "git clone") || !strings.Contains(setup, "https://example.com/o/r.git") {
 			t.Errorf("not the https clone: %.300s", setup)
 		}
 	})

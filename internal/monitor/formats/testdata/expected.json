@@ -7,10 +7,9 @@
     "landing-testing.json": "running the tests, 45% \u00b7 8 min"
   },
   "tools_words": {
-    "tools-release.json": "tools v1.21.0",
-    "tools-updating.json": "updating to v1.21.0\u2026",
-    "tools-failed.json": "tools v1.20.1 \u00b7 v1.21.0 failed",
-    "tools-not-release.json": "not a release \u00b7 3f2a9c1"
+    "tools-tip.json": "tools 3f2a9c1",
+    "tools-updating.json": "updating to 3f2a9c1\u2026",
+    "tools-failed.json": "tools aa11bb2 \u00b7 3f2a9c1 failed"
   },
   "result_outcome": {
     "result-landed.md": [

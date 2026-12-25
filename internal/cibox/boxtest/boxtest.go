@@ -168,7 +168,6 @@ deploy_key_proof = "/etc/box-deploy.sha256"
 bot_login = "example-bot[bot]"
 bot_name = "example-bot[bot]"
 bot_email = "1+example-bot[bot]@users.noreply.example.test"
-release_tags = "tools-v*"
 spend_key = "SPEND_CAP"
 spend_default = 0.67
 spend_ceiling = 2.00

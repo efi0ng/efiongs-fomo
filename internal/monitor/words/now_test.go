@@ -129,42 +129,31 @@ func TestTheDropletsDotFollowsItsIdleWarning(t *testing.T) {
 }
 
 func TestTheDropletsToolsWordsAndTheirAmberTone(t *testing.T) {
-	const commit = "0123456789abcdef0123456789abcdef01234567"
+	const commit, tip = "0123456789abcdef0123456789abcdef01234567", "89abcdef0123456789abcdef0123456789abcdef"
 	at := func(d time.Duration) string { return now.Add(-d).Format(time.RFC3339) }
-	out := func(d time.Duration) time.Time { return now.Add(-d) }
 	text := func(s string) *string { return &s }
 	record := func(change func(*selfupdate.Record)) *selfupdate.Record {
-		r := &selfupdate.Record{Tag: text("tools-v1.20.1"), Commit: commit, UpdatedAt: text(at(3*time.Hour + 5*time.Minute))}
+		r := &selfupdate.Record{Commit: commit, UpdatedAt: text(at(3*time.Hour + 5*time.Minute))}
 		if change != nil {
 			change(r)
 		}
 		return r
 	}
-	failure := &selfupdate.Failure{Tag: "tools-v1.21.0", BackTo: text("tools-v1.20.1"), At: at(40 * time.Minute)}
-	tooling := func(newest string, newestAt time.Time) sources.Result {
-		return ok("release", "t", sources.Releases{Project: sample, Lines: []sources.NewestRelease{{Name: "tools", Prefix: "tools-", Tag: newest, At: newestAt}}})
-	}
+	failure := &selfupdate.Failure{Commit: tip, BackTo: text(commit), At: at(40 * time.Minute)}
 	rows := []struct {
-		name    string
-		tools   sources.Result
-		tooling sources.Result
-		words   string
-		amber   bool
+		name  string
+		tools sources.Result
+		words string
+		amber bool
 	}{
-		{"the newest release", ok("droplet_tools", "t", sources.DropletTools{Up: true, Record: record(nil)}), tooling("tools-v1.20.1", out(48*time.Hour)), "tools v1.20.1", false},
-		{"ahead of the newest it was told of", ok("droplet_tools", "t", sources.DropletTools{Up: true, Record: record(func(r *selfupdate.Record) { r.Tag = text("tools-v1.21.0") })}), tooling("tools-v1.20.1", out(48*time.Hour)), "tools v1.21.0", false},
-		{"a newer one just out", ok("droplet_tools", "t", sources.DropletTools{Up: true, Record: record(nil)}), tooling("tools-v1.21.0", out(14*time.Minute+59*time.Second)), "tools v1.20.1 · v1.21.0 out", false},
-		{"a newer one out fifteen minutes", ok("droplet_tools", "t", sources.DropletTools{Up: true, Record: record(nil)}), tooling("tools-v1.21.0", out(15*time.Minute)), "tools v1.20.1 · v1.21.0 out", true},
-		{"when it came out is not known: no claim", ok("droplet_tools", "t", sources.DropletTools{Up: true, Record: record(nil)}), tooling("tools-v1.21.0", time.Time{}), "tools v1.20.1 · v1.21.0 out", false},
-		{"GitHub could not be read for the newest", ok("droplet_tools", "t", sources.DropletTools{Up: true, Record: record(nil)}), failed("release", "t", ""), "tools v1.20.1", false},
-		{"updating", ok("droplet_tools", "t", sources.DropletTools{Up: true, Record: record(func(r *selfupdate.Record) { r.UpdatingTo = text("tools-v1.21.0") })}), tooling("tools-v1.21.0", out(2*time.Minute)), "updating to v1.21.0…", true},
-		{"an update failed and went back", ok("droplet_tools", "t", sources.DropletTools{Up: true, Record: record(func(r *selfupdate.Record) { r.Failure = failure })}), tooling("tools-v1.21.0", out(50*time.Minute)), "tools v1.20.1 · v1.21.0 failed", true},
-		{"not a release", ok("droplet_tools", "t", sources.DropletTools{Up: true, Record: record(func(r *selfupdate.Record) { r.Tag, r.UpdatedAt = nil, nil })}), tooling("tools-v1.21.0", out(24*time.Hour)), "not a release · 0123456", false},
-		{"a note that could not be read", ok("droplet_tools", "t", sources.DropletTools{Up: true}), tooling("tools-v1.21.0", out(24*time.Hour)), "tools: can't tell", false},
-		{"the question failed", failed("droplet_tools", "t", "the Droplet didn't answer"), tooling("tools-v1.20.1", time.Time{}), "tools: can't tell", false},
+		{"the copy follows the tip", ok("droplet_tools", "t", sources.DropletTools{Up: true, Record: record(nil)}), "tools 0123456", false},
+		{"updating", ok("droplet_tools", "t", sources.DropletTools{Up: true, Record: record(func(r *selfupdate.Record) { r.UpdatingTo = text(tip) })}), "updating to 89abcde…", true},
+		{"a move failed and went back", ok("droplet_tools", "t", sources.DropletTools{Up: true, Record: record(func(r *selfupdate.Record) { r.Failure = failure })}), "tools 0123456 · 89abcde failed", true},
+		{"a note that could not be read", ok("droplet_tools", "t", sources.DropletTools{Up: true}), "tools: can't tell", false},
+		{"the question failed", failed("droplet_tools", "t", "the Droplet didn't answer"), "tools: can't tell", false},
 	}
 	for _, row := range rows {
-		got := toolsOf(inputs(row.tools, row.tooling), now)
+		got := toolsOf(inputs(row.tools), now)
 		if got == nil || got.Words != row.words || got.Amber != row.amber {
 			t.Errorf("%s: %+v, want %q amber %v", row.name, got, row.words, row.amber)
 		}
@@ -175,14 +164,13 @@ func TestTheDropletsToolsWordsAndTheirAmberTone(t *testing.T) {
 		}
 	}
 	hover := toolsOf(inputs(ok("droplet_tools", "t", sources.DropletTools{Up: true, Record: record(func(r *selfupdate.Record) { r.Failure = failure })})), now).Hover
-	if want := "commit 0123456\nupdated 3 h 05 min ago\nupdate to v1.21.0 failed 40 min 00 s ago, went back to v1.20.1"; hover != want {
+	if want := "commit 0123456\nupdated 3 h 05 min ago\nupdate to 89abcde failed 40 min 00 s ago, went back to 0123456"; hover != want {
 		t.Errorf("hover %q, want %q", hover, want)
 	}
 	// The Droplet's runner line carries them on both tabs, in the same words.
-	view := decide(dropletUp, dropletIdle(), ok("droplet_tools", "t", sources.DropletTools{Up: true, Record: record(func(r *selfupdate.Record) { r.Failure = failure })}),
-		tooling("tools-v1.21.0", out(50*time.Minute)))
+	view := decide(dropletUp, dropletIdle(), ok("droplet_tools", "t", sources.DropletTools{Up: true, Record: record(func(r *selfupdate.Record) { r.Failure = failure })}))
 	for tab, rows := range map[string][]Row{"Now": view.Now.Merging.Rows, "Merges": view.Merges.Runner.Rows} {
-		if row := rows[0]; !strings.HasSuffix(row.Sub, " · tools v1.20.1 · v1.21.0 failed") || row.Hover != hover {
+		if row := rows[0]; !strings.HasSuffix(row.Sub, " · tools 0123456 · 89abcde failed") || row.Hover != hover {
 			t.Errorf("the %s tab's Droplet line is %+v", tab, row)
 		}
 	}
@@ -219,18 +207,5 @@ func TestTheSpendBarHasThreePartsInProportionAndGoesRedAtTheMark(t *testing.T) {
 		if bar.Percent != 0 || len(bar.Parts) != 0 || bar.Near || bar.Figure == "" {
 			t.Errorf("%s: %+v", name, bar)
 		}
-	}
-}
-
-// The Droplet's update is read from its own project's releases: another project's line of the same prefix is not its, and another
-// project that cannot be read hides nothing.
-func TestTheDropletsNewestReleaseIsItsOwnProjectsEvenWhenAnotherCannotBeRead(t *testing.T) {
-	line := func(project, tag string) sources.Releases {
-		return sources.Releases{Project: project, Lines: []sources.NewestRelease{{Name: "tools", Prefix: "tools-", Tag: tag}}}
-	}
-	in := Inputs{BoxProject: sample, Releases: Reading[[]sources.Releases]{CantTell: true, Why: "other: refused",
-		V: []sources.Releases{line("another", "tools-v9.0.0"), line(sample, "tools-v1.21.0")}}}
-	if newest, _, found := newestOut(in, "tools-v1.20.1"); !found || newest != "tools-v1.21.0" {
-		t.Errorf("newest %q found %v, want tools-v1.21.0", newest, found)
 	}
 }

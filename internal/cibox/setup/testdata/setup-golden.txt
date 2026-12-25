@@ -166,6 +166,11 @@ write path=/srv/box/settings.env owner= group= mode=600 argv=[]
 write path=/srv/box/settings.once.env owner= group= mode=600 argv=[]
 
 --
+write path=/srv/box/.config/efiongs-fomo/host.toml owner=ci group=ci mode=644 argv=[]
+# Marks a Factory host: fomo-agents takes the package release from the Factory's range, whatever a project's
+# [agents] package says. A package line below holds this host to a version or range of its own.
+
+--
 run path= owner= group= mode=0 argv=["chown" "-R" "ci:ci" "/srv/box" "/etc/pod-pool"]
 
 --
@@ -230,6 +235,15 @@ run path= owner= group= mode=0 argv=["chown" "ci:nats" "/etc/pod-pool"]
 
 --
 run path= owner= group= mode=0 argv=["chmod" "0750" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.config/efiongs-fomo/host.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/.config/efiongs-fomo/host.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0644" "/srv/box/.config/efiongs-fomo/host.toml"]
 
 --
 run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/github-app.pem"]
@@ -789,6 +803,11 @@ Environment=HOME=/root
 ExecStart=bash /srv/box/project/tools/box/provision.sh --target master
 
 ==
+file /srv/box/.config/efiongs-fomo/host.toml ci:ci 644
+# Marks a Factory host: fomo-agents takes the package release from the Factory's range, whatever a project's
+# [agents] package says. A package line below holds this host to a version or range of its own.
+
+==
 file /srv/box/.config/example-ci/job-runner.toml root:root 600
 grace_seconds = 120
 log_dir = "/srv/box/job-logs"
@@ -1021,6 +1040,11 @@ write path=/srv/box/settings.env owner= group= mode=600 argv=[]
 write path=/srv/box/settings.once.env owner= group= mode=600 argv=[]
 
 --
+write path=/srv/box/.config/efiongs-fomo/host.toml owner=ci group=ci mode=644 argv=[]
+# Marks a Factory host: fomo-agents takes the package release from the Factory's range, whatever a project's
+# [agents] package says. A package line below holds this host to a version or range of its own.
+
+--
 run path= owner= group= mode=0 argv=["chown" "-R" "ci:ci" "/srv/box" "/etc/pod-pool"]
 
 --
@@ -1048,6 +1072,12 @@ run path= owner= group= mode=0 argv=["chmod" "0700" "/srv/box/.ssh"]
 run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.config"]
 
 --
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/.config"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0700" "/srv/box/.config"]
+
+--
 run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.config/example-ci"]
 
 --
@@ -1067,6 +1097,15 @@ run path= owner= group= mode=0 argv=["chmod" "0755" "/srv/box/bin"]
 
 --
 run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.config/efiongs-fomo/host.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/.config/efiongs-fomo/host.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0644" "/srv/box/.config/efiongs-fomo/host.toml"]
 
 --
 run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/github-app.pem"]
@@ -1518,6 +1557,11 @@ TimeoutStartSec=1200
 WorkingDirectory=/srv/box/project
 Environment=HOME=/root
 ExecStart=bash /srv/box/project/tools/box/provision.sh --target master --trial
+
+==
+file /srv/box/.config/efiongs-fomo/host.toml ci:ci 644
+# Marks a Factory host: fomo-agents takes the package release from the Factory's range, whatever a project's
+# [agents] package says. A package line below holds this host to a version or range of its own.
 
 ==
 file /srv/box/.gitconfig root:root 644

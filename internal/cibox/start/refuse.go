@@ -70,9 +70,7 @@ func (r *run) refuse(ctx context.Context) (p plan, refusal string, err error) {
 	}
 	p.ref = r.o.Ref
 	if !r.trial && p.ref == "" {
-		if p.ref, err = r.d.NewestRelease(ctx); err != nil || p.ref == "" {
-			return p, "could not find the newest tooling release on GitHub; pass --ref to name one", nil
-		}
+		p.ref = r.o.Target // the tip of the branch its daemon lands on
 	}
 	if r.trial && p.ref == "" {
 		p.ref = "HEAD"

@@ -19,6 +19,9 @@ type Project struct {
 	Facts    queue.Facts      // the project's own facts, from its factory.toml
 	Settings landing.Settings // the installed release's [landing] table: the deploy key and its proof
 	Interval time.Duration    // between passes
+	// Reload reads the project's facts and settings again from its release copy. The loop calls it at the start of
+	// each pass, so a copy the daemon moved is used at once; a failure keeps the facts and settings it has.
+	Reload func() (queue.Facts, landing.Settings, error)
 }
 
 // Held is a pull request a project holds back before its test. A "turned_back" one says why, once.
@@ -67,6 +70,7 @@ type Loop struct {
 	gh          GitHub
 	updater     Updater
 	forceUpdate bool
+	reloadSaid  string
 	refused     map[string]string // a refused audit merge, by number, head and target: not tried again until one changes
 }
 
@@ -117,6 +121,24 @@ func (l *Loop) take(step func(context.Context) (string, error), ctx context.Cont
 	}
 }
 
+// reload takes the facts and settings of the release copy as they are now; a failure is said once and the ones the loop
+// has stay.
+func (l *Loop) reload() {
+	if l.Reload == nil {
+		return
+	}
+	facts, settings, err := l.Reload()
+	if err != nil {
+		if text := err.Error(); text != l.reloadSaid {
+			l.reloadSaid = text
+			l.Say("the release copy's settings could not be read again; the loop keeps the ones it has: " + text)
+		}
+		return
+	}
+	l.reloadSaid = ""
+	l.Facts, l.Settings = facts, settings
+}
+
 // selfUpdate asks the daemon's update hook; nothing is updated while stopping.
 func (l *Loop) selfUpdate(ctx context.Context, forced bool) bool {
 	if l.Stopping() || l.Hooks.Update == nil {
@@ -132,6 +154,7 @@ func (l *Loop) selfUpdate(ctx context.Context, forced bool) bool {
 
 // Pass is one pass: collect a finished test, settle merges, then update a branch or start one test.
 func (l *Loop) Pass(ctx context.Context) (err error) {
+	l.reload()
 	occupied := l.occupied()
 	if l.Stopping() {
 		if occupied {
@@ -279,13 +302,16 @@ func (l *Loop) settleAndSweep(ctx context.Context, prs []githubapp.Pull, candida
 		if err != nil {
 			return false, err
 		}
-		if released = l.settle(ctx, merged); released {
+		var settled bool
+		released, settled = l.settle(ctx, merged)
+		if settled { // the target moved: the project's copy is looked at now, so no poll is needed to find it
 			if l.occupied() {
 				l.forceUpdate = true
 			} else if l.selfUpdate(ctx, true) {
 				return true, nil
 			}
-		} else {
+		}
+		if !released {
 			released = l.serveRequest(ctx)
 		}
 	}

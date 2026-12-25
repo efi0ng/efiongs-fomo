@@ -81,9 +81,12 @@ func absolute(path, def string) (string, error) {
 	return filepath.Abs(path)
 }
 
-// passed are the flags handed on to review run: the settings checkout always, the others when given.
+// passed are the flags handed on to review run: the settings checkout always, the daemon's own Factory release when the checkout holds one, the others when given.
 func passed(from, poolLogin, deployKeyFile string) []string {
 	args := []string{"--settings-from", from}
+	if pkg := (landing.Env{Release: from}).DaemonPackage(); pkg != "" { // the daemon's own running release: its pods are made to take it
+		args = append(args, "--host-package", pkg)
+	}
 	if poolLogin != "" {
 		args = append(args, "--pool-login", poolLogin)
 	}

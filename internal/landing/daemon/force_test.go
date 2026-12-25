@@ -14,20 +14,25 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/landing/queue"
 )
 
-// After a release of its own the loop asks for the update at once (forced): in the same pass when the slot is free,
-// at the first pass with a free slot when a test occupies it.
-func TestTheLoopForcesAnUpdateRightAfterItsOwnRelease(t *testing.T) {
-	for name, occupied := range map[string]bool{"slot free": false, "slot occupied": true} {
+// After it settles a merge, with or without a release, the loop asks for the update at once (forced): in the same pass
+// when the slot is free, at the first pass with a free slot when a test occupies it. That is how the daemon's copy of the
+// project follows the target with no poll of its own.
+func TestTheLoopForcesAnUpdateRightAfterItSettlesAMerge(t *testing.T) {
+	for name, c := range map[string]struct{ occupied, released bool }{
+		"slot free": {false, true}, "slot occupied": {true, true}, "no release line": {false, false}, "no release line, slot occupied": {true, false}} {
 		r := newRig(t)
 		r.gh.merged = threeMerges()[:1]
+		if !c.released {
+			r.loop.Hooks.Release = nil
+		}
 		var forced []bool
 		r.loop.Hooks.Update = func(_ context.Context, f bool) (bool, error) { forced = append(forced, f); return false, nil }
 		request := filepath.Join(r.dir, landing.RequestName)
-		if occupied {
+		if c.occupied {
 			write(t, request, "{}")
 		}
 		_ = r.pass()
-		if occupied {
+		if c.occupied {
 			if len(forced) != 0 {
 				t.Fatalf("%s: an update was asked for while a test occupied the slot: %v", name, forced)
 			}
@@ -37,8 +42,32 @@ func TestTheLoopForcesAnUpdateRightAfterItsOwnRelease(t *testing.T) {
 			_ = r.pass()
 		}
 		if len(forced) == 0 || !forced[len(forced)-1] {
-			t.Errorf("%s: the update after the release was not forced: %v", name, forced)
+			t.Errorf("%s: the update after the settled merge was not forced: %v", name, forced)
 		}
+	}
+}
+
+// The loop reads its project's facts and settings again at the start of each pass, so a copy the daemon moved is used at
+// once; a read that fails keeps what the loop has, and says so once.
+func TestTheLoopRereadsItsFactsAndSettingsAtEachPass(t *testing.T) {
+	r := newRig(t)
+	owner, bot := r.loop.Facts.Owner, r.loop.Facts.Markers.LandingBot
+	moved := r.loop.Facts
+	moved.Owner = "the-new-owner"
+	var fail error
+	r.loop.Reload = func() (queue.Facts, landing.Settings, error) {
+		return moved, landing.Settings{BotLogin: "moved-bot"}, fail
+	}
+	r.mustPass()
+	if r.loop.Facts.Owner != "the-new-owner" || r.loop.Facts.Markers.LandingBot != bot || r.loop.Settings.BotLogin != "moved-bot" {
+		t.Fatalf("the moved facts %q and settings %q were not taken on the next pass (was %q)", r.loop.Facts.Owner, r.loop.Settings.BotLogin, owner)
+	}
+	fail = errors.New("factory.toml is half written")
+	moved.Owner = "never-taken"
+	r.mustPass()
+	r.mustPass()
+	if r.loop.Facts.Owner != "the-new-owner" || strings.Count(strings.Join(r.said, "\n"), "half written") != 1 {
+		t.Fatalf("a failed reread changed the loop's facts to %q or said %v", r.loop.Facts.Owner, r.said)
 	}
 }
 

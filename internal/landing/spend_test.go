@@ -4,15 +4,18 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/efi0ng/efiongs-fomo/internal/gitfixture"
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 )
 
-// Claim 1: the ceiling is read from the release tag when the checkout is exactly at one, else from the target on origin;
-// never from the working tree, and a value outside the floor and the ceiling is not taken.
-func TestTheSpendCeilingComesFromTheTagOrOriginsTargetNeverTheWorkingTree(t *testing.T) {
+// Claim 2: the ceiling comes only from origin's target branch, fetched just before the read: never the working tree, a
+// commit the copy holds ahead of origin or a tag the copy is at; a value outside the floor and the ceiling is not
+// taken; a fetch that fails (a concurrent one holds the ref) does not make the run refuse while the ref is readable.
+func TestTheSpendCeilingComesOnlyFromTheFetchedTargetNeverTheWorkingTreeOrALocalCommit(t *testing.T) {
 	r := newRig(t, nil)
 	factory := filepath.Join(r.p.Main, "factory.toml")
 	text, _ := os.ReadFile(factory)
@@ -40,18 +43,68 @@ func TestTheSpendCeilingComesFromTheTagOrOriginsTargetNeverTheWorkingTree(t *tes
 	}
 
 	r.git("checkout", "-q", "--", "factory.toml")
-	os.WriteFile(factory, []byte(raised("3.0")), 0o600) // a release commit, tagged, that the checkout is exactly at
-	r.commit("a release")
-	r.git("tag", "-a", "-m", "release", "v1") // a release tag is annotated
-	if got := take("2.5"); got != 2.5 {
-		t.Errorf("at a release tag whose ceiling is 3: 2.5 gave %v", got)
+	os.WriteFile(factory, []byte(raised("3.0")), 0o600) // a commit and a tag the copy is exactly at, pushed nowhere
+	r.commit("a local commit")
+	r.git("tag", "-a", "-m", "release", "v1")
+	if got := take("2.5"); got != 0.67 {
+		t.Errorf("a local commit and tag with a ceiling of 3: 2.5 gave %v, want origin's 2.0 to hold it to the default", got)
 	}
 	r.git("tag", "-d", "v1")
-	if got := take("2.5"); got != 0.67 {
-		t.Errorf("past the tag the ceiling is origin's 2.0: 2.5 gave %v", got)
+	r.git("reset", "-q", "--hard", "origin/main")
+
+	other := filepath.Join(r.p.Root, "other") // someone else's push the copy has not fetched
+	r.git("clone", "-q", r.p.Origin, other)
+	gitfixture.Write(t, other, "factory.toml", raised("4.0"))
+	gitfixture.Git(t, other, "commit", "-q", "-am", "an approved change")
+	gitfixture.Git(t, other, "push", "-q", "origin", "main")
+	if got := take("3.5"); got != 3.5 {
+		t.Errorf("origin's ceiling is 4 after a push the copy had not fetched: 3.5 gave %v", got)
 	}
 
-	r.git("update-ref", "-d", "refs/remotes/origin/main") // the approved revision cannot be read: no cap at all
+	gitfixture.Write(t, other, "factory.toml", raised("1.0"))
+	gitfixture.Git(t, other, "commit", "-q", "-am", "lowered")
+	gitfixture.Git(t, other, "push", "-q", "origin", "main")
+	realGit := r.env.Git
+	holder := true // the daemon's own fetch of the same ref holds its lock and writes the ref meanwhile
+	r.env.Git = func(ctx context.Context, dir string, args ...string) (int, string) {
+		if dir == r.env.Release && slices.Contains(args, "+refs/heads/main:refs/remotes/origin/main") {
+			if holder {
+				realGit(ctx, dir, args...)
+				holder = false
+			}
+			return 128, "fatal: cannot lock ref 'refs/remotes/origin/main'"
+		}
+		return realGit(ctx, dir, args...)
+	}
+	if got := take("3.5"); got != 0.67 {
+		t.Errorf("a fetch that fails over a lock whose holder wrote the ref (ceiling 1, held to the default 0.67): 3.5 gave %v", got)
+	}
+
+	gitfixture.Write(t, other, "factory.toml", raised("4.0"))
+	gitfixture.Git(t, other, "commit", "-q", "-am", "raised again")
+	gitfixture.Git(t, other, "push", "-q", "origin", "main")
+	r.env.Git = func(ctx context.Context, dir string, args ...string) (int, string) {
+		if dir == r.env.Release && slices.Contains(args, "+refs/heads/main:refs/remotes/origin/main") { // a lock that never clears and a ref that never moves
+			return 128, "fatal: cannot lock ref 'refs/remotes/origin/main'"
+		}
+		return realGit(ctx, dir, args...)
+	}
+	if got, err := r.env.NewSpend("main").Take(context.Background(), "3.5"); err == nil {
+		t.Errorf("a persistent lock with an unmoved ref authorized %v", got)
+	}
+
+	r.env.Git = func(ctx context.Context, dir string, args ...string) (int, string) {
+		if dir == r.env.Release && slices.Contains(args, "+refs/heads/main:refs/remotes/origin/main") { // origin cannot be reached: the ref read is the older one
+			return 128, "fatal: unable to access 'https://example.invalid/': Could not resolve host"
+		}
+		return realGit(ctx, dir, args...)
+	}
+	if got, err := r.env.NewSpend("main").Take(context.Background(), "3.5"); err == nil {
+		t.Errorf("an unrefreshed ceiling authorized %v", got)
+	}
+	r.env.Git = realGit
+
+	r.noApprovedRevision() // the approved revision cannot be read: no cap at all
 	for _, value := range []string{"1.5", ""} {
 		if got, err := r.env.NewSpend("main").Take(context.Background(), value); err == nil || !strings.HasPrefix(err.Error(), "No spend ceiling") {
 			t.Errorf("an unreadable approved revision gave %v, %v for %q", got, err, value)

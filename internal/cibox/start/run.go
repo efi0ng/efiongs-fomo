@@ -36,10 +36,15 @@ func Run(ctx context.Context, d Deps, o Options) error {
 	if o.Size == "" {
 		o.Size = d.Box.Droplet.Size
 	}
-	if o.Target == "" {
-		o.Target = "master"
-	}
 	r := &run{d: d, o: o, trial: o.Name != d.Box.Droplet.Name}
+	if o.Target == "" {
+		branch, err := d.DefaultBranch(ctx, d.Box.Droplet.Repo)
+		if err != nil {
+			return r.refused("No --target given, and the default branch of " + d.Box.Droplet.Repo + " cannot be read: " + err.Error() + "; give --target.")
+		}
+		r.o.Target = branch
+		r.say("no --target given: using %s, the default branch of %s", branch, d.Box.Droplet.Repo)
+	}
 	p, why, err := r.refuse(ctx)
 	if err != nil {
 		return err

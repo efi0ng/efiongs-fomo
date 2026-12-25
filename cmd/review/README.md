@@ -99,6 +99,8 @@ reason is the `error` event's own message. OpenCode prints only its own session'
 counted from its database (below), not from the stream. Subagents are allowed; a title is still best fixed in `commands.run`,
 since naming a session is a paid call nobody needs.
 
+The pod is made a Factory host before the project's setup runs: `review` writes the machine-wide host file (`/etc/efiongs-fomo/host.toml`, as root), so the project's own `fomo-agents install` on the pod takes the Factory's choice whichever user runs it. A run from someone's own account writes a file with no `package` line (the Factory's range). `--host-package TAG` writes that release instead: `review answer` hands on the Factory release its own checkout (`--settings-from`) holds, so a pod the daemon's review desk rents runs the release the daemon runs.
+
 An OpenCode pass also gets what OpenCode keeps itself. `review` downloads `model-use` for linux-amd64 from the release it was built
 from (its sha256 checked against the release's manifest; `--pod-tools DIR` takes `DIR/model-use` instead, for a build not yet
 released) before it asks for a pod, and puts it on a linux-amd64 pod after the set-up. Each pass gets a private folder under

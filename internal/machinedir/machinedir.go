@@ -7,6 +7,7 @@ package machinedir
 import (
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -68,6 +69,33 @@ func (s System) Logins() (string, error)  { return s.sub("logins") }
 func (s System) CI() (string, error)      { return s.sub("ci") }
 func (s System) Backup() (string, error)  { return s.sub("backup") }
 func (s System) Keys() (string, error)    { return s.sub("keys") }
+
+// HostFileName is the file that marks a Factory host. It sits in the base folder beside secrets/, never inside it: it
+// holds no secret and no layered settings lookup reads it.
+const HostFileName = "host.toml"
+
+// HostFiles are the places of the host file, the user's own first, then the machine-wide one (`/etc/efiongs-fomo` on Linux
+// and macOS, `%ProgramData%\efiongs-fomo` on Windows), which is read only when the user's is absent, so a file written
+// once by root or an administrator holds for every user of a pod. A place that cannot be worked out is left out.
+func (s System) HostFiles() []string {
+	var files []string
+	if base, err := s.Base(); err == nil {
+		files = append(files, filepath.Join(base, HostFileName))
+	}
+	if s.GOOS == "windows" {
+		if p := s.Getenv("ProgramData"); p != "" {
+			files = append(files, filepath.Join(p, name, HostFileName))
+		}
+	} else {
+		files = append(files, filepath.Join("/etc", name, HostFileName))
+	}
+	return files
+}
+
+// LinuxHostFile and LinuxMachineHostFile are the host file's places on a Linux machine other than this one (a box or a pod
+// reached over ssh), as slash paths whatever system the caller runs on: the home's own file, and the machine-wide one.
+func LinuxHostFile(home string) string { return path.Join(home, ".config", name, HostFileName) }
+func LinuxMachineHostFile() string     { return path.Join("/etc", name, HostFileName) }
 
 // State is a program's state folder, <base>/state/<program>; with no program, the folder that holds them all.
 func (s System) State(program string) (string, error) {

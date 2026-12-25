@@ -19,7 +19,7 @@ import (
 var droppedRe = regexp.MustCompile(`\A` + mapcaretaker.DroppedPattern + `\z`)
 
 const runUsage = `       map-caretaker run --dir DIR --target BRANCH --repo URL --settings FILE --session FILE --secrets FILE --client-id-secret NAME --key-file-secret NAME
-                     [--model-key-secret NAME] [--pod-cap-env NAME] [--model-cap-env NAME] --review PROGRAM --pool-login DIR [--deploy-key-file FILE]
+                     [--model-key-secret NAME] [--pod-cap-env NAME] [--model-cap-env NAME] --review PROGRAM --pool-login DIR [--deploy-key-file FILE] [--release-from DIR]
                      [--program NAME] [--trial] RUN_ID CARD [DROPPED_PR]`
 
 // runJob is the job the box's job service starts for each audit: it never fails for a refusal or a failed audit, which it writes
@@ -42,6 +42,7 @@ func runJob(argv []string, out, errs io.Writer) int {
 	flags.StringVar(&o.Review, "review", "", "the review program")
 	flags.StringVar(&o.PoolLogin, "pool-login", "", "the pod pool login folder")
 	flags.StringVar(&o.DeployKey, "deploy-key-file", "", "the repository's deploy key file")
+	flags.StringVar(&o.ReleaseFrom, "release-from", "", "the daemon's release checkout, whose noted Factory release the review pod is made to take")
 	flags.StringVar(&o.Program, "program", "map-caretaker", "the audit tool as the pod runs it")
 	flags.BoolVar(&o.Trial, "trial", false, "the pod's submit commits and publishes nothing")
 	if err := flags.Parse(argv); err != nil {

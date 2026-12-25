@@ -144,7 +144,7 @@ func TestStatusPrintsEachLineOfAnUpBoxInTodaysOrder(t *testing.T) {
 	r.deps.Pool = fakePool{host: boxIP, has: true, reply: pool.ListReply{Pods: []pool.PodView{{Name: "a"}, {Name: "b", Kind: "landing"}, {Name: "d", Kind: pool.KindDev}},
 		FailedProviders: []pool.FailedProvider{{Provider: "vast", Error: "no  answer\nfrom   it"}}}}
 	r.box.answers = []answer{
-		{"tools.json", ok(`{"tag":"tools-v1.20.1","commit":"abcdef0123456","package":"2.2.14"}`)},
+		{"tools.json", ok(`{"commit":"abcdef0123456","package":"2.2.14"}`)},
 		{"then cat /srv/box/settings.env", ok("SWEEP_SUITE_DAYS=2\nSWEEP_CHECK_DAYS=3\n")},
 		{"then cat /etc/landing/daemons/example.toml", ok("")},
 		{"is-active example-cistore", ok("state=active\nbin=yes\nseed=yes\nnames\nPOD_OAUTH_ID\nPOD_OAUTH_SECRET\nBUCKET_NAME\n")},
@@ -154,7 +154,7 @@ func TestStatusPrintsEachLineOfAnUpBoxInTodaysOrder(t *testing.T) {
 	}
 	check(t, r.run("example-ci"), []string{
 		"example-ci: up (active), s-1vcpu-1gb in ams3, since 2026-12-07T10:30:00Z, up 1 h 30 min, cost so far $0.0134 ($0.00893 an hour)",
-		"tooling: tools-v1.20.1 (abcdef0), Factory package 2.2.14",
+		"tooling: commit abcdef0, Factory package 2.2.14",
 		"full-suite: last 2026-12-06 green, next due 2026-12-08 (when main moves)",
 		"downloads: last 2026-12-04 ok, next due today",
 		"serve: running",

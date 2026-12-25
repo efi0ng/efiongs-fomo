@@ -30,7 +30,6 @@ deploy_key_proof = "/keys/deploy.proof"
 bot_login = "acme-landing[bot]"
 bot_name = "The Bot"
 bot_email = "bot@example.invalid"
-release_tags = "v*"
 spend_key = "MAX_SPEND_USD"
 spend_default = 0.67
 spend_ceiling = 2.0

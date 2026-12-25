@@ -69,6 +69,9 @@ type Deps struct {
 	Say       func(string)       // progress, for the person watching
 
 	RoundDeadline time.Duration // how long a pool request round may take; zero is 90 s
+	// PodHostFile is where the pod's machine-wide Factory host file goes; empty is the Factory's own place (a test that stands a local
+	// shell in for the pod gives another).
+	PodHostFile string
 }
 
 // Job is one review.
@@ -81,6 +84,9 @@ type Job struct {
 	HeartbeatPath        string       // optional: a JSON file replaced once a minute and at each stage change
 	Trial                bool         // marks the record, so the rates leave it out
 	Origin               *pool.Origin // where the request came from, for the pod's record
+	// HostPackage is the Factory package release the pod is made to take, as the daemon that asked for this review runs it; "" leaves
+	// the pod on the Factory's range (a review run from someone's own account).
+	HostPackage string
 
 	// Session is `review session`: no writer, tests or triage; Prompt is the one pass's, and the project's after
 	// command runs once the pass ended within its caps and limits.

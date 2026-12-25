@@ -8,15 +8,17 @@ import (
 	"os/exec"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/command"
+	"github.com/efi0ng/efiongs-fomo/internal/agentpkg"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/queue"
-	"github.com/efi0ng/efiongs-fomo/internal/landing/release"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/selfupdate"
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
+	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 	"github.com/efi0ng/efiongs-fomo/internal/manifest"
 )
 
@@ -29,18 +31,11 @@ func newUpdater(file daemon.File, service daemon.JobService, say func(string)) *
 	}
 	up := &selfupdate.Updater{
 		Dir: file.Host.Dir, Daemon: file.Path, Program: u.Program, Setup: u.Setup, Jobs: service,
-		Git: landing.ExecGit, Exec: execIn, Fill: fillCache(u.Tools), Now: time.Now, Say: say, Limits: selfupdate.DefaultLimits,
+		Git: landing.ExecGit, Exec: execIn, Fill: fillCache(u.Tools), Newest: factoryNewest, Now: time.Now, Say: say, Limits: selfupdate.DefaultLimits,
 	}
 	for _, e := range file.Host.Projects {
-		p := selfupdate.Project{Repo: e.Repo, Checkout: e.Checkout}
-		if facts, err := queue.LoadFacts(e.Checkout); err == nil {
-			for _, l := range facts.Releases {
-				if l.When == release.AtLanding {
-					p.Line = &l
-					break
-				}
-			}
-		}
+		p := selfupdate.Project{Repo: e.Repo, Checkout: e.Checkout, Current: func() string { return currentTarget(e.Checkout) }}
+		p.Target = currentTarget(e.Checkout)
 		up.Projects = append(up.Projects, p)
 		up.Kinds = append(up.Kinds, e.JobKind)
 		for _, sc := range e.Schedule {
@@ -51,6 +46,20 @@ func newUpdater(file daemon.File, service daemon.JobService, say func(string)) *
 		up.Kinds = append(up.Kinds, r.Kind)
 	}
 	return up
+}
+
+// currentTarget is the target branch the copy's factory.toml names now, "" when it cannot be read.
+func currentTarget(checkout string) string {
+	facts, err := queue.LoadFacts(checkout)
+	if err != nil {
+		return ""
+	}
+	return facts.Target
+}
+
+// factoryNewest is the highest Factory release this host's choice allows: its own version or range, else the Factory's range.
+func factoryNewest(context.Context) (string, error) {
+	return agentpkg.Highest(agentpkg.DefaultRepo, machinedir.Current().HostFiles())
 }
 
 // execIn runs a command in dir: its exit code, and its output with the error stream.
@@ -98,8 +107,22 @@ func fillCache(tools []string) func(ctx context.Context, pin *manifest.Manifest)
 	}
 }
 
-// releaseNotes says, for each daemon that serves several projects, which projects pick another Factory release than
-// the others: the daemon keeps the release it runs, so such a project needs a daemon of its own.
+// hostHeldNotes is the note of a box whose host choice holds it below the highest release in the Factory's range, the
+// same one `fomo-agents install` says. Nothing is looked up for a box with no host package of its own.
+func hostHeldNotes() []string {
+	note, err := agentpkg.HeldNote(agentpkg.DefaultRepo, machinedir.Current().HostFiles(), "")
+	switch {
+	case err != nil:
+		return []string{"could not tell whether the box's host choice holds it below the Factory's range: " + err.Error()}
+	case note != "":
+		return []string{strings.TrimPrefix(note, "note: ")} // the report prefixes each line
+	}
+	return nil
+}
+
+// releaseNotes says, for each daemon that serves several projects, which projects hold another Factory release than
+// the others. The box's own choice puts one release in every copy, so this is a guard: the daemon keeps the release it runs,
+// and such a project is held apart until its copy is as the others (or it has a daemon of its own).
 func releaseNotes(files []daemon.File) []string {
 	var lines []string
 	for _, f := range files {
@@ -126,7 +149,7 @@ func releaseNotes(files []daemon.File) []string {
 		}
 		for i, e := range f.Host.Projects {
 			if placed[i] != common {
-				lines = append(lines, fmt.Sprintf("%s picks Factory release %s, others on daemon %s pick %s: %s needs its own daemon",
+				lines = append(lines, fmt.Sprintf("%s holds Factory release %s, others on daemon %s hold %s (the box's choice puts one release in every copy): %s needs its own daemon",
 					e.Repo, orElse(placed[i], "(none)"), f.Name, orElse(common, "(none)"), e.Repo))
 			}
 		}

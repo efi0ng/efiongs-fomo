@@ -66,7 +66,7 @@ func TestTheAuditsJobAndScheduleGiveTheExpectedJobAndDaemonFilesAndNothingElseCh
 	kind := cfg.Kinds["map-caretaker"]
 	want := "/usr/local/bin/map-caretaker run --dir /srv/box --target master --repo git@example.test:acme/project.git --settings tools/audit.toml --session tools/audit-session.toml " +
 		"--secrets /srv/box/secrets.env --client-id-secret CARETAKER_CLIENT_ID --key-file-secret CARETAKER_KEY_FILE --review /usr/local/bin/review " +
-		"--pool-login /srv/box/.config/example-ci --deploy-key-file /srv/box/.ssh/deploy --pod-cap-env AUDIT_POD_CAP --model-cap-env AUDIT_MODEL_CAP"
+		"--pool-login /srv/box/.config/example-ci --deploy-key-file /srv/box/.ssh/deploy --release-from /srv/box/project --pod-cap-env AUDIT_POD_CAP --model-cap-env AUDIT_MODEL_CAP"
 	if got := strings.Join(kind.Command, " "); got != want || kind.TimeLimitSeconds != 5000 || len(cfg.Kinds) != 5 {
 		t.Errorf("the audit's kind is %q (limit %d), want %q", got, kind.TimeLimitSeconds, want)
 	}

@@ -99,11 +99,11 @@ type world struct {
 	settingsThere               bool
 	oldPinnedPool               bool // no driver or owner login
 	appLogin                    string
+	originHead                  string // the default branch the fake origin reports; "" cannot be read
 	liveLogin                   string // the live folder's pool login names this tailnet address
 	listErr                     error
 	tcpOpen                     bool
 	devPodCalls                 int
-	newest                      string
 	regionMs                    map[string]time.Duration
 	extraPeers                  []tailnet.Peer
 	listFailedProvider          bool
@@ -112,10 +112,10 @@ type world struct {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	b := boxtest.Box(t)
-	b.Landing = landing.Settings{BotLogin: "example-bot[bot]", DeployKey: "/srv/box/.ssh/deploy", DeployKeyProof: "/etc/box-deploy.sha256", ReleaseTags: "tools-v*"}
+	b.Landing = landing.Settings{BotLogin: "example-bot[bot]", DeployKey: "/srv/box/.ssh/deploy", DeployKeyProof: "/etc/box-deploy.sha256"}
 	w := &world{t: t, box: b, root: b.Root, home: t.TempDir(), now: time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC), nextID: 4000,
-		boxFiles: map[string][]byte{}, boxModes: map[string]string{}, failCommand: map[string]remote.Result{}, tcpOpen: true, appLogin: "example-bot[bot]",
-		newest: "tools-v1.2.3", regionMs: map[string]time.Duration{"ams3": 40 * time.Millisecond, "nyc1": 90 * time.Millisecond, "fra1": 25 * time.Millisecond}}
+		boxFiles: map[string][]byte{}, boxModes: map[string]string{}, failCommand: map[string]remote.Result{}, tcpOpen: true, appLogin: "example-bot[bot]", originHead: "master",
+		regionMs: map[string]time.Duration{"ams3": 40 * time.Millisecond, "nyc1": 90 * time.Millisecond, "fra1": 25 * time.Millisecond}}
 	w.liveDir, w.trialDir = filepath.Join(w.home, "creds"), filepath.Join(w.home, "creds", "trials", trialName)
 	w.write(filepath.Join(w.root, "tools/box/pod-pool.toml"), poolTemplate)
 	w.write(filepath.Join(w.root, "tools/cistore.toml"), "[keys]\nbucket = \"BUCKET_NAME\"\n")
@@ -173,9 +173,14 @@ func (w *world) deps() start.Deps {
 			w.record("Archive", ref)
 			return []byte("TAR:" + ref), nil
 		},
-		NewestRelease: func(context.Context) (string, error) { return w.newest, nil },
-		AppLogin:      func(context.Context, string, string) (string, error) { return w.appLogin, nil },
-		Preflight:     func(context.Context) error { return nil },
+		DefaultBranch: func(context.Context, string) (string, error) {
+			if w.originHead == "" {
+				return "", errors.New("origin reports no default branch")
+			}
+			return w.originHead, nil
+		},
+		AppLogin:  func(context.Context, string, string) (string, error) { return w.appLogin, nil },
+		Preflight: func(context.Context) error { return nil },
 		RoundTrip: func(_ context.Context, host string) (time.Duration, bool) {
 			d, ok := w.regionMs[strings.TrimSuffix(host, ".digitaloceanspaces.com")]
 			return d, ok
@@ -404,7 +409,8 @@ func (s *fakeSSH) Run(ctx context.Context, ip, command string, stdin []byte, _ t
 		w.boxModes[path] = modeOf.FindStringSubmatch(command)[1]
 		return remote.Result{}, nil
 	case strings.HasPrefix(command, "REF="):
-		return remote.Result{Output: "noise\nbox cloned: abc1234 on tools-v1.2.3\n"}, nil
+		ref := strings.Trim(strings.TrimPrefix(strings.Fields(command)[0], "REF="), "'")
+		return remote.Result{Output: "noise\nbox cloned: abc1234 on " + ref + "\n"}, nil
 	case strings.HasPrefix(command, "test -e") && strings.HasSuffix(command, "settings.env"):
 		return remote.Result{Code: map[bool]int{true: 0, false: 1}[w.settingsThere]}, nil
 	case strings.HasPrefix(command, "test -e"):

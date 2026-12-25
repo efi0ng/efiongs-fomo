@@ -25,11 +25,13 @@ const (
 	agentsSeconds = 300
 )
 
-// agents places the workflow package into each repository whose factory.toml (at its root) has an [agents] table: it runs
+// agents marks the work user a Factory host on every pod, and places the workflow package into each repository whose
+// factory.toml (at its root) has an [agents] table: it runs
 // after the set-up and the update, so the clones exist and --latest has updated the harness. Each placing is
 // `fomo-agents install --project` in that clone as the work user (nothing is written in the work user's own settings or
 // the project's tracked ones; a session gets .fomo and the orchestrator model through `fomo-agents run`). A repository
-// without the table is left exactly as it was. Anything that keeps the package off the pod but not the work
+// without the table is left exactly as it was; the host file is written all the same, so a session there takes the
+// Factory's tooling whatever the project says. Anything that keeps the package off the pod but not the work
 // going is a warning in the result; a failing install fails the stage, and so does a package that cannot be placed when a
 // setup hook has to run.
 func (b *bringing) agents(ctx context.Context) error {
@@ -52,15 +54,15 @@ func (b *bringing) agents(ctx context.Context) error {
 			placing = append(placing, section)
 		}
 	}
-	if len(placing) == 0 && !b.hooked() { // the hook route needs the tool for the settings and the hooks
-		return nil
-	}
 	for _, s := range placing {
 		if len(s.harnesses) > 0 && !slices.Contains(s.harnesses, b.q.Harness) {
 			b.warn("warning: %s is not one of the harnesses in agents.harnesses of %s (%s): it gets the package's defaults", b.q.Harness, s.file, strings.Join(s.harnesses, ", "))
 		}
 	}
 	if err := b.putTool(ctx, agentsTool); err != nil {
+		if len(placing) == 0 && !b.hooked() { // nothing to place: a pod the tool cannot reach loses only the host mark, and `up` goes on
+			return nil
+		}
 		var refused toolRefused
 		if errors.As(err, &refused) {
 			if b.hooked() { // the hooks could not run without it
@@ -69,6 +71,10 @@ func (b *bringing) agents(ctx context.Context) error {
 			b.warn("warning: the workflow package was not placed: %v", err)
 			return nil
 		}
+		return err
+	}
+	// The work user is a Factory host before the package is placed for it: its choice is the Factory's range, whatever a project says.
+	if _, err := b.command(ctx, "the host file of the work user", agentsBinary+" host set --keep", b.limit(agentsSeconds)); err != nil {
 		return err
 	}
 	for _, s := range placing {

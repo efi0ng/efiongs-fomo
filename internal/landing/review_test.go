@@ -107,7 +107,7 @@ func TestARunWithNoApprovedCeilingRefusesAndASuiteIsHeldToIt(t *testing.T) {
 		t.Errorf("a suite's cap of 50 under an approved ceiling of 2: %v, %v", p.Cap, err)
 	}
 
-	r.git("update-ref", "-d", "refs/remotes/origin/main")
+	r.noApprovedRevision()
 	p, err = r.env.Prepare(context.Background(), r.request("feat", head, base))
 	if s, ok := err.(*Stopped); !ok || s.Outcome != "stopped" || !strings.Contains(s.Reason, "No spend ceiling can be read from origin/main:factory.toml") {
 		t.Errorf("a pull request's run went on with a cap of %v: %v", p.Cap, err)

@@ -9,13 +9,15 @@ paths:
   - internal/harnesssettings
   - internal/agentrender
   - internal/pkgcheck
+  - internal/podhost
 ---
 # fomo-agents
 
 ## What it is
 Places the workflow package (skills and agents, `agentpkg.DefaultRepo`) into a project's own `.fomo/` folder for Claude Code and OpenCode, with the models the project's `factory.toml` chooses, and starts a harness session on it. Project mode only; `--project` is accepted and ignored, and an unknown flag such as `--ref` is exit 2. Full flags and `factory.toml` keys: `cmd/fomo-agents/README.md`.
 
-* `install [DIR]` (`project.go`): picks the highest release meeting `[agents] package`, clones it, places it, then runs the model check.
+* `install [DIR]` (`project.go`): picks the highest release meeting `[agents] package` (on a Factory host, the host's range instead: `host.go`; below), clones it, places it, then runs the model check.
+* `host set [--package V] [--machine] [--keep]` and `host show` (`host.go`, `internal/agentconf/host.go`): a Factory host is marked by `host.toml` beside `secrets` (`machinedir.HostFiles`: the user's, else the machine-wide one). `--keep` writes nothing when any file of that lookup already holds a valid choice (and says which file), and stops with the path and the parse error when one does not parse, so no per-user file shadows a machine-wide choice and none is written past a broken one. Its range is its own `package`, else `factory-range.toml` on the package repository's `main`; both go through `agentconf.ParseRequirement`, the one resolver, and replace the project's `[agents] package`, which a host does not decode at all (any TOML type); a blank `package` is no choice of the host's own. `run` uses the range `install` last cached and looks nothing up.
 * `check [DIR]`: writes nothing; warns for each pointer setting the project should track and does not, for the old Claude plugin source in `.claude/settings*.json`, and for a project skill or agent named like one in `.fomo/` (`internal/agentproject/check.go`).
 * After placing, `install` puts the pinned suite's `fomo` for the machine at `.fomo-bin/fomo` (`fomo.exe` on Windows), checked against the pin's sha256 (`launcher.go`; [fomo](fomo.md)). `GIT_DIR`, `GIT_INDEX_FILE` and `GIT_WORK_TREE` are cleared at start, so a run from a git hook acts on the project it names.
 * `run claude|opencode [-- ARGS]` (`run.go`): places `.fomo/` first only when it is missing, damaged, of an older layout, rendered from other `[agents]` choices or no longer meets `package`, then starts the harness with `.fomo/` loaded and the orchestrator model. `run pi` and `model pi` exit 2 ("needs a harness: claude, opencode").
@@ -25,11 +27,27 @@ Places the workflow package (skills and agents, `agentpkg.DefaultRepo`) into a p
 * Packages: `agentconf` reads the `[agents]` table (other tables ignored, an unknown key inside it refused); `agentpkg` lists release tags and clones one shallow and anonymous into the cache; `agentproject` builds and swaps the tree; `agentrender` renders each agent file with the harness's model; `agentcheck` asks the harness which models it takes.
 * The placed tree: `.fomo/skills` (every harness), `.fomo/agents` with `.claude-plugin` (Claude Code), `.fomo/opencode/` (`agents.json` and a fixed plugin) and `placed.json` (release, commit, hash of every file).
 
+**Where each kind of tooling comes from.**
+Two kinds, controlled apart: a product's choice never changes the Factory's tooling. For any project:
+
+* **The Factory's tooling** (this package: `fomo`, its tools, skills and agents) is the highest release in the Factory's range: the host's own `package` if its host file names one, else `factory-range.toml` (`package = "^5.0.0"`) on the package repository's `main`, read by the same npm rules as a product's `[agents] package` (`agentpkg.Highest`). A breaking release reaches no Factory host until a reviewed pull request there raises the range. A host held below the highest release in the range says so at each `install`, and `daemon check` says it for the box (`agentpkg.HeldNote`, the same resolver and words). On a Factory host (a host file is there) `install` and `run` do not read the project's `[agents] package` at all (`agentconf.ParseForHost`), so a malformed value there stops nothing of the Factory's; `check` still holds it to the rules.
+* **A product's own tooling** (the commands in its `factory.toml` and the scripts the Factory runs from its copy) is never read to choose the Factory's: the daemon's copy follows the tip of the target ([landing daemon](landing-daemon.md), Self-update). A `when = "landing"` release line still makes releases but moves nothing; `[landing] release_tags` is ignored with a `daemon check` note.
+
+| Host | Factory tooling comes from | Written by |
+|---|---|---|
+| The CI box (the Droplet) | the daemon user's host file: the range, checked by the daemon before it moves; it stays on its old release if the new one fails the check | `ci-box start`, `ci-box set-up` ([ci-box](ci-box.md)) |
+| A pod the daemon or its review desk rents | the daemon's own release, in the machine-wide host file, as root, before any product script | the daemon's pod start, `review answer` ([landing](landing.md), [review](review.md)) |
+| Any other pod (a bare `review run`) | the Factory's range (host file with no `package`) | `internal/podhost` |
+| A dev pod's work user; a target account such as `fomo-factory` | the Factory's range; a broken release in it fails the set-up until withdrawn or fixed | `dev-pod up`, `dev-pod target setup` ([dev-pod](dev-pod.md)) |
+| A developer's own account | no host file: the product's `[agents] package` | nothing |
+
+A host's file is its user's own and outside the layered settings, so no checkout, project file or `.env` can change it ([factory folders](factory-folders.md)). The first release on a new host comes by the product's range (it admits the newest release); the set-up then writes the file.
+
 ## Runs on
 The work user on a dev pod, or any machine that wants the package; Linux, macOS and Windows (the `platform` job's Windows leg of `check.yml` tests the placing and fetching packages, which rename folders, hold an OS file lock and compare paths without case, and an install while a launcher runs).
 
 ## Used by
-`dev-pod up` downloads it from its own suite's release and runs `install` in each repository whose `factory.toml` has an `[agents]` table ([dev-pod](dev-pod.md)). `dev-pod target setup` and a pod's hook set-up run `hook setup` and `settings` ([dev-pod](dev-pod.md)). The Factory's session launcher, on a pod and on a target, runs `model`, `hook` and `run`; a project's own launcher runs `run`.
+`dev-pod up` downloads it from its own suite's release, marks the work user a Factory host (`host set --keep`) on every pod, and runs `install` in each repository whose `factory.toml` has an `[agents]` table ([dev-pod](dev-pod.md)). `dev-pod target setup` and a pod's hook set-up run `hook setup` and `settings` ([dev-pod](dev-pod.md)). The Factory's session launcher, on a pod and on a target, runs `model`, `hook` and `run`; a project's own launcher runs `run`.
 
 ## Touches
 The project's `factory.toml` (`[account]` is a product's hooks and extra folders and is ignored by `install`, `check` and `run`), the package repository and the cache folder (`agents` in the Factory's cache folder, [factory folders](factory-folders.md); with no cache folder, no home, and no `--cache`, it stops and asks for `--cache DIR`). In the project it writes only `.fomo/`, `.fomo.lock`, `.fomo-bin/fomo` and lines in the clone's git exclude file; never the project's own `.claude`, `.opencode`, `.pi` or tracked settings; `settings` alone writes the user's own `~/.claude.json`, `~/.claude/settings.json` and `~/.config/opencode/opencode.json`. `opencode models` for the model check.
@@ -55,7 +73,7 @@ The project's `factory.toml` (`[account]` is a product's hooks and extra folders
 * Placing a branch, `main` or a partial version: only a `vX.Y.Z` release is placed.
 
 ## Removed
-The PI harness: `run pi`, `model pi`, `[agents.pi]`, the placed `.fomo/pi/` and the model check's `pi --list-models` are gone (a placed `.fomo/` of an older layout is placed again), and `check-package` no longer requires a PI extension or `inheritSkills`. The home-folder mode (earlier releases) and `--user-settings`: only project mode is left. The package cache `fomo-agents` in the user's cache folder: it is now `agents` in the Factory's cache folder, fetched again once; the old one is left in place.
+The project's `[agents] package` as the pin of the daemon, a pod the daemon rents or a Factory account's tooling: the host file's range replaces it there. The PI harness: `run pi`, `model pi`, `[agents.pi]`, the placed `.fomo/pi/` and the model check's `pi --list-models` are gone (a placed `.fomo/` of an older layout is placed again), and `check-package` no longer requires a PI extension or `inheritSkills`. The home-folder mode (earlier releases) and `--user-settings`: only project mode is left. The package cache `fomo-agents` in the user's cache folder: it is now `agents` in the Factory's cache folder, fetched again once; the old one is left in place.
 
 ## Quality
 * **Invariants:**

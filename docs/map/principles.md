@@ -41,10 +41,11 @@ None known.
   * **Cards stay minimal.** The map caretaker prunes every card it checks on every run, like a gardener trimming leaves as the tree grows, not when a word limit is reached. It drops what the code or another card already says and rewrites a line that uses more words than it needs more simply, never saying less; a line already simple is left alone.
   * **Test what changes an outcome.** A wrong release, a blocked release or lost data gets a test. Other edge cases are avoided by design or fixed without a new test; their catch tests are thrown away once the fix is proved. Rare, harmless ones are accepted, with one card line.
   * **Trust like a human team; the merged commit drives its own testing.** Guardrails catch what a person might miss; they are not there to be gamed.
-    * A landing tests the merged commit by the merged commit's own rules; old state (the base branch's files, the tooling release) is only a baseline to compare against.
+    * A landing tests the merged commit by the merged commit's own rules; old state (the base branch's files) is only a baseline to compare against.
     * Each pull request runs a safe minimum of tests and the full suite runs on a schedule: a full run on every change is not worth its cost. A miss in scoped testing is fixed quickly when it shows up.
     * Testing ahead of approval never gives unreviewed scripts a write credential.
   * **The Factory stands alone.** A project runs the Factory's tools by the Factory's own commands; it never wraps or re-exports them, and the Factory never names a project. A port may change the command people type; any other change in behaviour is agreed in its plan.
+    * The Factory's tooling and a product's tooling are controlled apart; a product's choice never changes the Factory's tooling.
   * **The Factory's code is Go.** No Python in `efiongs-fomo`: its `check` refuses any Python file. `efiongs-fomo-agents` follows once its Python is ported: the suite has the Go pages client and the package's `pages.py` is gone; until then its `tools.py`, its CI scripts and its tests (FOMO-110) are the Python that remains.
   * **Portable on Windows, Mac and Linux.** All tooling stays usable on Windows, Mac and Linux. Parts are not portable yet; every new change is system-agnostic, or supports every system.
   * **Separate identities hold secrets.** Services and agents run as their own system users, never root.

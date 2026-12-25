@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/envfile"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
@@ -55,6 +56,16 @@ func tailOf(output string) string {
 	return output
 }
 
+// putHostFile makes the daemon user a Factory host before the project's script places the package for it: no package line, so
+// the user takes the Factory's range. The set-up writes it again as the user's own (and keeps one that is there).
+func (r *run) putHostFile(ctx context.Context) error {
+	text, err := agentconf.Host{}.Text()
+	if err != nil {
+		return err
+	}
+	return r.put(ctx, r.d.Box.HostFile(), []byte(text), 0o644)
+}
+
 // setUp runs the project's own set-up script from the clone and says what the box said when it fails.
 func (r *run) setUp(ctx context.Context, trial bool) error {
 	res, err := r.run(ctx, "set-up", setUpCommand(r.d.Box, r.o.Target, trial), nil, provisionLimit)
@@ -88,6 +99,9 @@ func (r *run) install(ctx context.Context, p plan) error {
 				return err
 			}
 		}
+		if err := r.putHostFile(ctx); err != nil {
+			return err
+		}
 		return r.setUp(ctx, true)
 	}
 	if err := r.put(ctx, box.Landing.DeployKey, []byte(p.deployKey), 0o600); err != nil {
@@ -114,6 +128,9 @@ func (r *run) install(ctx context.Context, p plan) error {
 	}
 	there, err := r.exists(ctx, box.SettingsFile()) // before the set-up makes an empty one
 	if err != nil {
+		return err
+	}
+	if err := r.putHostFile(ctx); err != nil {
 		return err
 	}
 	if err := r.setUp(ctx, false); err != nil {

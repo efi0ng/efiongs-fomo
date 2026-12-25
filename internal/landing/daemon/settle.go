@@ -30,18 +30,19 @@ func (l *Loop) unsettled(pr githubapp.Pull, comments []githubapp.Comment) bool {
 
 // settle releases and cleans up the merges GitHub made, including while the daemon was away. They come newest first, and
 // the release of a newer merge covers the older ones it holds. A failed read stops the pass, so an older merge is never
-// released before a newer one. It says whether a release was made.
-func (l *Loop) settle(ctx context.Context, merged []githubapp.Pull) bool {
-	released := false
+// released before a newer one. It says whether a release was made and whether it met a merge it had not settled: the
+// target moved, so the project's copy of the daemon is to be looked at.
+func (l *Loop) settle(ctx context.Context, merged []githubapp.Pull) (released, settled bool) {
 	for _, pr := range merged {
-		made, err := l.settleOne(ctx, pr)
+		made, met, err := l.settleOne(ctx, pr)
+		settled = settled || met
 		if err != nil {
 			l.Say(fmt.Sprintf("PR #%d could not be settled: %v", pr.Number, err))
 			break
 		}
 		released = made || released
 	}
-	return released
+	return released, settled
 }
 
 func (l *Loop) receipt(commit string) string {
@@ -86,23 +87,23 @@ func keep(path string, entry *queue.ReleaseEntry) error {
 	return os.Rename(path+".tmp", path)
 }
 
-func (l *Loop) settleOne(ctx context.Context, pr githubapp.Pull) (bool, error) {
+func (l *Loop) settleOne(ctx context.Context, pr githubapp.Pull) (released, met bool, err error) {
 	commit := pr.MergeCommitSHA
 	if !pr.Merged() || !sha40.MatchString(commit) {
-		return false, nil
+		return false, false, nil
 	}
 	receipt := l.receipt(commit)
 	comments, err := l.gh.ListComments(ctx, pr.Number)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	if !l.unsettled(pr, comments) {
-		return false, dropReceipt(receipt)
+		return false, false, dropReceipt(receipt)
 	}
 	entry, err := l.releaseOnce(ctx, commit, receipt)
-	released := entry != nil && entry.Tag != ""
+	released = entry != nil && entry.Tag != ""
 	if err != nil {
-		return released, err
+		return released, true, err
 	}
 	if l.Landed != nil {
 		if line := l.Landed(ctx, pr); line != "" {
@@ -117,9 +118,9 @@ func (l *Loop) settleOne(ctx context.Context, pr githubapp.Pull) (bool, error) {
 		prior = queue.Prior{Comments: comments}
 	}
 	if err := l.gh.PostComment(ctx, pr.Number, queue.ResultComment(result, prior, l.Facts.Markers, l.Facts.Target)); err != nil {
-		return released, err
+		return released, true, err
 	}
-	return released, dropReceipt(receipt)
+	return released, true, dropReceipt(receipt)
 }
 
 func dropReceipt(path string) error {

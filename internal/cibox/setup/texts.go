@@ -234,7 +234,7 @@ func (l layout) mapCaretakerCommand(target string) []string {
 	m := l.MapCaretaker
 	argv := []string{l.Program(programMapCaretaker), "run", "--dir", l.Folders.Home, "--target", target, "--repo", l.Droplet.Repo, "--settings", m.Settings, "--session", m.Session,
 		"--secrets", l.SecretsFile(), "--client-id-secret", m.ClientIDSecret, "--key-file-secret", l.Secrets.CaretakerKeyFile,
-		"--review", l.Program(programReview), "--pool-login", l.CredsDir(), "--deploy-key-file", l.Landing.DeployKey}
+		"--review", l.Program(programReview), "--pool-login", l.CredsDir(), "--deploy-key-file", l.Landing.DeployKey, "--release-from", l.Folders.App}
 	for _, optional := range [][2]string{{"--model-key-secret", m.ModelKeySecret}, {"--pod-cap-env", m.PodCapSetting}, {"--model-cap-env", m.ModelCapSetting}} {
 		if optional[1] != "" {
 			argv = append(argv, optional[0], optional[1])

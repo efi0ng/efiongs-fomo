@@ -41,6 +41,14 @@ func fakeAgents(args []string) int {
 		} else {
 			fmt.Printf("unchanged: 3 skills and 2 agents in %s\n", dir)
 		}
+	case "host": // `host set --keep`: the account's own file, made once and then kept
+		marker := filepath.Join(state, "host-set")
+		if _, err := os.Stat(marker); err != nil {
+			os.WriteFile(marker, nil, 0o644)
+			fmt.Println("host: " + marker + ": takes the Factory's range")
+		} else {
+			fmt.Println("host: kept " + marker + ": takes the Factory's range")
+		}
 	case "settings":
 		var clones []string
 		for i, a := range args {
@@ -292,7 +300,7 @@ func TestAnAccountIsSetUpFromNothingInTheDecidedOrder(t *testing.T) {
 		if err != nil || len(res.Failed) != 0 {
 			t.Fatalf("set-up: %v, failed %q, events %q", err, res.Failed, events)
 		}
-		order := []string{"installed ", "clone: owner/alpha cloned", "package: alpha: placed", "clone: owner/beta cloned", "git sign-in", "login opencode", "settings: changed", "out: hook in alpha", "out: hook in beta"}
+		order := []string{"installed ", "host: ", "clone: owner/alpha cloned", "package: alpha: placed", "clone: owner/beta cloned", "git sign-in", "login opencode", "settings: changed", "out: hook in alpha", "out: hook in beta"}
 		last := -1
 		for _, prefix := range order {
 			i := index(events, prefix)
@@ -308,7 +316,7 @@ func TestAnAccountIsSetUpFromNothingInTheDecidedOrder(t *testing.T) {
 			t.Errorf("the last line is %q, want %q", got, want)
 		}
 		changes := 0
-		for _, prefix := range []string{"installed ", "clone: ", "package: ", "git sign-in: ", "settings: changed"} {
+		for _, prefix := range []string{"installed ", "host: ", "clone: ", "package: ", "git sign-in: ", "settings: changed"} {
 			for _, ev := range events {
 				if strings.HasPrefix(ev, prefix) && !strings.Contains(ev, "nothing changed") {
 					changes++
@@ -332,6 +340,12 @@ func TestAnAccountIsSetUpFromNothingInTheDecidedOrder(t *testing.T) {
 		}
 		if got := strings.Count(strings.Join(e.agentsLog(), " "), "settings"); got != 1 {
 			t.Errorf("settings was run %d times", got)
+		}
+		// The account is made a Factory host by its own program, before the first package is placed (the file is the account's, so its own
+		// `host set` can change it).
+		log := strings.Join(e.agentsLog(), " ")
+		if got := strings.Index(log, "host set --keep"); got < 0 || got > strings.Index(log, "install") {
+			t.Errorf("the host file was not written before the package was placed: %q", log)
 		}
 	})
 }

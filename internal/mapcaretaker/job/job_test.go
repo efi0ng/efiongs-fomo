@@ -428,12 +428,17 @@ func TestNoKeyIsOnACommandLineInAnOutputOrInAnythingTheJobLeaves(t *testing.T) {
 func TestTheSessionIsStartedForTheRunsCardAtTheTargetsHeadWithTheSettingsCaps(t *testing.T) {
 	r := newRig(t)
 	r.env["POD_CAP"] = "0.25"
+	release := t.TempDir() // the daemon's checkout, with the note of the release it runs
+	if err := os.WriteFile(filepath.Join(release, ".fomo.running"), []byte("v5.1.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.opts.ReleaseFrom = release
 	r.review = func(r *rig, argv []string, _ func(string)) (int, error) {
 		session(r, argv, result.Result{Ran: true}, nil)
 		return 0, nil
 	}
 	r.run()
-	for flag, want := range map[string]string{"--plan": "map-caretaker", "--branch": "master", "--head": head, "--asked-by": "schedule", "--asked-for": "map-caretaker " + runID,
+	for flag, want := range map[string]string{"--host-package": "v5.1.0", "--plan": "map-caretaker", "--branch": "master", "--head": head, "--asked-by": "schedule", "--asked-for": "map-caretaker " + runID,
 		"--pool-login": "/creds", "--deploy-key-file": r.opts.DeployKey} {
 		if got := arg(r.argv, flag); got != want {
 			t.Errorf("%s is %q, want %q", flag, got, want)

@@ -58,8 +58,8 @@ type Deps struct {
 	DeployKeyFile string
 	// Archive is the tar of ref's tree in the project (a trial box's code), with no git host and no deploy key.
 	Archive func(ctx context.Context, ref string) ([]byte, error)
-	// NewestRelease is the project's newest tooling release, the ref a live box is cloned at when none is given.
-	NewestRelease func(ctx context.Context) (string, error)
+	// DefaultBranch is the branch repo's origin reports as its default (HEAD), for a start given no --target.
+	DefaultBranch func(ctx context.Context, repo string) (string, error)
 	// AppLogin is the login the GitHub App in the computer's secrets signs in as.
 	AppLogin func(ctx context.Context, clientID, keyFile string) (string, error)
 	// Preflight proves the programs the box will fetch can be had before anything is created.

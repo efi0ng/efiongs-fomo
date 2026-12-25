@@ -19,7 +19,7 @@ type Requirement struct {
 	text    string
 }
 
-// ParseRequirement reads the text of an [agents] package value; empty means the latest release.
+// ParseRequirement reads the text of a package value (the caller names where it came from); empty means the latest release.
 func ParseRequirement(s string) (Requirement, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -27,7 +27,7 @@ func ParseRequirement(s string) (Requirement, error) {
 	}
 	m := requirementRe.FindStringSubmatch(s)
 	if m == nil {
-		return Requirement{}, fmt.Errorf("agents.package %q is not a version (1.2.3 or v1.2.3) or a range (^1.2.3, ~1.2.3, >=1.2.3)", s)
+		return Requirement{}, fmt.Errorf("%q is not a version (1.2.3 or v1.2.3) or a range (^1.2.3, ~1.2.3, >=1.2.3)", s)
 	}
 	r := Requirement{op: m[1], text: s}
 	for i := range r.version {
