@@ -15,7 +15,7 @@ import (
 
 // IsHidden is whether the first argument names a hidden command of the Monitor's own program.
 func IsHidden(name string) bool {
-	return name == DetachedCommand || name == StopStartCommand || name == RemoveCommand
+	return name == DetachedCommand || name == StopStartCommand || name == RemoveCommand || name == CheckSettingsCommand
 }
 
 // Hidden runs one hidden command (args[0] names it) with its output on out, and returns the exit code. Its arguments are the ones a
@@ -47,6 +47,16 @@ func Hidden(args []string, out io.Writer, env settings.Env) int {
 			return 2
 		}
 		return Remove(out, *file, env, flags.Arg(0), flags.Arg(1))
+	case CheckSettingsCommand:
+		file := flags.String("settings", "", "")
+		if flags.Parse(args) != nil || *file == "" || flags.NArg() > 0 {
+			return 2
+		}
+		if _, err := settings.Load(*file, env); err != nil {
+			fmt.Fprintln(out, err)
+			return 1
+		}
+		return 0
 	}
 	fmt.Fprintln(out, "unknown command")
 	return 2

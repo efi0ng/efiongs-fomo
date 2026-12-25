@@ -18,7 +18,7 @@ const (
 // newUpdates is the Factory lines' view and the gate of the unattended update.
 func (m *monitor) newUpdates(c Config, projects []update.Project) {
 	m.view = &update.View{Store: update.Store{Dir: m.dir, GOOS: runtime.GOOS}, State: m.dir, Running: c.Suite, Monitor: c.Version,
-		Projects: projects, Source: launcher.Default(), Pin: update.PinOf, Tags: update.PackageTags}
+		Projects: projects, Source: launcher.Default(), Tags: update.PackageTags}
 	m.app.Factory = m.view.Factory
 	m.gate = update.Gate{On: func() bool { return m.app.Switches().InstallUpdates }, Busy: m.app.Busy}
 }

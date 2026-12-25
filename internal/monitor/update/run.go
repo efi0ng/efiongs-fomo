@@ -2,7 +2,6 @@ package update
 
 import (
 	"fmt"
-	"os"
 
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 	"github.com/efi0ng/efiongs-fomo/internal/manifest"
@@ -20,10 +19,13 @@ type Project struct {
 // Update is one run of the updater. Everything outside the process is a field.
 type Update struct {
 	Projects []Project
+	// Load reads the projects after the Monitor's own step, and returns the failures to name; nil leaves Projects as given.
+	Load func() ([]Project, []error)
 	// Tool runs the Factory's tool of a project (`fomo <args>` from its own launcher, in its checkout) and returns its failure.
 	Tool func(p Project, args ...string) error
-	// Pin is the package manifest a project's package places in its checkout: the release it names.
-	Pin     func(p Project) (*manifest.Manifest, error)
+	// Earlier are the failures of what the update needed before it ran (a refused monitor.toml, a factory.toml that cannot be read), named
+	// with the parts that fail.
+	Earlier []error
 	Source  launcher.Source
 	Cache   string // where downloaded programs are kept
 	Key     string // this computer's platform in a manifest
@@ -31,99 +33,14 @@ type Update struct {
 	State   string // the Monitor's folder
 	Running string // the release of the running program
 	Exe     string // the running program
+	// Check asks the downloaded program whether it accepts this PC's monitor.toml; an error is a refusal and nothing is swapped.
+	Check   func(program string) error
 	Swap    func(newExe string) error
 	Repoint func(exe string) error
 	Say     func(line string)
 }
 
-// Auto is the unattended update: the package in each project that has an [agents] table, the dev pod settings of each project that has a
-// [ci_box] table, then the Monitor the first of those projects' package names. The first part to fail stops the run and is the reason shown.
-func (u Update) Auto() error {
-	err := u.parts()
-	u.finish(err)
-	return err
-}
-
-func (u Update) parts() error {
-	var first *Project
-	for i, p := range u.Projects {
-		if !p.Agents {
-			continue // `fomo-agents install` without an [agents] table would place the newest package of any version
-		}
-		if first == nil {
-			first = &u.Projects[i]
-		}
-		u.Say("Placing the Factory's package in " + p.Name)
-		if err := u.Tool(p, "fomo-agents", "install"); err != nil {
-			return fmt.Errorf("the Factory's package was not placed in %s: %w", p.Name, err)
-		}
-	}
-	for _, p := range u.Projects {
-		if !p.Box {
-			continue
-		}
-		u.Say("Writing the dev pod settings for " + p.Name)
-		if err := u.Tool(p, "ci-box", "dev-pod-settings"); err != nil {
-			return fmt.Errorf("the dev pod settings were not written for %s: %w", p.Name, err)
-		}
-	}
-	if first == nil {
-		u.Say("No listed project places the Factory's package: the Monitor is left as it is")
-		return nil
-	}
-	pin, err := u.Pin(*first)
-	if err != nil {
-		return fmt.Errorf("the release %s names is not known: %w", first.Name, err)
-	}
-	return u.monitor(pin)
-}
-
-// monitor moves to the Monitor of the suite the package names, when that Monitor is not the running one and has not been tried.
-func (u Update) monitor(pin *manifest.Manifest) error {
-	if !ValidTag(u.Running) {
-		u.Say("This Monitor is not a release build: it does not update itself")
-		return nil
-	}
-	if pin.Suite == u.Running {
-		// An outgoing build may have made the way in without what this one adds: ensuring it is a no-op when nothing differs.
-		if _, err := os.Stat(u.Store.File(u.Running)); err == nil {
-			u.repoint(u.Running)
-		}
-		return nil
-	}
-	if LoadState(u.State).Holds(pin.Suite) {
-		u.Say("Release " + pin.Suite + " is not tried again by itself: Install offers it")
-		return nil
-	}
-	have, _, err := u.Source.Manifest(u.Running)
-	if err != nil {
-		return fmt.Errorf("the running release %s could not be read: %w", u.Running, err)
-	}
-	if have.Tools["monitor"].SourceSHA256 == pin.Tools["monitor"].SourceSHA256 && have.Tools["monitor"].SourceSHA256 != "" {
-		u.Say("Release " + pin.Suite + " has the same Monitor as " + u.Running + ": the window stays")
-		return nil
-	}
-	return u.moveTo(pin)
-}
-
-// Install is the Install button: the Monitor of the release the package names, though it was held back before.
-func (u Update) Install(first Project) error {
-	if !first.Agents {
-		return fmt.Errorf("no listed project places the Factory's package, so no release is named")
-	}
-	pin, err := u.Pin(first)
-	if err == nil {
-		err = u.moveTo(pin)
-	}
-	u.finish(err)
-	if err == nil {
-		s := LoadState(u.State).without(pin.Suite)
-		return s.Save(u.State)
-	}
-	return err
-}
-
-// moveTo downloads the Monitor of the manifest (its sha256 checked in this run, before it runs), places it beside the running one and swaps.
+// moveTo downloads the Monitor of the manifest (its sha256 checked in this run, before it runs), has it check this PC's settings, places it beside the running one and swaps.
 func (u Update) moveTo(m *manifest.Manifest) error {
 	if !ValidTag(m.Suite) {
 		return fmt.Errorf("%q is not a release", m.Suite)
@@ -136,6 +53,12 @@ func (u Update) moveTo(m *manifest.Manifest) error {
 	if err != nil {
 		return err
 	}
+	// The check runs on the verified download in the program cache, before anything is placed in the kept releases: a refused release takes no
+	// Go back slot and nothing already kept is touched.
+	if err := u.Check(downloaded); err != nil {
+		u.Say("Monitor " + m.Suite + " is held back: " + err.Error())
+		return u.hold(m.Suite, err)
+	}
 	if _, err := u.Store.Place(u.Running, u.Exe); err != nil { // the running one stays here for Go back
 		return fmt.Errorf("the running program could not be kept: %w", err)
 	}
@@ -144,13 +67,20 @@ func (u Update) moveTo(m *manifest.Manifest) error {
 	}
 	u.Say("Starting Monitor " + m.Suite)
 	if err := u.Swap(u.Store.File(m.Suite)); err != nil {
-		s := LoadState(u.State).with(m.Suite)
-		_ = s.Save(u.State)
-		return err
+		return u.hold(m.Suite, err)
 	}
 	u.repoint(m.Suite)
 	u.Store.Trim(m.Suite, u.Running)
 	return nil
+}
+
+// hold keeps a release back from the next runs with its reason, and returns err.
+func (u Update) hold(tag string, err error) error {
+	s := LoadState(u.State).with(tag, err.Error())
+	if saveErr := s.Save(u.State); saveErr != nil {
+		u.Say("the update's state was not saved: " + saveErr.Error())
+	}
+	return err
 }
 
 // Back is the Go back button: the release before the running one starts, once its sha256 is checked against its release, and the one left is not installed again by itself.
@@ -169,7 +99,7 @@ func (u Update) Back() error {
 		return err
 	}
 	u.repoint(prev)
-	s := LoadState(u.State).with(u.Running)
+	s := LoadState(u.State).with(u.Running, "")
 	s.Failure = ""
 	return s.Save(u.State)
 }

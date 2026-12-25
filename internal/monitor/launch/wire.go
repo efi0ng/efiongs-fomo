@@ -31,13 +31,19 @@ type wiring struct {
 	updates  []update.Project  // the listed projects as the update needs them
 }
 
+// newResolver is what resolves each button's command line; the update's commands need no project, so it serves a Monitor whose settings were
+// refused too (a newer release may accept the file).
+func newResolver(c Config, exe, logs, state string) commands.Resolver {
+	return commands.Resolver{Exe: exe, Settings: c.SettingsPath, Logs: logs, State: state, Window: os.Getpid(), Checkouts: map[string]string{}, Identities: map[string]string{}, GOOS: runtime.GOOS,
+		NeedLauncher: runtime.GOOS != "windows", Exists: fileExists}
+}
+
 // wire reads each listed project's own settings from its checkout and makes the real readings. A project whose checkout cannot be read is
 // left out and named in the problems (`monitor check` names the same ones); the others are read as they are. logs is the folder of the
 // buttons' command logs; exe is the Monitor's own program and path its settings file, which the hidden commands are given.
 func wire(s settings.Settings, c Config, exe, logs, state string) wiring {
 	var w wiring
-	w.commands = commands.Resolver{Exe: exe, Settings: c.SettingsPath, Logs: logs, State: state, Window: os.Getpid(), Checkouts: map[string]string{}, Identities: map[string]string{}, GOOS: runtime.GOOS,
-		NeedLauncher: runtime.GOOS != "windows", Exists: fileExists}
+	w.commands = newResolver(c, exe, logs, state)
 	deps := sources.Deps{
 		Droplet: s.Droplet, Secrets: sources.SecretsFrom(s.SecretsFiles), HTTP: &http.Client{Timeout: httpTimeout},
 		Tailnet: tailnet.Local{}, SSH: remote.SSH{}, Pool: sources.RealPool(s.BrokerLoginFolder),

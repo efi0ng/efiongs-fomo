@@ -81,6 +81,8 @@ func newMonitor(c Config, dir string) *monitor {
 	s, err := settings.Load(c.SettingsPath, c.Env)
 	if err != nil {
 		m.started = err.Error()
+		m.w.setup.Refused = true
+		m.w.commands = newResolver(c, exe, commandLogs(dir), dir) // the update still runs: a release that accepts the file can come in
 	} else {
 		m.w = wire(s, c, exe, commandLogs(dir), dir)
 		m.feed = s.BrokerLoginFolder

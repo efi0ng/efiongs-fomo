@@ -103,7 +103,7 @@ func Load(path string, env Env) (Settings, error) {
 	var f File
 	md, err := tomlstrict.DecodeMeta(string(data), path, &f)
 	if err != nil {
-		return Settings{}, err
+		return Settings{}, valueSafe(path, err)
 	}
 	s := Settings{File: f, Path: path}
 	var problems []string
@@ -138,7 +138,7 @@ func Load(path string, env Env) (Settings, error) {
 			problems = append(problems, fmt.Sprintf("%s: landing is missing (true or false)", label))
 		}
 		if p.Repository != "" && !repositoryName.MatchString(p.Repository) {
-			problems = append(problems, fmt.Sprintf("%s: repository %q is not owner/name", label, p.Repository))
+			problems = append(problems, fmt.Sprintf("%s: repository is not owner/name (the value is not shown)", label))
 		}
 		expand(label+": checkout", &p.Checkout)
 		if err := secretfile.CheckIdentity(p.Identity); err != nil {
@@ -199,4 +199,18 @@ func expandOne(p string, env Env) (string, error) {
 		return "", errors.New("is not an absolute path (a leading ~ and %NAME% are expanded)")
 	}
 	return out[0], nil
+}
+
+// valueSafe names where a TOML parse error is (file, line, key) and never its text, which can quote the value that was wrong (a value in
+// this file can be a secret, and the refusal reaches the update's log and the Last update row).
+func valueSafe(path string, err error) error {
+	var pe toml.ParseError
+	if !errors.As(err, &pe) {
+		return err
+	}
+	where := fmt.Sprintf("%s: line %d", path, pe.Position.Line)
+	if pe.LastKey != "" {
+		where += fmt.Sprintf(" (key %s)", pe.LastKey)
+	}
+	return fmt.Errorf("%s is not valid TOML (the value is not shown)", where)
 }

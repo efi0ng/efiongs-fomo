@@ -10,14 +10,14 @@ The Factory Monitor: one window per machine that shows what the Factory costs an
 
 * `monitor` (no command): the window (`window/`: WebView2 on Windows, cgo on a Mac, none on Linux). `words/` decides every word and button from the readings, so the window holds none.
 * `monitor check`: reads the settings and each project's own `factory.toml`, box settings and pool file, names every mistake, writes nothing (`check/`, `settings/`, `project/`).
-* `monitor install`: copies a released build into the Monitor's own folder, makes the Start menu entry or the Mac app and starts it. With "Install updates automatically" on, it moves to the release the package names and "Go back" returns to the one before (`update/`).
+* `monitor install`: copies a released build into the Monitor's own folder, makes the Start menu entry or the Mac app and starts it. With "Install updates automatically" on, it moves to the newest Factory release (`update/follow.go`), never to an older one by itself, and "Go back" returns to the one before (`update/`). Every part of the update runs whatever another does, the Monitor step first.
 * The icon (`icon/`): one drawing, `fomo.svg`, and the `.ico` and `.icns` made from it. The title bar in `window/page.html` holds an inline copy of the drawing (18 px, decorative); `cmd/monitor/rsrc_windows_amd64.syso` (icon group 1, 16 to 256 px) is the `.ico` as a Windows resource; the `.icns` is embedded (`icon.Icns`), written by `install` into the Mac app's `Contents/Resources` and named in `Info.plist` (`CFBundleIconFile`), and set as the running app's Dock icon by `window/frame_darwin.go`, since the bundle only starts a program outside it. `install` touches the bundle so Finder and the Dock take a changed icon. The entry marker holds the exe and, on the Mac, a stamp of the bundle text and icon, and an up-to-date auto run ensures the entry again: a bundle an older build made is made again.
 * Readings (`sources/`): GitHub through the Factory's App, the pool, the CI box, the Droplet, the providers' machine lists, the model accounts and the project checkouts; each failed reading says "can't tell" and leaves the rest shown. The Droplet is found by its tag and priced from its size's hourly price (DigitalOcean's droplet and size lists). The pool's broker readings, `pods.list` and `cistore.reports`, are asked every 60 s as the `MONITOR` login, which may ask only those two.
 * Buttons (`launch/`, `commands/`): each runs the Factory's own command through the launcher of the project's checkout, apart from the window, with a log in the state folder's `logs`. A `[[project]]` may name an `identity` in `monitor.toml` (a name, refused when a path): every command run for that project, a button's (through the hidden wrapper, which hands it on to the inner commands) and the update's tool runs, has `FOMO_IDENTITY` set to it in that command's environment only, over whatever the Monitor's own holds. That picks only the base folder's `secrets.<identity>.env` for the Factory's tools; a checkout's `.env`, `SETTINGS_FILE`/`SECRETS_FILES` and the process environment still win for any key they set; a project with none runs with the Monitor's environment as it is, and the Monitor's own `secrets_files` default is unchanged. `monitor check` shows it.
 * Logins (`logins/`, `chatgpttoken/`, `broker/`, `podfeed/`): renews the ChatGPT login, signs in to ChatGPT and Claude (the Claude login file is `claude.json`, shared with `dev-pod-settings`), and feeds pods a fresh token.
 
 ## Runs on
-Windows and Mac with a window; Linux runs `check`, `install` and `--version` only. No Python.
+Windows and Mac with a window; Linux runs `check`, `install`, `--version` and the hidden `check-settings` (the settings load only, no window) only. No Python.
 
 ## Used by
 The owner at the machine; the Factory's other tools only through the commands its buttons run ([ci-box](ci-box.md), [dev-pod](dev-pod.md), [pod-pool](pod-pool.md)) and the login receiver [pod-login](pod-login.md). Releases of the Monitor go out with the suite ([release](release.md)).
@@ -45,10 +45,13 @@ The settings file `monitor.toml` and the state folder (`state/monitor` in the Fa
 * The page's browser tests draw the model's JSON files: a change to the model changes them ([monitor page tests](monitor-page-tests.md)).
 * The pod feed (`podfeed/`) passes a feed record's `harness` through unchecked and renews every record the same way, so a record written when PI was run (`harness` `pi`) keeps being renewed; [pod-login](pod-login.md) ignores the value. Old PI sessions and spend still show in the history and spend cells under the `PI` word.
 * A build with no release tag never updates, and only a released build installs.
+* Before it swaps, the update runs the downloaded program's `check-settings` (30 s) on the sha256-checked download, before it is placed in `releases/`: any outcome but exit 0, a release with no such command included, refuses the swap and holds the release; nothing is placed, so it takes no kept-release slot and Go back cannot pick it; Install downloads it again. The refusal reason is on the "Last update" row beside any part's failure, kept in `update.json` `reasons` beside `held`, until Install succeeds or a newer release replaces it. A Monitor from before keeps reading `held`. Install checks again; Go back does not. Only the update reads `monitor.toml` and the projects' `factory.toml`, and only after the Monitor step; Install and Go back never do. Install and the held reason come from the held list (the newest held release tag newer than the running one), not from a "latest" reading.
+* GitHub's "latest" can be older than the running release (a take-down, a republished tag): the Monitor stays, the row says so and the run fails with "Not updated:". A "latest" that is no release tag or cannot be read leaves it as it is and is named.
 
 ## Avoid
 * A second drawing of the icon, or a separate small one: the full drawing at every size, anti-aliased (owner). Change `icon/fomo.svg`, then remake the `.ico`, `.icns`, `.syso` and the page's copy; no generator is kept: the `.ico` and `.icns` were packed once from PNGs rendered by headless Chrome from the drawing, and the `.syso` from the `.ico` with `rsrc` (`-ico fomo.ico -arch amd64`).
 * Paging the matching-refs endpoint, or any GitHub read that is not conditional on a list that rarely changes.
+* Taking the Monitor's release from a project's package, or from its place in `monitor.toml`.
 * A request loop with no page bound: every paged read has the 50-page stop.
 * A secret, token or login value in a log, an error or a command line.
 * Writing to a project's checkout or a provider from a reading; only a pressed button acts.
@@ -56,6 +59,7 @@ The settings file `monitor.toml` and the state folder (`state/monitor` in the Fa
 ## Removed
 * The Droplet line's tag, "<tag> out" and amber "behind" words: the Droplet's copy follows the target's tip, so the line names commits (`words/tools.go`, `tools.json`'s `commit` and `failure.commit`).
 * `internal/monitor/podfeed/hide_*.go`, the Monitor's own hiding helper: every program it starts goes through the starter ([program starts](program-starts.md)).
+* The Monitor following the first project's package pin (`Pin`, `PinOf`, `pinned`, `firstWithAgents`): it follows the newest Factory release.
 
 ## Quality
 * **What matters most:** reliability first (a reading that fails says "can't tell" and never shows a wrong figure; no request loop), then compatibility (Windows, Mac and Linux), maintainability, performance.

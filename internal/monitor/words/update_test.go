@@ -43,3 +43,14 @@ func TestTheFactoryLinesOfferGoBackAndInstallWhenThereIsAReleaseAndSayWhyAnUpdat
 		t.Errorf("the reason is not on the lines: %+v", last)
 	}
 }
+
+// A window whose settings were refused has no reading at all: its update is not held for ever by a reading that can never come; a window
+// with readable settings and no reading still waits.
+func TestARefusedSettingsWindowIsIdleForTheUpdate(t *testing.T) {
+	if got := BusyWhy(nil, Setup{Refused: true}); got != "" {
+		t.Errorf("refused window: %q", got)
+	}
+	if BusyWhy(nil, Setup{}) == "" {
+		t.Error("a window with readable settings and no reading is idle")
+	}
+}

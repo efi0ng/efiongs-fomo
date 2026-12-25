@@ -139,6 +139,9 @@ func factoryActions(f Factory) []Action {
 // BusyWhy is why an update must wait, in words, or "" when nothing is running: a command, or a merge run on the Droplet. A reading that
 // cannot tell counts as running, so an update never starts on a guess.
 func BusyWhy(results []sources.Result, setup Setup) string {
+	if setup.Refused {
+		return ""
+	}
 	in := InputsOf(results, setup)
 	switch {
 	case !in.Activity.OK():

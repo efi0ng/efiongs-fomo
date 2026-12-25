@@ -43,7 +43,7 @@ func TestLoadReadsTheFileAndRefusesWhatIsWrongByName(t *testing.T) {
 		"no projects":          {"droplet = \"x\"\n", "project"},
 		"no landing":           {strings.Replace(project, "landing = false\n", "", 1), "project a: landing is missing"},
 		"no checkout":          {strings.Replace(project, "checkout = \"~/a\"\n", "", 1), "project a: checkout is missing"},
-		"a bad repository":     {strings.Replace(project, "example-org/a", "example-org", 1), `repository "example-org" is not owner/name`},
+		"a bad repository":     {strings.Replace(project, "example-org/a", "example-org", 1), "project a: repository is not owner/name"},
 		"a path as identity":   {project + "identity = \"../x\"\n", "project a: identity: FOMO_IDENTITY is a name, not a path"},
 		"a negative limit":     {"[daily_limits]\nspend_usd = -1\n" + project, "daily_limits"},
 	} {
@@ -92,5 +92,18 @@ func TestLoadFillsTheThreeKeysFromTheFactorysFoldersWhenTheFileLeavesThemOut(t *
 	given := load("login_folder = \"" + filepath.ToSlash(home) + "/l\"\nsecrets_files = [\"~/one.env\"]\n" + project)
 	if given.Default.LoginFolder || given.Default.SecretsFiles || !given.Default.BrokerLoginFolder || given.LoginFolder != filepath.ToSlash(home)+"/l" {
 		t.Errorf("given keys read as %+v", given)
+	}
+}
+
+// A refused file never has its value in the refusal: a value in monitor.toml can be a secret, and the refusal reaches the update's log.
+func TestAParseErrorNamesTheFileLineAndKeyNeverTheValue(t *testing.T) {
+	const value = "9976238772543769345627975331597"
+	file := filepath.Join(t.TempDir(), "monitor.toml")
+	if err := os.WriteFile(file, []byte("secrets_files = "+value+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Load(file, Env{})
+	if err == nil || strings.Contains(err.Error(), value) || !strings.Contains(err.Error(), "line 1") || !strings.Contains(err.Error(), "secrets_files") {
+		t.Errorf("got %v", err)
 	}
 }

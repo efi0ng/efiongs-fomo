@@ -15,6 +15,7 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 	"github.com/efi0ng/efiongs-fomo/internal/manifest"
+	"github.com/efi0ng/efiongs-fomo/internal/monitor/settings"
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
 )
 
@@ -26,14 +27,17 @@ const (
 
 // rig is one updater run on fakes: a state folder, a running program, releases that a fake download serves, and a record of what was run.
 type rig struct {
-	t        *testing.T
-	u        Update
-	calls    []string // "<project> <tool args>"
-	swapped  []string // the programs swapped to
-	swapErr  error
-	toolErr  map[string]error
-	pinned   string            // the release the first project's package names
-	monitors map[string]string // the Monitor source hash of each release
+	t         *testing.T
+	u         Update
+	calls     []string // "<project> <tool args>"
+	swapped   []string // the programs swapped to
+	swapErr   error
+	checkErr  error    // what the new Monitor says of this PC's settings
+	checked   []string // the programs asked
+	toolErr   map[string]error
+	latest    string            // the suite the newest release names
+	latestErr error             // the newest release cannot be read
+	monitors  map[string]string // the Monitor source hash of each release
 }
 
 func release(suite, monitorHash string, program []byte) (manifest.Manifest, []byte) {
@@ -50,8 +54,15 @@ func newRig(t *testing.T, running string, projects ...Project) *rig {
 	if err := os.WriteFile(exe, []byte("running program"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r := &rig{t: t, toolErr: map[string]error{}, pinned: newTag, monitors: map[string]string{oldTag: "same", midTag: "same", newTag: "other"}}
+	r := &rig{t: t, toolErr: map[string]error{}, latest: newTag, monitors: map[string]string{oldTag: "same", midTag: "same", newTag: "other"}}
 	serve := func(url string) ([]byte, error) {
+		if url == "https://example.test/latest/download/manifest.json" {
+			if r.latestErr != nil {
+				return nil, r.latestErr
+			}
+			m, _ := release(r.latest, r.monitors[r.latest], []byte("program of "+r.latest))
+			return json.Marshal(m)
+		}
 		for suite, hash := range r.monitors {
 			m, program := release(suite, hash, []byte("program of "+suite))
 			switch url {
@@ -61,7 +72,7 @@ func newRig(t *testing.T, running string, projects ...Project) *rig {
 				return program, nil
 			}
 		}
-		return nil, errors.New("not found: " + url)
+		return nil, errors.New("HTTP 404 for " + url)
 	}
 	r.u = Update{Projects: projects, Store: Store{Dir: dir, GOOS: "linux"}, State: dir, Running: running, Exe: exe, Cache: filepath.Join(dir, "cache"), Key: "linux-amd64",
 		Source: launcher.Source{Releases: "https://example.test", Fetch: serve}, Say: func(string) {},
@@ -70,11 +81,8 @@ func newRig(t *testing.T, running string, projects ...Project) *rig {
 			r.calls = append(r.calls, call)
 			return r.toolErr[call]
 		},
-		Pin: func(Project) (*manifest.Manifest, error) {
-			m, _ := release(r.pinned, r.monitors[r.pinned], []byte("program of "+r.pinned))
-			return &m, nil
-		},
 		Swap:    func(exe string) error { r.swapped = append(r.swapped, exe); return r.swapErr },
+		Check:   func(program string) error { r.checked = append(r.checked, program); return r.checkErr },
 		Repoint: func(string) error { return nil }}
 	return r
 }
@@ -85,9 +93,9 @@ var (
 	nothing = Project{Name: "gamma", Checkout: "/g"}
 )
 
-// Claims 2 and a project without an [agents] table: the parts run in order, a project without the table is left alone, and a failure
-// stops the run there with its reason.
-func TestThePartsRunInOrderAProjectWithoutAgentsIsLeftAloneAndAFailureStopsThere(t *testing.T) {
+// Claims 2 and a project without an [agents] table: the parts run in order and a project without the table is left alone; a failed part does
+// not stop the rest.
+func TestThePartsRunInOrderAProjectWithoutAgentsIsLeftAloneAndAFailedPartStopsNothing(t *testing.T) {
 	r := newRig(t, oldTag, nothing, both, agents)
 	r.monitors[newTag] = "same" // nothing to swap: only the order is looked at
 	if err := r.u.Auto(); err != nil {
@@ -101,7 +109,7 @@ func TestThePartsRunInOrderAProjectWithoutAgentsIsLeftAloneAndAFailureStopsThere
 	r = newRig(t, oldTag, both, agents)
 	r.toolErr["alpha fomo-agents install"] = errors.New("exit status 1")
 	err := r.u.Auto()
-	if err == nil || !strings.Contains(err.Error(), "not placed in alpha") || len(r.calls) != 1 || len(r.swapped) != 0 {
+	if err == nil || !strings.Contains(err.Error(), "not placed in alpha") || len(r.calls) != 3 || len(r.swapped) != 1 {
 		t.Errorf("a failed part: err %v, calls %v, swapped %v", err, r.calls, r.swapped)
 	}
 	if got := LoadState(r.u.State).Failure; !strings.Contains(got, "exit status 1") {
@@ -113,11 +121,11 @@ func TestThePartsRunInOrderAProjectWithoutAgentsIsLeftAloneAndAFailureStopsThere
 // program is kept for Go back.
 func TestOnlyADifferentMonitorSwapsAndTheRunningOneIsKept(t *testing.T) {
 	r := newRig(t, oldTag, agents)
-	r.pinned = midTag
+	r.latest = midTag
 	if err := r.u.Auto(); err != nil || len(r.swapped) != 0 {
 		t.Fatalf("a release with the same Monitor: err %v, swapped %v", err, r.swapped)
 	}
-	r.pinned = newTag
+	r.latest = newTag
 	if err := r.u.Auto(); err != nil || len(r.swapped) != 1 || r.swapped[0] != r.u.Store.File(newTag) {
 		t.Fatalf("a different Monitor: err %v, swapped %v", err, r.swapped)
 	}
@@ -132,7 +140,7 @@ func TestOnlyADifferentMonitorSwapsAndTheRunningOneIsKept(t *testing.T) {
 // Claim: an up-to-date run re-ensures the way in at the running release, so a Mac whose outgoing build wrote the bundle gets the new one.
 func TestAnUpToDateRunEnsuresTheWayInAtTheRunningRelease(t *testing.T) {
 	r := newRig(t, oldTag, agents)
-	r.pinned = oldTag
+	r.latest = oldTag
 	var pointed []string
 	r.u.Repoint = func(exe string) error { pointed = append(pointed, exe); return nil }
 	if err := os.MkdirAll(filepath.Dir(r.u.Store.File(oldTag)), 0o755); err != nil {
@@ -207,11 +215,11 @@ func TestAnUpdateThatDoesNotStartIsHeldBackAndInstallStaysOffered(t *testing.T) 
 	if err := r.u.Auto(); err != nil || len(r.swapped) != 0 {
 		t.Errorf("tried again by itself: err %v, swapped %v", err, r.swapped)
 	}
-	view := View{Store: r.u.Store, State: r.u.State, Running: oldTag, pinned: newTag}
-	if got := view.Factory(); got.Install != newTag || got.Failure != "" {
-		t.Errorf("Install %q, failure %q (the last run went through without trying)", got.Install, got.Failure)
+	view := View{Store: r.u.Store, State: r.u.State, Running: oldTag}
+	if got := view.Factory(); got.Install != newTag || !strings.Contains(got.Failure, "within 60 seconds") {
+		t.Errorf("Install %q, failure %q (the reason is kept with the hold while the last run went through without trying)", got.Install, got.Failure)
 	}
-	if err := r.u.Install(agents); err != nil || len(r.swapped) != 1 || LoadState(r.u.State).Holds(newTag) {
+	if err := r.u.Install(); err != nil || len(r.swapped) != 1 || LoadState(r.u.State).Holds(newTag) {
 		t.Errorf("Install: err %v, swapped %v, state %+v", err, r.swapped, LoadState(r.u.State))
 	}
 }
@@ -241,6 +249,9 @@ func TestGoBackStartsTheReleaseBeforeAndTheOneLeftIsNotInstalledAgain(t *testing
 	}
 	if !LoadState(r.u.State).Holds(newTag) {
 		t.Fatal("the release left is not held")
+	}
+	if len(r.checked) != 0 {
+		t.Errorf("Go back ran a settings check: %v", r.checked)
 	}
 	r.u.Running, r.swapped = midTag, nil // the window that went back is now running, and the package still names the newest
 	if err := r.u.Auto(); err != nil || len(r.swapped) != 0 {
@@ -392,5 +403,307 @@ func TestAProjectsIdentityReachesOnlyItsOwnToolRun(t *testing.T) {
 	}
 	if got := os.Getenv(secretfile.IdentityKey); got != "monitor-own" {
 		t.Errorf("the Monitor's own environment now holds %q", got)
+	}
+}
+
+// Claims 1, 2, 3, 8 and decision 7: the Monitor follows the newest release whatever the projects are, never goes to an older one or to
+// a "latest" that is not a release, stays on a failed reading, and says why on the "Last update" row.
+func TestTheMonitorFollowsTheNewestReleaseAndNeverGoesDown(t *testing.T) {
+	r := newRig(t, midTag) // no project at all
+	if err := r.u.Auto(); err != nil || len(r.swapped) != 1 || r.swapped[0] != r.u.Store.File(newTag) {
+		t.Fatalf("no [agents] project: err %v, swapped %v", err, r.swapped)
+	}
+	for name, c := range map[string]struct {
+		latest, want string
+		readErr      error
+	}{
+		"older":      {latest: oldTag, want: "is older than the running"},
+		"not tag":    {latest: "main", want: "not a release"},
+		"unreadable": {readErr: errors.New("offline"), want: "could not be read: "},
+	} {
+		r := newRig(t, midTag, agents)
+		r.monitors["main"] = "other"
+		r.latest, r.latestErr = c.latest, c.readErr
+		err := r.u.Auto()
+		if err == nil || !strings.Contains(err.Error(), c.want) || len(r.swapped) != 0 {
+			t.Errorf("%s: err %v, swapped %v", name, err, r.swapped)
+		}
+		if got := LoadState(r.u.State).Failure; !strings.Contains(got, c.want) {
+			t.Errorf("%s: the row's reason is %q", name, got)
+		}
+		if len(r.calls) != 1 {
+			t.Errorf("%s: the project part did not run: %v", name, r.calls)
+		}
+	}
+	r = newRig(t, midTag, agents) // equal: only the way in is ensured
+	r.latest = midTag
+	var pointed []string
+	r.u.Repoint = func(exe string) error { pointed = append(pointed, exe); return nil }
+	_ = os.MkdirAll(filepath.Dir(r.u.Store.File(midTag)), 0o755)
+	_ = os.WriteFile(r.u.Store.File(midTag), []byte("p"), 0o755)
+	if err := r.u.Auto(); err != nil || len(r.swapped) != 0 || len(pointed) != 1 {
+		t.Errorf("equal release: err %v, swapped %v, pointed %v", err, r.swapped, pointed)
+	}
+}
+
+// Claims 4, 5, 7 and decisions 4, 11, 12: the Monitor step runs first, every part runs after a failed one, a running Monitor that refuses
+// monitor.toml or a factory.toml that cannot be read is named and stops nothing, and the run's failure names every part that failed.
+func TestTheMonitorRunsFirstAndEveryPartRunsAfterAFailure(t *testing.T) {
+	r := newRig(t, oldTag, both, agents)
+	r.u.Swap = func(exe string) error { r.calls = append(r.calls, "swap"); return nil }
+	r.toolErr["alpha fomo-agents install"] = errors.New("one")
+	r.toolErr["alpha ci-box dev-pod-settings"] = errors.New("two")
+	r.u.Earlier = []error{errors.New("project gamma is skipped: no factory.toml")}
+	err := r.u.Auto()
+	want := "swap|alpha fomo-agents install|beta fomo-agents install|alpha ci-box dev-pod-settings"
+	if got := strings.Join(r.calls, "|"); got != want {
+		t.Errorf("ran %q, want %q", got, want)
+	}
+	for _, s := range []string{"placed in alpha", "one", "dev pod settings were not written for alpha", "two", "project gamma is skipped"} {
+		if err == nil || !strings.Contains(err.Error(), s) {
+			t.Errorf("the failure %v does not name %q", err, s)
+		}
+	}
+	r = newRig(t, oldTag) // a refused monitor.toml leaves no projects, and the Monitor still moves
+	r.u.Earlier = []error{errors.New("monitor.toml: unknown key")}
+	if err := r.u.Auto(); err == nil || !strings.Contains(err.Error(), "unknown key") || len(r.swapped) != 1 {
+		t.Errorf("refused settings: err %v, swapped %v", err, r.swapped)
+	}
+}
+
+// Claim 8 and the Install button: Install moves to the newest release with no [agents] project, though it was held, and never to an older
+// one or one that is not a release.
+func TestInstallMovesToTheNewestReleaseAndNeverDown(t *testing.T) {
+	r := newRig(t, oldTag)
+	_ = LoadState(r.u.State).with(newTag, "").Save(r.u.State)
+	if err := r.u.Install(); err != nil || len(r.swapped) != 1 || LoadState(r.u.State).Holds(newTag) {
+		t.Fatalf("err %v, swapped %v", err, r.swapped)
+	}
+	for _, latest := range []string{oldTag, "main"} {
+		r = newRig(t, midTag)
+		r.monitors["main"] = "other"
+		r.latest = latest
+		if err := r.u.Install(); err == nil || len(r.swapped) != 0 {
+			t.Errorf("latest %s: err %v, swapped %v", latest, err, r.swapped)
+		}
+	}
+	view := View{Store: r.u.Store, State: r.u.State, Running: midTag}
+	_ = LoadState(r.u.State).with(oldTag, "").Save(r.u.State)
+	if got := view.Factory().Install; got != "" {
+		t.Errorf("the button offers the older release %q", got)
+	}
+}
+
+// A release whose Monitor refuses this PC's monitor.toml is not swapped in: held with its reason (shown on later looks, also for a release
+// that failed to start), Install checks again and swaps once the check passes, and a newer release is tried by itself and clears the reason.
+func TestAReleaseThatRefusesThePCsSettingsIsHeldWithItsReasonUntilInstallPassesOrANewerOneComes(t *testing.T) {
+	const newer = "v0.20261221.0"
+	r := newRig(t, oldTag, agents)
+	r.monitors[newer] = "third"
+	r.checkErr = errors.New("the new Monitor refuses this PC's monitor.toml: unknown key")
+	if err := r.u.Auto(); err == nil || len(r.swapped) != 0 || len(r.checked) != 1 || r.checked[0] != filepath.Join(r.u.Cache, newTag, "monitor-linux-amd64") {
+		t.Fatalf("a refused release: err %v, swapped %v, checked %v", err, r.swapped, r.checked)
+	}
+	if _, err := os.Stat(r.u.Store.File(newTag)); err == nil {
+		t.Errorf("the refused program stayed placed: it would use a Go back slot and Go back could pick it")
+	}
+	view := View{Store: r.u.Store, State: r.u.State, Running: oldTag}
+	for look := 0; look < 2; look++ { // the run that held it, then a run that does not try it again
+		got := view.Factory()
+		if got.Install != newTag || !strings.Contains(got.Failure, "unknown key") {
+			t.Fatalf("look %d: Install %q, failure %q", look, got.Install, got.Failure)
+		}
+		if err := r.u.Auto(); err != nil || len(r.swapped) != 0 || len(r.checked) != 1 {
+			t.Fatalf("tried again by itself: err %v, swapped %v, checked %v", err, r.swapped, r.checked)
+		}
+	}
+	if err := r.u.Install(); err == nil || len(r.swapped) != 0 || !LoadState(r.u.State).Holds(newTag) {
+		t.Errorf("Install with the file still refused: err %v, swapped %v", err, r.swapped)
+	}
+	r.checkErr = nil // the owner fixed monitor.toml
+	if err := r.u.Install(); err != nil || len(r.swapped) != 1 || len(r.checked) != 3 || LoadState(r.u.State).Holds(newTag) {
+		t.Errorf("Install after the fix: err %v, swapped %v, checked %v", err, r.swapped, r.checked)
+	}
+	if got := LoadState(r.u.State).Reasons[newTag]; got != "" {
+		t.Errorf("the reason stayed after Install: %q", got)
+	}
+
+	r = newRig(t, oldTag, agents) // a newer release replaces the held one
+	r.monitors[newer] = "third"
+	r.checkErr = errors.New("refused")
+	_ = r.u.Auto()
+	r.checkErr, r.latest = nil, newer
+	if err := r.u.Auto(); err != nil || len(r.swapped) != 1 || r.swapped[0] != r.u.Store.File(newer) {
+		t.Fatalf("the newer release: err %v, swapped %v", err, r.swapped)
+	}
+	view = View{Store: r.u.Store, State: r.u.State, Running: newer}
+	if got := view.Factory(); got.Install != "" || got.Failure != "" {
+		t.Errorf("the old reason is still shown: %+v", got)
+	}
+
+	r = newRig(t, oldTag, agents) // passes the check, then does not start: held with its own reason
+	r.swapErr = errors.New("the new Monitor ended before its window was up")
+	_ = r.u.Auto()
+	if s := LoadState(r.u.State); !s.Holds(newTag) || !strings.Contains(s.Reasons[newTag], "ended before") || len(r.checked) != 1 {
+		t.Errorf("state %+v, checked %v", s, r.checked)
+	}
+}
+
+// A held release's reason is shown with a project part's failure and through a failed reading of "latest" (Install stays offered), and a
+// "latest" older than the running release is not shown as a newer Monitor.
+func TestAHeldReasonStaysWithAProjectFailureAndAFailedLatestReading(t *testing.T) {
+	r := newRig(t, oldTag, agents)
+	r.checkErr = errors.New("unknown key")
+	_ = r.u.Auto()
+	r.checkErr = nil
+	r.toolErr["beta fomo-agents install"] = errors.New("package failed")
+	r.latest = newTag
+	_ = r.u.Auto() // held: not tried again; the project part fails
+	view := &View{Store: r.u.Store, State: r.u.State, Running: oldTag, Source: r.u.Source, Tags: func() ([]string, error) { return nil, nil }}
+	view.Refresh()
+	// A failed reading says nothing newer on the Monitor row, and a cold start (no reading ever made) still has the hold and its reason.
+	cold := &View{Store: r.u.Store, State: r.u.State, Running: oldTag, Source: r.u.Source, Tags: func() ([]string, error) { return nil, nil }, Monitor: "v1.0.0"}
+	r.latestErr = errors.New("offline")
+	cold.Refresh()
+	if got := cold.Factory(); got.Install != newTag || !strings.Contains(got.Failure, "unknown key") || got.Monitor.Newest != "" {
+		t.Errorf("cold offline look: Install %q, failure %q, newest %q", got.Install, got.Failure, got.Monitor.Newest)
+	}
+	r.latestErr = nil
+	for look, step := range []func(){func() {}, func() { r.latestErr = errors.New("offline"); view.Refresh() }} {
+		step()
+		got := view.Factory()
+		if got.Install != newTag || !strings.Contains(got.Failure, "unknown key") || !strings.Contains(got.Failure, "package failed") {
+			t.Errorf("look %d: Install %q, failure %q", look, got.Install, got.Failure)
+		}
+	}
+	r.monitors["main"], r.latest = "other", "main" // a "latest" that is no release is not a newer Monitor either
+	view.Refresh()
+	if got := view.Factory().Monitor.Newest; got != "" {
+		t.Errorf("a non-release latest is shown as newer: %q", got)
+	}
+	r.latestErr, r.latest = nil, oldTag
+	older := &View{Store: r.u.Store, State: r.u.State, Running: midTag, Source: r.u.Source, Tags: func() ([]string, error) { return nil, nil }}
+	older.Refresh()
+	if got := older.Factory().Monitor.Newest; got != "" {
+		t.Errorf("an older latest release is shown as newer: %q", got)
+	}
+}
+
+// A running release whose manifest is gone (withdrawn) does not stop a newer release from coming in, and a day's number too large for an int
+// still compares exactly, so Install never moves down.
+func TestAWithdrawnRunningReleaseDoesNotBlockTheNewerOneAndHugeNumbersCompareExactly(t *testing.T) {
+	r := newRig(t, "v0.20261205.0") // no manifest is served for it
+	if err := r.u.Auto(); err != nil || len(r.swapped) != 1 || r.swapped[0] != r.u.Store.File(newTag) {
+		t.Errorf("withdrawn running release: err %v, swapped %v", err, r.swapped)
+	}
+	const big, bigger = "v0.20261225.9223372036854775807", "v0.20261225.9223372036854775808"
+	r = newRig(t, bigger)
+	r.monitors[big], r.latest = "other", big
+	if err := r.u.Install(); err == nil || len(r.swapped) != 0 {
+		t.Errorf("Install moved down: err %v, swapped %v", err, r.swapped)
+	}
+}
+
+// The check's own answer is the contract: a program that does not start is a refusal, and a new file is still read by a Monitor of before the plan.
+func TestACheckThatDoesNotStartRefusesAndAnEarlierMonitorReadsTheNewStateFile(t *testing.T) {
+	if err := (SettingsCheck{File: "x"}).Run(filepath.Join(t.TempDir(), "missing")); err == nil {
+		t.Error("a program that does not start passed the check")
+	}
+	dir := t.TempDir()
+	if err := (State{Held: []string{newTag}, Failure: "f"}).with(oldTag, "why").Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(statePath(dir))
+	var before struct { // the state of a release from before this plan
+		Held    []string `json:"held"`
+		Failure string   `json:"failure"`
+	}
+	if err := json.Unmarshal(data, &before); err != nil || len(before.Held) != 2 || before.Failure != "f" {
+		t.Errorf("an earlier Monitor reads %+v (%v)", before, err)
+	}
+	if err := os.WriteFile(statePath(dir), []byte(`{"held":["`+newTag+`"],"failure":"f"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if s := LoadState(dir); !s.Holds(newTag) || s.Failure != "f" {
+		t.Errorf("a state from before this plan: %+v", s)
+	}
+}
+
+// Install when the newest release is the running one downloads and swaps nothing, and a refusing check never reaches (or deletes) the running
+// release's kept program.
+func TestInstallOfTheRunningReleaseTouchesNothing(t *testing.T) {
+	r := newRig(t, newTag) // latest is newTag
+	if _, err := r.u.Store.Place(newTag, r.u.Exe); err != nil {
+		t.Fatal(err)
+	}
+	kept := r.u.Store.File(newTag)
+	r.checkErr = errors.New("refused")
+	if err := r.u.Install(); err != nil || len(r.swapped) != 0 || len(r.checked) != 0 {
+		t.Errorf("err %v, swapped %v, checked %v", err, r.swapped, r.checked)
+	}
+	if _, err := os.Stat(kept); err != nil {
+		t.Errorf("the running release's program is gone: %v", err)
+	}
+}
+
+// A refused check never touches the kept releases: after Go back, the release it left (once the running one) is kept, and Install of it
+// that the new Monitor's check refuses leaves its program where it was.
+func TestARefusedRetryAfterGoBackKeepsThePreviouslyRunningProgram(t *testing.T) {
+	r := newRig(t, newTag)
+	for _, tag := range []string{midTag, newTag} {
+		if err := os.MkdirAll(filepath.Dir(r.u.Store.File(tag)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(r.u.Store.File(tag), []byte("program of "+tag), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.u.Back(); err != nil {
+		t.Fatal(err)
+	}
+	r.u.Running = midTag
+	r.checkErr = errors.New("settings check timed out")
+	if err := r.u.Install(); err == nil {
+		t.Fatal("Install passed a refused check")
+	}
+	if got, err := os.ReadFile(r.u.Store.File(newTag)); err != nil || string(got) != "program of "+newTag {
+		t.Errorf("the refused retry removed or changed the kept program: %q %v", got, err)
+	}
+	if len(r.checked) != 1 || r.checked[0] == r.u.Store.File(newTag) {
+		t.Errorf("the check ran on %v: it must run on the download, before anything is placed", r.checked)
+	}
+}
+
+// A running release's manifest that cannot be read for any reason but being gone leaves the Monitor as it is, and says so.
+func TestAnUnreadableRunningManifestLeavesTheMonitorAsItIs(t *testing.T) {
+	r := newRig(t, oldTag)
+	fetch := r.u.Source.Fetch
+	r.u.Source.Fetch = func(url string) ([]byte, error) {
+		if strings.Contains(url, "/download/"+oldTag+"/manifest.json") {
+			return nil, errors.New("connection reset")
+		}
+		return fetch(url)
+	}
+	err := r.u.Auto()
+	if err == nil || !strings.Contains(err.Error(), "could not be read") || len(r.swapped) != 0 {
+		t.Errorf("err %v, swapped %v", err, r.swapped)
+	}
+}
+
+// A computer with no place for the Factory's programs still ends the run in the state: the Last update row names it and a refused monitor.toml.
+func TestNoProgramCacheIsNamedOnTheLastUpdateRowWithTheSettingsRefusal(t *testing.T) {
+	for _, name := range []string{"AFT_CACHE", "HOME", "XDG_CACHE_HOME", "USERPROFILE", "LOCALAPPDATA"} {
+		t.Setenv(name, "")
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "monitor.toml")
+	if err := os.WriteFile(file, []byte("unknown_key = true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	code := Run([]string{"--state", dir, "--settings", file}, &out, settings.Env{}, "(devel)")
+	got := LoadState(dir).Failure
+	if code == 0 || !strings.Contains(got, "no place") || !strings.Contains(got, "unknown_key") {
+		t.Errorf("exit %d; Last update %q", code, got)
 	}
 }

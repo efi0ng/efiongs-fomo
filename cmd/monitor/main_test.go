@@ -2,7 +2,10 @@ package main
 
 import (
 	"bytes"
+	"github.com/efi0ng/efiongs-fomo/internal/monitor/commands"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -30,8 +33,13 @@ func TestWithNoCommandASystemWithNoWindowSaysSoAndExitsTwoWithoutOpeningOne(t *t
 }
 
 func TestWithNoCommandASystemWithAWindowShowsItOnTheSettingsFileGiven(t *testing.T) {
-	code, _, _, opened := runWith(t, true, "--settings", "/made/up/monitor.toml")
-	if code != 0 || len(opened) != 1 || opened[0] != "/made/up/monitor.toml" {
+	given := filepath.FromSlash("/made/up/monitor.toml")
+	want, err := filepath.Abs(given) // the window is given the file as an absolute path: on Windows that adds the drive
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, _, opened := runWith(t, true, "--settings", given)
+	if code != 0 || len(opened) != 1 || opened[0] != want {
 		t.Errorf("code %d, opened %v", code, opened)
 	}
 }
@@ -57,7 +65,7 @@ func TestTheHiddenCommandsRunWithoutTheWindowAndAreNotInTheUsage(t *testing.T) {
 	if !strings.Contains(usage, "usage: monitor") {
 		t.Fatalf("no usage: %q", usage)
 	}
-	for _, name := range []string{"detached", "stop-start", "remove", "update"} {
+	for _, name := range []string{"detached", "stop-start", "remove", "update", "check-settings"} {
 		if strings.Contains(usage, name) {
 			t.Errorf("the usage names the hidden command %q", name)
 		}
@@ -80,5 +88,34 @@ func TestInstallAndTheUpdateRunWithoutTheWindowAndInstallTakesNoArguments(t *tes
 	}
 	if code := run([]string{"update", "--mode", "auto"}, &o, &e, settings.Env{}, nil); code != 0 || strings.Join(updated, " ") != "--mode auto" {
 		t.Errorf("update: %d, got %v", code, updated)
+	}
+}
+
+// The check-only command the update runs on a downloaded Monitor: the command line the update builds is the one run accepts, a good file
+// passes and a refused one prints its reason and exits 1, with no window and on any system.
+func TestTheSettingsCheckCommandPassesAGoodFileAndRefusesAnUnknownKey(t *testing.T) {
+	const project = "[[project]]\nname = \"a\"\nrepository = \"example-org/a\"\ncheckout = \"~/a\"\nlanding = false\n"
+	dir := t.TempDir()
+	good, bad := filepath.Join(dir, "good.toml"), filepath.Join(dir, "bad.toml")
+	if err := os.WriteFile(good, []byte(project), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bad, []byte("no_such_key = 1\n"+project), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for file, want := range map[string]int{good: 0, bad: 1} {
+		var o, e bytes.Buffer
+		code := run(commands.CheckSettingsArgs(file), &o, &e, settings.Env{Home: dir}, nil)
+		if code != want || (want == 1 && !strings.Contains(o.String(), "no_such_key")) {
+			t.Errorf("%s: code %d, out %q, errs %q", filepath.Base(file), code, o.String(), e.String())
+		}
+	}
+}
+
+func TestAWindowIsGivenTheSettingsFileAsAnAbsolutePath(t *testing.T) {
+	t.Chdir(t.TempDir())
+	_, _, _, opened := runWith(t, true, "--settings", "monitor.toml")
+	if len(opened) != 1 || !filepath.IsAbs(opened[0]) || filepath.Base(opened[0]) != "monitor.toml" {
+		t.Errorf("opened %v", opened)
 	}
 }

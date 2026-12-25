@@ -53,6 +53,9 @@ type Setup struct {
 	ReadOnly   bool                 // this computer offers no button (the commands behind them do not run here)
 	Runs       func(id string) bool // which buttons this computer can run (nil: all); the Mac runs a project's only where its checkout and launcher are
 	Factory    Factory
+	// Refused is a window whose settings file was refused: it has no reading and no project, so no project command can run in it and nothing is
+	// running that it could miss (only the update, which it starts itself).
+	Refused bool
 }
 
 // Inputs are the readings the header and Now need, by source. Readings made for each project are one reading of all of them: it cannot

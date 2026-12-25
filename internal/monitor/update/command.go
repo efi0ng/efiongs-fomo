@@ -2,6 +2,7 @@ package update
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -15,7 +16,6 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
-	"github.com/efi0ng/efiongs-fomo/internal/manifest"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/commands"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/settings"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/sources"
@@ -25,7 +25,7 @@ import (
 // The modes of the hidden `update` command.
 const (
 	ModeAuto    = "auto"    // the unattended update
-	ModeInstall = "install" // the Install button: the release a project's package names, though it was held back
+	ModeInstall = "install" // the Install button: the newest release, though it was held back
 	ModeBack    = "back"    // the Go back button
 )
 
@@ -44,17 +44,34 @@ func Tables(checkout string) (agents, box bool, err error) {
 	return f.Agents != nil, f.CIBox != nil, nil
 }
 
-// Projects are the listed projects as the update needs them.
+// Projects are the listed projects as the update needs them. A project whose factory.toml cannot be read is left out and named in the
+// error, which comes with the projects that were read.
 func Projects(s settings.Settings) ([]Project, error) {
 	var out []Project
+	var skipped []error
 	for _, p := range s.Projects {
 		agents, box, err := Tables(p.Checkout)
 		if err != nil {
-			return nil, fmt.Errorf("project %s: %w", p.Name, err)
+			skipped = append(skipped, fmt.Errorf("project %s is skipped: %w", p.Name, err))
+			continue
 		}
 		out = append(out, Project{Name: p.Name, Checkout: p.Checkout, Identity: p.Identity, Agents: agents, Box: box})
 	}
-	return out, nil
+	return out, errors.Join(skipped...)
+}
+
+// loadProjects reads monitor.toml and each project's factory.toml. A monitor.toml this Monitor refuses, or a project whose factory.toml cannot
+// be read, does not stop the update: it runs with the projects that could be read, and the failure is named.
+func loadProjects(file string, env settings.Env) ([]Project, []error) {
+	s, err := settings.Load(file, env)
+	if err != nil {
+		return nil, []error{err}
+	}
+	projects, err := Projects(s)
+	if err != nil {
+		return projects, []error{err}
+	}
+	return projects, nil
 }
 
 // Run is the hidden `update` command: args are what the button's command line gives (--settings FILE --state DIR --window PID --mode MODE),
@@ -74,28 +91,25 @@ func Run(args []string, out io.Writer, env settings.Env, suite string) int {
 	if err != nil {
 		return fail(err)
 	}
-	s, err := settings.Load(*file, env)
-	if err != nil {
-		return fail(err)
-	}
-	projects, err := Projects(s)
-	if err != nil {
-		return fail(err)
-	}
 	key, ok := launcher.PlatformKey(runtime.GOOS, runtime.GOARCH)
 	cache, cacheErr := launcher.CacheRoot(os.Getenv, runtime.GOOS, os.UserHomeDir)
 	if !ok || cacheErr != nil {
-		return fail(fmt.Errorf("this computer has no place for the Factory's programs"))
+		// Nothing can be downloaded, but the run still ends in the state, so the Last update row says why (and a refused monitor.toml too).
+		failed := []error{fmt.Errorf("this computer has no place for the Factory's programs")}
+		if _, serr := settings.Load(*file, env); serr != nil {
+			failed = append(failed, serr)
+		}
+		err := joinFailures(failed)
+		Update{State: *state, Say: say}.finish(err)
+		return fail(err)
 	}
 	store := Store{Dir: *state, GOOS: runtime.GOOS}
 	installer := Installer{Store: store, Entry: SystemEntry()}
 	u := Update{
-		Projects: projects, Tool: realTool(out),
-		Pin: func(p Project) (*manifest.Manifest, error) {
-			return launcher.LoadPin(filepath.Join(p.Checkout, filepath.FromSlash(launcher.PinFile)))
-		},
+		Load: func() ([]Project, []error) { return loadProjects(*file, env) }, Tool: realTool(out),
 		Source: launcher.Default(), Cache: cache, Key: key, Store: store, State: *state, Running: suite, Exe: exe, Say: say,
-		Swap: Swap{State: *state, Window: *window, OldExe: exe, Start: func(program string) (int, error) { return commands.Start(program) },
+		Check: SettingsCheck{File: *file}.Run,
+		Swap: Swap{State: *state, Window: *window, OldExe: exe, Start: func(program string) (int, error) { return commands.Start(program, "--settings", *file) },
 			End:   func(pid int) bool { return commands.End(pid, sources.PidAlive) },
 			Alive: sources.PidAlive, Now: time.Now, Sleep: time.Sleep}.To,
 		Repoint: installer.Repoint,
@@ -104,7 +118,7 @@ func Run(args []string, out io.Writer, env settings.Env, suite string) int {
 	case ModeAuto:
 		err = u.Auto()
 	case ModeInstall:
-		err = u.Install(firstWithAgents(projects))
+		err = u.Install()
 	case ModeBack:
 		err = u.Back()
 	default:
@@ -115,15 +129,6 @@ func Run(args []string, out io.Writer, env settings.Env, suite string) int {
 	}
 	say("Done")
 	return 0
-}
-
-func firstWithAgents(projects []Project) Project {
-	for _, p := range projects {
-		if p.Agents {
-			return p
-		}
-	}
-	return Project{}
 }
 
 // realTool runs the Factory's tool through the project's own launcher in its checkout, its output in the log.

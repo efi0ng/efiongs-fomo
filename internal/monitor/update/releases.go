@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -28,9 +27,11 @@ func older(a, b string) bool {
 	if x[1] != y[1] {
 		return x[1] < y[1]
 	}
-	m, _ := strconv.Atoi(x[2])
-	n, _ := strconv.Atoi(y[2])
-	return m < n
+	// The day's number has no leading zero (tagRe), so a shorter one is smaller and equal lengths compare as text: exact at any length.
+	if len(x[2]) != len(y[2]) {
+		return len(x[2]) < len(y[2])
+	}
+	return x[2] < y[2]
 }
 
 // Store is the Monitor's releases: <Dir>/releases/<tag>/monitor[.exe].

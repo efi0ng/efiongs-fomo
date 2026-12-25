@@ -1,14 +1,14 @@
 package update
 
 import (
-	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"sync"
 
 	"github.com/efi0ng/efiongs-fomo/internal/agentpkg"
 	"github.com/efi0ng/efiongs-fomo/internal/agentproject"
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
-	"github.com/efi0ng/efiongs-fomo/internal/manifest"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/words"
 )
 
@@ -21,42 +21,41 @@ type View struct {
 	Monitor  string // the Monitor's own version, "v1.2.3"
 	Projects []Project
 	Source   launcher.Source
-	// Pin and Tags are the outside readings Refresh makes; a test gives its own.
-	Pin  func(p Project) (*manifest.Manifest, error)
+	// Tags is the outside reading Refresh makes; a test gives its own.
 	Tags func() ([]string, error)
 
 	mu     sync.Mutex
 	newest string // the newest Monitor version in the newest release
 	pkgs   []words.PackageRelease
 	newPkg string
-	pinned string // the release the first project's package names
 }
 
-// Refresh reads what is not at hand: the newest release's Monitor, the newest package release, and each project's placed package. A reading
-// that fails leaves the last one (or none: nothing is said of what is not known).
+// Refresh reads what is not at hand: the newest release's Monitor, the newest package release, and each project's placed package. The
+// Monitor row compares only with a reading that succeeded in this look: one that fails says nothing of what is not known. (The held
+// release and its reason come from the state, not from this reading.)
 func (v *View) Refresh() {
 	newest := ""
-	if m, _, err := v.Source.Manifest("latest"); err == nil && m.Tools["monitor"].Version != "" {
-		newest = "v" + m.Tools["monitor"].Version
+	if m, _, err := v.Source.Manifest("latest"); err == nil {
+		// A "latest" that is older than the running release (a takedown) or is no release tag is not a newer Monitor: the Last update row says
+		// it, the Monitor row does not offer it.
+		if m.Tools["monitor"].Version != "" && ValidTag(m.Suite) && !(ValidTag(v.Running) && older(m.Suite, v.Running)) {
+			newest = "v" + m.Tools["monitor"].Version
+		}
 	}
 	newPkg := ""
 	if tags, err := v.Tags(); err == nil && len(tags) > 0 {
 		newPkg = tags[len(tags)-1]
 	}
 	var pkgs []words.PackageRelease
-	pinned := ""
 	for _, p := range v.Projects {
 		if !p.Agents {
 			continue
 		}
 		rec, _ := agentproject.Current(p.Checkout, runtime.GOOS != "linux")
 		pkgs = append(pkgs, words.PackageRelease{Project: p.Name, Release: words.Release{Tag: rec.Package, Newest: newPkg}})
-		if pin, err := v.Pin(p); err == nil && pinned == "" {
-			pinned = pin.Suite
-		}
 	}
 	v.mu.Lock()
-	v.newest, v.pkgs, v.newPkg, v.pinned = newest, pkgs, newPkg, pinned
+	v.newest, v.pkgs, v.newPkg = newest, pkgs, newPkg
 	v.mu.Unlock()
 }
 
@@ -69,15 +68,18 @@ func (v *View) Factory() words.Factory {
 	if v.Store.Previous(v.Running) != "" {
 		f.Back = v.Store.Previous(v.Running)
 	}
-	if v.pinned != "" && v.pinned != v.Running && state.Holds(v.pinned) {
-		f.Install = v.pinned
+	if tag := state.newestHeld(v.Running); tag != "" {
+		f.Install = tag
+		// The held release's reason is shown with the last run's failure unless that failure already says it (the run that held it).
+		if reason := state.Reasons[tag]; reason != "" && !strings.Contains(f.Failure, reason) {
+			f.Failure = strings.Join(nonEmpty(f.Failure, reason), "; ")
+		}
 	}
 	return f
 }
 
-// PinOf reads the package manifest a project's package placed in its checkout.
-func PinOf(p Project) (*manifest.Manifest, error) {
-	return launcher.LoadPin(filepath.Join(p.Checkout, filepath.FromSlash(launcher.PinFile)))
+func nonEmpty(parts ...string) []string {
+	return slices.DeleteFunc(parts, func(s string) bool { return s == "" })
 }
 
 // PackageTags lists the package's releases, lowest first.
