@@ -36,7 +36,7 @@ func (u *Updater) look(ctx context.Context, p Project, failed map[string]bool) *
 		return nil
 	}
 	old := u.head(ctx, p)
-	if tip == old || failed[tip] {
+	if tip == old || failedIn(failed, p.Repo, tip) {
 		return nil
 	}
 	return &move{project: p, tip: tip, old: old}

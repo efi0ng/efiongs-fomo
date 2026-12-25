@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -79,10 +80,18 @@ func (u *Updater) writeRecord(r Record) error {
 		return err
 	}
 	if r.Package != nil { // what the daemon runs, for the pods it rents: the copies may hold a candidate
-		for _, p := range u.Projects {
-			if err := agentproject.NoteRunning(p.Checkout, *r.Package); err != nil {
-				u.say("could not note the running release in %s: %v", p.Checkout, err)
-			}
+		if err := u.noteRunning(*r.Package); err != nil {
+			u.say("%v", err)
+		}
+	}
+	return nil
+}
+
+// noteRunning writes the release the daemon runs into every copy, for the pods it rents; the first failure is returned.
+func (u *Updater) noteRunning(pkg string) error {
+	for _, p := range u.Projects {
+		if err := agentproject.NoteRunning(p.Checkout, pkg); err != nil {
+			return fmt.Errorf("could not note the running release in %s: %w", p.Checkout, err)
 		}
 	}
 	return nil
@@ -107,25 +116,39 @@ func writeFile(path string, data []byte, mode os.FileMode) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// failedTips are the commits that failed their check: one is not moved to again, and a tip that is another commit is.
+// failedKey names a commit that failed in one project's copy. A line of the failed file is "<repo> <commit>"; a line of one
+// word is a commit an earlier daemon recorded for no project in particular, and holds for every project.
+func failedKey(repo, commit string) string { return repo + " " + commit }
+
+// failedTips are the commits that failed their check, by project: one is not moved to again, and a tip that is another
+// commit is.
 func (u *Updater) failedTips() map[string]bool {
 	out := map[string]bool{}
 	data, err := os.ReadFile(filepath.Join(u.Dir, FailedFile))
 	if err != nil {
 		return out
 	}
-	for _, commit := range strings.Fields(string(data)) {
-		out[commit] = true
+	for _, line := range strings.Split(string(data), "\n") {
+		if f := strings.Fields(line); len(f) == 1 {
+			out[f[0]] = true
+		} else if len(f) == 2 {
+			out[failedKey(f[0], f[1])] = true
+		}
 	}
 	return out
 }
 
-func (u *Updater) addFailed(commit string) error {
+// failedIn says a tip failed in this project's copy.
+func failedIn(failed map[string]bool, repo, tip string) bool {
+	return failed[tip] || failed[failedKey(repo, tip)]
+}
+
+func (u *Updater) addFailed(repo, commit string) error {
 	f, err := os.OpenFile(filepath.Join(u.Dir, FailedFile), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return err
 	}
-	_, werr := f.WriteString(commit + "\n")
+	_, werr := f.WriteString(failedKey(repo, commit) + "\n")
 	if cerr := f.Close(); werr == nil {
 		werr = cerr
 	}
@@ -156,14 +179,13 @@ func PlacedPackages(checkouts []string) []string {
 	return out
 }
 
-// FromFile names the note of where a project's release copy was before a move: "<repo> <commit>". It exists only
+// FromFile names the note of where a project's release copy was before a move: "<repo> <commit>". It is written before the
+// record says updating_to and dropped after the record is cleared, so no crash leaves updating_to without it; it exists only
 // while a move is under way, so a daemon that ends in the middle of one can put the copy back.
 const FromFile = "updating-from.txt"
 
-func (u *Updater) noteFrom(mv move) {
-	if err := writeFile(filepath.Join(u.Dir, FromFile), []byte(mv.project.Repo+" "+mv.old+"\n"), 0o644); err != nil {
-		u.say("could not note where %s was: %v", mv.project.Repo, err)
-	}
+func (u *Updater) noteFrom(mv move) error {
+	return writeFile(filepath.Join(u.Dir, FromFile), []byte(mv.project.Repo+" "+mv.old+"\n"), 0o644)
 }
 
 func (u *Updater) dropFrom() { _ = os.Remove(filepath.Join(u.Dir, FromFile)) }

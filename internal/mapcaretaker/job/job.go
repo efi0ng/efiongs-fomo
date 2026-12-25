@@ -64,6 +64,7 @@ type Options struct {
 	Review      string // the review program
 	PoolLogin   string
 	DeployKey   string // the file of the repository's deploy key
+	ReleaseFrom string // the daemon's release checkout: its noted Factory release is handed on to the review pod; "" hands none on
 	Program     string // the audit tool as the pod runs it, for the pass's own prompt
 	Dropped     int    // optional: the number of a dropped caretaker pull request this run starts from, 0 for none
 	Trial       bool   // the submit commits in the pod and pushes and opens nothing
@@ -370,6 +371,9 @@ func (r *runner) session(ctx context.Context, a *audit.Answer, clone, head strin
 		"--pool-login", o.PoolLogin}
 	if o.DeployKey != "" {
 		argv = append(argv, "--deploy-key-file", o.DeployKey)
+	}
+	if pkg := (landing.Env{Release: o.ReleaseFrom}).DaemonPackage(); o.ReleaseFrom != "" && pkg != "" { // the daemon's running release: the pod is made to take it, as `review answer`'s pods are
+		argv = append(argv, "--host-package", pkg)
 	}
 	env := append(r.d.Environ(), AppKeyEnv+"="+k.appKey, ClientIDEnv+"="+k.clientID)
 	if k.model != "" {

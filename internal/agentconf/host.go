@@ -30,6 +30,7 @@ func ParseHost(text string) (Host, error) {
 	if u := meta.Undecoded(); len(u) > 0 {
 		return Host{}, fmt.Errorf("unknown key %q", u[0].String())
 	}
+	h.Package = strings.TrimSpace(h.Package) // a blank package is no choice of the host's own
 	if _, err := ParseRequirement(h.Package); err != nil {
 		return Host{}, fmt.Errorf("package %w", err)
 	}

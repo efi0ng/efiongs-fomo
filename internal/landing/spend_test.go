@@ -65,14 +65,32 @@ func TestTheSpendCeilingComesOnlyFromTheFetchedTargetNeverTheWorkingTreeOrALocal
 	gitfixture.Git(t, other, "commit", "-q", "-am", "lowered")
 	gitfixture.Git(t, other, "push", "-q", "origin", "main")
 	realGit := r.env.Git
+	holder := true // the daemon's own fetch of the same ref holds its lock and writes the ref meanwhile
 	r.env.Git = func(ctx context.Context, dir string, args ...string) (int, string) {
-		if dir == r.env.Release && slices.Contains(args, "+refs/heads/main:refs/remotes/origin/main") { // the daemon's own fetch of the same ref holds its lock
+		if dir == r.env.Release && slices.Contains(args, "+refs/heads/main:refs/remotes/origin/main") {
+			if holder {
+				realGit(ctx, dir, args...)
+				holder = false
+			}
 			return 128, "fatal: cannot lock ref 'refs/remotes/origin/main'"
 		}
 		return realGit(ctx, dir, args...)
 	}
-	if got := take("3.5"); got != 3.5 {
-		t.Errorf("a fetch that fails over a ref already read: 3.5 gave %v", got)
+	if got := take("3.5"); got != 0.67 {
+		t.Errorf("a fetch that fails over a lock whose holder wrote the ref (ceiling 1, held to the default 0.67): 3.5 gave %v", got)
+	}
+
+	gitfixture.Write(t, other, "factory.toml", raised("4.0"))
+	gitfixture.Git(t, other, "commit", "-q", "-am", "raised again")
+	gitfixture.Git(t, other, "push", "-q", "origin", "main")
+	r.env.Git = func(ctx context.Context, dir string, args ...string) (int, string) {
+		if dir == r.env.Release && slices.Contains(args, "+refs/heads/main:refs/remotes/origin/main") { // a lock that never clears and a ref that never moves
+			return 128, "fatal: cannot lock ref 'refs/remotes/origin/main'"
+		}
+		return realGit(ctx, dir, args...)
+	}
+	if got, err := r.env.NewSpend("main").Take(context.Background(), "3.5"); err == nil {
+		t.Errorf("a persistent lock with an unmoved ref authorized %v", got)
 	}
 
 	r.env.Git = func(ctx context.Context, dir string, args ...string) (int, string) {

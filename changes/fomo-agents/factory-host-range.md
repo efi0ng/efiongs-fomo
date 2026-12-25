@@ -5,4 +5,4 @@ A Factory host takes its package release from the Factory's range, not from a pr
 * A host's exact version that was withdrawn, or a range no release meets, fails `install` (exit 3) naming the file and the value; nothing is placed and no kept tree stands in.
 * `run` keeps its rule of never swapping in a newer release and looks nothing up at a start: a placed tree inside the range `install` last read is kept; one outside it is placed again.
 * Without a host file nothing changes: the project's `[agents] package` decides.
-* On a host, `install` and `run` do not read the project's `[agents] package`, so a malformed value there no longer stops them.
+* On a host, `install` and `run` do not read the project's `[agents] package`, so a malformed value there no longer stops them. On a Factory host the project's `[agents] package` is not decoded at all (any TOML type); a blank host `package` is no choice of the host's own.

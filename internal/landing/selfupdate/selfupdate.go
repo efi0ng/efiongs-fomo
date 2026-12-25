@@ -79,6 +79,7 @@ type Updater struct {
 	hold, swapped atomic.Bool
 	forced        atomic.Bool // a settled merge asked for the tips' look and no loop has served it yet
 	said          bool
+	undoing       bool // a move cut short is being undone: its tip may be checked out, so the hold stays
 	undoSaid      bool
 	tipAt, relAt  time.Time  // the last look at the projects' tips and at the Factory's release
 	found         []move     // the projects whose target has a newer tip
@@ -119,7 +120,12 @@ func why(text string) string {
 func (u *Updater) Begin(ctx context.Context) error {
 	before := u.readRecord()
 	first := u.Projects[0]
-	if before.UpdatingTo != nil && !u.undoMove(ctx, before) { // a move cut short: the copy is put back and the move is tried again
+	if before.UpdatingTo != nil { // a move cut short: the copy is put back, with no job running (one that survived the restart reads it), and the move is tried again
+		if running, err := u.Jobs.Running(ctx); err != nil || len(running) > 0 {
+			return fmt.Errorf("a move to %s was cut short and a job runs or the job service does not answer; the record keeps updating_to and the update puts the copy back when no job runs", short(str(before.UpdatingTo)))
+		}
+	}
+	if before.UpdatingTo != nil && !u.undoMove(ctx, before) {
 		return fmt.Errorf("a move to %s was cut short and could not be undone; the record keeps updating_to and the next start tries again", short(str(before.UpdatingTo)))
 	}
 	commit := u.head(ctx, first)

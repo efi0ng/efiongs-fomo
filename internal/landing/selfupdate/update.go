@@ -36,6 +36,7 @@ func (u *Updater) Update(ctx context.Context, forced bool) (bool, error) {
 	// A move cut short that could not be undone is tried again before anything is looked at, but only with no job
 	// running and under the start guard: the undo checks the old commit out of the same copy a job reads.
 	undo := u.readRecord().UpdatingTo != nil
+	u.undoing = undo
 	if !undo && !u.refresh(ctx, forced) {
 		u.hold.Store(false)
 		return false, nil
@@ -50,13 +51,22 @@ func (u *Updater) Update(ctx context.Context, forced bool) (bool, error) {
 	if busy {
 		return false, nil
 	}
-	if undo && (u.undoPending(ctx) || !u.refresh(ctx, forced)) {
-		u.hold.Store(false)
-		return false, nil
+	if undo {
+		if u.undoPending(ctx) { // the tip that failed its check is still checked out: no job starts on it
+			return false, nil
+		}
+		u.undoing = false
+		if !u.refresh(ctx, forced) {
+			u.hold.Store(false)
+			return false, nil
+		}
 	}
 	u.said = false
 	for _, mv := range u.found {
-		u.moveProject(ctx, u.readRecord(), mv)
+		if u.moveProject(ctx, u.readRecord(), mv) { // a copy left on a tip that failed: no further move, no release, and the hold stays
+			u.found, u.undoing = nil, true
+			return false, nil
+		}
 	}
 	u.found = nil
 	swapped := false
@@ -89,7 +99,7 @@ func (u *Updater) busy(ctx context.Context) bool {
 	if err == nil && len(running) == 0 {
 		return false
 	}
-	u.hold.Store(err == nil && (len(u.found) > 0 || u.newer != "") && u.onlyOwn(running))
+	u.hold.Store(err == nil && (len(u.found) > 0 || u.newer != "" || u.undoing) && u.onlyOwn(running))
 	if !u.said {
 		u.said = true
 		u.say("a job runs, or the job service does not answer; the update waits and looks again on a later pass")
@@ -140,20 +150,33 @@ func (u *Updater) updateRelease(ctx context.Context) bool {
 	return false
 }
 
-func (u *Updater) save(rec Record) {
+// save writes the record and says whether it did.
+func (u *Updater) save(rec Record) bool {
 	if err := u.writeRecord(rec); err != nil {
 		u.say("could not write %s: %v", ToolsFile, err)
+		return false
 	}
+	return true
 }
 
 // moveProject moves a project's release copy to the tip of its target and has the running program check the moved
 // settings; a failure puts the old commit back and records the tip, so it is not tried again until the target moves. Nothing
-// else changes: no install, no set-up, no new program, no restart.
-func (u *Updater) moveProject(ctx context.Context, rec Record, mv move) {
+// else changes: no install, no set-up, no new program, no restart. The copy is touched only once the note of where it was and
+// the record's updating_to are both written, and the note is dropped only after the record is cleared, so a crash never
+// leaves the undo without both. It says whether the copy is left on a tip that failed (the put-back failed): the undo is then
+// pending and nothing else moves.
+func (u *Updater) moveProject(ctx context.Context, rec Record, mv move) (stuck bool) {
+	if err := u.noteFrom(mv); err != nil {
+		u.say("%s is not moved: could not note where it was: %v", mv.project.Repo, err)
+		return false
+	}
 	moving := rec
 	moving.UpdatingTo = ptr(mv.tip)
-	u.save(moving)
-	u.noteFrom(mv)
+	if !u.save(moving) {
+		u.say("%s is not moved: the move could not be recorded", mv.project.Repo)
+		u.dropFrom()
+		return false
+	}
 	u.say("moving %s from %s to %s", mv.project.Repo, short(mv.old), short(mv.tip))
 	reason := ""
 	if code, text := u.git(ctx, mv.project.Checkout, "checkout", "-q", "-f", "--detach", mv.tip); code != 0 {
@@ -163,31 +186,33 @@ func (u *Updater) moveProject(ctx context.Context, rec Record, mv move) {
 	}
 	if reason != "" {
 		back := u.rollback(ctx, mv)
-		if err := u.addFailed(mv.tip); err != nil {
+		if err := u.addFailed(mv.project.Repo, mv.tip); err != nil {
 			u.say("could not record %s as failed: %v", short(mv.tip), err)
 		}
-		if back { // with the copy not put back the record and the note stay: the undo is tried again
-			u.dropFrom()
-			rec.UpdatingTo = nil
-		} else {
+		rec.UpdatingTo = nil
+		if !back { // with the copy not put back the record and the note stay: the undo is tried again
 			rec.UpdatingTo = ptr(mv.tip)
 		}
 		rec.Failure = &Failure{Commit: mv.tip, BackTo: ptr(mv.old), At: timeText(u.Now()), Reason: reason}
-		u.save(rec)
+		if u.save(rec) && back {
+			u.dropFrom()
+		}
 		if back {
 			u.say("%s failed (%s); back on %s", short(mv.tip), reason, short(mv.old))
 		} else {
 			u.say("%s failed (%s); %s is not back on %s and the undo is tried again", short(mv.tip), reason, mv.project.Repo, short(mv.old))
 		}
-		return
+		return !back
 	}
-	u.dropFrom()
 	rec.UpdatingTo, rec.Failure = nil, nil
 	if commit := u.head(ctx, u.Projects[0]); commit != rec.Commit {
 		rec.Commit, rec.UpdatedAt = commit, ptr(timeText(u.Now()))
 	}
-	u.save(rec)
+	if u.save(rec) {
+		u.dropFrom()
+	}
 	u.say("%s is on %s", mv.project.Repo, short(mv.tip))
+	return false
 }
 
 func short(commit string) string { return commit[:min(7, len(commit))] }
@@ -220,9 +245,21 @@ func (u *Updater) finish(ctx context.Context, rec Record, placed string) {
 // check, the set-up, the replacing of the program. refused is the release's fault; transient is not. The package the
 // checkouts now hold is given back.
 func (u *Updater) bring(ctx context.Context, rec Record) (outcome, string, string) {
+	var installed []string // the copies a later failure puts back
+	defer func() {
+		for _, c := range installed {
+			_ = os.RemoveAll(c + toolsUndo)
+		}
+	}()
 	for _, p := range u.Projects {
+		if err := keepTools(p.Checkout); err != nil {
+			restoreTools(installed)
+			return transient, "the Factory tooling of " + p.Repo + " could not be kept for an undo: " + err.Error(), ""
+		}
+		installed = append(installed, p.Checkout)
 		bin := filepath.Join(p.Checkout, launcher.BinDir, "fomo")
 		if code, text := u.run(ctx, u.Limits.Install, p.Checkout, bin, "fomo-agents", "install"); code != 0 {
+			restoreTools(installed[:len(installed)-1]) // the failed copy was swapped whole or not at all; the earlier ones hold the candidate
 			return transient, "the install failed in " + p.Repo + ": " + why(text), ""
 		}
 	}
@@ -259,10 +296,53 @@ func (u *Updater) bring(ctx context.Context, rec Record) (outcome, string, strin
 	if code, text := u.run(ctx, u.Limits.Setup, u.Dir, u.Setup...); code != 0 {
 		return refused, "set-up failed (" + strconv.Itoa(code) + "): " + why(text), placed
 	}
+	// The pods the daemon rents take the release its note names, so the note is in place before the program is: a failed
+	// note leaves the daemon on its release, with the old note.
+	if err := u.noteRunning(placed); err != nil {
+		u.restoreNote(rec)
+		return transient, err.Error(), placed
+	}
 	if err := u.replace(program); err != nil {
+		u.restoreNote(rec)
 		return refused, "the program could not be replaced: " + err.Error(), placed
 	}
 	return done, "", placed
+}
+
+// restoreNote puts back the note of the release the daemon runs, after an update that did not replace the program.
+func (u *Updater) restoreNote(rec Record) {
+	if old := str(rec.Package); old != "" {
+		if err := u.noteRunning(old); err != nil {
+			u.say("%v", err)
+		}
+	}
+}
+
+// toolsUndo is the suffix of the folder that keeps a copy's Factory tooling while a release is installed over it; it
+// matches the exclude line /.fomo.* like the other notes beside .fomo.
+const toolsUndo = ".undo"
+
+// keepTools copies a checkout's .fomo aside, for restoreTools.
+func keepTools(checkout string) error {
+	dir := filepath.Join(checkout, ".fomo")
+	undo := dir + toolsUndo
+	if err := os.RemoveAll(undo); err != nil {
+		return err
+	}
+	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return os.CopyFS(undo, os.DirFS(dir))
+}
+
+// restoreTools puts each checkout's .fomo back to what keepTools kept (none when it had none). A failure is left as it is:
+// the next look installs again.
+func restoreTools(checkouts []string) {
+	for _, c := range checkouts {
+		dir := filepath.Join(c, ".fomo")
+		_ = os.RemoveAll(dir)
+		_ = os.Rename(dir+toolsUndo, dir)
+	}
 }
 
 // placed is the package every project's .fomo holds; differ names the projects when they hold different ones. The box's own choice

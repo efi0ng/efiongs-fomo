@@ -7,6 +7,7 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
+	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 )
 
 // Options say which box this is: the branch the daemon lands on, and whether it is a trial.
@@ -325,15 +326,21 @@ func (r *run) ensureFiles() error {
 }
 
 // putHostFile makes the daemon user a Factory host: its `fomo-agents install` then takes the Factory's range, whatever a project's
-// [agents] package says. A file the user already holds that reads is kept, so a host's own choice stands; it is the user's, so its
-// own `fomo-agents host set` can change it.
+// [agents] package says. A file the user holds that reads, or the machine-wide one when the user's is absent (the lookup `fomo-agents`
+// makes), is kept, so a host's own choice stands and no empty per-user file shadows it; the user's file is its own, so its own
+// `fomo-agents host set` can change it.
 func (r *run) putHostFile() error {
 	file := r.box.HostFile()
-	if old, found, err := read(r.h, file); err != nil {
-		return err
-	} else if found {
+	for _, place := range []string{file, machinedir.LinuxMachineHostFile()} {
+		old, found, err := read(r.h, place)
+		if err != nil {
+			return err
+		}
+		if !found {
+			continue
+		}
 		if _, perr := agentconf.ParseHost(string(old)); perr != nil {
-			return fmt.Errorf("the host file %s does not parse, so it is left as it is: %w", file, perr)
+			return fmt.Errorf("the host file %s does not parse, so it is left as it is: %w", place, perr)
 		}
 		return nil
 	}

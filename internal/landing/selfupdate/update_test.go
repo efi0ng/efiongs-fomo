@@ -71,8 +71,9 @@ func TestAFailedTipIsPutBackAndNotRetriedUntilTheTargetMoves(t *testing.T) {
 			} else if err := os.WriteFile(lock, nil, 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if r.update() || head(t, c) != before || r.up.Holding() || r.swaps != 0 {
-				t.Fatalf("not back on %s: at %s", before, head(t, c))
+			// A copy not put back stays held: no job starts on a tip that failed its check.
+			if r.update() || head(t, c) != before && stage == "check" || r.up.Holding() != (stage == "checkout") || r.swaps != 0 {
+				t.Fatalf("not back on %s: at %s, holding %v", before, head(t, c), r.up.Holding())
 			}
 			rec := r.record()
 			if stage == "checkout" { // the copy was not put back while the lock held: the move stays recorded until it is
@@ -89,7 +90,7 @@ func TestAFailedTipIsPutBackAndNotRetriedUntilTheTargetMoves(t *testing.T) {
 			if failure["commit"] != bad || failure["back_to"] != before || failure["reason"] == "" || rec["commit"] != before || rec["updating_to"] != nil {
 				t.Fatalf("record %v", rec)
 			}
-			if r.failed() != bad+"\n" {
+			if r.failed() != "acme/p1 "+bad+"\n" {
 				t.Fatalf("failed file %q", r.failed())
 			}
 			for _, restarted := range []bool{false, true} {
@@ -488,8 +489,10 @@ func TestALookWithNothingNewerNeverHoldsTheProjects(t *testing.T) {
 		t.Fatalf("a newer tip is known and only own tests run: holding %v", r.up.Holding())
 	}
 	// The tip is no longer one to move to (here it failed elsewhere): the refreshed look must free the projects.
-	if err := r.up.addFailed(tip); err != nil {
-		t.Fatal(err)
+	for _, p := range r.up.Projects {
+		if err := r.up.addFailed(p.Repo, tip); err != nil {
+			t.Fatal(err)
+		}
 	}
 	r.later()
 	if r.update() || r.up.Holding() {
@@ -695,5 +698,111 @@ func TestTheHoldIsSetOnlyBetweenTwoStartsOfALoop(t *testing.T) {
 	}
 	if _, holding := r.up.Guard(); !holding {
 		t.Fatal("the hold of the daemon's own running test was not kept")
+	}
+}
+
+// A copy left on a tip that failed its check (the put-back failed) moves nothing else and keeps the projects held; a move
+// whose record or note cannot be written touches no copy at all. After a restart the first copy is put back from its note.
+func TestACopyLeftOnAFailedTipStopsEveryOtherMoveAndAnUnrecordedMoveTouchesNoCopy(t *testing.T) {
+	o := newOrigin(t)
+	base := head(t, o.work)
+	a, b := o.clone(base), o.clone(base)
+	r := newRig(t, a, b)
+	r.began()
+	bad := o.commit("a bad landing")
+	r.fail["check acme/p1"] = "the moved settings failed"
+	blocked := true
+	r.up.Git = func(ctx context.Context, dir string, args ...string) (int, string) {
+		if blocked && dir == a && len(args) > 0 && args[len(args)-1] == base {
+			return 1, "the old commit cannot be checked out"
+		}
+		return landing.ExecGit(ctx, dir, args...)
+	}
+	r.update()
+	if head(t, a) != bad || head(t, b) != base || !r.up.Holding() || r.record()["updating_to"] != bad {
+		t.Fatalf("p1 at %s, p2 at %s (was %s), holding %v, record %v", head(t, a), head(t, b), base, r.up.Holding(), r.record())
+	}
+	blocked = false
+	r.restart()
+	if head(t, a) != base || r.record()["updating_to"] != nil {
+		t.Fatalf("the restart left p1 at %s, record %v", head(t, a), r.record())
+	}
+
+	c := newOrigin(t)
+	was := head(t, c.work)
+	copy := c.clone(was)
+	r = newRig(t, copy)
+	r.began()
+	c.commit("a landing")
+	if err := os.Remove(filepath.Join(r.dir, ToolsFile)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(r.dir, ToolsFile), 0o755); err != nil { // the journal cannot be written
+		t.Fatal(err)
+	}
+	r.later()
+	r.update()
+	if head(t, copy) != was || r.called("check acme/p1") {
+		t.Fatalf("a move with no journal touched the copy: at %s (was %s), calls %v", head(t, copy), was, r.calls)
+	}
+}
+
+// A restart with a job still running (it survived the daemon) does not change the copy under it; the update puts the copy back once no job runs.
+func TestAStartWithAJobRunningLeavesTheCutMoveToTheUpdate(t *testing.T) {
+	r, copy, was, tip := movedAndCut(t)
+	r.jobs = []daemon.Job{{ID: "1", Kind: "full-suite", State: "running"}}
+	if err := r.up.Begin(context.Background()); err == nil || head(t, copy) != tip || r.record()["updating_to"] != tip {
+		t.Fatalf("a running job: Begin %v, copy at %s, record %v", err, head(t, copy), r.record())
+	}
+	r.jobs = nil
+	r.later()
+	r.update()
+	if !r.called("check acme/p1") || head(t, copy) != tip || r.record()["updating_to"] != nil || r.record()["commit"] == was {
+		t.Fatalf("the update did not undo and then redo the move: copy at %s (was %s), record %v", head(t, copy), was, r.record())
+	}
+}
+
+// A release whose install fails in a later copy leaves no earlier copy on it.
+func TestAFailedInstallInALaterCopyPutsTheEarlierCopiesBack(t *testing.T) {
+	o := newOrigin(t)
+	base := head(t, o.work)
+	a, b := o.clone(base), o.clone(base)
+	r := newRig(t, a, b)
+	r.began()
+	r.newest, r.placed[a], r.placed[b] = "v2.0.0", "v2.0.0", "v2.0.0"
+	r.up.Exec = func(ctx context.Context, dir string, argv ...string) (int, string) {
+		if dir == b && len(argv) > 2 && argv[1] == "fomo-agents" {
+			return 1, "the second install failed"
+		}
+		return r.exec(ctx, dir, argv...)
+	}
+	r.later()
+	if r.update() || r.swaps != 0 {
+		t.Fatal("a failed install swapped the program")
+	}
+	if got := placedPackage(a); got != "v1.0.0" {
+		t.Fatalf("the first copy holds %q after the failed install, want v1.0.0", got)
+	}
+	if _, err := os.Stat(filepath.Join(a, ".fomo"+toolsUndo)); err == nil {
+		t.Fatal("the kept copy of the tooling was left behind")
+	}
+}
+
+// The pods the daemon rents take the release its note names, so a note that cannot be written stops the swap.
+func TestAReleaseIsNotSwappedInWhenTheRunningNoteCannotBeWritten(t *testing.T) {
+	o := newOrigin(t)
+	c := o.clone(head(t, o.work))
+	r := newRig(t, c)
+	r.began()
+	if err := os.Remove(filepath.Join(c, ".fomo.running")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(c, ".fomo.running"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r.newest, r.placed[c] = "v2.0.0", "v2.0.0"
+	r.later()
+	if r.update() || r.swaps != 0 || r.programText() != "old program" {
+		t.Fatalf("the program was replaced with its note unwritten: swaps %d, program %q", r.swaps, r.programText())
 	}
 }

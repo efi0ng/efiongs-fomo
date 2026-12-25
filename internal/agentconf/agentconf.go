@@ -59,7 +59,7 @@ type Config struct {
 
 type file struct {
 	Agents struct {
-		Package   string         `toml:"package"`
+		Package   toml.Primitive `toml:"package"` // read as text only when the project's own package is read: on a Factory host its type does not matter
 		Optional  []string       `toml:"optional"`
 		Harnesses []string       `toml:"harnesses"`
 		Claude    Harness        `toml:"claude"`
@@ -88,10 +88,13 @@ func parse(text string, readPackage bool) (Config, error) {
 		}
 	}
 	a := f.Agents
-	if !readPackage {
-		a.Package = ""
+	pkg := ""
+	if readPackage && meta.IsDefined("agents", "package") {
+		if err := meta.PrimitiveDecode(a.Package, &pkg); err != nil {
+			return Config{}, fmt.Errorf("factory.toml: agents.package: %w", err)
+		}
 	}
-	if _, err := ParseRequirement(a.Package); err != nil {
+	if _, err := ParseRequirement(pkg); err != nil {
 		return Config{}, fmt.Errorf("factory.toml: agents.package %w", err)
 	}
 	for _, name := range a.Optional {
@@ -118,7 +121,7 @@ func parse(text string, readPackage bool) (Config, error) {
 			return Config{}, fmt.Errorf("factory.toml: agents.harnesses names %q, which is not one of %s", h, strings.Join(Harnesses, ", "))
 		}
 	}
-	cfg := Config{Package: a.Package, Optional: a.Optional, Harnesses: harnesses, Harness: map[string]Harness{"claude": a.Claude, "opencode": a.Opencode}, Warnings: warnings}
+	cfg := Config{Package: pkg, Optional: a.Optional, Harnesses: harnesses, Harness: map[string]Harness{"claude": a.Claude, "opencode": a.Opencode}, Warnings: warnings}
 	if len(harnesses) > 0 {
 		for _, h := range Harnesses {
 			c := cfg.Harness[h]
