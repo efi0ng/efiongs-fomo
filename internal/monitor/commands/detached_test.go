@@ -23,10 +23,16 @@ func TestMain(m *testing.M) {
 			os.Exit(Hidden(os.Args[1:], os.Stdout, settings.Env{}))
 		case "beat": // beat FILE: writes the time to FILE until it is ended
 			beat(os.Args[2])
-		case "parent": // parent OWN CHILD: starts a program of its own that beats CHILD, then beats OWN
+		case "parent": // parent OWN CHILD: starts a program of its own that beats CHILD, waits for its first beat, then beats OWN
 			child := exec.Command(os.Args[0], "beat", os.Args[3])
 			if err := child.Start(); err != nil {
 				os.Exit(4)
+			}
+			for { // OWN exists only once CHILD does, so OWN written means both programs run
+				if _, err := os.Stat(os.Args[3]); err == nil {
+					break
+				}
+				time.Sleep(20 * time.Millisecond)
 			}
 			beat(os.Args[2])
 		case "identity": // identity: says the FOMO_IDENTITY it was started with
@@ -84,6 +90,11 @@ func TestACommandPastItsLimitIsEndedWithAProgramItStartedAndTheLogSaysSo(t *test
 		t.Fatal(err)
 	}
 	defer out.Close()
+	// A fresh run of the test binary can start slowly (a first start on a Windows runner); that start must not count against the limit, which is
+	// the claim's own 4 seconds, so the binary is started once before the timed run.
+	if b, err := exec.Command(os.Args[0], "identity").CombinedOutput(); err != nil {
+		t.Fatalf("warm-up start failed: %v %s", err, b)
+	}
 	code := Detached{Out: out, Timeout: 4 * time.Second, Command: []string{os.Args[0], "parent", own, child}, Stop: make(chan os.Signal)}.Run()
 	if code != 1 {
 		t.Errorf("exit code %d, want 1 (ended at its limit)", code)
