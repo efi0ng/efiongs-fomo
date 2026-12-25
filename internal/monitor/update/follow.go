@@ -103,12 +103,17 @@ func (u Update) monitor() []error {
 		u.Say("Release " + m.Suite + " is not tried again by itself: Install offers it")
 		return nil
 	}
-	// A running release whose manifest is gone (withdrawn) only loses the same-Monitor shortcut: the newer release still comes in.
-	if have, _, err := u.Source.Manifest(u.Running); err == nil {
+	// A running release whose manifest is gone (withdrawn) only loses the same-Monitor shortcut: the newer release still comes in. Any other
+	// failure to read it is not known to be that: the Monitor is left as it is, like a failed reading of "latest".
+	have, _, err := u.Source.Manifest(u.Running)
+	switch {
+	case err == nil:
 		if sha := have.Tools["monitor"].SourceSHA256; sha != "" && sha == m.Tools["monitor"].SourceSHA256 {
 			u.Say("Release " + m.Suite + " has the same Monitor as " + u.Running + ": the window stays")
 			return nil
 		}
+	case !withdrawn(err):
+		return []error{fmt.Errorf("the running release %s could not be read: %w: the Monitor is left as it is", u.Running, err)}
 	}
 	if err := u.moveTo(m); err != nil {
 		return []error{err}
@@ -152,3 +157,7 @@ func (u Update) ensureWayIn() {
 		u.repoint(u.Running)
 	}
 }
+
+// withdrawn says whether a failed reading of a release's manifest is the release being gone (the server's 404), not a network or server
+// failure.
+func withdrawn(err error) bool { return strings.Contains(err.Error(), "HTTP 404") }

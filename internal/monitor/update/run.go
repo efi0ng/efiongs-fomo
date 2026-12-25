@@ -2,8 +2,6 @@ package update
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 	"github.com/efi0ng/efiongs-fomo/internal/manifest"
@@ -42,7 +40,7 @@ type Update struct {
 	Say     func(line string)
 }
 
-// moveTo downloads the Monitor of the manifest (its sha256 checked in this run, before it runs), places it beside the running one and swaps.
+// moveTo downloads the Monitor of the manifest (its sha256 checked in this run, before it runs), has it check this PC's settings, places it beside the running one and swaps.
 func (u Update) moveTo(m *manifest.Manifest) error {
 	if !ValidTag(m.Suite) {
 		return fmt.Errorf("%q is not a release", m.Suite)
@@ -55,19 +53,17 @@ func (u Update) moveTo(m *manifest.Manifest) error {
 	if err != nil {
 		return err
 	}
+	// The check runs on the verified download in the program cache, before anything is placed in the kept releases: a refused release takes no
+	// Go back slot and nothing already kept is touched.
+	if err := u.Check(downloaded); err != nil {
+		u.Say("Monitor " + m.Suite + " is held back: " + err.Error())
+		return u.hold(m.Suite, err)
+	}
 	if _, err := u.Store.Place(u.Running, u.Exe); err != nil { // the running one stays here for Go back
 		return fmt.Errorf("the running program could not be kept: %w", err)
 	}
 	if _, err := u.Store.Place(m.Suite, downloaded); err != nil || !launcher.HasSHA256(u.Store.File(m.Suite), file.SHA256) {
 		return fmt.Errorf("the new program could not be placed with the sha256 the release names (%v)", err)
-	}
-	if err := u.Check(u.Store.File(m.Suite)); err != nil {
-		u.Say("Monitor " + m.Suite + " is held back: " + err.Error())
-		// A program that never ran is not kept: it would use a Go back slot and Go back could pick it. Install downloads it again.
-		if m.Suite != u.Running { // never the running release's own folder
-			_ = os.RemoveAll(filepath.Dir(u.Store.File(m.Suite)))
-		}
-		return u.hold(m.Suite, err)
 	}
 	u.Say("Starting Monitor " + m.Suite)
 	if err := u.Swap(u.Store.File(m.Suite)); err != nil {

@@ -94,7 +94,14 @@ func Run(args []string, out io.Writer, env settings.Env, suite string) int {
 	key, ok := launcher.PlatformKey(runtime.GOOS, runtime.GOARCH)
 	cache, cacheErr := launcher.CacheRoot(os.Getenv, runtime.GOOS, os.UserHomeDir)
 	if !ok || cacheErr != nil {
-		return fail(fmt.Errorf("this computer has no place for the Factory's programs"))
+		// Nothing can be downloaded, but the run still ends in the state, so the Last update row says why (and a refused monitor.toml too).
+		failed := []error{fmt.Errorf("this computer has no place for the Factory's programs")}
+		if _, serr := settings.Load(*file, env); serr != nil {
+			failed = append(failed, serr)
+		}
+		err := joinFailures(failed)
+		Update{State: *state, Say: say}.finish(err)
+		return fail(err)
 	}
 	store := Store{Dir: *state, GOOS: runtime.GOOS}
 	installer := Installer{Store: store, Entry: SystemEntry()}

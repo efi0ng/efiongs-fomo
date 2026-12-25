@@ -15,6 +15,7 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 	"github.com/efi0ng/efiongs-fomo/internal/manifest"
+	"github.com/efi0ng/efiongs-fomo/internal/monitor/settings"
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
 )
 
@@ -71,7 +72,7 @@ func newRig(t *testing.T, running string, projects ...Project) *rig {
 				return program, nil
 			}
 		}
-		return nil, errors.New("not found: " + url)
+		return nil, errors.New("HTTP 404 for " + url)
 	}
 	r.u = Update{Projects: projects, Store: Store{Dir: dir, GOOS: "linux"}, State: dir, Running: running, Exe: exe, Cache: filepath.Join(dir, "cache"), Key: "linux-amd64",
 		Source: launcher.Source{Releases: "https://example.test", Fetch: serve}, Say: func(string) {},
@@ -214,7 +215,7 @@ func TestAnUpdateThatDoesNotStartIsHeldBackAndInstallStaysOffered(t *testing.T) 
 	if err := r.u.Auto(); err != nil || len(r.swapped) != 0 {
 		t.Errorf("tried again by itself: err %v, swapped %v", err, r.swapped)
 	}
-	view := View{Store: r.u.Store, State: r.u.State, Running: oldTag, latest: newTag}
+	view := View{Store: r.u.Store, State: r.u.State, Running: oldTag}
 	if got := view.Factory(); got.Install != newTag || !strings.Contains(got.Failure, "within 60 seconds") {
 		t.Errorf("Install %q, failure %q (the reason is kept with the hold while the last run went through without trying)", got.Install, got.Failure)
 	}
@@ -486,7 +487,7 @@ func TestInstallMovesToTheNewestReleaseAndNeverDown(t *testing.T) {
 			t.Errorf("latest %s: err %v, swapped %v", latest, err, r.swapped)
 		}
 	}
-	view := View{Store: r.u.Store, State: r.u.State, Running: midTag, latest: oldTag}
+	view := View{Store: r.u.Store, State: r.u.State, Running: midTag}
 	_ = LoadState(r.u.State).with(oldTag, "").Save(r.u.State)
 	if got := view.Factory().Install; got != "" {
 		t.Errorf("the button offers the older release %q", got)
@@ -500,13 +501,13 @@ func TestAReleaseThatRefusesThePCsSettingsIsHeldWithItsReasonUntilInstallPassesO
 	r := newRig(t, oldTag, agents)
 	r.monitors[newer] = "third"
 	r.checkErr = errors.New("the new Monitor refuses this PC's monitor.toml: unknown key")
-	if err := r.u.Auto(); err == nil || len(r.swapped) != 0 || len(r.checked) != 1 || r.checked[0] != r.u.Store.File(newTag) {
+	if err := r.u.Auto(); err == nil || len(r.swapped) != 0 || len(r.checked) != 1 || r.checked[0] != filepath.Join(r.u.Cache, newTag, "monitor-linux-amd64") {
 		t.Fatalf("a refused release: err %v, swapped %v, checked %v", err, r.swapped, r.checked)
 	}
 	if _, err := os.Stat(r.u.Store.File(newTag)); err == nil {
 		t.Errorf("the refused program stayed placed: it would use a Go back slot and Go back could pick it")
 	}
-	view := View{Store: r.u.Store, State: r.u.State, Running: oldTag, latest: newTag}
+	view := View{Store: r.u.Store, State: r.u.State, Running: oldTag}
 	for look := 0; look < 2; look++ { // the run that held it, then a run that does not try it again
 		got := view.Factory()
 		if got.Install != newTag || !strings.Contains(got.Failure, "unknown key") {
@@ -535,7 +536,7 @@ func TestAReleaseThatRefusesThePCsSettingsIsHeldWithItsReasonUntilInstallPassesO
 	if err := r.u.Auto(); err != nil || len(r.swapped) != 1 || r.swapped[0] != r.u.Store.File(newer) {
 		t.Fatalf("the newer release: err %v, swapped %v", err, r.swapped)
 	}
-	view = View{Store: r.u.Store, State: r.u.State, Running: newer, latest: newer}
+	view = View{Store: r.u.Store, State: r.u.State, Running: newer}
 	if got := view.Factory(); got.Install != "" || got.Failure != "" {
 		t.Errorf("the old reason is still shown: %+v", got)
 	}
@@ -560,12 +561,25 @@ func TestAHeldReasonStaysWithAProjectFailureAndAFailedLatestReading(t *testing.T
 	_ = r.u.Auto() // held: not tried again; the project part fails
 	view := &View{Store: r.u.Store, State: r.u.State, Running: oldTag, Source: r.u.Source, Tags: func() ([]string, error) { return nil, nil }}
 	view.Refresh()
+	// A failed reading says nothing newer on the Monitor row, and a cold start (no reading ever made) still has the hold and its reason.
+	cold := &View{Store: r.u.Store, State: r.u.State, Running: oldTag, Source: r.u.Source, Tags: func() ([]string, error) { return nil, nil }, Monitor: "v1.0.0"}
+	r.latestErr = errors.New("offline")
+	cold.Refresh()
+	if got := cold.Factory(); got.Install != newTag || !strings.Contains(got.Failure, "unknown key") || got.Monitor.Newest != "" {
+		t.Errorf("cold offline look: Install %q, failure %q, newest %q", got.Install, got.Failure, got.Monitor.Newest)
+	}
+	r.latestErr = nil
 	for look, step := range []func(){func() {}, func() { r.latestErr = errors.New("offline"); view.Refresh() }} {
 		step()
 		got := view.Factory()
 		if got.Install != newTag || !strings.Contains(got.Failure, "unknown key") || !strings.Contains(got.Failure, "package failed") {
 			t.Errorf("look %d: Install %q, failure %q", look, got.Install, got.Failure)
 		}
+	}
+	r.monitors["main"], r.latest = "other", "main" // a "latest" that is no release is not a newer Monitor either
+	view.Refresh()
+	if got := view.Factory().Monitor.Newest; got != "" {
+		t.Errorf("a non-release latest is shown as newer: %q", got)
 	}
 	r.latestErr, r.latest = nil, oldTag
 	older := &View{Store: r.u.Store, State: r.u.State, Running: midTag, Source: r.u.Source, Tags: func() ([]string, error) { return nil, nil }}
@@ -629,5 +643,67 @@ func TestInstallOfTheRunningReleaseTouchesNothing(t *testing.T) {
 	}
 	if _, err := os.Stat(kept); err != nil {
 		t.Errorf("the running release's program is gone: %v", err)
+	}
+}
+
+// A refused check never touches the kept releases: after Go back, the release it left (once the running one) is kept, and Install of it
+// that the new Monitor's check refuses leaves its program where it was.
+func TestARefusedRetryAfterGoBackKeepsThePreviouslyRunningProgram(t *testing.T) {
+	r := newRig(t, newTag)
+	for _, tag := range []string{midTag, newTag} {
+		if err := os.MkdirAll(filepath.Dir(r.u.Store.File(tag)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(r.u.Store.File(tag), []byte("program of "+tag), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.u.Back(); err != nil {
+		t.Fatal(err)
+	}
+	r.u.Running = midTag
+	r.checkErr = errors.New("settings check timed out")
+	if err := r.u.Install(); err == nil {
+		t.Fatal("Install passed a refused check")
+	}
+	if got, err := os.ReadFile(r.u.Store.File(newTag)); err != nil || string(got) != "program of "+newTag {
+		t.Errorf("the refused retry removed or changed the kept program: %q %v", got, err)
+	}
+	if len(r.checked) != 1 || r.checked[0] == r.u.Store.File(newTag) {
+		t.Errorf("the check ran on %v: it must run on the download, before anything is placed", r.checked)
+	}
+}
+
+// A running release's manifest that cannot be read for any reason but being gone leaves the Monitor as it is, and says so.
+func TestAnUnreadableRunningManifestLeavesTheMonitorAsItIs(t *testing.T) {
+	r := newRig(t, oldTag)
+	fetch := r.u.Source.Fetch
+	r.u.Source.Fetch = func(url string) ([]byte, error) {
+		if strings.Contains(url, "/download/"+oldTag+"/manifest.json") {
+			return nil, errors.New("connection reset")
+		}
+		return fetch(url)
+	}
+	err := r.u.Auto()
+	if err == nil || !strings.Contains(err.Error(), "could not be read") || len(r.swapped) != 0 {
+		t.Errorf("err %v, swapped %v", err, r.swapped)
+	}
+}
+
+// A computer with no place for the Factory's programs still ends the run in the state: the Last update row names it and a refused monitor.toml.
+func TestNoProgramCacheIsNamedOnTheLastUpdateRowWithTheSettingsRefusal(t *testing.T) {
+	for _, name := range []string{"AFT_CACHE", "HOME", "XDG_CACHE_HOME", "USERPROFILE", "LOCALAPPDATA"} {
+		t.Setenv(name, "")
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "monitor.toml")
+	if err := os.WriteFile(file, []byte("unknown_key = true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	code := Run([]string{"--state", dir, "--settings", file}, &out, settings.Env{}, "(devel)")
+	got := LoadState(dir).Failure
+	if code == 0 || !strings.Contains(got, "no place") || !strings.Contains(got, "unknown_key") {
+		t.Errorf("exit %d; Last update %q", code, got)
 	}
 }

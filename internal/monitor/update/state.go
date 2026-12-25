@@ -84,3 +84,18 @@ func isReady(dir string, pid int) bool {
 	_, err := os.Stat(readyPath(dir, pid))
 	return err == nil
 }
+
+// newestHeld is the newest held tag that is a release newer than running: what Install offers. "" when there is none or running is not a
+// release build.
+func (s State) newestHeld(running string) string {
+	if !ValidTag(running) {
+		return ""
+	}
+	best := ""
+	for _, t := range s.Held {
+		if ValidTag(t) && older(running, t) && (best == "" || older(best, t)) {
+			best = t
+		}
+	}
+	return best
+}

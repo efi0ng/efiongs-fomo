@@ -3,7 +3,9 @@ package update
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -32,9 +34,10 @@ func (c SettingsCheck) Run(program string) error {
 	var out bytes.Buffer
 	cmd := command.Context(ctx, program, commands.CheckSettingsArgs(c.File)...)
 	cmd.Stdout, cmd.Stderr = &out, &out
+	cmd.WaitDelay = 2 * time.Second // a child the program leaves holding the output must not keep the wait past the limit
 	err := cmd.Run()
 	switch {
-	case err == nil:
+	case err == nil || (errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState.ExitCode() == 0): // exited 0, a child it left still holds the output
 		return nil
 	case ctx.Err() != nil:
 		return fmt.Errorf("the new Monitor did not answer the settings check within %d seconds", int(limit.Seconds()))

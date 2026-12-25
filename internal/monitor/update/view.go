@@ -28,19 +28,17 @@ type View struct {
 	newest string // the newest Monitor version in the newest release
 	pkgs   []words.PackageRelease
 	newPkg string
-	latest string // the suite of the newest release
 }
 
-// Refresh reads what is not at hand: the newest release's Monitor, the newest package release, and each project's placed package. A reading
-// that fails leaves the last one (or none: nothing is said of what is not known).
+// Refresh reads what is not at hand: the newest release's Monitor, the newest package release, and each project's placed package. The
+// Monitor row compares only with a reading that succeeded in this look: one that fails says nothing of what is not known. (The held
+// release and its reason come from the state, not from this reading.)
 func (v *View) Refresh() {
-	v.mu.Lock()
-	newest, latest := v.newest, v.latest
-	v.mu.Unlock()
+	newest := ""
 	if m, _, err := v.Source.Manifest("latest"); err == nil {
-		latest, newest = m.Suite, ""
-		// An older "latest" (a takedown) is not a newer Monitor: the Last update row says it, the Monitor row does not offer it.
-		if m.Tools["monitor"].Version != "" && !(ValidTag(m.Suite) && ValidTag(v.Running) && older(m.Suite, v.Running)) {
+		// A "latest" that is older than the running release (a takedown) or is no release tag is not a newer Monitor: the Last update row says
+		// it, the Monitor row does not offer it.
+		if m.Tools["monitor"].Version != "" && ValidTag(m.Suite) && !(ValidTag(v.Running) && older(m.Suite, v.Running)) {
 			newest = "v" + m.Tools["monitor"].Version
 		}
 	}
@@ -57,7 +55,7 @@ func (v *View) Refresh() {
 		pkgs = append(pkgs, words.PackageRelease{Project: p.Name, Release: words.Release{Tag: rec.Package, Newest: newPkg}})
 	}
 	v.mu.Lock()
-	v.newest, v.pkgs, v.newPkg, v.latest = newest, pkgs, newPkg, latest
+	v.newest, v.pkgs, v.newPkg = newest, pkgs, newPkg
 	v.mu.Unlock()
 }
 
@@ -70,11 +68,10 @@ func (v *View) Factory() words.Factory {
 	if v.Store.Previous(v.Running) != "" {
 		f.Back = v.Store.Previous(v.Running)
 	}
-	// Install offers the newest release when it is held and is a release newer than the running one: never one that is not a release or older.
-	if ValidTag(v.latest) && ValidTag(v.Running) && older(v.Running, v.latest) && state.Holds(v.latest) {
-		f.Install = v.latest
+	if tag := state.newestHeld(v.Running); tag != "" {
+		f.Install = tag
 		// The held release's reason is shown with the last run's failure unless that failure already says it (the run that held it).
-		if reason := state.Reasons[v.latest]; reason != "" && !strings.Contains(f.Failure, reason) {
+		if reason := state.Reasons[tag]; reason != "" && !strings.Contains(f.Failure, reason) {
 			f.Failure = strings.Join(nonEmpty(f.Failure, reason), "; ")
 		}
 	}

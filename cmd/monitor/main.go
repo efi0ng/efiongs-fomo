@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -148,6 +149,10 @@ func run(args []string, out, errs io.Writer, env settings.Env, window func(path 
 		}
 	}
 	if command == "" {
+		// The commands the window starts run in the logs folder, so a relative path would name another file there.
+		if abs, err := filepath.Abs(path); err == nil {
+			path = abs
+		}
 		return window(path, env)
 	}
 	if check.Run(out, errs, path, env) > 0 {

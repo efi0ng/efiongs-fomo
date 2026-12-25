@@ -94,3 +94,16 @@ func TestLoadFillsTheThreeKeysFromTheFactorysFoldersWhenTheFileLeavesThemOut(t *
 		t.Errorf("given keys read as %+v", given)
 	}
 }
+
+// A refused file never has its value in the refusal: a value in monitor.toml can be a secret, and the refusal reaches the update's log.
+func TestAParseErrorNamesTheFileLineAndKeyNeverTheValue(t *testing.T) {
+	const value = "9976238772543769345627975331597"
+	file := filepath.Join(t.TempDir(), "monitor.toml")
+	if err := os.WriteFile(file, []byte("secrets_files = "+value+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Load(file, Env{})
+	if err == nil || strings.Contains(err.Error(), value) || !strings.Contains(err.Error(), "line 1") || !strings.Contains(err.Error(), "secrets_files") {
+		t.Errorf("got %v", err)
+	}
+}

@@ -106,3 +106,11 @@ func TestTheSettingsCheckCommandPassesAGoodFileAndRefusesAnUnknownKey(t *testing
 		}
 	}
 }
+
+func TestAWindowIsGivenTheSettingsFileAsAnAbsolutePath(t *testing.T) {
+	t.Chdir(t.TempDir())
+	_, _, _, opened := runWith(t, true, "--settings", "monitor.toml")
+	if len(opened) != 1 || !filepath.IsAbs(opened[0]) || filepath.Base(opened[0]) != "monitor.toml" {
+		t.Errorf("opened %v", opened)
+	}
+}
