@@ -1,5 +1,9 @@
 # monitor changelog
 
+## 0.5.2
+
+No change of its own: it is rebuilt because `internal/cibox` gained the optional `[pages] repository_setting`.
+
 ## 0.5.1
 
 A `[landing]` table that still has `release_tags` is refused by name, like any unknown key.
