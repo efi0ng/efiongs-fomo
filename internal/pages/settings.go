@@ -118,7 +118,8 @@ func LoadWith(start string, env Env) (*Settings, error) {
 	}
 	var machine *secretfile.Values
 	for _, k := range []struct{ file, key string }{{"repository", repositoryKey}, {"base", baseKey}} {
-		if value(k.file) != "" {
+		// Only an omitted or empty key falls back; a mistyped one stays missing, so it is refused by name.
+		if raw, present := data[k.file]; present && raw != "" {
 			continue
 		}
 		if machine == nil {

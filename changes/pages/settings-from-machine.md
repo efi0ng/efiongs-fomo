@@ -1,2 +1,2 @@
 MINOR
-A settings file with only `team` now takes the pages repository and address from the machine's `settings.env` keys `PAGES_REPOSITORY` and `PAGES_BASE` (a value in the file still wins). A file that names no `credential_helper` signs in with the new built-in `pages credential` helper, so a worktree needs no `.fomo-bin`.
+A settings file with only `team` now takes the pages repository and address from the machine's `settings.env` keys `PAGES_REPOSITORY` and `PAGES_BASE` (a value in the file still wins). A file that names no `credential_helper` signs in with the new built-in `pages credential` helper, so a worktree needs no `.fomo-bin`. The repository's address and `owner/name` never appear in what `pages` or its helper prints (shown as `<repository>`).

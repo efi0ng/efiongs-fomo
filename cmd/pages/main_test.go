@@ -2,8 +2,15 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -86,5 +93,63 @@ func TestCredentialAnswersNothingToStoreEraseAndOtherHostsAndAsksTheAppOnlyForGi
 	}
 	if code, _, _ := runIn(".", "credential", "get"); code != 2 {
 		t.Errorf("no --repo: code %d", code)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// The App is asked for a token for the pages repository alone, with push rights only, and when it refuses, the
+// repository's name stays out of what the command prints.
+func TestCredentialAsksForThePagesRepositoryAloneAndNeverPrintsItsName(t *testing.T) {
+	dir := t.TempDir()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pemFile := filepath.Join(dir, "app.pem")
+	if err := os.WriteFile(pemFile, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := pages.Env{Home: t.TempDir(), Environ: []string{"GITHUB_AGENT_CLIENT_ID=app-test", "GITHUB_OWNER_LOGIN=example-org", "GITHUB_AGENT_APP_KEY_FILE=" + pemFile}}
+	var seen []string
+	var grant string
+	refuse := false
+	old := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = old })
+	http.DefaultTransport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		seen = append(seen, r.Method+" "+r.URL.Path)
+		reply := func(code int, body string) (*http.Response, error) {
+			return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
+		}
+		switch {
+		case refuse:
+			return reply(404, `{"message":"Not Found"}`)
+		case r.Method == "GET":
+			return reply(200, `{"id":7}`)
+		}
+		b, _ := io.ReadAll(r.Body)
+		grant = string(b)
+		return reply(201, `{"token":"ghs_`+strings.Repeat("0", 36)+`","expires_at":"2099-01-01T00:00:00Z"}`)
+	})
+	call := func() (int, string, string) {
+		var o, e bytes.Buffer
+		code := run([]string{"credential", "--repo", "example-org/pages-test", "--settings-from", dir, "get"}, &o, &e, ".",
+			strings.NewReader("protocol=https\nhost=github.com\n\n"), env)
+		return code, o.String(), e.String()
+	}
+	if code, out, errs := call(); code != 0 || !strings.Contains(out, "password=ghs_") || errs != "" {
+		t.Fatalf("code %d, stdout %q, stderr %q", code, out, errs)
+	}
+	if want := []string{"GET /repos/example-org/pages-test/installation", "POST /app/installations/7/access_tokens"}; !reflect.DeepEqual(seen, want) {
+		t.Errorf("requests %v, want %v", seen, want)
+	}
+	if want := `{"permissions":{"contents":"write"},"repositories":["pages-test"]}`; strings.TrimSpace(grant) != want {
+		t.Errorf("token request %s, want %s", grant, want)
+	}
+	refuse = true
+	if code, out, errs := call(); code != 1 || out != "" || strings.Contains(errs, "pages-test") || strings.Contains(errs, "example-org") {
+		t.Errorf("a refused lookup: code %d, stdout %q, stderr %q", code, out, errs)
 	}
 }

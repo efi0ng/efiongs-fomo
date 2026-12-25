@@ -2,7 +2,9 @@ package pages
 
 import (
 	"context"
+	"errors"
 	"io"
+	"strings"
 
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 )
@@ -27,5 +29,10 @@ func Credential(ctx context.Context, op, repo, settingsFrom string, request io.R
 		return "", err
 	}
 	c := &githubapp.Client{ClientID: app.ClientID, KeyFile: app.KeyFile, Repo: repo, Permissions: githubapp.PushNamed}
-	return githubapp.CredentialAnswer(ctx, c, string(text))
+	reply, err := githubapp.CredentialAnswer(ctx, c, string(text))
+	if err != nil {
+		// The App's error labels carry the repository's API path; the address stays out of every output.
+		return "", errors.New(strings.ReplaceAll(err.Error(), repo, "<repository>"))
+	}
+	return reply, nil
 }

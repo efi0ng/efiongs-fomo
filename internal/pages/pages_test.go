@@ -379,13 +379,14 @@ func TestTheHelperGetsTheCheckoutAndTracingNeverPrintsTheCredential(t *testing.T
 }
 
 func TestScrubKeepsCredentialsOutOfAnyOutput(t *testing.T) {
-	s := &Settings{Helper: "echo password=HELPER-SECRET"}
+	s := &Settings{Helper: "echo password=HELPER-SECRET", Repository: "https://github.com/example-org/pages-test.git"}
 	bare := []string{"ghs_" + strings.Repeat("0", 36), "ghp_" + strings.Repeat("a1", 18), "gho_" + strings.Repeat("b", 36),
 		"ghu_" + strings.Repeat("c", 36), "github_pat_" + strings.Repeat("D1_", 20)}
 	text := "fatal: https://x-token:TOKEN-IN-ADDRESS@host/r.git, helper 'echo password=HELPER-SECRET' failed\n" +
+		"clone https://github.com/example-org/pages-test.git failed; GET /repos/example-org/pages-test/installation: 404\n" +
 		"> authorization: Bearer abcdefgh12345\nAuthorization: Basic dXNlcjpwdw==\nremote: invalid token " + strings.Join(bare, " and ")
 	shown := scrub(s, text)
-	for _, secret := range append([]string{"TOKEN-IN-ADDRESS", "HELPER-SECRET", "abcdefgh12345", "dXNlcjpwdw"}, bare...) {
+	for _, secret := range append([]string{"example-org", "pages-test", "TOKEN-IN-ADDRESS", "HELPER-SECRET", "abcdefgh12345", "dXNlcjpwdw"}, bare...) {
 		if strings.Contains(shown, secret[:min(len(secret), 12)]) {
 			t.Errorf("%q survives in %q", secret, shown)
 		}
@@ -445,6 +446,11 @@ func TestTheRefusalNamesTheKeysStillMissingAndNeverAValue(t *testing.T) {
 	tr.client.Env = machine(t, "PAGES_REPOSITORY=secret-org/secret-repo")
 	_, err = tr.client.Publish(file, "TST-1/r.html")
 	notPublishedWithValue(t, err, file, "lacks base; set PAGES_REPOSITORY", "secret-org")
+	// A mistyped key is refused by name, not replaced by the machine's value.
+	tr.settings("team = \"TST\"\nrepository = 5\nbase = \"https://pages.example.test\"\n")
+	tr.client.Env = machine(t, "PAGES_REPOSITORY=secret-org/secret-repo")
+	_, err = tr.client.Publish(file, "TST-1/r.html")
+	notPublishedWithValue(t, err, file, "lacks repository", "secret-org")
 }
 
 func notPublishedWithValue(t *testing.T, err error, file, reason, value string) {
