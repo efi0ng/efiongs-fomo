@@ -40,7 +40,7 @@ func newTrial(t *testing.T) *trial {
 		t.Fatal(err)
 	}
 	tr.settings(`team = "TST"` + "\nrepository = '" + filepath.ToSlash(tr.bare) + "'\nbase = \"" + base + "/\"\n")
-	tr.client = &Client{Dir: tr.project}
+	tr.client = &Client{Dir: tr.project, Env: machine(t)}
 	return tr
 }
 
@@ -271,7 +271,7 @@ func TestNoUsableSettingsIsNotPublishedWithThePathAndNoLink(t *testing.T) {
 	bare := "repository = '" + filepath.ToSlash(tr.bare) + "'\nbase = \"" + base + "\"\n"
 	for _, c := range []struct{ settings, reason string }{
 		{"", "no " + SettingsName},
-		{"team = \"TST\"\n", "lacks repository, base"},
+		{"team = \"TST\"\n", "lacks repository, base; set PAGES_REPOSITORY and PAGES_BASE in the Factory's settings.env"},
 		{"team = \"a/b\"\n" + bare, "team is not a folder name"},
 		{"team = \"TST\"\n" + bare + "credential_helper = 123\n", "credential_helper is not a command"},
 		{"team = \"TST\"\n" + bare + "credential_helper = \"{python} {checkout}/h.py\"\n", "{python}"},
@@ -379,15 +379,117 @@ func TestTheHelperGetsTheCheckoutAndTracingNeverPrintsTheCredential(t *testing.T
 }
 
 func TestScrubKeepsCredentialsOutOfAnyOutput(t *testing.T) {
-	s := &Settings{Helper: "echo password=HELPER-SECRET"}
+	s := &Settings{Helper: "echo password=HELPER-SECRET", Repository: "https://github.com/example-org/pages-test.git"}
 	bare := []string{"ghs_" + strings.Repeat("0", 36), "ghp_" + strings.Repeat("a1", 18), "gho_" + strings.Repeat("b", 36),
 		"ghu_" + strings.Repeat("c", 36), "github_pat_" + strings.Repeat("D1_", 20)}
 	text := "fatal: https://x-token:TOKEN-IN-ADDRESS@host/r.git, helper 'echo password=HELPER-SECRET' failed\n" +
+		"clone https://github.com/example-org/pages-test.git failed; GET /repos/example-org/pages-test/installation: 404\n" +
 		"> authorization: Bearer abcdefgh12345\nAuthorization: Basic dXNlcjpwdw==\nremote: invalid token " + strings.Join(bare, " and ")
 	shown := scrub(s, text)
-	for _, secret := range append([]string{"TOKEN-IN-ADDRESS", "HELPER-SECRET", "abcdefgh12345", "dXNlcjpwdw"}, bare...) {
+	for _, secret := range append([]string{"example-org", "pages-test", "TOKEN-IN-ADDRESS", "HELPER-SECRET", "abcdefgh12345", "dXNlcjpwdw"}, bare...) {
 		if strings.Contains(shown, secret[:min(len(secret), 12)]) {
 			t.Errorf("%q survives in %q", secret, shown)
 		}
+	}
+}
+
+// machine is a machine with no settings of its own: the whole environment is what a test lists, so no real settings.env,
+// .env or pointer is read.
+func machine(t *testing.T, kv ...string) Env {
+	t.Helper()
+	return Env{Environ: append([]string{}, kv...), Home: t.TempDir(), Program: "/tools/pages"}
+}
+
+func TestAMissingRepositoryOrBaseComesFromTheFoldersOwnLookupAndAFileValueWins(t *testing.T) {
+	tr := newTrial(t)
+	other := filepath.Join(tr.root, "other.git")
+	gitfixture.Git(t, tr.root, "init", "--bare", "-b", "main", other)
+	sub := filepath.Join(tr.project, "sub")
+	tr.client.Dir = sub
+	// The keys are in the settings file's folder .env; the current folder's .env names a bare repository that must stay empty.
+	gitfixture.Write(t, tr.project, ".env", "PAGES_REPOSITORY="+filepath.ToSlash(tr.bare)+"\nPAGES_BASE="+base+"/\n")
+	gitfixture.Write(t, sub, ".env", "PAGES_REPOSITORY="+filepath.ToSlash(other)+"\nPAGES_BASE=https://decoy.example\n")
+	tr.settings("team = \"TST\"\n")
+	if got := tr.publish(tr.page("r.html", "x"), "TST-1/r.html"); got != base+"/TST/TST-1/r.html" {
+		t.Errorf("link %q", got)
+	}
+	// The file names the base: it wins over the lookup's, whose repository still fills the other.
+	tr.settings("team = \"TST\"\nbase = \"https://file.example\"\n")
+	if got := tr.publish(tr.page("s.html", "x"), "TST-2/s.html"); got != "https://file.example/TST/TST-2/s.html" {
+		t.Errorf("link %q", got)
+	}
+	if want := []string{"TST/TST-1/r.html", "TST/TST-2/s.html"}; !reflect.DeepEqual(tr.stored(), want) {
+		t.Errorf("stored %v, want %v", tr.stored(), want)
+	}
+	if refs := gitfixture.Git(t, other, "for-each-ref"); refs != "" {
+		t.Errorf("the current folder's .env was used: %s", refs)
+	}
+	// A file with every value ignores the keys.
+	tr.settings("team = \"TST\"\nrepository = '" + filepath.ToSlash(tr.bare) + "'\nbase = \"https://file.example\"\n")
+	tr.client.Env = machine(t, "PAGES_REPOSITORY="+filepath.ToSlash(other), "PAGES_BASE=https://decoy.example")
+	tr.client.Dir = tr.project
+	if got := tr.publish(tr.page("t.html", "x"), "TST-3/t.html"); got != "https://file.example/TST/TST-3/t.html" {
+		t.Errorf("link %q", got)
+	}
+	if refs := gitfixture.Git(t, other, "for-each-ref"); refs != "" {
+		t.Errorf("the keys overrode the file: %s", refs)
+	}
+}
+
+func TestTheRefusalNamesTheKeysStillMissingAndNeverAValue(t *testing.T) {
+	tr := newTrial(t)
+	file := tr.page("r.html", "x")
+	tr.settings("team = \"TST\"\n")
+	tr.client.Env = machine(t, "PAGES_BASE=https://secret-host.example")
+	_, err := tr.client.Publish(file, "TST-1/r.html")
+	notPublishedWithValue(t, err, file, "lacks repository; set PAGES_REPOSITORY and PAGES_BASE in the Factory's settings.env", "secret-host")
+	tr.client.Env = machine(t, "PAGES_REPOSITORY=secret-org/secret-repo")
+	_, err = tr.client.Publish(file, "TST-1/r.html")
+	notPublishedWithValue(t, err, file, "lacks base; set PAGES_REPOSITORY", "secret-org")
+	// A mistyped key is refused by name, not replaced by the machine's value.
+	tr.settings("team = \"TST\"\nrepository = 5\nbase = \"https://pages.example.test\"\n")
+	tr.client.Env = machine(t, "PAGES_REPOSITORY=secret-org/secret-repo")
+	_, err = tr.client.Publish(file, "TST-1/r.html")
+	notPublishedWithValue(t, err, file, "lacks repository", "secret-org")
+}
+
+func notPublishedWithValue(t *testing.T, err error, file, reason, value string) {
+	t.Helper()
+	var np *NotPublished
+	if !errors.As(err, &np) {
+		t.Fatalf("error %v (%T), want *NotPublished", err, err)
+	}
+	if want, _ := filepath.EvalSymlinks(file); np.Path != want || !strings.Contains(np.Reason, reason) || strings.Contains(np.Reason, value) {
+		t.Errorf("not published %q at %q, want %q at %q and no %q", np.Reason, np.Path, reason, want, value)
+	}
+}
+
+func TestTheBuiltInHelperIsThePagesProgramForTheRepositoryAndIsScrubbed(t *testing.T) {
+	tr := newTrial(t)
+	root := filepath.ToSlash(tr.project)
+	const repo = "https://github.com/example-org/pages-test.git"
+	load := func(extra string) *Settings {
+		t.Helper()
+		tr.settings("team = \"TST\"\nrepository = \"" + repo + "\"\nbase = \"" + base + "\"\n" + extra)
+		env := machine(t)
+		env.Program = "/opt/my tools/pages"
+		s, err := LoadWith(tr.project, env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	s := load("")
+	if want := "'/opt/my tools/pages' credential --repo example-org/pages-test --settings-from " + shellQuote(root); s.Helper != want {
+		t.Errorf("helper %q, want %q", s.Helper, want)
+	}
+	if shown := scrub(s, "git failed: helper '"+s.Helper+"' died"); strings.Contains(shown, "example-org") || strings.Contains(shown, "credential") {
+		t.Errorf("the helper command is in the output: %q", shown)
+	}
+	if got := load("credential_helper = \"cat {checkout}/c #\"\n").Helper; got != "cat "+shellQuote(root)+"/c #" {
+		t.Errorf("the file's helper %q", got)
+	}
+	if got := load("credential_helper = false\n").Helper; got != "" {
+		t.Errorf("credential_helper = false is no helper, got %q", got)
 	}
 }

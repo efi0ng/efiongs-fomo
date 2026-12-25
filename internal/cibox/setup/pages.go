@@ -150,7 +150,13 @@ func (r *run) pages(b budget) error {
 }
 
 // reader is the login the pages answer, from the box's settings file: "" when it is not set. The Caddyfile refuses everyone for one that is not a login.
-func (r *run) reader() string {
+func (r *run) reader() string { return r.boxSetting(r.box.Pages.ReaderSetting) }
+
+// boxSetting is one key of the box's settings file: "" when the key is not named, the file is unreadable or the key is not there.
+func (r *run) boxSetting(key string) string {
+	if key == "" {
+		return ""
+	}
 	text, _, err := read(r.h, r.box.SettingsFile())
 	if err != nil {
 		return ""
@@ -159,7 +165,7 @@ func (r *run) reader() string {
 	if err != nil {
 		return ""
 	}
-	return values[r.box.Pages.ReaderSetting]
+	return values[key]
 }
 
 // installCaddy puts the pinned Caddy in its versioned folder, checked against the release's SHA-512 before anything is written; one already there is
@@ -180,25 +186,33 @@ func (r *run) installCaddy(b budget) (string, error) {
 	return caddy, r.h.Write(caddy, program, Spec{Mode: programMode})
 }
 
-// pagesRemote is the pages repository's ssh address, from the pages client's settings in the release (the project's own file, the one its links come from).
+// pagesRemote is the pages repository's ssh address: the repository of the pages client's settings in the release (the project's own file, the one its
+// links come from), else the box's setting that [pages] repository_setting names. It reads the release's file itself, not through pages.Load: the box runs
+// as root with no owner machine folder to look a value up in. An error names the file and the key's name, never a value.
 func (r *run) pagesRemote() (string, error) {
 	file := path.Join(r.box.Folders.App, pages.SettingsName)
 	text, found, err := read(r.h, file)
-	if err != nil || !found {
-		if err == nil {
-			err = errors.New("it is not there")
-		}
+	if err != nil {
 		return "", fmt.Errorf("the pages client's settings %s cannot be read: %w", pages.SettingsName, err)
 	}
 	var s struct {
 		Repository string `toml:"repository"`
 	}
-	if _, err := toml.Decode(string(text), &s); err != nil {
-		return "", fmt.Errorf("%s cannot be read", pages.SettingsName)
+	if found {
+		if _, err := toml.Decode(string(text), &s); err != nil {
+			return "", fmt.Errorf("%s cannot be read", pages.SettingsName)
+		}
 	}
-	m := repositoryURL.FindStringSubmatch(s.Repository)
+	repository := s.Repository
+	if repository == "" {
+		repository = r.boxSetting(r.box.Pages.RepositorySetting)
+	}
+	if repository == "" {
+		return "", fmt.Errorf("the pages repository is in neither %s (its repository) nor the box's setting %q", pages.SettingsName, r.box.Pages.RepositorySetting)
+	}
+	m := repositoryURL.FindStringSubmatch(repository)
 	if m == nil {
-		return "", fmt.Errorf("no github.com repository in %s", pages.SettingsName)
+		return "", fmt.Errorf("no github.com repository in %s or the box's setting %q", pages.SettingsName, r.box.Pages.RepositorySetting)
 	}
 	return "git@github.com:" + m[1] + "/" + m[2] + ".git", nil
 }
