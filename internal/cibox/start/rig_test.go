@@ -35,6 +35,8 @@ const (
 	appKeyText = "sentinel-app-key\n"
 	deployText = "sentinel-deploy-key\n"
 	tsAuthKey  = "tskey-auth-sentinel"
+	// originURL is the project checkout's origin, unlike the settings' ssh address the Droplet clones from.
+	originURL = "https://example.test/acme/project.git"
 )
 
 const poolTemplate = `prefix = "example-pool-"
@@ -173,11 +175,11 @@ func (w *world) deps() start.Deps {
 			w.record("Archive", ref)
 			return []byte("TAR:" + ref), nil
 		},
-		DefaultBranch: func(context.Context, string) (string, error) {
+		DefaultBranch: func(context.Context) (string, string, error) {
 			if w.originHead == "" {
-				return "", errors.New("origin reports no default branch")
+				return "", originURL, errors.New("origin reports no default branch")
 			}
-			return w.originHead, nil
+			return w.originHead, originURL, nil
 		},
 		AppLogin:  func(context.Context, string, string) (string, error) { return w.appLogin, nil },
 		Preflight: func(context.Context) error { return nil },
