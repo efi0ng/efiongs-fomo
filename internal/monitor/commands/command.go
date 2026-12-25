@@ -28,6 +28,11 @@ const (
 	RemoveCommand    = "remove"
 	// UpdateCommand is the Monitor's update; it is run by `monitor`'s main, not by Hidden (it needs the program's own release).
 	UpdateCommand = "update"
+	// CheckSettingsCommand loads a settings file and nothing else: exit 0 passes, anything else prints the reason and exits non-zero. It has no
+	// window, so it runs on every system. CONTRACT: the update runs it from the downloaded release on the running Monitor's settings file,
+	// and every later release keeps its name, its arguments (CheckSettingsArgs) and its pass (exit 0); a release that changes any of them
+	// is held back by the releases before it.
+	CheckSettingsCommand = "check-settings"
 )
 
 // Command is what one button runs: a program with its arguments, from a folder, with the longest it may take.
@@ -196,4 +201,9 @@ func (r Resolver) Runs(id string) bool {
 	project, _ := r.owner(id)
 	launch, _ := r.Launcher(project)
 	return r.Exists(launch)
+}
+
+// CheckSettingsArgs is the command line of CheckSettingsCommand for a settings file: the one `monitor` accepts, whatever release runs it.
+func CheckSettingsArgs(file string) []string {
+	return []string{CheckSettingsCommand, "--settings", file}
 }

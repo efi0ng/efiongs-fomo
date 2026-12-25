@@ -97,6 +97,7 @@ func Run(args []string, out io.Writer, env settings.Env, suite string) int {
 	u := Update{
 		Projects: projects, Tool: realTool(out), Earlier: earlier,
 		Source: launcher.Default(), Cache: cache, Key: key, Store: store, State: *state, Running: suite, Exe: exe, Say: say,
+		Check: SettingsCheck{File: *file}.Run,
 		Swap: Swap{State: *state, Window: *window, OldExe: exe, Start: func(program string) (int, error) { return commands.Start(program) },
 			End:   func(pid int) bool { return commands.End(pid, sources.PidAlive) },
 			Alive: sources.PidAlive, Now: time.Now, Sleep: time.Sleep}.To,

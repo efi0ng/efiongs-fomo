@@ -2,6 +2,7 @@ package update
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,6 +18,8 @@ type State struct {
 	Held []string `json:"held,omitempty"`
 	// Failure is why the last update stopped, in words; empty after a run that went through.
 	Failure string `json:"failure,omitempty"`
+	// Reasons is why each held release is held, by tag, kept while it is held; Held stays a list of tags so an earlier release reads the file.
+	Reasons map[string]string `json:"reasons,omitempty"`
 }
 
 func statePath(dir string) string { return filepath.Join(dir, "update.json") }
@@ -42,7 +45,14 @@ func (s State) Save(dir string) error {
 // Holds says whether tag is held.
 func (s State) Holds(tag string) bool { return slices.Contains(s.Held, tag) }
 
-func (s State) with(tag string) State {
+func (s State) with(tag, reason string) State {
+	s.Reasons = maps.Clone(s.Reasons)
+	if s.Reasons == nil {
+		s.Reasons = map[string]string{}
+	}
+	if reason != "" {
+		s.Reasons[tag] = reason
+	}
 	if !s.Holds(tag) {
 		s.Held = append(slices.Clone(s.Held), tag)
 	}
@@ -50,6 +60,8 @@ func (s State) with(tag string) State {
 }
 
 func (s State) without(tag string) State {
+	s.Reasons = maps.Clone(s.Reasons)
+	delete(s.Reasons, tag)
 	s.Held = slices.DeleteFunc(slices.Clone(s.Held), func(t string) bool { return t == tag })
 	return s
 }

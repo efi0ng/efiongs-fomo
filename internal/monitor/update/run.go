@@ -31,6 +31,8 @@ type Update struct {
 	State   string // the Monitor's folder
 	Running string // the release of the running program
 	Exe     string // the running program
+	// Check asks the downloaded program whether it accepts this PC's monitor.toml; an error is a refusal and nothing is swapped.
+	Check   func(program string) error
 	Swap    func(newExe string) error
 	Repoint func(exe string) error
 	Say     func(line string)
@@ -55,15 +57,26 @@ func (u Update) moveTo(m *manifest.Manifest) error {
 	if _, err := u.Store.Place(m.Suite, downloaded); err != nil || !launcher.HasSHA256(u.Store.File(m.Suite), file.SHA256) {
 		return fmt.Errorf("the new program could not be placed with the sha256 the release names (%v)", err)
 	}
+	if err := u.Check(u.Store.File(m.Suite)); err != nil {
+		u.Say("Monitor " + m.Suite + " is held back: " + err.Error())
+		return u.hold(m.Suite, err)
+	}
 	u.Say("Starting Monitor " + m.Suite)
 	if err := u.Swap(u.Store.File(m.Suite)); err != nil {
-		s := LoadState(u.State).with(m.Suite)
-		_ = s.Save(u.State)
-		return err
+		return u.hold(m.Suite, err)
 	}
 	u.repoint(m.Suite)
 	u.Store.Trim(m.Suite, u.Running)
 	return nil
+}
+
+// hold keeps a release back from the next runs with its reason, and returns err.
+func (u Update) hold(tag string, err error) error {
+	s := LoadState(u.State).with(tag, err.Error())
+	if saveErr := s.Save(u.State); saveErr != nil {
+		u.Say("the update's state was not saved: " + saveErr.Error())
+	}
+	return err
 }
 
 // Back is the Go back button: the release before the running one starts, once its sha256 is checked against its release, and the one left is not installed again by itself.
@@ -82,7 +95,7 @@ func (u Update) Back() error {
 		return err
 	}
 	u.repoint(prev)
-	s := LoadState(u.State).with(u.Running)
+	s := LoadState(u.State).with(u.Running, "")
 	s.Failure = ""
 	return s.Save(u.State)
 }

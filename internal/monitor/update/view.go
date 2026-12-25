@@ -68,6 +68,9 @@ func (v *View) Factory() words.Factory {
 	// Install offers the newest release when it is held and is a release newer than the running one: never one that is not a release or older.
 	if ValidTag(v.latest) && ValidTag(v.Running) && older(v.Running, v.latest) && state.Holds(v.latest) {
 		f.Install = v.latest
+		if f.Failure == "" {
+			f.Failure = state.Reasons[v.latest]
+		}
 	}
 	return f
 }

@@ -2,7 +2,10 @@ package main
 
 import (
 	"bytes"
+	"github.com/efi0ng/efiongs-fomo/internal/monitor/commands"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -57,7 +60,7 @@ func TestTheHiddenCommandsRunWithoutTheWindowAndAreNotInTheUsage(t *testing.T) {
 	if !strings.Contains(usage, "usage: monitor") {
 		t.Fatalf("no usage: %q", usage)
 	}
-	for _, name := range []string{"detached", "stop-start", "remove", "update"} {
+	for _, name := range []string{"detached", "stop-start", "remove", "update", "check-settings"} {
 		if strings.Contains(usage, name) {
 			t.Errorf("the usage names the hidden command %q", name)
 		}
@@ -80,5 +83,26 @@ func TestInstallAndTheUpdateRunWithoutTheWindowAndInstallTakesNoArguments(t *tes
 	}
 	if code := run([]string{"update", "--mode", "auto"}, &o, &e, settings.Env{}, nil); code != 0 || strings.Join(updated, " ") != "--mode auto" {
 		t.Errorf("update: %d, got %v", code, updated)
+	}
+}
+
+// The check-only command the update runs on a downloaded Monitor: the command line the update builds is the one run accepts, a good file
+// passes and a refused one prints its reason and exits 1, with no window and on any system.
+func TestTheSettingsCheckCommandPassesAGoodFileAndRefusesAnUnknownKey(t *testing.T) {
+	const project = "[[project]]\nname = \"a\"\nrepository = \"example-org/a\"\ncheckout = \"~/a\"\nlanding = false\n"
+	dir := t.TempDir()
+	good, bad := filepath.Join(dir, "good.toml"), filepath.Join(dir, "bad.toml")
+	if err := os.WriteFile(good, []byte(project), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bad, []byte("no_such_key = 1\n"+project), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for file, want := range map[string]int{good: 0, bad: 1} {
+		var o, e bytes.Buffer
+		code := run(commands.CheckSettingsArgs(file), &o, &e, settings.Env{Home: dir}, nil)
+		if code != want || (want == 1 && !strings.Contains(o.String(), "no_such_key")) {
+			t.Errorf("%s: code %d, out %q, errs %q", filepath.Base(file), code, o.String(), e.String())
+		}
 	}
 }

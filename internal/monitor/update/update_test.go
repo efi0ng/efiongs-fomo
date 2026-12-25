@@ -31,6 +31,8 @@ type rig struct {
 	calls     []string // "<project> <tool args>"
 	swapped   []string // the programs swapped to
 	swapErr   error
+	checkErr  error    // what the new Monitor says of this PC's settings
+	checked   []string // the programs asked
 	toolErr   map[string]error
 	latest    string            // the suite the newest release names
 	latestErr error             // the newest release cannot be read
@@ -79,6 +81,7 @@ func newRig(t *testing.T, running string, projects ...Project) *rig {
 			return r.toolErr[call]
 		},
 		Swap:    func(exe string) error { r.swapped = append(r.swapped, exe); return r.swapErr },
+		Check:   func(program string) error { r.checked = append(r.checked, program); return r.checkErr },
 		Repoint: func(string) error { return nil }}
 	return r
 }
@@ -212,8 +215,8 @@ func TestAnUpdateThatDoesNotStartIsHeldBackAndInstallStaysOffered(t *testing.T) 
 		t.Errorf("tried again by itself: err %v, swapped %v", err, r.swapped)
 	}
 	view := View{Store: r.u.Store, State: r.u.State, Running: oldTag, latest: newTag}
-	if got := view.Factory(); got.Install != newTag || got.Failure != "" {
-		t.Errorf("Install %q, failure %q (the last run went through without trying)", got.Install, got.Failure)
+	if got := view.Factory(); got.Install != newTag || !strings.Contains(got.Failure, "within 60 seconds") {
+		t.Errorf("Install %q, failure %q (the reason is kept with the hold while the last run went through without trying)", got.Install, got.Failure)
 	}
 	if err := r.u.Install(); err != nil || len(r.swapped) != 1 || LoadState(r.u.State).Holds(newTag) {
 		t.Errorf("Install: err %v, swapped %v, state %+v", err, r.swapped, LoadState(r.u.State))
@@ -245,6 +248,9 @@ func TestGoBackStartsTheReleaseBeforeAndTheOneLeftIsNotInstalledAgain(t *testing
 	}
 	if !LoadState(r.u.State).Holds(newTag) {
 		t.Fatal("the release left is not held")
+	}
+	if len(r.checked) != 0 {
+		t.Errorf("Go back ran a settings check: %v", r.checked)
 	}
 	r.u.Running, r.swapped = midTag, nil // the window that went back is now running, and the package still names the newest
 	if err := r.u.Auto(); err != nil || len(r.swapped) != 0 {
@@ -468,7 +474,7 @@ func TestTheMonitorRunsFirstAndEveryPartRunsAfterAFailure(t *testing.T) {
 // one or one that is not a release.
 func TestInstallMovesToTheNewestReleaseAndNeverDown(t *testing.T) {
 	r := newRig(t, oldTag)
-	_ = LoadState(r.u.State).with(newTag).Save(r.u.State)
+	_ = LoadState(r.u.State).with(newTag, "").Save(r.u.State)
 	if err := r.u.Install(); err != nil || len(r.swapped) != 1 || LoadState(r.u.State).Holds(newTag) {
 		t.Fatalf("err %v, swapped %v", err, r.swapped)
 	}
@@ -481,8 +487,85 @@ func TestInstallMovesToTheNewestReleaseAndNeverDown(t *testing.T) {
 		}
 	}
 	view := View{Store: r.u.Store, State: r.u.State, Running: midTag, latest: oldTag}
-	_ = LoadState(r.u.State).with(oldTag).Save(r.u.State)
+	_ = LoadState(r.u.State).with(oldTag, "").Save(r.u.State)
 	if got := view.Factory().Install; got != "" {
 		t.Errorf("the button offers the older release %q", got)
+	}
+}
+
+// A release whose Monitor refuses this PC's monitor.toml is not swapped in: held with its reason (shown on later looks, also for a release
+// that failed to start), Install checks again and swaps once the check passes, and a newer release is tried by itself and clears the reason.
+func TestAReleaseThatRefusesThePCsSettingsIsHeldWithItsReasonUntilInstallPassesOrANewerOneComes(t *testing.T) {
+	const newer = "v0.20261221.0"
+	r := newRig(t, oldTag, agents)
+	r.monitors[newer] = "third"
+	r.checkErr = errors.New("the new Monitor refuses this PC's monitor.toml: unknown key")
+	if err := r.u.Auto(); err == nil || len(r.swapped) != 0 || len(r.checked) != 1 || r.checked[0] != r.u.Store.File(newTag) {
+		t.Fatalf("a refused release: err %v, swapped %v, checked %v", err, r.swapped, r.checked)
+	}
+	view := View{Store: r.u.Store, State: r.u.State, Running: oldTag, latest: newTag}
+	for look := 0; look < 2; look++ { // the run that held it, then a run that does not try it again
+		got := view.Factory()
+		if got.Install != newTag || !strings.Contains(got.Failure, "unknown key") {
+			t.Fatalf("look %d: Install %q, failure %q", look, got.Install, got.Failure)
+		}
+		if err := r.u.Auto(); err != nil || len(r.swapped) != 0 || len(r.checked) != 1 {
+			t.Fatalf("tried again by itself: err %v, swapped %v, checked %v", err, r.swapped, r.checked)
+		}
+	}
+	if err := r.u.Install(); err == nil || len(r.swapped) != 0 || !LoadState(r.u.State).Holds(newTag) {
+		t.Errorf("Install with the file still refused: err %v, swapped %v", err, r.swapped)
+	}
+	r.checkErr = nil // the owner fixed monitor.toml
+	if err := r.u.Install(); err != nil || len(r.swapped) != 1 || len(r.checked) != 3 || LoadState(r.u.State).Holds(newTag) {
+		t.Errorf("Install after the fix: err %v, swapped %v, checked %v", err, r.swapped, r.checked)
+	}
+	if got := LoadState(r.u.State).Reasons[newTag]; got != "" {
+		t.Errorf("the reason stayed after Install: %q", got)
+	}
+
+	r = newRig(t, oldTag, agents) // a newer release replaces the held one
+	r.monitors[newer] = "third"
+	r.checkErr = errors.New("refused")
+	_ = r.u.Auto()
+	r.checkErr, r.latest = nil, newer
+	if err := r.u.Auto(); err != nil || len(r.swapped) != 1 || r.swapped[0] != r.u.Store.File(newer) {
+		t.Fatalf("the newer release: err %v, swapped %v", err, r.swapped)
+	}
+	view = View{Store: r.u.Store, State: r.u.State, Running: newer, latest: newer}
+	if got := view.Factory(); got.Install != "" || got.Failure != "" {
+		t.Errorf("the old reason is still shown: %+v", got)
+	}
+
+	r = newRig(t, oldTag, agents) // passes the check, then does not start: held with its own reason
+	r.swapErr = errors.New("the new Monitor ended before its window was up")
+	_ = r.u.Auto()
+	if s := LoadState(r.u.State); !s.Holds(newTag) || !strings.Contains(s.Reasons[newTag], "ended before") || len(r.checked) != 1 {
+		t.Errorf("state %+v, checked %v", s, r.checked)
+	}
+}
+
+// The check's own answer is the contract: a program that does not start is a refusal, and a new file is still read by a Monitor of before the plan.
+func TestACheckThatDoesNotStartRefusesAndAnEarlierMonitorReadsTheNewStateFile(t *testing.T) {
+	if err := (SettingsCheck{File: "x"}).Run(filepath.Join(t.TempDir(), "missing")); err == nil {
+		t.Error("a program that does not start passed the check")
+	}
+	dir := t.TempDir()
+	if err := (State{Held: []string{newTag}, Failure: "f"}).with(oldTag, "why").Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(statePath(dir))
+	var before struct { // the state of a release from before this plan
+		Held    []string `json:"held"`
+		Failure string   `json:"failure"`
+	}
+	if err := json.Unmarshal(data, &before); err != nil || len(before.Held) != 2 || before.Failure != "f" {
+		t.Errorf("an earlier Monitor reads %+v (%v)", before, err)
+	}
+	if err := os.WriteFile(statePath(dir), []byte(`{"held":["`+newTag+`"],"failure":"f"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if s := LoadState(dir); !s.Holds(newTag) || s.Failure != "f" {
+		t.Errorf("a state from before this plan: %+v", s)
 	}
 }
