@@ -1,5 +1,9 @@
 # review changelog
 
+## 1.1.1
+
+A `[landing]` table that still has `release_tags` is refused by name, like any unknown key.
+
 ## 1.1.0
 
 No change in what it does: it imports packages that gained the Factory host file's place and reader (`machinedir.HostFiles`, `agentconf.ReadHost`).
