@@ -8,11 +8,12 @@ import (
 	"testing"
 
 	"github.com/efi0ng/efiongs-fomo/internal/gitfixture"
+	"github.com/efi0ng/efiongs-fomo/internal/pages"
 )
 
 func runIn(dir string, args ...string) (code int, out, errs string) {
 	var o, e bytes.Buffer
-	code = run(args, &o, &e, dir)
+	code = run(args, &o, &e, dir, strings.NewReader(""), pages.Env{Environ: []string{}, Home: filepath.Join(dir, "no-home")})
 	return code, o.String(), e.String()
 }
 
@@ -62,5 +63,28 @@ func TestVersionLineNamesTheSuite(t *testing.T) {
 	code, out, _ := runIn(".", "--version")
 	if code != 0 || !strings.HasPrefix(out, "pages v"+Version+" (efiongs-fomo ") || !strings.HasSuffix(out, ")\n") {
 		t.Errorf("exit %d, %q", code, out)
+	}
+}
+
+func TestCredentialAnswersNothingToStoreEraseAndOtherHostsAndAsksTheAppOnlyForGitHub(t *testing.T) {
+	env := pages.Env{Environ: []string{}, Home: t.TempDir()} // no machine settings: a token cannot be asked
+	call := func(request string, args ...string) (int, string, string) {
+		var o, e bytes.Buffer
+		code := run(append([]string{"credential", "--repo", "example-org/pages-test", "--settings-from", t.TempDir()}, args...), &o, &e, ".", strings.NewReader(request), env)
+		return code, o.String(), e.String()
+	}
+	for _, c := range []struct{ op, request string }{
+		{"store", "protocol=https\nhost=github.com\n\n"}, {"erase", "protocol=https\nhost=github.com\n\n"}, {"get", "protocol=https\nhost=example.com\n\n"},
+	} {
+		if code, out, errs := call(c.request, c.op); code != 0 || out != "" || errs != "" {
+			t.Errorf("%s %q: code %d, stdout %q, stderr %q", c.op, c.request, code, out, errs)
+		}
+	}
+	code, out, errs := call("protocol=https\nhost=github.com\n\n", "get")
+	if code != 1 || out != "" || !strings.Contains(errs, "GITHUB_AGENT_CLIENT_ID") {
+		t.Errorf("get for github.com without the App's settings: code %d, stdout %q, stderr %q", code, out, errs)
+	}
+	if code, _, _ := runIn(".", "credential", "get"); code != 2 {
+		t.Errorf("no --repo: code %d", code)
 	}
 }

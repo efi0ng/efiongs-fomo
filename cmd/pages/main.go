@@ -85,7 +85,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "not published: cannot read the current folder: %v\n", err)
 		os.Exit(exitNotPublished)
 	}
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, dir))
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, dir, os.Stdin, pages.Env{}))
 }
 
 // usageError is a wrong command line, as opposed to a command that failed.
@@ -93,7 +93,11 @@ type usageError string
 
 func (e usageError) Error() string { return string(e) }
 
-func run(args []string, out, errs io.Writer, dir string) int {
+// run is the command; env is the machine's settings and stdin git's credential request (a test passes its own).
+func run(args []string, out, errs io.Writer, dir string, stdin io.Reader, env pages.Env) int {
+	if len(args) > 0 && args[0] == "credential" {
+		return runCredential(args[1:], errs, out, stdin, env)
+	}
 	if len(args) > 0 && strings.HasPrefix(args[0], "-") {
 		switch args[0] {
 		case "--version":
@@ -112,7 +116,7 @@ func run(args []string, out, errs io.Writer, dir string) int {
 		usage(errs)
 		return exitUsage
 	}
-	text, err := runCommand(args[0], args[1:], dir, out)
+	text, err := runCommand(args[0], args[1:], dir, out, env)
 	var bad usageError
 	var request pages.RequestError
 	var np *pages.NotPublished
@@ -141,7 +145,7 @@ func run(args []string, out, errs io.Writer, dir string) int {
 	return exitRequest
 }
 
-func runCommand(name string, args []string, dir string, out io.Writer) (string, error) {
+func runCommand(name string, args []string, dir string, out io.Writer, env pages.Env) (string, error) {
 	var cmd *command
 	for i := range commands {
 		if commands[i].name == name {
@@ -181,7 +185,7 @@ func runCommand(name string, args []string, dir string, out io.Writer) (string, 
 	if len(positional) < least || len(positional) > most {
 		return "", usageError(fmt.Sprintf("expected %s argument(s), got %d", countRange(least, most), len(positional)))
 	}
-	return cmd.run(&pages.Client{Dir: dir}, to, positional)
+	return cmd.run(&pages.Client{Dir: dir, Env: env}, to, positional)
 }
 
 func countRange(least, most int) string {

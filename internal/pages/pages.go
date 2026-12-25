@@ -20,6 +20,7 @@ var refused = []string{"rejected", "non-fast-forward", "fetch first"}
 // Client publishes to the repository the settings found from Dir upward name.
 type Client struct {
 	Dir string
+	Env Env // the machine the settings are read from; the zero value is this process
 
 	beforePush func() // a test's hook: another publisher lands between the clone and the push
 }
@@ -47,7 +48,7 @@ func (c *Client) Publish(file, to string) (string, error) {
 }
 
 func (c *Client) publish(file, issue, name string) (string, error) {
-	s, err := Load(c.Dir)
+	s, err := LoadWith(c.Dir, c.Env)
 	if err != nil {
 		return "", err
 	}
@@ -85,7 +86,7 @@ func (c *Client) Remove(to string) (string, error) {
 		return "", err
 	}
 	issue, name := parts[0], parts[1]
-	s, err := Load(c.Dir)
+	s, err := LoadWith(c.Dir, c.Env)
 	if err != nil {
 		return "", err
 	}
@@ -115,7 +116,7 @@ func (c *Client) Remove(to string) (string, error) {
 
 // List returns the links, sorted, of the settings team's pages, or of one issue's.
 func (c *Client) List(issue string) ([]string, error) {
-	s, err := Load(c.Dir) // the settings first, as the Python client: a bad issue name with no settings is exit 3
+	s, err := LoadWith(c.Dir, c.Env) // the settings first, as the Python client: a bad issue name with no settings is exit 3
 	if err != nil {
 		return nil, err
 	}

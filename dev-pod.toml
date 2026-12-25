@@ -45,7 +45,7 @@ file = "/home/agent/.config/efiongs-fomo/secrets/github-app.pem"
 
 [[secret_files]]
 path = "settings"
-keys = ["GITHUB_OWNER_LOGIN", "LINEAR_OWNER"]
+keys = ["GITHUB_OWNER_LOGIN", "LINEAR_OWNER", "PAGES_REPOSITORY", "PAGES_BASE"]
 file = "/home/agent/.config/efiongs-fomo/secrets/settings.env"
 
 # The Factory's hooks read this list's path from aft.denylist (set by the `[account.setup]` hook on a pod); without a list they refuse every commit (fail closed), and `dev-pod up` says so.
