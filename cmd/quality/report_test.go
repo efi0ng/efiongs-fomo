@@ -35,6 +35,9 @@ func reportRepo(t *testing.T) (root, ciLogs string) {
 }
 
 func TestReportPrintsEveryMeasureAndSaysSoWhenThereIsNoLogin(t *testing.T) {
+	home := t.TempDir() // the Factory's secrets folder is found under the home folder: a real one may hold a login
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	root, ciLogs := reportRepo(t)
 	code, out, errs := reportWith("--root", root, "--ci-logs", ciLogs, "--target", "main")
 	if code != 0 || errs != "" {
