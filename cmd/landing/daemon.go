@@ -160,8 +160,6 @@ func loadProject(checkout string) (queue.Facts, landing.Settings, error) {
 	return facts, settings, err
 }
 
-const releaseTagsIgnored = "[landing] release_tags is ignored: nothing reads it any more (the daemon's copy follows the tip of the target branch and the spend ceiling is read from it); remove it"
-
 func jobService(s daemon.Service) daemon.JobService {
 	return daemon.JobRunner{Binary: s.Runner, Config: s.Config, Credentials: s.Credentials}
 }

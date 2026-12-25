@@ -44,9 +44,6 @@ type Settings struct {
 	BotName  string `toml:"bot_name"`
 	BotEmail string `toml:"bot_email"`
 
-	// ReleaseTags is accepted and ignored: nothing reads it any more (the ceiling comes from the fetched target branch and
-	// the daemon's copy follows its tip). `daemon check` says to remove it.
-	ReleaseTags string `toml:"release_tags"` // optional
 	// SpendKey names the setting (environment or one-run) that may lower or set the cap; SpendDefault is its
 	// default and SpendCeiling its highest value. SuiteSpend is the whole-suite run's cap, which no setting changes.
 	SpendKey     string  `toml:"spend_key"`
@@ -152,7 +149,7 @@ func missingKey(md toml.MetaData, path []string, typ reflect.Type) string {
 	return ""
 }
 
-var optional = map[string]bool{"release_tags": true, "card_except": true, "audit_branch_prefix": true, "exclude_providers": true, "pod_env": true, "reading_command": true, "ready_key": true,
+var optional = map[string]bool{"card_except": true, "audit_branch_prefix": true, "exclude_providers": true, "pod_env": true, "reading_command": true, "ready_key": true,
 	"suite_workers": true, "before_pod": true, "pod_check": true, "prose_only": true, "after_pass": true}
 
 func (s Settings) validate() error {

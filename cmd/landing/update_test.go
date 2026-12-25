@@ -124,16 +124,16 @@ func TestTheUpdaterCountsTheScheduleAndReviewKindsAsTheDaemonsOwn(t *testing.T) 
 	}
 }
 
-// A table with the old `release_tags` still loads: `daemon check` says to remove it, and one without it says nothing.
-func TestReleaseTagsIsAcceptedWithANoteToRemoveIt(t *testing.T) {
+// A table with the old `release_tags` is refused by name; one without it builds with no note.
+func TestReleaseTagsIsRefusedByName(t *testing.T) {
 	daemonTable := "\n[daemon]\nowner = \"the-owner\"\naccept_label = \"accept-flaky\"\nresult_marker = \"acme-landing\"\nsoak_marker = \"acme-soak\"\n" +
 		"review_marker = \"acme-review\"\nhead_result_marker = \"acme-head-result\"\nsession_bot = \"acme-dev[bot]\"\n"
 	for name, c := range map[string]struct {
 		extra string
-		notes []string
+		want  string
 	}{
-		"with it":    {"release_tags = \"v*\"\n", []string{releaseTagsIgnored}},
-		"without it": {"", nil},
+		"with it":    {"release_tags = \"v*\"\n", "unknown key landing.release_tags"},
+		"without it": {"", ""},
 	} {
 		checkout := t.TempDir()
 		keys := filepath.ToSlash(filepath.VolumeName(checkout)) + "/keys/"
@@ -144,8 +144,8 @@ func TestReleaseTagsIsAcceptedWithANoteToRemoveIt(t *testing.T) {
 		}
 		e := daemon.Entry{Repo: "acme/widgets", Checkout: checkout, Dir: t.TempDir(), Work: t.TempDir(), JobKind: "w-test", LogPrefix: "w"}
 		w, err := projectBuilder(nil, time.Minute, nil)(context.Background(), daemon.Host{}, e)
-		if err != nil || !slices.Equal(w.Notes, c.notes) {
-			t.Errorf("%s: notes %q, error %v", name, w.Notes, err)
+		if c.want == "" && (err != nil || len(w.Notes) > 0) || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
+			t.Errorf("%s: notes %q, error %v, want %q", name, w.Notes, err, c.want)
 		}
 	}
 }
