@@ -1,0 +1,141 @@
+package update
+
+import (
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/internal/manifest"
+)
+
+// Auto is the unattended update: the Monitor moves to the newest Factory release first, then the package in each project that has an
+// [agents] table and the dev pod settings of each project that has a [ci_box] table. Every part runs whatever the others do; the failure
+// returned (and shown) names each one that failed.
+func (u Update) Auto() error {
+	failed := u.monitor()
+	failed = append(failed, u.Earlier...)
+	failed = append(failed, u.projectParts()...)
+	err := joinFailures(failed)
+	u.finish(err)
+	return err
+}
+
+func joinFailures(failed []error) error {
+	var parts []string
+	for _, err := range failed {
+		parts = append(parts, err.Error())
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s", strings.Join(parts, "; "))
+}
+
+// projectParts runs each part of each project and returns the failures; a failed part never stops the next.
+func (u Update) projectParts() []error {
+	var failed []error
+	for _, p := range u.Projects {
+		if !p.Agents {
+			continue // `fomo-agents install` without an [agents] table would place the newest package of any version
+		}
+		u.Say("Placing the Factory's package in " + p.Name)
+		if err := u.Tool(p, "fomo-agents", "install"); err != nil {
+			failed = append(failed, fmt.Errorf("the Factory's package was not placed in %s: %w", p.Name, err))
+		}
+	}
+	for _, p := range u.Projects {
+		if !p.Box {
+			continue
+		}
+		u.Say("Writing the dev pod settings for " + p.Name)
+		if err := u.Tool(p, "ci-box", "dev-pod-settings"); err != nil {
+			failed = append(failed, fmt.Errorf("the dev pod settings were not written for %s: %w", p.Name, err))
+		}
+	}
+	return failed
+}
+
+// newest is the manifest of the newest Factory release, the one the Monitor follows whatever a project's package names. A suite that is not
+// a release tag is refused here, so nothing later compares or swaps to it.
+func (u Update) newest() (*manifest.Manifest, error) {
+	m, _, err := u.Source.Manifest("latest")
+	if err != nil {
+		return nil, fmt.Errorf("the newest release could not be read: %w", err)
+	}
+	if !ValidTag(m.Suite) {
+		return nil, fmt.Errorf("the newest release names %q, which is not a release: the Monitor is left as it is", m.Suite)
+	}
+	return m, nil
+}
+
+// goesDown is the refusal of a release older than the running one: the Monitor never moves down by itself; Go back is the way.
+func (u Update) goesDown(m *manifest.Manifest) error {
+	if older(m.Suite, u.Running) {
+		return fmt.Errorf("the newest release %s is older than the running %s: the Monitor stays, and Go back is the way down", m.Suite, u.Running)
+	}
+	return nil
+}
+
+// monitor moves to the newest release's Monitor, when that release is newer than the running one, has a different Monitor and has not been
+// tried. It returns the failures to name.
+func (u Update) monitor() []error {
+	if !ValidTag(u.Running) {
+		u.Say("This Monitor is not a release build: it does not update itself")
+		return nil
+	}
+	m, err := u.newest()
+	if err != nil {
+		return []error{err}
+	}
+	if m.Suite == u.Running {
+		// An outgoing build may have made the way in without what this one adds: ensuring it is a no-op when nothing differs.
+		if _, err := os.Stat(u.Store.File(u.Running)); err == nil {
+			u.repoint(u.Running)
+		}
+		return nil
+	}
+	if err := u.goesDown(m); err != nil {
+		return []error{err}
+	}
+	if LoadState(u.State).Holds(m.Suite) {
+		u.Say("Release " + m.Suite + " is not tried again by itself: Install offers it")
+		return nil
+	}
+	have, _, err := u.Source.Manifest(u.Running)
+	if err != nil {
+		return []error{fmt.Errorf("the running release %s could not be read: %w", u.Running, err)}
+	}
+	if have.Tools["monitor"].SourceSHA256 == m.Tools["monitor"].SourceSHA256 && have.Tools["monitor"].SourceSHA256 != "" {
+		u.Say("Release " + m.Suite + " has the same Monitor as " + u.Running + ": the window stays")
+		return nil
+	}
+	if err := u.moveTo(m); err != nil {
+		return []error{err}
+	}
+	return nil
+}
+
+// Install is the Install button: the Monitor of the newest release, though it was held back before, and never an older one.
+func (u Update) Install() error {
+	m, err := u.install()
+	u.finish(err)
+	if err == nil {
+		s := LoadState(u.State).without(m.Suite)
+		return s.Save(u.State)
+	}
+	return err
+}
+
+func (u Update) install() (*manifest.Manifest, error) {
+	if !ValidTag(u.Running) {
+		return nil, fmt.Errorf("this Monitor is not a release build: it is not installed over")
+	}
+	m, err := u.newest()
+	if err == nil {
+		err = u.goesDown(m)
+	}
+	if err == nil {
+		err = u.moveTo(m)
+	}
+	return m, err
+}

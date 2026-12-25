@@ -2,7 +2,6 @@ package update
 
 import (
 	"fmt"
-	"os"
 
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 	"github.com/efi0ng/efiongs-fomo/internal/manifest"
@@ -22,8 +21,9 @@ type Update struct {
 	Projects []Project
 	// Tool runs the Factory's tool of a project (`fomo <args>` from its own launcher, in its checkout) and returns its failure.
 	Tool func(p Project, args ...string) error
-	// Pin is the package manifest a project's package places in its checkout: the release it names.
-	Pin     func(p Project) (*manifest.Manifest, error)
+	// Earlier are the failures of what the update needed before it ran (a refused monitor.toml, a factory.toml that cannot be read), named
+	// with the parts that fail.
+	Earlier []error
 	Source  launcher.Source
 	Cache   string // where downloaded programs are kept
 	Key     string // this computer's platform in a manifest
@@ -34,93 +34,6 @@ type Update struct {
 	Swap    func(newExe string) error
 	Repoint func(exe string) error
 	Say     func(line string)
-}
-
-// Auto is the unattended update: the package in each project that has an [agents] table, the dev pod settings of each project that has a
-// [ci_box] table, then the Monitor the first of those projects' package names. The first part to fail stops the run and is the reason shown.
-func (u Update) Auto() error {
-	err := u.parts()
-	u.finish(err)
-	return err
-}
-
-func (u Update) parts() error {
-	var first *Project
-	for i, p := range u.Projects {
-		if !p.Agents {
-			continue // `fomo-agents install` without an [agents] table would place the newest package of any version
-		}
-		if first == nil {
-			first = &u.Projects[i]
-		}
-		u.Say("Placing the Factory's package in " + p.Name)
-		if err := u.Tool(p, "fomo-agents", "install"); err != nil {
-			return fmt.Errorf("the Factory's package was not placed in %s: %w", p.Name, err)
-		}
-	}
-	for _, p := range u.Projects {
-		if !p.Box {
-			continue
-		}
-		u.Say("Writing the dev pod settings for " + p.Name)
-		if err := u.Tool(p, "ci-box", "dev-pod-settings"); err != nil {
-			return fmt.Errorf("the dev pod settings were not written for %s: %w", p.Name, err)
-		}
-	}
-	if first == nil {
-		u.Say("No listed project places the Factory's package: the Monitor is left as it is")
-		return nil
-	}
-	pin, err := u.Pin(*first)
-	if err != nil {
-		return fmt.Errorf("the release %s names is not known: %w", first.Name, err)
-	}
-	return u.monitor(pin)
-}
-
-// monitor moves to the Monitor of the suite the package names, when that Monitor is not the running one and has not been tried.
-func (u Update) monitor(pin *manifest.Manifest) error {
-	if !ValidTag(u.Running) {
-		u.Say("This Monitor is not a release build: it does not update itself")
-		return nil
-	}
-	if pin.Suite == u.Running {
-		// An outgoing build may have made the way in without what this one adds: ensuring it is a no-op when nothing differs.
-		if _, err := os.Stat(u.Store.File(u.Running)); err == nil {
-			u.repoint(u.Running)
-		}
-		return nil
-	}
-	if LoadState(u.State).Holds(pin.Suite) {
-		u.Say("Release " + pin.Suite + " is not tried again by itself: Install offers it")
-		return nil
-	}
-	have, _, err := u.Source.Manifest(u.Running)
-	if err != nil {
-		return fmt.Errorf("the running release %s could not be read: %w", u.Running, err)
-	}
-	if have.Tools["monitor"].SourceSHA256 == pin.Tools["monitor"].SourceSHA256 && have.Tools["monitor"].SourceSHA256 != "" {
-		u.Say("Release " + pin.Suite + " has the same Monitor as " + u.Running + ": the window stays")
-		return nil
-	}
-	return u.moveTo(pin)
-}
-
-// Install is the Install button: the Monitor of the release the package names, though it was held back before.
-func (u Update) Install(first Project) error {
-	if !first.Agents {
-		return fmt.Errorf("no listed project places the Factory's package, so no release is named")
-	}
-	pin, err := u.Pin(first)
-	if err == nil {
-		err = u.moveTo(pin)
-	}
-	u.finish(err)
-	if err == nil {
-		s := LoadState(u.State).without(pin.Suite)
-		return s.Save(u.State)
-	}
-	return err
 }
 
 // moveTo downloads the Monitor of the manifest (its sha256 checked in this run, before it runs), places it beside the running one and swaps.

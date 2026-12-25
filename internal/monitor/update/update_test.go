@@ -26,14 +26,15 @@ const (
 
 // rig is one updater run on fakes: a state folder, a running program, releases that a fake download serves, and a record of what was run.
 type rig struct {
-	t        *testing.T
-	u        Update
-	calls    []string // "<project> <tool args>"
-	swapped  []string // the programs swapped to
-	swapErr  error
-	toolErr  map[string]error
-	pinned   string            // the release the first project's package names
-	monitors map[string]string // the Monitor source hash of each release
+	t         *testing.T
+	u         Update
+	calls     []string // "<project> <tool args>"
+	swapped   []string // the programs swapped to
+	swapErr   error
+	toolErr   map[string]error
+	latest    string            // the suite the newest release names
+	latestErr error             // the newest release cannot be read
+	monitors  map[string]string // the Monitor source hash of each release
 }
 
 func release(suite, monitorHash string, program []byte) (manifest.Manifest, []byte) {
@@ -50,8 +51,15 @@ func newRig(t *testing.T, running string, projects ...Project) *rig {
 	if err := os.WriteFile(exe, []byte("running program"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r := &rig{t: t, toolErr: map[string]error{}, pinned: newTag, monitors: map[string]string{oldTag: "same", midTag: "same", newTag: "other"}}
+	r := &rig{t: t, toolErr: map[string]error{}, latest: newTag, monitors: map[string]string{oldTag: "same", midTag: "same", newTag: "other"}}
 	serve := func(url string) ([]byte, error) {
+		if url == "https://example.test/latest/download/manifest.json" {
+			if r.latestErr != nil {
+				return nil, r.latestErr
+			}
+			m, _ := release(r.latest, r.monitors[r.latest], []byte("program of "+r.latest))
+			return json.Marshal(m)
+		}
 		for suite, hash := range r.monitors {
 			m, program := release(suite, hash, []byte("program of "+suite))
 			switch url {
@@ -70,10 +78,6 @@ func newRig(t *testing.T, running string, projects ...Project) *rig {
 			r.calls = append(r.calls, call)
 			return r.toolErr[call]
 		},
-		Pin: func(Project) (*manifest.Manifest, error) {
-			m, _ := release(r.pinned, r.monitors[r.pinned], []byte("program of "+r.pinned))
-			return &m, nil
-		},
 		Swap:    func(exe string) error { r.swapped = append(r.swapped, exe); return r.swapErr },
 		Repoint: func(string) error { return nil }}
 	return r
@@ -85,9 +89,9 @@ var (
 	nothing = Project{Name: "gamma", Checkout: "/g"}
 )
 
-// Claims 2 and a project without an [agents] table: the parts run in order, a project without the table is left alone, and a failure
-// stops the run there with its reason.
-func TestThePartsRunInOrderAProjectWithoutAgentsIsLeftAloneAndAFailureStopsThere(t *testing.T) {
+// Claims 2 and a project without an [agents] table: the parts run in order and a project without the table is left alone; a failed part does
+// not stop the rest.
+func TestThePartsRunInOrderAProjectWithoutAgentsIsLeftAloneAndAFailedPartStopsNothing(t *testing.T) {
 	r := newRig(t, oldTag, nothing, both, agents)
 	r.monitors[newTag] = "same" // nothing to swap: only the order is looked at
 	if err := r.u.Auto(); err != nil {
@@ -101,7 +105,7 @@ func TestThePartsRunInOrderAProjectWithoutAgentsIsLeftAloneAndAFailureStopsThere
 	r = newRig(t, oldTag, both, agents)
 	r.toolErr["alpha fomo-agents install"] = errors.New("exit status 1")
 	err := r.u.Auto()
-	if err == nil || !strings.Contains(err.Error(), "not placed in alpha") || len(r.calls) != 1 || len(r.swapped) != 0 {
+	if err == nil || !strings.Contains(err.Error(), "not placed in alpha") || len(r.calls) != 3 || len(r.swapped) != 1 {
 		t.Errorf("a failed part: err %v, calls %v, swapped %v", err, r.calls, r.swapped)
 	}
 	if got := LoadState(r.u.State).Failure; !strings.Contains(got, "exit status 1") {
@@ -113,11 +117,11 @@ func TestThePartsRunInOrderAProjectWithoutAgentsIsLeftAloneAndAFailureStopsThere
 // program is kept for Go back.
 func TestOnlyADifferentMonitorSwapsAndTheRunningOneIsKept(t *testing.T) {
 	r := newRig(t, oldTag, agents)
-	r.pinned = midTag
+	r.latest = midTag
 	if err := r.u.Auto(); err != nil || len(r.swapped) != 0 {
 		t.Fatalf("a release with the same Monitor: err %v, swapped %v", err, r.swapped)
 	}
-	r.pinned = newTag
+	r.latest = newTag
 	if err := r.u.Auto(); err != nil || len(r.swapped) != 1 || r.swapped[0] != r.u.Store.File(newTag) {
 		t.Fatalf("a different Monitor: err %v, swapped %v", err, r.swapped)
 	}
@@ -132,7 +136,7 @@ func TestOnlyADifferentMonitorSwapsAndTheRunningOneIsKept(t *testing.T) {
 // Claim: an up-to-date run re-ensures the way in at the running release, so a Mac whose outgoing build wrote the bundle gets the new one.
 func TestAnUpToDateRunEnsuresTheWayInAtTheRunningRelease(t *testing.T) {
 	r := newRig(t, oldTag, agents)
-	r.pinned = oldTag
+	r.latest = oldTag
 	var pointed []string
 	r.u.Repoint = func(exe string) error { pointed = append(pointed, exe); return nil }
 	if err := os.MkdirAll(filepath.Dir(r.u.Store.File(oldTag)), 0o755); err != nil {
@@ -207,11 +211,11 @@ func TestAnUpdateThatDoesNotStartIsHeldBackAndInstallStaysOffered(t *testing.T) 
 	if err := r.u.Auto(); err != nil || len(r.swapped) != 0 {
 		t.Errorf("tried again by itself: err %v, swapped %v", err, r.swapped)
 	}
-	view := View{Store: r.u.Store, State: r.u.State, Running: oldTag, pinned: newTag}
+	view := View{Store: r.u.Store, State: r.u.State, Running: oldTag, latest: newTag}
 	if got := view.Factory(); got.Install != newTag || got.Failure != "" {
 		t.Errorf("Install %q, failure %q (the last run went through without trying)", got.Install, got.Failure)
 	}
-	if err := r.u.Install(agents); err != nil || len(r.swapped) != 1 || LoadState(r.u.State).Holds(newTag) {
+	if err := r.u.Install(); err != nil || len(r.swapped) != 1 || LoadState(r.u.State).Holds(newTag) {
 		t.Errorf("Install: err %v, swapped %v, state %+v", err, r.swapped, LoadState(r.u.State))
 	}
 }
@@ -392,5 +396,93 @@ func TestAProjectsIdentityReachesOnlyItsOwnToolRun(t *testing.T) {
 	}
 	if got := os.Getenv(secretfile.IdentityKey); got != "monitor-own" {
 		t.Errorf("the Monitor's own environment now holds %q", got)
+	}
+}
+
+// Claims 1, 2, 3, 8 and decision 7: the Monitor follows the newest release whatever the projects are, never goes to an older one or to
+// a "latest" that is not a release, stays on a failed reading, and says why on the "Last update" row.
+func TestTheMonitorFollowsTheNewestReleaseAndNeverGoesDown(t *testing.T) {
+	r := newRig(t, midTag) // no project at all
+	if err := r.u.Auto(); err != nil || len(r.swapped) != 1 || r.swapped[0] != r.u.Store.File(newTag) {
+		t.Fatalf("no [agents] project: err %v, swapped %v", err, r.swapped)
+	}
+	for name, c := range map[string]struct {
+		latest, want string
+		readErr      error
+	}{
+		"older":      {latest: oldTag, want: "is older than the running"},
+		"not tag":    {latest: "main", want: "not a release"},
+		"unreadable": {readErr: errors.New("offline"), want: "could not be read: "},
+	} {
+		r := newRig(t, midTag, agents)
+		r.monitors["main"] = "other"
+		r.latest, r.latestErr = c.latest, c.readErr
+		err := r.u.Auto()
+		if err == nil || !strings.Contains(err.Error(), c.want) || len(r.swapped) != 0 {
+			t.Errorf("%s: err %v, swapped %v", name, err, r.swapped)
+		}
+		if got := LoadState(r.u.State).Failure; !strings.Contains(got, c.want) {
+			t.Errorf("%s: the row's reason is %q", name, got)
+		}
+		if len(r.calls) != 1 {
+			t.Errorf("%s: the project part did not run: %v", name, r.calls)
+		}
+	}
+	r = newRig(t, midTag, agents) // equal: only the way in is ensured
+	r.latest = midTag
+	var pointed []string
+	r.u.Repoint = func(exe string) error { pointed = append(pointed, exe); return nil }
+	_ = os.MkdirAll(filepath.Dir(r.u.Store.File(midTag)), 0o755)
+	_ = os.WriteFile(r.u.Store.File(midTag), []byte("p"), 0o755)
+	if err := r.u.Auto(); err != nil || len(r.swapped) != 0 || len(pointed) != 1 {
+		t.Errorf("equal release: err %v, swapped %v, pointed %v", err, r.swapped, pointed)
+	}
+}
+
+// Claims 4, 5, 7 and decisions 4, 11, 12: the Monitor step runs first, every part runs after a failed one, a running Monitor that refuses
+// monitor.toml or a factory.toml that cannot be read is named and stops nothing, and the run's failure names every part that failed.
+func TestTheMonitorRunsFirstAndEveryPartRunsAfterAFailure(t *testing.T) {
+	r := newRig(t, oldTag, both, agents)
+	r.u.Swap = func(exe string) error { r.calls = append(r.calls, "swap"); return nil }
+	r.toolErr["alpha fomo-agents install"] = errors.New("one")
+	r.toolErr["alpha ci-box dev-pod-settings"] = errors.New("two")
+	r.u.Earlier = []error{errors.New("project gamma is skipped: no factory.toml")}
+	err := r.u.Auto()
+	want := "swap|alpha fomo-agents install|beta fomo-agents install|alpha ci-box dev-pod-settings"
+	if got := strings.Join(r.calls, "|"); got != want {
+		t.Errorf("ran %q, want %q", got, want)
+	}
+	for _, s := range []string{"placed in alpha", "one", "dev pod settings were not written for alpha", "two", "project gamma is skipped"} {
+		if err == nil || !strings.Contains(err.Error(), s) {
+			t.Errorf("the failure %v does not name %q", err, s)
+		}
+	}
+	r = newRig(t, oldTag) // a refused monitor.toml leaves no projects, and the Monitor still moves
+	r.u.Earlier = []error{errors.New("monitor.toml: unknown key")}
+	if err := r.u.Auto(); err == nil || !strings.Contains(err.Error(), "unknown key") || len(r.swapped) != 1 {
+		t.Errorf("refused settings: err %v, swapped %v", err, r.swapped)
+	}
+}
+
+// Claim 8 and the Install button: Install moves to the newest release with no [agents] project, though it was held, and never to an older
+// one or one that is not a release.
+func TestInstallMovesToTheNewestReleaseAndNeverDown(t *testing.T) {
+	r := newRig(t, oldTag)
+	_ = LoadState(r.u.State).with(newTag).Save(r.u.State)
+	if err := r.u.Install(); err != nil || len(r.swapped) != 1 || LoadState(r.u.State).Holds(newTag) {
+		t.Fatalf("err %v, swapped %v", err, r.swapped)
+	}
+	for _, latest := range []string{oldTag, "main"} {
+		r = newRig(t, midTag)
+		r.monitors["main"] = "other"
+		r.latest = latest
+		if err := r.u.Install(); err == nil || len(r.swapped) != 0 {
+			t.Errorf("latest %s: err %v, swapped %v", latest, err, r.swapped)
+		}
+	}
+	view := View{Store: r.u.Store, State: r.u.State, Running: midTag, latest: oldTag}
+	_ = LoadState(r.u.State).with(oldTag).Save(r.u.State)
+	if got := view.Factory().Install; got != "" {
+		t.Errorf("the button offers the older release %q", got)
 	}
 }
