@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
 
 	starter "github.com/efi0ng/efiongs-fomo/command"
@@ -35,7 +36,7 @@ func startCommand(args []string, out io.Writer) error {
 	region := flags.String("region", "", "a DigitalOcean region (default: the one with the lowest round trip from here)")
 	size := flags.String("size", "", "the Droplet's size (default: the project's)")
 	ref := flags.String("ref", "", "a branch or tag to clone onto the box instead of the target's tip (a trial: the tree of it is sent)")
-	target := flags.String("target", "master", "the branch its daemon lands on")
+	target := flags.String("target", "", "the branch its daemon lands on (default: the default branch origin reports)")
 	name := flags.String("name", "", "a trial box's own name: a pool and no landing daemon; never the live box")
 	program := flags.String("program", "", "a trial box's own set-up program, built for linux-amd64 (a trial only)")
 	config := flags.String("config", "", "the project's factory.toml (default: the nearest above the working folder)")
@@ -83,6 +84,7 @@ func startCommand(args []string, out io.Writer) error {
 		Folder:        box.CredentialsFor(where, *name),
 		DeployKeyFile: box.DeployKeyFile(where),
 		Archive:       func(ctx context.Context, ref string) ([]byte, error) { return gitArchive(ctx, box.Root, ref) },
+		DefaultBranch: defaultBranch,
 		AppLogin: func(ctx context.Context, id, keyFile string) (string, error) {
 			return (&githubapp.Client{ClientID: id, KeyFile: keyFile}).BotLogin(ctx)
 		},
@@ -123,6 +125,24 @@ func gitArchive(ctx context.Context, root, ref string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	return starter.Context(ctx, "git", "-C", root, "archive", "--format=tar", ref).Output()
+}
+
+// defaultBranch is the branch the repository's origin reports as its HEAD; an unreadable or detached answer is an error, never a guess.
+func defaultBranch(ctx context.Context, repo string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	out, err := starter.Context(ctx, "git", "ls-remote", "--symref", repo, "HEAD").Output()
+	if err != nil {
+		return "", fmt.Errorf("git ls-remote: %w", err)
+	}
+	for _, l := range strings.Split(string(out), "\n") {
+		if rest, ok := strings.CutPrefix(l, "ref: refs/heads/"); ok {
+			if name, _, ok := strings.Cut(rest, "\t"); ok && name != "" {
+				return name, nil
+			}
+		}
+	}
+	return "", errors.New("origin reports no default branch")
 }
 
 // preflight proves the programs the box will fetch can be had, before anything is created: the pinned pool program for the box's platform, and the

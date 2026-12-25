@@ -34,6 +34,7 @@ func TestARefusedStartSaysTodaysWordsAndCreatesAndDeletesNothing(t *testing.T) {
 		"a box exists": {func(w *world, o *start.Options) {
 			w.droplets = []cloud.Droplet{{ID: 1, Name: liveName}}
 		}, "A box already exists (example-ci); run `status`, or `stop` it first."},
+		"no default branch":          {func(w *world, o *start.Options) { w.originHead = "" }, "No --target given, and the default branch of git@example.test:acme/project.git cannot be read: origin reports no default branch; give --target."},
 		"a program for the live box": {func(w *world, o *start.Options) { o.ProgramFile = "x" }, "a program file is only for a trial box"},
 		"no pool settings":           {func(w *world, o *start.Options) { os.Remove(filepath.Join(w.root, "tools/box/pod-pool.toml")) }, "tools/box/pod-pool.toml cannot be read"},
 	}
@@ -61,12 +62,13 @@ func TestARefusedStartSaysTodaysWordsAndCreatesAndDeletesNothing(t *testing.T) {
 func TestALiveStartBuildsTheBoxAndSaysItsLines(t *testing.T) {
 	w := newWorld(t)
 	w.peerAfter = 1
+	w.originHead = "main" // no --target: the origin's default branch is taken, and said
 	if err := w.run(w.deps(), start.Options{}); err != nil {
 		t.Fatal(err, w.said())
 	}
-	wantLines := []string{"round trip to each region (ms): fra1 25, ams3 40, nyc1 90", "creating s-1vcpu-1gb in fra1", "on Tailscale as example-ci (" + boxIP + ")",
-		"box cloned: abc1234 on master", "pool installed on the box; this PC's logins are in " + w.liveDir, "dev-pod machine file: dev.toml",
-		"box ready on master: ssh root@" + boxIP + "  (Droplet 4001, $0.00893 an hour)"}
+	wantLines := []string{"no --target given: using main, the default branch of " + w.box.Droplet.Repo, "round trip to each region (ms): fra1 25, ams3 40, nyc1 90", "creating s-1vcpu-1gb in fra1", "on Tailscale as example-ci (" + boxIP + ")",
+		"box cloned: abc1234 on main", "pool installed on the box; this PC's logins are in " + w.liveDir, "dev-pod machine file: dev.toml",
+		"box ready on main: ssh root@" + boxIP + "  (Droplet 4001, $0.00893 an hour)"}
 	pos := 0
 	for _, line := range wantLines {
 		i := strings.Index(w.said()[pos:], line+"\n")

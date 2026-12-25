@@ -99,6 +99,7 @@ type world struct {
 	settingsThere               bool
 	oldPinnedPool               bool // no driver or owner login
 	appLogin                    string
+	originHead                  string // the default branch the fake origin reports; "" cannot be read
 	liveLogin                   string // the live folder's pool login names this tailnet address
 	listErr                     error
 	tcpOpen                     bool
@@ -113,7 +114,7 @@ func newWorld(t *testing.T) *world {
 	b := boxtest.Box(t)
 	b.Landing = landing.Settings{BotLogin: "example-bot[bot]", DeployKey: "/srv/box/.ssh/deploy", DeployKeyProof: "/etc/box-deploy.sha256"}
 	w := &world{t: t, box: b, root: b.Root, home: t.TempDir(), now: time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC), nextID: 4000,
-		boxFiles: map[string][]byte{}, boxModes: map[string]string{}, failCommand: map[string]remote.Result{}, tcpOpen: true, appLogin: "example-bot[bot]",
+		boxFiles: map[string][]byte{}, boxModes: map[string]string{}, failCommand: map[string]remote.Result{}, tcpOpen: true, appLogin: "example-bot[bot]", originHead: "master",
 		regionMs: map[string]time.Duration{"ams3": 40 * time.Millisecond, "nyc1": 90 * time.Millisecond, "fra1": 25 * time.Millisecond}}
 	w.liveDir, w.trialDir = filepath.Join(w.home, "creds"), filepath.Join(w.home, "creds", "trials", trialName)
 	w.write(filepath.Join(w.root, "tools/box/pod-pool.toml"), poolTemplate)
@@ -171,6 +172,12 @@ func (w *world) deps() start.Deps {
 		Archive: func(_ context.Context, ref string) ([]byte, error) {
 			w.record("Archive", ref)
 			return []byte("TAR:" + ref), nil
+		},
+		DefaultBranch: func(context.Context, string) (string, error) {
+			if w.originHead == "" {
+				return "", errors.New("origin reports no default branch")
+			}
+			return w.originHead, nil
 		},
 		AppLogin:  func(context.Context, string, string) (string, error) { return w.appLogin, nil },
 		Preflight: func(context.Context) error { return nil },
