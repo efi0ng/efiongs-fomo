@@ -146,6 +146,7 @@ func TestLoadRefusesAnUnknownAndAMissingKeyByNameAndIgnoresOtherToolsTables(t *t
 	good := settingsText(filepath.Join(keys, "k"), filepath.Join(keys, "p"))
 	cases := []struct{ name, text, want string }{
 		{"an unknown key", strings.Replace(good, "[landing.limits]", "surprise = 1\n\n[landing.limits]", 1), "unknown key landing.surprise"},
+		{"the old release_tags", strings.Replace(good, "[landing.limits]", "release_tags = \"v*\"\n\n[landing.limits]", 1), "unknown key landing.release_tags"},
 		{"an unknown limit", good + "oops = 1\n", "unknown key landing.limits.oops"},
 		{"a missing key", strings.Replace(good, "start_script = \"ci/start.sh\"\n", "", 1), "start_script is missing"},
 		{"a missing limit", strings.Replace(good, "grace_seconds = 20\n", "", 1), "limits.grace_seconds is missing"},
@@ -164,10 +165,6 @@ func TestLoadRefusesAnUnknownAndAMissingKeyByNameAndIgnoresOtherToolsTables(t *t
 	os.WriteFile(filepath.Join(folder, "factory.toml"), []byte(good), 0o600)
 	if s, err := Load(folder); err != nil || s.StartScript != "ci/start.sh" || s.Limits.Scope != 20 || s.SuiteWorkers != 0 {
 		t.Errorf("a good table with another tool's: %v %#v", err, s)
-	}
-	os.WriteFile(filepath.Join(folder, "factory.toml"), []byte(strings.Replace(good, "[landing.limits]", "release_tags = \"v*\"\n\n[landing.limits]", 1)), 0o600)
-	if s, err := Load(folder); err != nil || s.ReleaseTags != "v*" { // accepted and ignored: a table that still has it loads
-		t.Errorf("release_tags: %v %q", err, s.ReleaseTags)
 	}
 	os.WriteFile(filepath.Join(folder, "factory.toml"), []byte(strings.Replace(good, "[landing.limits]", "suite_workers = 12\n\n[landing.limits]", 1)), 0o600)
 	if s, err := Load(folder); err != nil || s.SuiteWorkers != 12 {

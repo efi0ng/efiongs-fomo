@@ -96,9 +96,6 @@ func (w *projectWiring) apply(facts queue.Facts, settings landing.Settings) (not
 	if facts.Audit != nil && facts.Audit.Land && loop.Merger == nil {
 		notes = append(notes, noAuditLands)
 	}
-	if settings.ReleaseTags != "" {
-		notes = append(notes, releaseTagsIgnored)
-	}
 	if len(facts.Releases) > 0 {
 		setReleaseHooks(loop, w.e, w.host, facts, settings, w.pusher)
 	}
