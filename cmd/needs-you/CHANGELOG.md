@@ -1,5 +1,9 @@
 # needs-you changelog
 
+## 0.5.1
+
+No change in what it does: it imports packages that gained the Factory host file's place and reader (`machinedir.HostFiles`, `agentconf.ReadHost`).
+
 ## 0.5.0
 
 `needs-you` no longer reads PI sessions (`PI_CODING_AGENT_DIR` and `~/.pi/agent` are not read): a terminal that runs PI is left out of `sync`. Claude Code and OpenCode are read as before.

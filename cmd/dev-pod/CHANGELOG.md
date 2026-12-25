@@ -1,5 +1,11 @@
 # dev-pod changelog
 
+## 2.3.0
+
+No change in what it does: it imports packages that gained the Factory host file's place and reader (`machinedir.HostFiles`, `agentconf.ReadHost`).
+
+`up` makes the work user a Factory host before it places the package, and `target setup` makes the account one with the account's own `fomo-agents host set --keep`: the package is the Factory's range there, whatever a project says. `--keep` leaves a choice already made, also a machine-wide one, and a host file that does not parse stops it. Nothing is written in the account of the person who runs either. The host file is written on every dev pod, also one whose repositories have no `[agents]` table and no setup hook.
+
 ## 2.2.0
 
 `target setup` also places `cistore` in the account's `tools/bin` (`cistore.exe` on Windows), from the same suite release as `fomo-agents`, `needs-you` and `model-use` and checked against its manifest (or from a `--pod-tools DIR` that holds it). A session's `progress append` sends its note through `cistore` on the path, so before this a note written in an account waited in the spool. Run `target setup` again on each account after installing. Needs a suite release that carries `cistore`.

@@ -1,5 +1,13 @@
 # ci-box changelog
 
+## 1.1.0
+
+`start` with no `--ref` clones the tip of `--target`; with no `--target` that is the default branch origin reports (said), and a start that cannot read it is refused before anything is created; the "newest tooling release" lookup and its refusal are gone, and `[landing] release_tags` is no longer read. The `tooling:` line of `status` names the commit the daemon's copy is at, not a tag. The spend ceiling that `settings set` checks is read from `origin/<target>` fetched first, not from a tag or `HEAD`. It is read from the project's `[plan] base` (the branch the daemon lands on), not from origin's default branch. The set-up keeps a machine-wide host file as well as the user's, so no empty per-user file shadows it; the audit's job command gains `--release-from <the release checkout>`.
+
+No change in what it does: it imports packages that gained the Factory host file's place and reader (`machinedir.HostFiles`, `agentconf.ReadHost`).
+
+The box's `start` and `set-up` make the daemon user a Factory host: its host file (no `package` line) is written in the daemon user's own home, so the package the project's script installs for that user is the Factory's range, whatever the project's `[agents] package` says. A host file the user already holds that reads is kept; one that does not parse stops the set-up with its path and the error, and is not replaced. The set-up's golden record gains the file.
+
 ## 1.0.3
 
 No change to ci-box itself: it shares dev-pod's target settings, where a product a target does not list now gets the default clone folder `<folder>/<repo>`.

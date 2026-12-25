@@ -1,5 +1,9 @@
 # progress changelog
 
+## 0.3.2
+
+No change in what it does: it imports packages that gained the Factory host file's place and reader (`machinedir.HostFiles`, `agentconf.ReadHost`).
+
 ## 0.3.1
 
 The shared identity check moved into the secrets package; no change in behaviour.

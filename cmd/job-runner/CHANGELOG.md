@@ -1,5 +1,9 @@
 # job-runner changelog
 
+## 0.3.2
+
+No change in what it does: it imports packages that gained the Factory host file's place and reader (`machinedir.HostFiles`, `agentconf.ReadHost`).
+
 ## 0.3.1
 
 No change in what it does: it imports packages whose names and settings moved with the rename of map-audit to map-caretaker.

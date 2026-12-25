@@ -1,2 +1,0 @@
-MINOR
-`up` makes the work user a Factory host before it places the package, and `target setup` makes the account one with the account's own `fomo-agents host set --keep`: the package is the Factory's range there, whatever a project says. `--keep` leaves a choice already made, also a machine-wide one, and a host file that does not parse stops it. Nothing is written in the account of the person who runs either. The host file is written on every dev pod, also one whose repositories have no `[agents]` table and no setup hook.
