@@ -9,16 +9,18 @@ paths:
 The Factory's pages client, one Go program with no Python: `pages publish FILE --to ISSUE/NAME.html|.md`, `pages remove ISSUE/NAME.html`, `pages list [ISSUE]`, run as `.fomo-bin/fomo pages` once a project's pin names it. It publishes an agent page to the project's pages repository and prints its link as the last line. It keeps the Python client's links, `list` and `Removed <link>` lines, `error:` and `not published:` prefixes, refusals and exit codes; help is Go's own layout.
 
 * `cmd/pages`: the shell: version (`pages vX (efiongs-fomo <tag>)`), flag parsing (the option may follow the file), the exit codes: 0 done, 1 a bad request (`error: <why>`), 2 a wrong command line, 3 nothing published (`not published: <reason>`, then the file's absolute path for `publish`, never a link).
-* `internal/pages`: `settings.go` (`efiongs-fomo-pages.toml`, found from the current folder upward: `team`, `repository`, `base`, optional `credential_helper`), `names.go` (name rules, the issue key's team), `git.go` and `pages.go` (shallow clone with `--depth 1`, commit with a pathspec so only the named page is committed, push, retry; commits use the fixed identity `efiongs-fomo-pages <pages@localhost>`), `scrub.go` (output scrubbing).
+* `internal/pages`: `settings.go` (`efiongs-fomo-pages.toml`, found from the current folder upward: `team`, `repository`, `base`, optional `credential_helper`; a missing `repository` or `base` is read from the machine's `PAGES_REPOSITORY` and `PAGES_BASE` through `secretfile.Resolve` with the settings file's folder as checkout, a file value winning and a file with all values never reading the machine), `credential.go` (the built-in helper), `names.go` (name rules, the issue key's team), `git.go` and `pages.go` (shallow clone with `--depth 1`, commit with a pathspec so only the named page is committed, push, retry; commits use the fixed identity `efiongs-fomo-pages <pages@localhost>`), `scrub.go` (output scrubbing).
 * A name is `ISSUE/NAME` with letters, digits and `. _ -`, no trailing dot, no Windows device name, `.html` or `.md` only; it is refused (exit 1) before any clone. The team folder is the issue key's (`ABC-12` is `ABC/`); any other name, and `list` with no issue, use the settings `team`.
 * `{checkout}` in the helper is the settings file's folder, posix-quoted: git runs the helper through its own shell on every system. `{python}` is not filled; a helper that names it exits 3.
+* The Factory's clone tracks a settings file with only `team`; the private repository and address come from the Factory's `settings.env`. A missing one is `not published: efiongs-fomo-pages.toml lacks <keys>; set PAGES_REPOSITORY and PAGES_BASE in the Factory's settings.env` (exit 3, the file's path, never a value). Another machine that starts a Factory pod needs the two keys in its own `settings.env` ([dev-pod](dev-pod.md) sends them).
+* With no `credential_helper` key and a github.com repository, the helper is the program's own hidden `credential` subcommand (`--repo`, `--settings-from`): it answers only `get` for https github.com, with a token of the GitHub App for that repository alone. A named helper or `credential_helper = false` is kept; another host gets none.
 * Git runs with an emptied `credential.helper` and `core.askPass`, the settings' helper as the only one, no `GIT_*` from the caller and no prompt. A push refused with "rejected", "non-fast-forward" or "fetch first" is made again on a fresh clone, up to 5 times, never forced; any other push failure exits 3. An unchanged page succeeds with no commit.
 
 ## Runs on
 Windows, Mac and Linux. The check workflow's `platform` job runs its tests on Windows and Mac, and the Linux job with `-race`.
 
 ## Used by
-Every project's sessions, as `fomo pages`, and the package's pages skill. [ci-box](ci-box.md)'s set-up reads the settings file's `repository` from the release clone for the box's pages pull.
+Every project's sessions, as `fomo pages`, and the package's pages skill. [ci-box](ci-box.md)'s set-up reads the release clone's settings file `repository`, else the box's own setting its `[pages] repository_setting` names, for the box's pages pull; it does not use the machine lookup. Its status links host follows the lookup of `PAGES_BASE`.
 
 ## Touches
 The project's pages repository (a shallow clone and a push, in a temporary folder). It writes no project file.
@@ -35,7 +37,7 @@ The project's pages repository (a shallow clone and a push, in a temporary folde
 ## Avoid
 * A page name or settings value that leaves its folder.
 * A page on a public host, or `tailscale funnel` for it: pages are served only over the tailnet ([ci-box](ci-box.md)).
-* A project's name, address or token in the code or its tests: the settings file carries them.
+* A project's name, address or token in the code, its tests or a tracked file: the machine's settings or a project's own settings file carry them.
 * Forcing a push, or passing a caller's `GIT_*` variable or the machine's own credential helper to git.
 
 ## Removed
