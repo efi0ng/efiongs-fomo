@@ -1,5 +1,9 @@
 # ci-box changelog
 
+## 1.1.1
+
+`ci-box start` with no `--target` reads the default branch through the project checkout's own `origin`, with the login that checkout already uses, so a computer with no ssh key GitHub accepts can start the box. The Droplet still clones from the settings' address. A refusal names the `origin` address that failed.
+
 ## 1.1.0
 
 `start` with no `--ref` clones the tip of `--target`; with no `--target` that is the default branch origin reports (said), and a start that cannot read it is refused before anything is created; the "newest tooling release" lookup and its refusal are gone, and `[landing] release_tags` is no longer read. The `tooling:` line of `status` names the commit the daemon's copy is at, not a tag. The spend ceiling that `settings set` checks is read from `origin/<target>` fetched first, not from a tag or `HEAD`. It is read from the project's `[plan] base` (the branch the daemon lands on), not from origin's default branch. The set-up keeps a machine-wide host file as well as the user's, so no empty per-user file shadows it; the audit's job command gains `--release-from <the release checkout>`.
