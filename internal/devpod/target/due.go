@@ -19,8 +19,9 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/toolrelease"
 )
 
-// The Factory's own programs (the reporter model-use too) placed in tools/bin beside the pinned ones, and the needs-you client's file in the target's folder.
-var factoryTools = []string{"fomo-agents", "needs-you", "model-use"}
+// The Factory's own programs (the reporter model-use too, and cistore, which `progress` sends a note through) placed in tools/bin
+// beside the pinned ones, and the needs-you client's file in the target's folder.
+var factoryTools = []string{"fomo-agents", "needs-you", "model-use", "cistore"}
 
 // ToolFiles are the files of a --pod-tools folder that `target setup` can place (either platform's): pod-login and the Factory's programs.
 func ToolFiles() []string {
@@ -38,8 +39,8 @@ type InstallRequest struct {
 	Remote Remote
 	// Pins are the tools to install; the Factory's pin file when nil.
 	Pins []pins.Tool
-	// Suite and ReleasesURL say where fomo-agents and needs-you come from (their sha256 checked against the release's manifest);
-	// ToolsDir is a --pod-tools folder whose build of either is placed instead.
+	// Suite and ReleasesURL say where the Factory's programs come from (their sha256 checked against the release's manifest);
+	// ToolsDir is a --pod-tools folder whose build of any of them is placed instead.
 	Suite, ReleasesURL, ToolsDir string
 	// HTTP downloads the pinned archives and the release; http.DefaultClient when nil.
 	HTTP *http.Client

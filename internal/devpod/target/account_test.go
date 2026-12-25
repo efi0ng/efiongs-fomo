@@ -282,14 +282,14 @@ func (a *account) toolSet(versions map[string]string) []pins.Tool {
 	return tools
 }
 
-// release serves the suite's manifest and the Factory's fomo-agents, needs-you and model-use for both systems, each saying text.
+// release serves the suite's manifest and the Factory's fomo-agents, needs-you, model-use and cistore for both systems, each saying text.
 func (a *account) release(text string) string {
 	type file struct {
 		Name   string `json:"name"`
 		SHA256 string `json:"sha256"`
 	}
 	tools := map[string]any{}
-	for _, name := range []string{"fomo-agents", "needs-you", "model-use"} {
+	for _, name := range []string{"fomo-agents", "needs-you", "model-use", "cistore"} {
 		files := map[string]file{}
 		for _, p := range []string{"linux-amd64", "windows-amd64"} {
 			body := []byte("#!/bin/sh\necho " + name + " " + text + "\n")
