@@ -193,7 +193,9 @@ type Pages struct {
 	Service       string `toml:"service"`
 	PullService   string `toml:"pull_service"`
 	ReaderSetting string `toml:"reader_setting"`
-	KeyFileSecret string `toml:"key_file_secret"`
+	// RepositorySetting names the key of the box's settings file that holds the pages repository when the release's pages file has none: the box has no owner machine folder to look it up in.
+	RepositorySetting string `toml:"repository_setting" optional:"true"`
+	KeyFileSecret     string `toml:"key_file_secret"`
 	// ToolsDir is root's folder, readable by the pages user, where the pinned Caddy is kept.
 	ToolsDir string `toml:"tools_dir"`
 }

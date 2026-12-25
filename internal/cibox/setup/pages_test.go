@@ -168,3 +168,48 @@ func TestACaddyThatIsNotThePinnedProgramIsReplacedBeforeItRuns(t *testing.T) {
 	}
 	t.Error("the Caddy was never written")
 }
+
+// The pages repository is the release's pages file's own when it has one, else the box's setting [pages] repository_setting names; a refusal names the
+// file and the key, never a value.
+func TestThePagesRepositoryComesFromTheFileElseTheBoxSetting(t *testing.T) {
+	const pagesFile = "/srv/box/project/efiongs-fomo-pages.toml"
+	pull := "/etc/systemd/system/example-pages-pull.service"
+	cases := map[string]struct {
+		file, settings string
+		want, refused  string
+	}{
+		"team-only file, key set":                {"team = \"X\"\n", "PAGES_REPOSITORY=https://github.com/example-org/pages-test\n", "git remote add origin git@github.com:example-org/pages-test.git", ""},
+		"the file wins over the key":             {"repository = \"https://github.com/acme/pages.git\"\n", "PAGES_REPOSITORY=https://github.com/example-org/pages-test\n", "git@github.com:acme/pages.git", ""},
+		"neither":                                {"team = \"X\"\n", "", "", "neither"},
+		"a key that is no github.com repository": {"team = \"X\"\n", "PAGES_REPOSITORY=https://example.test/sentinel-value\n", "", "no github.com repository"},
+	}
+	for name, c := range cases {
+		w := newWorld(t)
+		w.inUse()
+		w.withPages("reader@example.test")
+		w.box.Pages.RepositorySetting = "PAGES_REPOSITORY"
+		w.host.Files[pagesFile] = &settest.File{Data: []byte(c.file)}
+		w.host.Files[settingsEnv].Data = []byte("PAGES_READER=reader@example.test\n" + c.settings)
+		if err := w.run(master); err != nil {
+			t.Fatalf("%s: the set-up failed: %v", name, err)
+		}
+		if c.refused == "" {
+			if got := w.host.Text(pull); !strings.Contains(got, c.want) {
+				t.Errorf("%s: the pull unit is\n%s", name, got)
+			}
+			continue
+		}
+		var said string
+		for _, line := range w.host.Said() {
+			if strings.Contains(line, "pages were not set up") {
+				said = line
+			}
+		}
+		if !strings.Contains(said, c.refused) || !strings.Contains(said, pagesFile[strings.LastIndex(pagesFile, "/")+1:]) || !strings.Contains(said, "PAGES_REPOSITORY") || strings.Contains(said, "sentinel-value") {
+			t.Errorf("%s: said %q", name, said)
+		}
+		if w.host.Text(pull) != "" {
+			t.Errorf("%s: pages stayed on", name)
+		}
+	}
+}

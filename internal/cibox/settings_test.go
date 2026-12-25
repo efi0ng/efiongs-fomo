@@ -251,3 +251,18 @@ func TestASettingsFileMayLeaveOutTheNamesTheFactoryDefaultsAndNoOthers(t *testin
 		}
 	}
 }
+
+// repository_setting is an optional key of [pages]: a settings file without it loads, one with it keeps its name, and a misspelling is still refused.
+func TestThePagesRepositorySettingIsOptional(t *testing.T) {
+	without, err := cibox.Parse(boxtest.Text, "box.toml")
+	if err != nil || without.Pages.RepositorySetting != "" {
+		t.Fatalf("without the key: %v, %q", err, without.Pages.RepositorySetting)
+	}
+	with, err := cibox.Parse(strings.Replace(boxtest.Text, "reader_setting =", "repository_setting = \"PAGES_REPOSITORY\"\nreader_setting =", 1), "box.toml")
+	if err != nil || with.Pages.RepositorySetting != "PAGES_REPOSITORY" {
+		t.Fatalf("with the key: %v, %q", err, with.Pages.RepositorySetting)
+	}
+	if _, err := cibox.Parse(strings.Replace(boxtest.Text, "reader_setting =", "repository_settings = \"X\"\nreader_setting =", 1), "box.toml"); err == nil {
+		t.Error("a misspelt key was accepted")
+	}
+}
