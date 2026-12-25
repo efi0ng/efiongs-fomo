@@ -34,7 +34,7 @@ func TestARefusedStartSaysTodaysWordsAndCreatesAndDeletesNothing(t *testing.T) {
 		"a box exists": {func(w *world, o *start.Options) {
 			w.droplets = []cloud.Droplet{{ID: 1, Name: liveName}}
 		}, "A box already exists (example-ci); run `status`, or `stop` it first."},
-		"no default branch":          {func(w *world, o *start.Options) { w.originHead = "" }, "No --target given, and the default branch of git@example.test:acme/project.git cannot be read: origin reports no default branch; give --target."},
+		"no default branch":          {func(w *world, o *start.Options) { w.originHead = "" }, "No --target given, and the default branch of " + originURL + " cannot be read: origin reports no default branch; give --target."},
 		"a program for the live box": {func(w *world, o *start.Options) { o.ProgramFile = "x" }, "a program file is only for a trial box"},
 		"no pool settings":           {func(w *world, o *start.Options) { os.Remove(filepath.Join(w.root, "tools/box/pod-pool.toml")) }, "tools/box/pod-pool.toml cannot be read"},
 	}
@@ -66,7 +66,7 @@ func TestALiveStartBuildsTheBoxAndSaysItsLines(t *testing.T) {
 	if err := w.run(w.deps(), start.Options{}); err != nil {
 		t.Fatal(err, w.said())
 	}
-	wantLines := []string{"no --target given: using main, the default branch of " + w.box.Droplet.Repo, "round trip to each region (ms): fra1 25, ams3 40, nyc1 90", "creating s-1vcpu-1gb in fra1", "on Tailscale as example-ci (" + boxIP + ")",
+	wantLines := []string{"no --target given: using main, the default branch of " + originURL, "round trip to each region (ms): fra1 25, ams3 40, nyc1 90", "creating s-1vcpu-1gb in fra1", "on Tailscale as example-ci (" + boxIP + ")",
 		"box cloned: abc1234 on main", "pool installed on the box; this PC's logins are in " + w.liveDir, "dev-pod machine file: dev.toml",
 		"box ready on main: ssh root@" + boxIP + "  (Droplet 4001, $0.00893 an hour)"}
 	pos := 0
@@ -76,6 +76,9 @@ func TestALiveStartBuildsTheBoxAndSaysItsLines(t *testing.T) {
 			t.Fatalf("no %q after %q in\n%s", line, w.said()[:pos], w.said())
 		}
 		pos += i
+	}
+	if !strings.Contains(strings.Join(w.commands, "\n"), "REPO_URL="+w.box.Droplet.Repo+" ") {
+		t.Errorf("the box is not cloned from the settings' address %s: %q", w.box.Droplet.Repo, w.commands)
 	}
 	sum := sha256.Sum256([]byte(deployText))
 	files := map[string]string{

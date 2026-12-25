@@ -84,7 +84,7 @@ func startCommand(args []string, out io.Writer) error {
 		Folder:        box.CredentialsFor(where, *name),
 		DeployKeyFile: box.DeployKeyFile(where),
 		Archive:       func(ctx context.Context, ref string) ([]byte, error) { return gitArchive(ctx, box.Root, ref) },
-		DefaultBranch: defaultBranch,
+		DefaultBranch: func(ctx context.Context) (string, string, error) { return defaultBranch(ctx, box.Root) },
 		AppLogin: func(ctx context.Context, id, keyFile string) (string, error) {
 			return (&githubapp.Client{ClientID: id, KeyFile: keyFile}).BotLogin(ctx)
 		},
@@ -127,22 +127,29 @@ func gitArchive(ctx context.Context, root, ref string) ([]byte, error) {
 	return starter.Context(ctx, "git", "-C", root, "archive", "--format=tar", ref).Output()
 }
 
-// defaultBranch is the branch the repository's origin reports as its HEAD; an unreadable or detached answer is an error, never a guess.
-func defaultBranch(ctx context.Context, repo string) (string, error) {
+// defaultBranch is the branch the origin of the checkout at root reports as its HEAD, asked through that origin with the login the checkout already
+// uses (never the settings' address, which this computer may have no key for), and origin's address; an unreadable or detached answer is an error,
+// never a guess.
+func defaultBranch(ctx context.Context, root string) (branch, address string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	out, err := starter.Context(ctx, "git", "ls-remote", "--symref", repo, "HEAD").Output()
+	url, err := starter.Context(ctx, "git", "-C", root, "remote", "get-url", "origin").Output()
 	if err != nil {
-		return "", fmt.Errorf("git ls-remote: %w", err)
+		return "", "the checkout's origin", fmt.Errorf("git remote get-url origin: %w", err)
+	}
+	address = strings.TrimSpace(string(url))
+	out, err := starter.Context(ctx, "git", "-C", root, "ls-remote", "--symref", "origin", "HEAD").Output()
+	if err != nil {
+		return "", address, fmt.Errorf("git ls-remote: %w", err)
 	}
 	for _, l := range strings.Split(string(out), "\n") {
 		if rest, ok := strings.CutPrefix(l, "ref: refs/heads/"); ok {
 			if name, _, ok := strings.Cut(rest, "\t"); ok && name != "" {
-				return name, nil
+				return name, address, nil
 			}
 		}
 	}
-	return "", errors.New("origin reports no default branch")
+	return "", address, errors.New("origin reports no default branch")
 }
 
 // preflight proves the programs the box will fetch can be had, before anything is created: the pinned pool program for the box's platform, and the
