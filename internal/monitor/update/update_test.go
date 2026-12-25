@@ -614,3 +614,20 @@ func TestACheckThatDoesNotStartRefusesAndAnEarlierMonitorReadsTheNewStateFile(t 
 		t.Errorf("a state from before this plan: %+v", s)
 	}
 }
+
+// Install when the newest release is the running one downloads and swaps nothing, and a refusing check never reaches (or deletes) the running
+// release's kept program.
+func TestInstallOfTheRunningReleaseTouchesNothing(t *testing.T) {
+	r := newRig(t, newTag) // latest is newTag
+	if _, err := r.u.Store.Place(newTag, r.u.Exe); err != nil {
+		t.Fatal(err)
+	}
+	kept := r.u.Store.File(newTag)
+	r.checkErr = errors.New("refused")
+	if err := r.u.Install(); err != nil || len(r.swapped) != 0 || len(r.checked) != 0 {
+		t.Errorf("err %v, swapped %v, checked %v", err, r.swapped, r.checked)
+	}
+	if _, err := os.Stat(kept); err != nil {
+		t.Errorf("the running release's program is gone: %v", err)
+	}
+}

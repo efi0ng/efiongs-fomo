@@ -64,7 +64,9 @@ func (u Update) moveTo(m *manifest.Manifest) error {
 	if err := u.Check(u.Store.File(m.Suite)); err != nil {
 		u.Say("Monitor " + m.Suite + " is held back: " + err.Error())
 		// A program that never ran is not kept: it would use a Go back slot and Go back could pick it. Install downloads it again.
-		_ = os.RemoveAll(filepath.Dir(u.Store.File(m.Suite)))
+		if m.Suite != u.Running { // never the running release's own folder
+			_ = os.RemoveAll(filepath.Dir(u.Store.File(m.Suite)))
+		}
 		return u.hold(m.Suite, err)
 	}
 	u.Say("Starting Monitor " + m.Suite)

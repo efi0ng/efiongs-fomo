@@ -93,10 +93,7 @@ func (u Update) monitor() []error {
 		return []error{err}
 	}
 	if m.Suite == u.Running {
-		// An outgoing build may have made the way in without what this one adds: ensuring it is a no-op when nothing differs.
-		if _, err := os.Stat(u.Store.File(u.Running)); err == nil {
-			u.repoint(u.Running)
-		}
+		u.ensureWayIn()
 		return nil
 	}
 	if err := u.goesDown(m); err != nil {
@@ -135,6 +132,10 @@ func (u Update) install() (*manifest.Manifest, error) {
 		return nil, fmt.Errorf("this Monitor is not a release build: it is not installed over")
 	}
 	m, err := u.newest()
+	if err == nil && m.Suite == u.Running { // already the newest: nothing to download or swap, only the way in is ensured as Auto does
+		u.ensureWayIn()
+		return m, nil
+	}
 	if err == nil {
 		err = u.goesDown(m)
 	}
@@ -142,4 +143,12 @@ func (u Update) install() (*manifest.Manifest, error) {
 		err = u.moveTo(m)
 	}
 	return m, err
+}
+
+// ensureWayIn repoints the way in at the running release when its program is kept in the store: an outgoing build may have made the way in
+// without what this one adds, and ensuring it is a no-op when nothing differs.
+func (u Update) ensureWayIn() {
+	if _, err := os.Stat(u.Store.File(u.Running)); err == nil {
+		u.repoint(u.Running)
+	}
 }
