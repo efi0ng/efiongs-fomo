@@ -33,8 +33,13 @@ func TestWithNoCommandASystemWithNoWindowSaysSoAndExitsTwoWithoutOpeningOne(t *t
 }
 
 func TestWithNoCommandASystemWithAWindowShowsItOnTheSettingsFileGiven(t *testing.T) {
-	code, _, _, opened := runWith(t, true, "--settings", "/made/up/monitor.toml")
-	if code != 0 || len(opened) != 1 || opened[0] != "/made/up/monitor.toml" {
+	given := filepath.FromSlash("/made/up/monitor.toml")
+	want, err := filepath.Abs(given) // the window is given the file as an absolute path: on Windows that adds the drive
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, _, opened := runWith(t, true, "--settings", given)
+	if code != 0 || len(opened) != 1 || opened[0] != want {
 		t.Errorf("code %d, opened %v", code, opened)
 	}
 }
