@@ -9,3 +9,4 @@ MINOR
 * The product says how its box is made, in the file the box file's `settings` names: `[services] provision_script` (required), and optionally `[droplet]` `size`, `image`, `swap_gb` and `[limits]` `test_seconds`, `suite_seconds`, `check_seconds`. Any other key is refused.
 * A product box keeps itself on the Factory release its host choice allows: `ci-box self-update`, run by its timer, only while no job runs; a release whose set-up fails is taken back.
 * Each product has its own read-only deploy key: `[[product]] deploy_key`, a file below this computer's home folder (`.ssh/efiongs-fomo-ci-deploy` when left out, which only one product may use). `start` puts it on the central Droplet and the product's box, and `box push` sends the keys again, to the product boxes that are up too.
+* A product box's job file runs its test, suite and scheduled checks as a product box's: the test takes the central daemon's request as arguments its `args_match` allows.

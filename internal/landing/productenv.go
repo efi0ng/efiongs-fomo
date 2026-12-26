@@ -7,7 +7,7 @@ import (
 )
 
 // loginSettings start the names of the settings that hold or name a login of the job.
-var loginSettings = []string{"LANDING_", "CISTORE_", "POD_POOL_", "SECRETS_FILES=", "SETTINGS_FILE="}
+var loginSettings = []string{"LANDING_", "CISTORE_", "POD_POOL_"}
 
 // WithoutLogins is environ as a product's commands get it on a product box: without the settings that name the job's
 // logins, and without any whose value names a folder one of files is in. A product's code runs as the job's user
