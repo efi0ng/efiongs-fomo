@@ -30,7 +30,15 @@ func TestADaysSpendIsTheProjectsOwnCommentsByKindAndTheScheduledRunsAddToTheTota
 			t.Errorf("%s: %+v, want %+v", kind.Kind, kind, want)
 		}
 	}
-	if spend.Spent != 2.51 {
-		t.Errorf("0.39 + 0.5 + 0.12 from the comments and 1.5 from the scheduled run: %v", spend.Spent)
+	if spend.Spent != 2.39 || spend.ScheduledUnread {
+		t.Errorf("0.39 + 0.5 from the comments and 1.5 from the scheduled run: %+v", spend)
+	}
+	for name, row := range map[string]struct {
+		scheduled func() ([]results.Record, bool)
+		unread    bool
+	}{"no log store": {nil, false}, "a log store that cannot be read": {func() ([]results.Record, bool) { return nil, false }, true}} {
+		if got, err := ReadSpend(g, at, row.scheduled); err != nil || got.ScheduledUnread != row.unread {
+			t.Errorf("%s: %+v %v, want unread %v", name, got, err, row.unread)
+		}
 	}
 }

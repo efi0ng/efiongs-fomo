@@ -1,5 +1,5 @@
 // Package results reads what a project's landing and review runs write on pull requests: the landing's result comments (outcome and cause
-// from their text), the cost markers every pod run leaves (a result's, a review run's, a soak's) and the day's spend by kind. The
+// from their text), the cost markers every pod run leaves (a result's, a review run's) and the day's spend by kind. The
 // names of the markers and the two bots come from the project's own settings (queue.Markers), so nothing here names a project. The
 // decisions of the queue itself (who lands next, why a pull request waits) are the landing's, in internal/landing/queue.
 package results
@@ -14,11 +14,11 @@ import (
 	"time"
 )
 
-// Bots are the Apps whose comments count and the names of their markers, all from the project's settings: the landing's bot posts result,
-// soak and review markers, the session's bot only a review run's. A marker left empty is a kind the project has none of.
+// Bots are the Apps whose comments count and the names of their markers, all from the project's settings: the landing's bot posts result
+// and review markers, the session's bot only a review run's. A marker left empty is a kind the project has none of.
 type Bots struct {
-	Landing, Session     string
-	Result, Soak, Review string
+	Landing, Session string
+	Result, Review   string
 }
 
 // Comment is an issue or pull request comment as GitHub gives it, with what the readers need.
@@ -37,7 +37,6 @@ func (b Bots) Kinds() []Kind {
 	return []Kind{
 		markerKind("merges", b.Result, false, b.Landing),
 		markerKind("tests", b.Review, true, b.Landing, b.Session),
-		markerKind("soaks", b.Soak, false, b.Landing),
 	}
 }
 

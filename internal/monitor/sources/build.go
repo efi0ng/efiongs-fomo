@@ -81,7 +81,7 @@ func Sources(d Deps) []Scheduled {
 func (d Deps) projectSources(p Project) []Scheduled {
 	f := p.Facts
 	g := NewGitHub(Repo{Project: p.Name, Repository: p.Repository, Landing: p.Landing != nil && *p.Landing, Owner: f.Owner, Target: f.Target, DraftMark: f.DraftMarker,
-		Bots: results.Bots{Landing: f.LandingBot, Session: f.DevBot, Result: f.ResultMarker, Soak: f.SoakMarker, Review: f.ReviewMarker}, Releases: f.Releases},
+		Bots: results.Bots{Landing: f.LandingBot, Session: f.DevBot, Result: f.ResultMarker, Review: f.ReviewMarker}, Releases: f.Releases},
 		GitHubDeps{Secrets: d.Secrets, HTTP: d.HTTP, BaseURL: d.GitHub, Now: d.Now})
 	var scheduled func() ([]results.Record, bool)
 	var store Store

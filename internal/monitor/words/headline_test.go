@@ -1,8 +1,11 @@
 package words
 
 import (
+	"slices"
 	"testing"
+	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/monitor/results"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/sources"
 )
 
@@ -101,26 +104,61 @@ func TestTheBalancesAreALineOfTheirOwnWithTodaysWordsForNotKnownYet(t *testing.T
 	}
 }
 
-func TestTheHeaderCountsTodaysMergesTestsAndSoaksEachUnderItsLabel(t *testing.T) {
-	counts := func(runs []Run) (out [][2]string) {
-		for _, r := range runs {
-			out = append(out, [2]string{r.Label, r.Count})
-		}
-		return
+// Claim: each of the header's counts shows the state of its own reading. Merges is every project's pull requests merged into its
+// target on the clock's UTC day, whoever merged them and whether the spend is read or not; a project whose scheduled records could not
+// be fetched leaves Other "?" and the total "~".
+func TestTheHeaderCountsTodaysMergesTestsAndOtherEachInTheStateOfItsOwnReading(t *testing.T) {
+	two := listed
+	two.Projects = []string{"app", "lib"}
+	at := now.In(time.FixedZone("east", 14*3600)) // the 26th there, the 25th in UTC
+	pr := func(number int, mergedAt time.Time, into bool) sources.MergedPullRequest {
+		return sources.MergedPullRequest{Number: number, MergedAt: mergedAt, IntoTarget: into}
 	}
-	rows := []struct {
-		name    string
-		reading sources.Result
-		want    [][2]string
+	midnight := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
+	of := func(kind, project string, v any) sources.Result {
+		return sources.Result{Name: sources.SourceName(kind, project), Value: v}
+	}
+	appMerged := of("merged", "app", sources.MergedPullRequests{Project: "app", PRs: []sources.MergedPullRequest{pr(1, midnight, true),
+		pr(2, midnight.Add(-time.Second), true), pr(3, midnight.Add(time.Hour), false)}})
+	libMerged := of("merged", "lib", sources.MergedPullRequests{Project: "lib", PRs: []sources.MergedPullRequest{pr(4, midnight.Add(time.Hour), true)}})
+	spendOfProject := func(project string, unread bool) sources.Result {
+		return of("spend", project, sources.SpendToday{Day: "2026-11-25", Cap: 10, Spent: 1, ScheduledUnread: unread, Kinds: []results.Spend{
+			{Kind: "merges", Runs: 1, Cost: 0.5}, {Kind: "tests", Runs: 3}, {Kind: "scheduled", Runs: 2, Cost: 0.5}}})
+	}
+	app, lib := spendOfProject("app", false), spendOfProject("lib", false)
+	cannot := func(kind, project string) sources.Result {
+		return sources.Result{Name: sources.SourceName(kind, project), CantTell: true, Why: "boom"}
+	}
+	waiting := func(kind, project string) sources.Result {
+		return sources.Result{Name: sources.SourceName(kind, project), Pending: true}
+	}
+	for _, row := range []struct {
+		name                 string
+		readings             []sources.Result
+		merges, tests, other string
+		figure               string
 	}{
-		{"counts by kind", spendOf(1, [3]int{3, 1, 2}, [3]float64{0.5, 0.3, 0.2}), [][2]string{{"Merges", "3"}, {"Tests", "1"}, {"Soaks", "2"}}},
-		{"nothing run is zero, not hidden", spendOf(0, [3]int{}, [3]float64{}), [][2]string{{"Merges", "0"}, {"Tests", "0"}, {"Soaks", "0"}}},
-		{"not asked yet", pending("spend", "s"), [][2]string{{"Merges", "…"}, {"Tests", "…"}, {"Soaks", "…"}}},
-		{"cannot tell hides them", failed("spend", "s", "boom"), nil},
-	}
-	for _, row := range rows {
-		if got := counts(decide(row.reading).Header.Runs); len(got) != len(row.want) || (len(got) > 0 && [3][2]string(got) != [3][2]string(row.want)) {
-			t.Errorf("%s: %v, want %v", row.name, got, row.want)
+		{"all read", []sources.Result{appMerged, libMerged, app, lib}, "2", "6", "4", "$2.00 of $10.00"},
+		{"spend not asked yet", []sources.Result{appMerged, libMerged, waiting("spend", "app"), lib}, "2", "…", "…", "checking…"},
+		{"spend cannot be read", []sources.Result{appMerged, libMerged, cannot("spend", "app"), lib}, "2", "?", "?", "can't tell · app: boom"},
+		{"one project's scheduled records unread", []sources.Result{appMerged, libMerged, app, spendOfProject("lib", true)}, "2", "6", "?", "~$2.00 of $10.00"},
+		{"one project's merges cannot be read", []sources.Result{appMerged, cannot("merged", "lib"), app, lib}, "?", "6", "4", "$2.00 of $10.00"},
+		{"one project's merges not asked yet", []sources.Result{appMerged, waiting("merged", "lib"), app, lib}, "…", "6", "4", "$2.00 of $10.00"},
+	} {
+		view := Decide(row.readings, at, 0, two)
+		want := []Run{{Kind: "merges", Label: "Merges", Count: row.merges}, {Kind: "tests", Label: "Tests", Count: row.tests},
+			{Kind: "scheduled", Label: "Other", Count: row.other}}
+		if !slices.Equal(view.Header.Runs, want) || view.Now.Today.Spend.Figure != row.figure {
+			t.Errorf("%s: %+v %q, want %+v %q", row.name, view.Header.Runs, view.Now.Today.Spend.Figure, want, row.figure)
 		}
+	}
+	if rows := Decide([]sources.Result{appMerged}, at, 0, listed).History.Rows; len(rows) != 3 {
+		t.Errorf("History lists every merge, into another branch too: %+v", rows)
+	}
+	// A landing run that failed cost money and merged nothing.
+	failedRun := decide(spendOf(2, [3]int{1, 0, 0}, [3]float64{2, 0, 0}),
+		ok("merged", "m", sources.MergedPullRequests{Runs: []sources.NotLanded{{Number: 5, At: "2026-11-25T09:00:00Z", Outcome: "tests_failed"}}}))
+	if failedRun.Header.Runs[0].Count != "0" || failedRun.Now.Today.Spend.Parts[0].Percent != 20 {
+		t.Errorf("a failed landing run is money in the bar and no merge: %+v %+v", failedRun.Header.Runs, failedRun.Now.Today.Spend)
 	}
 }

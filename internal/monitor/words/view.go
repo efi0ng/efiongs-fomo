@@ -7,13 +7,13 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/sources"
 )
 
-// Header is the cost an hour of everything of the Factory's that runs, with its colour, the day's three run counts and, small and grey
+// Header is the cost an hour of everything of the Factory's that runs, with its colour, the day's three counts and, small and grey
 // under the cost, what the rented machines that are not the Factory's cost an hour. Rate is also the pill's figure.
 type Header struct {
 	Colour    string `json:"colour"`
 	Label     string `json:"label"`
 	Rate      string `json:"rate"`
-	Runs      []Run  `json:"runs"`      // null hides them: GitHub could not tell
+	Runs      []Run  `json:"runs"`      // always the three; the page hides them only when it got no model at all
 	Rest      string `json:"rest"`      // "+ $0.91 not Factory"; empty when there are no such machines. It never changes the colour.
 	RestHover string `json:"restHover"` // how many they are
 }
@@ -63,7 +63,7 @@ func Decide(results []sources.Result, now time.Time, steady float64, setup Setup
 	rest, restHover := restOf(in)
 	ph := phases(in, in.running())
 	view := View{
-		Header:   Header{Colour: head.Colour, Label: head.Label, Rate: Money(head.CostPerHour), Runs: runsToday(in.Spend), Rest: rest, RestHover: restHover},
+		Header:   Header{Colour: head.Colour, Label: head.Label, Rate: Money(head.CostPerHour), Runs: runsToday(in), Rest: rest, RestHover: restHover},
 		Warnings: warnings,
 		Now: NowView{Today: TodayView{Spend: spendBar(in.Spend), Model: modelBar(in, now)}, Merging: mergingGroup(in, true, levels, ph, now),
 			Pods: podsGroup(in, pods)},

@@ -117,7 +117,7 @@ func before(d time.Duration) *time.Time { t := now.Add(-d); return &t }
 
 func spendOf(spent float64, runs [3]int, costs [3]float64) sources.Result {
 	return ok("spend", "Today's pod runs", sources.SpendToday{Cap: 10, Spent: spent, Kinds: []results.Spend{
-		{Kind: "merges", Cost: costs[0], Runs: runs[0]}, {Kind: "tests", Cost: costs[1], Runs: runs[1]}, {Kind: "soaks", Cost: costs[2], Runs: runs[2]}}})
+		{Kind: "merges", Cost: costs[0], Runs: runs[0]}, {Kind: "tests", Cost: costs[1], Runs: runs[1]}, {Kind: "scheduled", Cost: costs[2], Runs: runs[2]}}})
 }
 
 func groupOf(in Inputs, filter string, now time.Time) HistoryView {
