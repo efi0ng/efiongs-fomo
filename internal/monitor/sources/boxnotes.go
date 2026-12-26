@@ -11,7 +11,8 @@ import (
 
 // noted says whether a central Droplet's daemon holds a landing test: one ssh call reads each product's note, a line
 // each, after its number. A note is there while the daemon holds the test, one it waits for the product's box to run
-// too. It gives the first one's record (nil when it cannot be read: a note that is there is never idle) and its project.
+// too. It gives the record (nil when it cannot be read: a note that is there is never idle) and project of the first that
+// runs, else of the first that waits (the daemon's `retry_at`): a waiting one never hides another box's running test.
 func (b Box) noted(ip string) (running bool, record landingstage.Record, project string, known bool) {
 	var reads []string
 	for i, q := range b.Facts.Queues {
@@ -21,6 +22,8 @@ func (b Box) noted(ip string) (running bool, record landingstage.Record, project
 	if code != 0 {
 		return false, nil, "", false
 	}
+	var waits landingstage.Record
+	waiting := ""
 	for _, line := range strings.Split(out, "\n") {
 		number, note, _ := strings.Cut(line, " ")
 		i, err := strconv.Atoi(number)
@@ -28,7 +31,12 @@ func (b Box) noted(ip string) (running bool, record landingstage.Record, project
 			continue
 		}
 		record, _ = landingstage.Decode([]byte(note))
-		return true, record, b.Facts.Queues[i].Project, true
+		if record["retry_at"] == nil {
+			return true, record, b.Facts.Queues[i].Project, true
+		}
+		if waits == nil {
+			waits, waiting = record, b.Facts.Queues[i].Project
+		}
 	}
-	return false, nil, "", true
+	return waits != nil, waits, waiting, true
 }
