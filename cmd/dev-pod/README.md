@@ -347,7 +347,7 @@ An account is made once, by its owner, and then `dev-pod target setup` sets it u
    It names every part: the ssh server, the caller's key for the account, the standard user, its hiding from the sign-in screen, its profile, its `authorized_keys`, the work folder and its rights, the Defender exclusion, and the ssh login that ends the run. The same line without `--dry-run`, in the administrator prompt, makes what is missing. `--exclude-defender` also excludes the work folder from Defender's scans (recommended: builds and tests run much slower scanned).
 3. The command does, for each part, only what is missing, so a rerun is safe:
    * the ssh server running and set to start with Windows (not installed: a line in the dry run, a stop in a real run);
-   * the caller's ed25519 key for the account, with no passphrase, in `%LOCALAPPDATA%\efiongs-fomo\accounts\<user>\`, readable by the caller alone;
+   * the caller's ed25519 key for the account, with no passphrase, as `keys\<user>` (and its `.pub`) in the Factory's machine folder (`%LOCALAPPDATA%\efiongs-fomo`), readable by the caller alone; the entry names it as `key_file`;
    * the account: a standard user (a member of Users, never of Administrators: an existing account in that group is refused by name before anything changes) with a long random password that is never shown or stored (sessions log in by key only), hidden from the sign-in screen, and its profile, made by one hidden sign-in;
    * the key's public half in the account's `.ssh\authorized_keys`, with rights for the account, SYSTEM and Administrators only;
    * the work folder `--folder`: full rights for the account, SYSTEM and Administrators, read for the caller, nothing inherited; a folder that already exists is left as it is;

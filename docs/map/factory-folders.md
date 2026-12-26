@@ -15,8 +15,8 @@ Where the Factory keeps its own files on one computer, shared by every project b
   * `host.toml`: the host file, beside `secrets/` and not in it; marks the computer as a Factory host and may name its own Factory package. Written by `fomo-agents host set` and the Factory's set-ups, never by hand or from a checkout. Removing it returns the account to the product's range. No backup.
   * `logins/`: the model logins; the Monitor renews the ChatGPT login there. Removing it means signing in again. No backup: a copy goes stale.
   * `ci/`: this computer's CI box logins and keys, the pool broker's login for the Monitor and, where `dev-pod`'s `feed_dir` names it, the feed records (`dev_pod_feed-<name>.json`). Removing it stops the CI box and the Monitor's pod readings until the logins are given again. Back up with the secrets.
-  * `keys/<target>`: the target accounts' SSH keys, the default `key_file` of a machine file's target. Removing one locks the target out until its key is made again. No backup.
-  * `accounts/<user>/` (Windows only): `ssh_key`, `ssh_key.pub` and `known_hosts` for an account `dev-pod target new-account` made, written by its PowerShell script, not through `machinedir`; the target's `key_file` names the key. As for `keys`.
+  * `keys/<target>`: the target accounts' SSH keys (with each key's `.pub`), the default `key_file` of a machine file's target. `dev-pod target new-account` writes `keys/<user>` there too (its PowerShell script, not through `machinedir`), and its entry names it as `key_file`, since a machine's `ssh_key_file` comes before the default. Removing one locks the target out until its key is made again. No backup.
+  * `accounts/<user>/` (Windows only): the old place of a `new-account` key (`ssh_key`, `ssh_key.pub`, `known_hosts`), outside the deny rules. Still used where a target's `key_file` names it; nothing writes it now. Move the key and its `.pub` to `keys/<user>` and `keys/<user>.pub` by hand, change `key_file`, then remove the folder (its `known_hosts` is not needed).
   * `backup/`: a move's backups, written by hand; nothing in the Factory writes it. Remove once the move is checked. It is itself a backup.
   * `state/linear`: the Linear token, fetched again from the login. Safe to remove. No backup.
   * `state/needs-you/<source>`: the locks and what was typed. Safe to remove when no `needs-you` runs; typed text not yet sent is lost. No backup.
@@ -43,7 +43,6 @@ The user's folders and the process environment. It reads the files and writes no
 
 ## Gotchas
 * The settings files stay in `efiongs-fomo` in the user's config folder: `dev-pod.toml` at its top and `monitor.toml` in its `monitor` subfolder. On Windows that folder is the roaming one, apart from the base; on a Mac and Linux it is the base itself, so `dev-pod.toml` sits beside the subfolders and `monitor/` is one more subfolder of the base, a name no `machinedir` subfolder takes.
-* `accounts/` holds private keys but is not among the deny rules' folders (`harnesssettings.secretFolders` takes them from `machinedir`, which does not know it).
 * A refusal of a file names the file and the line, never a value; a file that is not there adds nothing.
 * A project's own file may still set a Factory key, and wins over the base's files, so a project keeps working until its own move to the base.
 * A checkout's `.env` is below the project's files: a stale key left in a worktree's `.env` never beats the rotated one in a secrets file.

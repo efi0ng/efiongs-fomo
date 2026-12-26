@@ -1,0 +1,2 @@
+PATCH
+`dev-pod target new-account` puts the new account's key in `keys\<user>` in the Factory's machine folder, which the deny rules cover, in place of `accounts\<user>\ssh_key`; the entry it prints names it as before. An account made earlier keeps working: its `key_file` names the old place. Move its `ssh_key` and `ssh_key.pub` to `keys\<user>` and `keys\<user>.pub` and change `key_file` to keep it under the deny rules.
