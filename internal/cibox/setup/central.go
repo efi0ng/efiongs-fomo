@@ -19,7 +19,9 @@ func (l layout) centralEntries(clientID string, settings map[string]string) []da
 	periods := map[string]int{}
 	for name := range settings {
 		if daemon.IsPeriodSetting(name) && !cibox.IsCaretakerSetting(name) {
-			periods[name], _ = cibox.Period(settings, name)
+			if days, note := cibox.Period(settings, name); note == "" { // an empty or unreadable value chose no period: off
+				periods[name] = days
+			}
 		}
 	}
 	var entries []daemon.Entry
