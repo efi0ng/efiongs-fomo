@@ -2,6 +2,7 @@ package pmcheck
 
 import (
 	"fmt"
+	"github.com/efi0ng/efiongs-fomo/internal/fmplace"
 	"os"
 	"path/filepath"
 	"strings"
@@ -173,7 +174,7 @@ func TestDevPodsOnlyForProductsWithTheTable(t *testing.T) {
 	r.sh.answers["fomo dev-pod list --json"] = out(`[
 	  {"name":"p1","plan":"fomo-1","age_s":5400,"cost":0.5,"state":"working","unpushed":true},
 	  {"name":"p2","plan":"fomo-2","age_s":600,"cost":0.1,"state":"","unpushed":null}]`)
-	if err := os.WriteFile(filepath.Join(settingsDir(r.home), "pm.toml"), []byte(settingsToml(dir, dir, plain)), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(fmplace.Dir(r.home), "pm.toml"), []byte(settingsToml(dir, dir, plain)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	got := r.check(t)
@@ -183,7 +184,7 @@ func TestDevPodsOnlyForProductsWithTheTable(t *testing.T) {
 	}
 	off := product(t, "off", "dev_pod = false\n"+plainFactory)
 	r.remote(off, "acme/off")
-	if err := os.WriteFile(filepath.Join(settingsDir(r.home), "pm.toml"), []byte(settingsToml(dir, dir, plain, off)), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(fmplace.Dir(r.home), "pm.toml"), []byte(settingsToml(dir, dir, plain, off)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if section(r.check(t), "pods acme/off") != nil || strings.Count(strings.Join(r.sh.calls, "\n"), "dev-pod") != 2 {
@@ -271,7 +272,7 @@ func TestNeedsYou(t *testing.T) {
 		t.Errorf("needs-you ran without the setting:\n%s", got)
 	}
 	file := filepath.Join(dir, "ny.toml")
-	if err := os.WriteFile(filepath.Join(settingsDir(r.home), "pm.toml"), []byte(settingsToml(dir, dir)+"needs_you = \""+filepath.ToSlash(file)+"\"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(fmplace.Dir(r.home), "pm.toml"), []byte(settingsToml(dir, dir)+"needs_you = \""+filepath.ToSlash(file)+"\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	seen := r.deps.Now().Add(-90 * time.Minute).Format(time.RFC3339)

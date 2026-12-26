@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/efi0ng/efiongs-fomo/internal/fmplace"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -113,7 +114,7 @@ type rig struct {
 func newRig(t *testing.T, toml string) *rig {
 	t.Helper()
 	home := t.TempDir()
-	dir := settingsDir(home)
+	dir := fmplace.Dir(home)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}

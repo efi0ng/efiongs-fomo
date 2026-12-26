@@ -21,13 +21,14 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/accounthooks"
 	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
+	"github.com/efi0ng/efiongs-fomo/internal/fmplace"
 	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 	"github.com/efi0ng/efiongs-fomo/internal/privatefile"
 )
 
 // The keys the Factory writes, by file. A key not named here is never touched. Folders and instructions are replaced whole.
 //
-//	~/.claude.json:                 hasCompletedOnboarding, theme (only when none), projects.<clone>.{hasTrustDialogAccepted, hasCompletedProjectOnboarding}
+//	~/.claude.json:                 hasCompletedOnboarding, theme (only when none), projects.<clone>.{hasTrustDialogAccepted, hasCompletedProjectOnboarding} (also the Floor manager's place, when it exists)
 //	~/.claude/settings.json:        permissions.additionalDirectories, env.DISABLE_AUTOUPDATER, permissions.deny (the Factory's entries only)
 //	~/.config/opencode/opencode.json: autoupdate, model (when the first clone names one), instructions, permission.question, permission.external_directory,
 //	                                permission.read and permission.edit (the Factory's entries only)
@@ -82,6 +83,10 @@ func Write(in Input) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	trusted := in.Clones
+	if place := fmplace.Dir(in.Home); isDir(place) {
+		trusted = append(slices.Clone(trusted), place) // the Floor manager's own folder, once it has one: no trust prompt at its first start
+	}
 	claude, claudeSettings := filepath.Join(in.Home, ".claude.json"), filepath.Join(in.Home, ".claude", "settings.json")
 	opencode := opencodeFile(in)
 
@@ -91,7 +96,7 @@ func Write(in Input) ([]string, error) {
 		apply func(object)
 		order [][]string // paths of the maps whose key order is kept
 	}{
-		{claude, func(o object) { applyClaude(o, in.Clones) }, nil},
+		{claude, func(o object) { applyClaude(o, trusted) }, nil},
 		{claudeSettings, func(o object) { applyClaudeSettings(o, folders, denied) }, nil},
 		{opencode, func(o object) { applyOpenCode(o, folders, denied, model, in.Clones[0]) }, [][]string{{"permission", "read"}, {"permission", "edit"}}},
 	} {
@@ -112,6 +117,11 @@ func Write(in Input) ([]string, error) {
 		changed = append(changed, p.path)
 	}
 	return changed, nil
+}
+
+func isDir(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && info.IsDir()
 }
 
 // opencodeFile is OpenCode's settings file: under XDG_CONFIG_HOME when this process's own account sets it to an absolute folder

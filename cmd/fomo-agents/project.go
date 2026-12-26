@@ -110,9 +110,12 @@ func installProject(o options, dir string, out io.Writer, e env) error {
 // placed it) is left as it is. The lock is released on return.
 func placeInto(o options, root string, cfg agentconf.Config, harness string, recheck bool, out io.Writer, e env) error {
 	// Before the lock file exists and before the swap, so git never sees .fomo.lock, .fomo.new or .fomo.old.
-	exclNote, err := agentproject.Exclude(root)
-	if err != nil {
-		return err
+	var exclNote string
+	if !e.noRepo {
+		var err error
+		if exclNote, err = agentproject.Exclude(root); err != nil {
+			return err
+		}
 	}
 	if e.beforeLock != nil {
 		e.beforeLock()

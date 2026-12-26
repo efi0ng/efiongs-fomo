@@ -8,6 +8,7 @@
 //	fomo-agents model   claude|opencode [--config F]
 //	fomo-agents hook    session_before|session_after [--config F]
 //	fomo-agents host    set [--package VALUE] [--machine] [--keep] | show
+//	fomo-agents fm      setup | claude|opencode [--exe PATH] [--exe-arg A]... [--repo URL] [--cache DIR] [-- hints...]
 //	fomo-agents settings --clone DIR [--clone DIR]... [--home DIR] [--temp DIR]
 package main
 
@@ -35,6 +36,8 @@ const usage = `usage: fomo-agents install [--project] [--config F] [--repo URL] 
        fomo-agents hook session_before|session_after [--config F]
        fomo-agents host set [--package VALUE] [--machine] [--keep]
        fomo-agents host show
+       fomo-agents fm setup [--repo URL] [--cache DIR]
+       fomo-agents fm claude|opencode [--exe PATH] [--exe-arg A]... [--repo URL] [--cache DIR] [-- hints...]
        fomo-agents settings --clone DIR [--clone DIR]... [--home DIR] [--temp DIR]
        fomo-agents --version`
 
@@ -57,6 +60,8 @@ type env struct {
 	launcher   launcherEnv
 	beforeLock func()   // a test's hook, run before the install lock is taken
 	hostFiles  []string // where a Factory host's file may be, the user's first (machinedir.HostFiles)
+	home       string   // this user's home folder (the Floor manager's place is under it)
+	noRepo     bool     // the folder placed into is no project: no git ignore entry, no note about one (the Floor manager's place)
 }
 
 // gitVariables are the ones a git hook sets: they would point this tool's git at the hook's repository, not the project's.
@@ -68,7 +73,8 @@ func environment() env {
 	}
 	cwd, _ := os.Getwd()
 	cache, _ := machinedir.Current().Cache("agents")
-	return env{cwd: cwd, cache: cache, hostFiles: machinedir.Current().HostFiles(), lister: agentcheck.Exec(agentcheck.ListTimeout), foldCase: runtime.GOOS == "windows" || runtime.GOOS == "darwin", launch: systemLaunch(), launcher: systemLauncher()}
+	home, _ := os.UserHomeDir()
+	return env{cwd: cwd, cache: cache, hostFiles: machinedir.Current().HostFiles(), home: home, lister: agentcheck.Exec(agentcheck.ListTimeout), foldCase: runtime.GOOS == "windows" || runtime.GOOS == "darwin", launch: systemLaunch(), launcher: systemLauncher()}
 }
 
 func versionLine() string {
@@ -107,6 +113,9 @@ func run(args []string, out, errs io.Writer, e env) int {
 	}
 	if args[0] == "host" {
 		return hostCommand(args[1:], out, errs, e)
+	}
+	if args[0] == "fm" {
+		return fmCommand(args[1:], out, errs, e)
 	}
 	if args[0] == "settings" {
 		return settingsCommand(args[1:], out, errs, e)

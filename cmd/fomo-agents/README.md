@@ -8,7 +8,8 @@ fomo-agents check   [--config F] [DIR]
 fomo-agents check-package [DIR]
 fomo-agents run     claude|opencode [--exe PATH] [--exe-arg A]... [--config F] [--repo URL] [--cache DIR] [-- args...]
 fomo-agents model   claude|opencode [--config F]
-fomo-agents hook    session_before|session_after [--config F]
+fomo-agents hook    session_beforefomo-agents fm      setup | claude|opencode [--exe PATH] [--exe-arg A]... [--repo URL] [--cache DIR] [-- hints...]
+|session_after [--config F]
 ```
 
 `--project` is still accepted and does nothing: `install` and `check` are project mode with or without it. `--ref` is refused (exit 2): with no home mode there is no way to place an unreleased package.
@@ -79,6 +80,15 @@ After it places `.fomo/`, `install` puts the `fomo` binary of the suite the plac
 * The harness is the first of its name on the PATH. On Windows an npm `.cmd` shim is read and the program it names is started instead (the `.exe`, or `node.exe` on the script, as a shim cuts a multi-line argument at its first line); a `.cmd` that is no npm shim, a `.bat` and a `.ps1` are refused, naming `--exe`. `--exe PATH` starts that program as given; `--exe-arg A` (repeatable) puts arguments before `run`'s own.
 * `run` writes nothing to stdout: its lines (`package:`, `note:`, `warning:` of a placing, and errors) go to stderr, which keeps a harness's own output (`--output-format stream-json`) clean. `--repo` and `--cache` are `install`'s.
 
+## The Floor manager's place
+
+The Floor manager (FM, today the PM) starts from a place of its own, `~/.config/efiongs-fomo/pm/` on every system (its `pm.toml`, `page.md`, `notes.md` and a `.env` that holds only its identity name): neither a product's checkout nor the Factory's source. `fm setup` and `fm` write its `factory.toml` on every run, so they keep the place at the Factory's range and models; no `run` rule applies, because the place is no git top level and `run` still refuses one.
+
+* `fm setup [--repo URL] [--cache DIR]` makes the folder if missing, writes its `factory.toml` (`[agents] package` the Factory's range read from `factory-range.toml` on `main` of the package repository, the manager's skill `efiongs-fomo-pm` as an optional skill, the Factory's orchestrator models), and places `.fomo/` and `.fomo-bin/fomo` there at the highest release in that range. It never writes `pm.toml`, `page.md`, `notes.md` or `.env`, and a second run with no new release changes no file. It ends by naming what is left: the `.env`, `pm.toml`, `settings` and the start line.
+* `fm claude|opencode [--exe PATH] [--exe-arg A]... [-- hints...]` refuses with "run fomo-agents fm setup" when the place has no `factory.toml`; writes its `factory.toml` and places the highest release in the range at **each** start (not as `run` does); and starts the harness with the place as its folder, the orchestrator model and the manager's skill invoked with the hints (Claude Code: the prompt `/fomo:efiongs-fomo-pm HINTS`; OpenCode: `--prompt "Load the skill efiongs-fomo-pm and follow it. HINTS"`). When the range or the release cannot be got, it starts on the `.fomo/` the place has, with a warning. Its lines go to stderr, as `run`'s.
+* `fm` removes `FOMO_IDENTITY` from the harness's environment, in any spelling (Windows matches names in any case), silently: the place's `.env` is the Floor manager's identity, and a value in the shell would beat it and reach every command the session runs. A place whose `.env` sets no `FOMO_IDENTITY` starts with one warning line naming that file.
+* `settings` trusts the place in Claude Code on every run, when it exists, as it does each clone.
+
 ## Model check
 
 `install` ends with a check that lists the models the project chose and warns, naming the harness, the agent and the model, for each the harness does not take; the harness's default model is then used. OpenCode is asked (`opencode models`, about 20 seconds; a timeout or failure is one warning that the models were not checked). A harness lists only the providers it is logged in to: a `provider/model` whose provider it lists nothing for is not checked, with one warning per provider saying it is not logged in to it, and an empty listing is one warning that nothing was checked. Claude Code cannot list: a model is checked against its aliases (`opus`, `sonnet`, `haiku`, `opusplan`, `best`, `default`, `inherit`) and the full-name form `claude-...` (optionally `[1m]`).
@@ -133,11 +143,18 @@ fomo-agents host show
 
 Download the suite's release asset `fomo-agents-<os>-<arch>` for the machine (`windows-amd64`, `linux-amd64` or `darwin-arm64`, the three the release builds) from `https://github.com/efi0ng/efiongs-fomo/releases`, check its SHA-256 against the entry for the tool and platform in the same release's `manifest.json`, and put it on the path. Where a project already has a `.fomo/`, its launcher (`.fomo-bin/fomo`, [cmd/fomo](../fomo/README.md)) runs the tool. A clone with none takes the package's joining guide's first-download line, which fetches `fomo` the same checked way and runs `fomo fomo-agents install`. `dev-pod up` does this on a pod, from its own suite's release.
 
+The Floor manager's place, on Windows, Mac and Linux alike:
+
+1. With the downloaded `fomo-agents`, run `fomo-agents fm setup`: it makes `~/.config/efiongs-fomo/pm/`, writes its `factory.toml` and places the skills and the launcher there. It touches none of your files.
+2. Write what is yours: the place's `.env` with one line, `FOMO_IDENTITY=<name>` (the Floor manager's own identity; agents cannot write it), and `pm.toml` with the paths and keys `pm-check` prints when it is missing.
+3. Run `fomo-agents settings --clone DIR` for every clone on the machine, so Claude Code trusts the place (no prompt at the first start).
+4. Start it from any folder: `<place>/.fomo-bin/fomo fomo-agents fm claude` (`fm opencode` for OpenCode; `fomo.exe` on Windows; hints go after `--`). `fm setup` prints this line with the place's path. Each start takes the newest release in the Factory's range.
+
 ## Harness settings
 
 `settings --clone DIR [--clone DIR]... [--home DIR] [--temp DIR]` runs on the machine itself (a pod's set-up, an account's) and writes the user's Claude Code and OpenCode settings for **every** clone on the machine, the first clone first (a clone not given loses its folders and its trust). `--home` defaults to this user's home, `--temp` to the system's temp folder.
 
-* Claude Code: `~/.claude.json` (`hasCompletedOnboarding`, `theme` only when none, and for each clone `projects.<clone>` trusted) and `~/.claude/settings.json` (`permissions.additionalDirectories`, `env.DISABLE_AUTOUPDATER`).
+* Claude Code: `~/.claude.json` (`hasCompletedOnboarding`, `theme` only when none, and for each clone `projects.<clone>` trusted, and the Floor manager's place when it exists) and `~/.claude/settings.json` (`permissions.additionalDirectories`, `env.DISABLE_AUTOUPDATER`).
 * OpenCode: `~/.config/opencode/opencode.json` (`autoupdate` off, `permission.question` denied, `permission.external_directory`, `instructions` the needs-you format of the first clone, and `model` from the first clone's `[agents.opencode] model` without its `:level`, when it names one).
 * The allowed folders are the same list in both: each clone's parent folder, `efiongs-fomo` in the temp folder and each clone's `[account] folders` for this system. The home folder, or a folder that holds it, is refused wherever it comes from (the home folder holds the logins). The Factory owns the whole list: a folder no clone names any more goes from both files. Every key not named above stays, whoever wrote it. No `apiKey` is ever written.
 * Each file is replaced whole through a staged file beside it, and not touched when it already says the same. Every file is read and every folder checked first: a file that is not a JSON object, or a refused folder, writes no file at all and leaves each file as it was.

@@ -46,7 +46,6 @@ run = ["go", "run", "./internal/gostyle"]
 # that consume the package. A project's range changes by its own reviewed change.
 [agents]
 package = "^5.0.0"
-optional = ["efiongs-fomo-pm"]
 harnesses = ["claude", "opencode"]
 
 [agents.claude]

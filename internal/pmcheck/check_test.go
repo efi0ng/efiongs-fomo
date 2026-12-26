@@ -3,6 +3,7 @@ package pmcheck
 import (
 	"context"
 	"fmt"
+	"github.com/efi0ng/efiongs-fomo/internal/fmplace"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,10 +53,10 @@ func workingRig(t *testing.T) (*rig, string) {
 func TestPartsPrintInOrderAndEmptyOnesNotAtAll(t *testing.T) {
 	r, dir := workingRig(t)
 	file := filepath.Join(dir, "ny.toml")
-	if err := os.WriteFile(filepath.Join(settingsDir(r.home), "pm.toml"), []byte(settingsToml(dir, dir)+"needs_you = \""+filepath.ToSlash(file)+"\"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(fmplace.Dir(r.home), "pm.toml"), []byte(settingsToml(dir, dir)+"needs_you = \""+filepath.ToSlash(file)+"\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(settingsDir(r.home), "page.md"), []byte(strings.Repeat("x", 3001)), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(fmplace.Dir(r.home), "page.md"), []byte(strings.Repeat("x", 3001)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	r.sh.answers["fomo needs-you list --config "+file] = out(`{"sources":[{"source":"pc.here","questions":[{"agent_key":"K1","title":"Which way?","kind":"question"}]}]}`)
@@ -146,7 +147,7 @@ func TestRunnerEndsAProgramThatLeavesItsOutputHeld(t *testing.T) {
 // Claim 11's other half and the page limits: each file's warning starts one byte over its own limit.
 func TestPageLimitsStartOneByteOver(t *testing.T) {
 	r, _ := workingRig(t)
-	dir := settingsDir(r.home)
+	dir := fmplace.Dir(r.home)
 	for _, c := range []struct {
 		file    string
 		size    int

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/efi0ng/efiongs-fomo/internal/fmplace"
 	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 )
 
@@ -389,5 +390,33 @@ func TestTheFactoryAddsItsDenyRulesAndKeepsThePersonsOwn(t *testing.T) {
 	}
 	if again, err := Write(r.in(c)); err != nil || len(again) != 0 {
 		t.Fatalf("a second run = %v, %v; want nothing", again, err)
+	}
+}
+
+// Claim 6 of FOMO-411: the Floor manager's place is trusted in Claude Code only while it exists, so its first start
+// gives no prompt and a machine with no place gets no entry for one.
+func TestSettingsTrustTheFloorManagersPlaceOnlyWhileItExists(t *testing.T) {
+	r := newRig(t)
+	clone := r.clone("a", folderToml())
+	place := filepath.ToSlash(fmplace.Dir(r.home))
+	trusted := func() bool {
+		projects, _ := r.read(".claude.json")["projects"].(map[string]any)
+		entry, _ := projects[place].(map[string]any)
+		return entry["hasTrustDialogAccepted"] == true
+	}
+	if _, err := Write(r.in(clone)); err != nil {
+		t.Fatal(err)
+	}
+	if trusted() {
+		t.Fatal("the place is trusted although it does not exist")
+	}
+	if err := os.MkdirAll(fmplace.Dir(r.home), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Write(r.in(clone)); err != nil {
+		t.Fatal(err)
+	}
+	if !trusted() {
+		t.Fatal("the place exists and is not trusted")
 	}
 }
