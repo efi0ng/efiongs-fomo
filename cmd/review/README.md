@@ -19,11 +19,11 @@ lost broker connection) exits 1 and writes no result: the pool may already have 
 read it as "nothing was paid".
 
 ```
-review run --config F --plan P --branch B --head SHA --prompt FILE --triage-prompt FILE --result FILE [--heartbeat FILE] [--trial] [--pr N] [--asked-by BY] [--asked-for WHAT] [--pool-login DIR] [--settings-from CHECKOUT] [--deploy-key-file FILE] [--pod-tools DIR]
+review run --config F --plan P --branch B --head SHA --prompt FILE --triage-prompt FILE --result FILE [--heartbeat FILE] [--trial] [--pr N] [--asked-by session|daemon|schedule] [--asked-for WHAT] [--pool-login DIR] [--settings-from CHECKOUT] [--deploy-key-file FILE] [--pod-tools DIR]
 review ask --config F --pr N --plan P --head SHA --result FILE [--settings-from CHECKOUT]
 review ask --config F --fetch RUN_ID --result FILE [--settings-from CHECKOUT]
 review answer --daemon-file FILE [--settings-from CHECKOUT] [--pool-login DIR] [--deploy-key-file FILE]
-review session --config F --plan P --branch B --head SHA --prompt FILE --result FILE [--heartbeat FILE] [--trial] [--asked-by BY] [--asked-for WHAT] [--pool-login DIR] [--settings-from CHECKOUT] [--deploy-key-file FILE] [--pod-tools DIR] [--after-arg ARG]...
+review session --config F --plan P --branch B --head SHA --prompt FILE --result FILE [--heartbeat FILE] [--trial] [--asked-by session|daemon|schedule] [--asked-for WHAT] [--pool-login DIR] [--settings-from CHECKOUT] [--deploy-key-file FILE] [--pod-tools DIR] [--after-arg ARG]...
 review needed --base REF --exclude GLOBS --min-lines N [--count-deleted] [--repo DIR]
 review rate --records DIR
 ```

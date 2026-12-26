@@ -15,7 +15,7 @@ type subcommand struct {
 }
 
 var subcommands = []subcommand{
-	{"up", "dev-pod up [--config F] [--machine F] (--plan P | --quick-fix KEY --words W) --harness claude|opencode [--no-session] [--idle-minutes N] [--gpu] [--latest] [--pod-tools DIR] [--asked-by BY] [--asked-for WHAT] [--json]",
+	{"up", "dev-pod up [--config F] [--machine F] (--plan P | --quick-fix KEY --words W) --harness claude|opencode [--no-session] [--idle-minutes N] [--gpu] [--latest] [--pod-tools DIR] [--asked-by session|daemon|schedule] [--asked-for WHAT] [--json]",
 		func(f *flag.FlagSet) { (&upOptions{}).define(f) }},
 	{"drop", "dev-pod drop [--config F] [--machine F] NAME [--force] [--json]",
 		func(f *flag.FlagSet) { (&dropOptions{}).define(f) }},

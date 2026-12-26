@@ -5,7 +5,7 @@ Brings up, lists and drops a **dev pod**: a machine the pod pool rents for one a
 A dev pod idle for the project file's `idle_minutes` (for example 30) with everything pushed is removed; idle with unpushed work, it is kept; the pool's age limit (for example 12 hours) is the hard limit and removes it whatever it holds. The pool alone does not remove an idle dev pod: the guard this tool starts on the pod does (see "The idle guard").
 
 ```
-dev-pod up   [--config F] [--machine F] (--plan P | --quick-fix KEY --words W) --harness claude|opencode [--no-session] [--idle-minutes N] [--gpu] [--latest] [--pod-tools DIR] [--asked-by BY] [--asked-for WHAT] [--json]
+dev-pod up   [--config F] [--machine F] (--plan P | --quick-fix KEY --words W) --harness claude|opencode [--no-session] [--idle-minutes N] [--gpu] [--latest] [--pod-tools DIR] [--asked-by session|daemon|schedule] [--asked-for WHAT] [--json]
 dev-pod drop [--config F] [--machine F] NAME [--force] [--json]
 dev-pod list [--config F] [--machine F] [--json]
 dev-pod target new-account --user NAME --folder PATH [--exclude-defender] [--dry-run]
