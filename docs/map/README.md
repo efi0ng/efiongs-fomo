@@ -23,7 +23,7 @@ One card per mechanism this repository owns, each listing the files it describes
 * [pod-login](pod-login.md): the receiver on a target that writes a pushed ChatGPT login for OpenCode.
 * [cistore](cistore.md): the CI bucket and job broker: uploads, job tokens, reports.
 * [ci-box](ci-box.md): builds, sets up, stops and checks a project's CI Droplet; today its `status`.
-* [pod-check and soak-check](pod-check.md): a host load reading, and a refusal of untested counted files.
+* [pod-check](pod-check.md): a host load reading.
 * [pm-check](pm-check.md): the PM's check, one read-only reading of sessions, pull requests, branches, pods and Linear lists.
 * [quality](quality.md): the quality figures of a project's landings and its quality report, from the project's settings.
 * [monitor](monitor.md): the Factory Monitor window: costs, merges, pods and the buttons that run the Factory's commands, for every listed project.

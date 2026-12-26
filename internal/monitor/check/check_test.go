@@ -60,7 +60,6 @@ max_slowdown = 2
 owner = "the-owner"
 accept_label = "accept-flaky"
 result_marker = "acme-landing"
-soak_marker = "acme-soak"
 review_marker = "acme-review"
 head_result_marker = "acme-head-result"
 session_bot = "acme-dev[bot]"
