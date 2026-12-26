@@ -36,6 +36,9 @@ func (r *run) serveOptions() string {
 func (r *run) servingRefusal(ctx context.Context, daemon bool) (string, error) {
 	central := r.d.Box // the box file's: no product box's yet
 	if r.o.Serve {
+		if why, err := r.loginsRefusal(ctx); why != "" || err != nil { // a project's own box, which the box file does not name
+			return why, err
+		}
 		up, err := r.d.Cloud.Droplets(ctx, central.Droplet.Name)
 		if err != nil {
 			return "", err

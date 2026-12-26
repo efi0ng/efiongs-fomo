@@ -9,6 +9,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/boxtest"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/cloud"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/start"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
 )
 
 // A trial that serves is given the live box's keys and runs as the live one, under its own names; it starts only while
@@ -57,6 +58,9 @@ func TestATrialThatServesIsGivenTheKeysOnlyWhileNoOtherDaemonServes(t *testing.T
 		change func(*world, *start.Options)
 		want   string
 	}{
+		"a project's box up": {func(w *world, _ *start.Options) {
+			w.liveLogin, w.extraPeers = otherIP, []tailnet.Peer{peerAt("example-ci", otherIP)}
+		}, "ci-box stop --config <its project's factory.toml> --name example-ci"},
 		"the live central up":  {func(w *world, _ *start.Options) { w.droplets = []cloud.Droplet{{ID: 1, Name: "example-factory"}} }, "example-factory is up"},
 		"the live name":        {func(_ *world, o *start.Options) { o.Name = "" }, "--serve is for a box file's trial"},
 		"a project's one box":  {func(w *world, o *start.Options) { w.box, o.Name = boxtest.Box(w.t), "example-trial-t1" }, "--serve takes a box file"},

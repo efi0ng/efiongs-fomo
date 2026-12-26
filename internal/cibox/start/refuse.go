@@ -94,7 +94,7 @@ func (r *run) refuse(ctx context.Context) (p plan, refusal string, err error) {
 }
 
 // loginsRefusal is why starting the live box would replace the only login set this computer keeps while another box's pool is still on the tailnet:
-// that pool would be unreachable and unswept.
+// that pool would be unreachable and unswept. A serving trial replaces none, but the box they are for may be a daemon of the same repositories.
 func (r *run) loginsRefusal(ctx context.Context) (string, error) {
 	host, ok := r.d.Pool(r.d.LiveFolder).Login()
 	if !ok || host == "" {
@@ -116,6 +116,10 @@ func (r *run) loginsRefusal(ctx context.Context) (string, error) {
 			if named == r.o.Name {
 				return "", nil
 			}
+			why := "starting another box would replace them"
+			if r.o.Serve {
+				why = "a serving trial lands and reviews what a live box does"
+			}
 			stop := "ci-box stop"
 			switch {
 			case r.d.Box.Central != nil && r.d.Box.Trial.Refusal(named) != "": // a project's box, which a box file's commands do not know
@@ -123,7 +127,7 @@ func (r *run) loginsRefusal(ctx context.Context) (string, error) {
 			case named != r.d.Box.Droplet.Name:
 				stop += " --name " + named
 			}
-			return fmt.Sprintf("this PC's pool logins are for the box %s (%s), which is still on the tailnet; starting another box would replace them: stop that one first (%s)", named, host, stop), nil
+			return fmt.Sprintf("this PC's pool logins are for the box %s (%s), which is still on the tailnet; %s: stop that one first (%s)", named, host, why, stop), nil
 		}
 	}
 	return "", nil
