@@ -5,13 +5,16 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
 	"github.com/efi0ng/efiongs-fomo/internal/agentpkg/agentpkgtest"
+	"github.com/efi0ng/efiongs-fomo/internal/agentproject"
 	"github.com/efi0ng/efiongs-fomo/internal/fmplace"
+	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 )
 
 // fmRelease is a package release with the Floor manager's skill and the Factory's range ^1.0.0.
@@ -113,10 +116,13 @@ func TestFmNeverChangesTheDevelopersFilesAndRewritesFactoryToml(t *testing.T) {
 			}
 		}
 	}
-	if _, errs, code := r.fm([]string{"setup"}); code != 0 {
-		t.Fatalf("setup: exit %d %s", code, errs)
+	if out, errs, code := r.fm([]string{"setup"}); code != 0 || strings.Contains(out, "start it from any folder") || !strings.Contains(out, "is not placed") {
+		t.Fatalf("setup with no launcher to place: exit %d, it must say so and print no start line\n%s%s", code, out, errs)
 	}
 	same("after setup")
+	if got, _ := os.ReadFile(filepath.Join(r.place, "opencode.json")); string(got) != fmOpenCodeJSON || len(agentproject.CheckProject(r.place)) != 0 {
+		t.Errorf("opencode.json = %q, or the pointers OpenCode needs are missing: %q", got, agentproject.CheckProject(r.place))
+	}
 	if got, _ := os.ReadFile(filepath.Join(r.place, "factory.toml")); string(got) != fmFactoryToml("^1.0.0") {
 		t.Errorf("factory.toml = %q", got)
 	}
@@ -251,6 +257,17 @@ func TestFmClearsFomoIdentityInEverySpelling(t *testing.T) {
 func TestFmWarnsOnceOfAPlaceWithNoIdentityAndShowsNoValue(t *testing.T) {
 	r := newFmRig(t)
 	r.write(t, ".env", "OTHER=hunter2\n")
+	// An identity in the Factory's base folder is not the place's own: the warning stands.
+	base, err := machinedir.System{GOOS: runtime.GOOS, Getenv: func(string) string { return "" }, Home: func() (string, error) { return r.home, nil }}.Secrets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(base, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "settings.env"), []byte("FOMO_IDENTITY=agent-eva\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if _, errs, code := r.fm([]string{"setup"}); code != 0 {
 		t.Fatalf("setup: exit %d %s", code, errs)
 	}

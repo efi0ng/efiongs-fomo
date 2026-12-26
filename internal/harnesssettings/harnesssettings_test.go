@@ -419,4 +419,13 @@ func TestSettingsTrustTheFloorManagersPlaceOnlyWhileItExists(t *testing.T) {
 	if !trusted() {
 		t.Fatal("the place exists and is not trusted")
 	}
+	if err := os.RemoveAll(fmplace.Dir(r.home)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Write(r.in(clone)); err != nil {
+		t.Fatal(err)
+	}
+	if trusted() {
+		t.Fatal("the place is gone and is still trusted")
+	}
 }

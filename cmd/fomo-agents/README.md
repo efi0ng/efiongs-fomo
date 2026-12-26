@@ -8,8 +8,8 @@ fomo-agents check   [--config F] [DIR]
 fomo-agents check-package [DIR]
 fomo-agents run     claude|opencode [--exe PATH] [--exe-arg A]... [--config F] [--repo URL] [--cache DIR] [-- args...]
 fomo-agents model   claude|opencode [--config F]
-fomo-agents hook    session_beforefomo-agents fm      setup | claude|opencode [--exe PATH] [--exe-arg A]... [--repo URL] [--cache DIR] [-- hints...]
-|session_after [--config F]
+fomo-agents hook    session_before|session_after [--config F]
+fomo-agents fm      setup | claude|opencode [--exe PATH] [--exe-arg A]... [--repo URL] [--cache DIR] [-- hints...]
 ```
 
 `--project` is still accepted and does nothing: `install` and `check` are project mode with or without it. `--ref` is refused (exit 2): with no home mode there is no way to place an unreleased package.
@@ -84,7 +84,7 @@ After it places `.fomo/`, `install` puts the `fomo` binary of the suite the plac
 
 The Floor manager (FM, today the PM) starts from a place of its own, `~/.config/efiongs-fomo/pm/` on every system (its `pm.toml`, `page.md`, `notes.md` and a `.env` that holds only its identity name): neither a product's checkout nor the Factory's source. `fm setup` and `fm` write its `factory.toml` on every run, so they keep the place at the Factory's range and models; no `run` rule applies, because the place is no git top level and `run` still refuses one.
 
-* `fm setup [--repo URL] [--cache DIR]` makes the folder if missing, writes its `factory.toml` (`[agents] package` the Factory's range read from `factory-range.toml` on `main` of the package repository, the manager's skill `efiongs-fomo-pm` as an optional skill, the Factory's orchestrator models), and places `.fomo/` and `.fomo-bin/fomo` there at the highest release in that range. It never writes `pm.toml`, `page.md`, `notes.md` or `.env`, and a second run with no new release changes no file. It ends by naming what is left: the `.env`, `pm.toml`, `settings` and the start line.
+* `fm setup [--repo URL] [--cache DIR]` makes the folder if missing, writes its `opencode.json` (the pointers OpenCode finds `.fomo/` by, as a project tracks them; the Factory's file) and its `factory.toml` (`[agents] package` the Factory's range read from `factory-range.toml` on `main` of the package repository, the manager's skill `efiongs-fomo-pm` as an optional skill, the Factory's orchestrator models), and places `.fomo/` and `.fomo-bin/fomo` there at the highest release in that range. It never writes `pm.toml`, `page.md`, `notes.md` or `.env`, and a second run with no new release changes no file. It ends by naming what is left: the `.env`, `pm.toml`, `settings` and the start line.
 * `fm claude|opencode [--exe PATH] [--exe-arg A]... [-- hints...]` refuses with "run fomo-agents fm setup" when the place has no `factory.toml`; writes its `factory.toml` and places the highest release in the range at **each** start (not as `run` does); and starts the harness with the place as its folder, the orchestrator model and the manager's skill invoked with the hints (Claude Code: the prompt `/fomo:efiongs-fomo-pm HINTS`; OpenCode: `--prompt "Load the skill efiongs-fomo-pm and follow it. HINTS"`). When the range or the release cannot be got, it starts on the `.fomo/` the place has, with a warning. Its lines go to stderr, as `run`'s.
 * `fm` removes `FOMO_IDENTITY` from the harness's environment, in any spelling (Windows matches names in any case), silently: the place's `.env` is the Floor manager's identity, and a value in the shell would beat it and reach every command the session runs. A place whose `.env` sets no `FOMO_IDENTITY` starts with one warning line naming that file.
 * `settings` trusts the place in Claude Code on every run, when it exists, as it does each clone.

@@ -103,16 +103,20 @@ func fmSetup(o options, out io.Writer, e env) error {
 	if _, err := os.Stat(filepath.Join(place, "pm.toml")); err != nil {
 		fmt.Fprintf(out, "  write %s: the keys `pm-check` prints when it is missing\n", filepath.Join(place, "pm.toml"))
 	}
-	if fmIdentity(place, e) == "" {
+	if fmIdentity(place) == "" {
 		fmt.Fprintf(out, "  write %s with one line, FOMO_IDENTITY=<name>: the Floor manager's own Linear identity\n", filepath.Join(place, ".env"))
 	}
 	fmt.Fprintln(out, "  run fomo-agents settings --clone DIR (every clone on this machine) if it has not run since this place was made: it trusts the place")
-	fmt.Fprintf(out, "start it from any folder with: %s fm claude\n", fmStartLine(place, e))
+	if _, err := os.Stat(fmLauncher(place, e)); err != nil {
+		fmt.Fprintf(out, "the launcher %s is not placed (see the note above), so there is no start line yet: run fomo-agents fm setup again once the release has it\n", fmLauncher(place, e))
+		return nil
+	}
+	fmt.Fprintf(out, "start it from any folder with: %s fomo-agents fm claude\n", fmLauncher(place, e))
 	return nil
 }
 
-func fmStartLine(place string, e env) string {
-	return filepath.Join(place, launcher.BinDir, launcher.Name(e.launcher.goos)) + " fomo-agents"
+func fmLauncher(place string, e env) string {
+	return filepath.Join(place, launcher.BinDir, launcher.Name(e.launcher.goos))
 }
 
 // fmRefresh writes the place's factory.toml (the Factory's range and models) and places the highest release in the range,
@@ -130,10 +134,12 @@ func fmRefresh(o options, place, harness string, strict bool, out io.Writer, e e
 	saveRange(o, rng)
 	text := fmFactoryToml(rng)
 	path := filepath.Join(place, "factory.toml")
-	if old, err := os.ReadFile(path); err != nil || string(old) != text {
-		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-			return err
-		}
+	if err := writeIfChanged(path, text); err != nil {
+		return err
+	}
+	// OpenCode finds the placed skills and the plugin that sets its model through these pointers, as a project tracks them.
+	if err := writeIfChanged(filepath.Join(place, "opencode.json"), fmOpenCodeJSON); err != nil {
+		return err
 	}
 	cfg, err := agentconf.Load(path)
 	if err != nil {
@@ -153,14 +159,34 @@ func fmRefresh(o options, place, harness string, strict bool, out io.Writer, e e
 	return nil
 }
 
-// fmIdentity is the FOMO_IDENTITY the place's own .env (and the Factory's base folder) sets, "" when none; an unreadable
-// file is as good as none here, and its reading error names a file and a line, never a value.
-func fmIdentity(place string, e env) string {
-	vals, err := secretfile.Resolve(secretfile.Source{Checkout: place, Home: e.home})
+// fmOpenCodeJSON is the place's opencode.json, the Factory's file like factory.toml: the pointers `check` asks a project to track.
+const fmOpenCodeJSON = `{
+  "$schema": "https://opencode.ai/config.json",
+  "skills": ["./.fomo/skills"],
+  "plugins": ["./.fomo/opencode/plugin"]
+}
+`
+
+func writeIfChanged(path, text string) error {
+	if old, err := os.ReadFile(path); err == nil && string(old) == text {
+		return nil
+	}
+	return os.WriteFile(path, []byte(text), 0o644)
+}
+
+// fmIdentity is the FOMO_IDENTITY the place's own .env sets, "" when none: the base folder's settings are not the place's
+// identity. An unreadable file is as good as none, and its reading error names a file and a line, never a value.
+func fmIdentity(place string) string {
+	values, err := secretfile.Load([]string{filepath.Join(place, ".env")})
 	if err != nil {
 		return ""
 	}
-	return vals.Get(secretfile.IdentityKey)
+	for k, v := range values {
+		if strings.EqualFold(k, secretfile.IdentityKey) {
+			return v
+		}
+	}
+	return ""
 }
 
 // withoutIdentity is environ with FOMO_IDENTITY gone in every spelling Windows matches (names there are not case-sensitive).
@@ -199,12 +225,15 @@ func fmStart(o options, harness, exe string, exeArgs, hints []string, errs io.Wr
 	if err := fmRefresh(o, place, harness, false, errs, e); err != nil {
 		return 0, err
 	}
-	if fmIdentity(place, e) == "" {
+	if fmIdentity(place) == "" {
 		fmt.Fprintf(errs, "warning: %s sets no FOMO_IDENTITY: the Floor manager's Linear writes have no identity of their own; write FOMO_IDENTITY=<name> in it\n", filepath.Join(place, ".env"))
 	}
 	l := e.launch
 	exe, exeArgs, err = findHarness(l, harness, exe, exeArgs)
 	if err != nil {
+		return 0, err
+	}
+	if exe, err = filepath.Abs(exe); err != nil { // the folder changes before the start
 		return 0, err
 	}
 	cfg, err := agentconf.Load(filepath.Join(place, "factory.toml"))
