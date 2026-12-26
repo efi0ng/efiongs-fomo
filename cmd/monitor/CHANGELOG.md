@@ -1,5 +1,13 @@
 # monitor changelog
 
+## 0.6.0
+
+The Monitor follows the newest Factory release, not a project's package: it updates with no project that has an `[agents]` table, never moves to an older release by itself (the "Last update" row says when the newest one is older), and every part of the update runs even when another fails.
+
+Before the Monitor swaps to a new release, the new Monitor checks this PC's `monitor.toml` (a check that reads the settings and nothing else, with no window): a release that refuses the file is not swapped in, the old window is never ended, and the "Last update" row says why until Install succeeds or a newer release replaces it. Install checks again; Go back runs no check. A release that failed to start keeps its reason on the row the same way.
+
+The "Last update" row names every failure together with a held release's reason, and keeps the held release and its Install button through a failed lookup of the newest release. A release the check refused is not kept as a Go back target. A running Monitor that refuses `monitor.toml` still updates, and the new window opens on the same settings file. The Monitor row no longer offers a newest release that is older than the running one, and a settings error never quotes a value. A held release and its reason stay on the row and the Install button after the Monitor is opened with no network, and the Monitor row says nothing newer when the newest release cannot be read or is not a release. A window that refused `monitor.toml` is no longer held back from updating for want of readings, and a computer with no place for the Factory's programs says so on the row.
+
 ## 0.5.2
 
 No change of its own: it is rebuilt because `internal/cibox` gained the optional `[pages] repository_setting`.
