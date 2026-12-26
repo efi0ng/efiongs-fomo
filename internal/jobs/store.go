@@ -13,8 +13,8 @@ const jobPrefix = "job."
 
 type store struct{ kv jetstream.KeyValue }
 
-func openStore(ctx context.Context, js jetstream.JetStream) (*store, error) {
-	kv, err := js.CreateOrUpdateKeyValue(ctx, jetstream.KeyValueConfig{Bucket: Bucket})
+func openStore(ctx context.Context, js jetstream.JetStream, bucket string) (*store, error) {
+	kv, err := js.CreateOrUpdateKeyValue(ctx, jetstream.KeyValueConfig{Bucket: bucket})
 	if err != nil {
 		return nil, err
 	}

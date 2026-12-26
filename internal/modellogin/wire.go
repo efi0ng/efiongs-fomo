@@ -12,8 +12,8 @@ import (
 	"github.com/nats-io/nats.go"
 )
 
-// Subject is the broker service the Monitor answers on: the MONITOR account exports it to the AGENT account only, and
-// every pool login is an AGENT login (`internal/brokerconf`).
+// Subject is the broker service the Monitor answers on: the MONITOR account exports it only to the accounts of the pool's
+// agent logins, AGENT and each product box's (`internal/brokerconf`).
 const Subject = "models.login"
 
 // ProtocolVersion is the `v` of a request and an answer.

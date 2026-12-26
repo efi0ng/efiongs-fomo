@@ -17,6 +17,10 @@ import (
 // BoxCopy is the box file on a central Droplet: root's alone, in the Factory's machine folder, out of the daemon user's reach.
 var BoxCopy = path.Join(path.Dir(machinedir.LinuxMachineHostFile()), "box.toml")
 
+// ProductLogins is the folder of a central Droplet that keeps each product box's logins, one folder each, beside the box
+// file and root's as it is: a product box's start reads its own over ssh.
+var ProductLogins = path.Join(path.Dir(machinedir.LinuxMachineHostFile()), "product-logins")
+
 // MachineFile is this computer's ci-box file, which names the box file: beside the dev pod's machine file.
 func MachineFile() (string, error) {
 	dir, err := os.UserConfigDir()

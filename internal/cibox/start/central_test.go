@@ -82,6 +82,11 @@ func TestACentralTrialStartNeedsOnlyItsBoxFile(t *testing.T) {
 	if strings.Join(tags, ",") != "tag:example-factory" {
 		t.Errorf("the key's tags %v", tags)
 	}
+	// Each product box's logins are made with the broker's and leave the pool's folder, the daemon user's, for root's.
+	if inputs := strings.Join(w.inputs, "\n"); !strings.Contains(inputs, "broker-config --config /etc/pod-pool/pod-pool.toml --out /etc/pod-pool --product-box example-product\n"+
+		"rm -rf /etc/efiongs-fomo/product-logins\nmkdir -p /etc/efiongs-fomo\nmv /etc/pod-pool/products /etc/efiongs-fomo/product-logins\n") {
+		t.Errorf("the broker's script:\n%s", inputs)
+	}
 	if pool := string(w.boxFiles["/etc/pod-pool/pod-pool.toml"]); !strings.Contains(pool, `prefix = "factory-trialpods-t1-"`) {
 		t.Errorf("the pool file:\n%s", pool)
 	}

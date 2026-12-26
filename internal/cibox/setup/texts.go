@@ -233,7 +233,11 @@ func (l layout) jobCommand(job cibox.Job, target string) []string {
 // product box's in the product's clone).
 func (l layout) jobConfigText(url, target string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "grace_seconds = %d\nlog_dir = %s\n\n[broker]\nurl = %s\ncredentials_file = %s\n", jobGraceSeconds, str(l.Folders.JobLogs), str(url), str(l.pool(brokerconf.JobsCred)))
+	box := ""
+	if l.Product != nil { // its job service takes the box's own subjects and bucket
+		box = "box = " + str(l.Product.Box) + "\n"
+	}
+	fmt.Fprintf(&b, "grace_seconds = %d\nlog_dir = %s\n%s\n[broker]\nurl = %s\ncredentials_file = %s\n", jobGraceSeconds, str(l.Folders.JobLogs), box, str(url), str(l.pool(brokerconf.JobsCred)))
 	for _, j := range l.Jobs {
 		fmt.Fprintf(&b, "\n[kinds.%s]\ncommand = %s\ndir = %s\ntime_limit_seconds = %d\n", j.Name, strs(l.jobCommand(j, target)), str(l.jobDir()), j.TimeLimitSeconds)
 		if j.Kind == cibox.JobMapCaretaker {

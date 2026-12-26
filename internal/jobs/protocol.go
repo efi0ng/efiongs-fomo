@@ -8,7 +8,7 @@ import "time"
 // ProtocolVersion is the version every request carries and every reply names. A request of another version is refused.
 const ProtocolVersion = 1
 
-// The services, one subject each.
+// The services, one subject each on the central Droplet; SubjectOn gives a product box's.
 const (
 	SubjectStart = "jobs.start"
 	SubjectGet   = "jobs.get"

@@ -13,7 +13,7 @@ import (
 // callTimeout bounds one call's work on the store: a job's own run is never waited for.
 const callTimeout = 20 * time.Second
 
-// Serve answers the four services on nc until the returned stop is called. Each call runs on its own goroutine.
+// Serve answers the four services on nc, on the subjects of the config's box, until the returned stop is called. Each call runs on its own goroutine.
 func (m *Manager) Serve(nc *nats.Conn) (stop func(), err error) {
 	handlers := map[string]func(ctx context.Context, data []byte) Reply{
 		SubjectStart: func(ctx context.Context, d []byte) Reply {
@@ -40,7 +40,7 @@ func (m *Manager) Serve(nc *nats.Conn) (stop func(), err error) {
 		calls.Wait()
 	}
 	for subject, handle := range handlers {
-		sub, err := nc.Subscribe(subject, func(msg *nats.Msg) {
+		sub, err := nc.Subscribe(SubjectOn(m.cfg.Box, subject), func(msg *nats.Msg) {
 			calls.Add(1)
 			go func() {
 				defer calls.Done()

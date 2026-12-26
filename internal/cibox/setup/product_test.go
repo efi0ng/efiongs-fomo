@@ -78,8 +78,8 @@ func TestAProductBoxSetUpMakesItsJobsAndNoServiceOfTheCentralDroplets(t *testing
 		}
 	}
 	slices.Sort(kinds)
-	if !slices.Equal(kinds, []string{"check-downloads-example-product", "full-suite-example-product", "pr-test-example-product"}) || config.Broker.URL != "nats://100.64.0.5:4222" {
-		t.Errorf("kinds %v at %s", kinds, config.Broker.URL)
+	if !slices.Equal(kinds, []string{"check-downloads-example-product", "full-suite-example-product", "pr-test-example-product"}) || config.Broker.URL != "nats://100.64.0.5:4222" || config.Box != "example-product" {
+		t.Errorf("kinds %v at %s for box %q", kinds, config.Broker.URL, config.Box)
 	}
 	if test := config.Kinds["pr-test-example-product"].Command; !slices.Contains(test, "main") || test[1] != "test" {
 		t.Errorf("the test's command %v", test)

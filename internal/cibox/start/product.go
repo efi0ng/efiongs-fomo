@@ -10,7 +10,8 @@ import (
 
 // `ci-box start --product` builds a product box: a Droplet of the product's size with the product's own tag, the
 // product's clone and settings, and the Factory's release, which sets up the job service and nothing else of the
-// Factory's. It is given the product's read-only deploy key and no other secret.
+// Factory's. It is given the product's read-only deploy key, its own logins to the central Droplet and the pods' key,
+// and no other secret.
 
 // ProductQuery is what to read of a product's repository, with the deploy key in KeyFile.
 type ProductQuery struct {
@@ -112,6 +113,10 @@ func (r *run) refuseProduct(ctx context.Context, box *cibox.Box, central string)
 		return p, err.Error(), nil
 	}
 	product.Branch, product.Broker = source.Ref, fmt.Sprintf("nats://%s:%d", peer.IP, box.Pool.BrokerPort)
+	var why string
+	if p.logins, why = r.readLogins(ctx, box, central, peer.IP); why != "" {
+		return p, why, nil
+	}
 	r.d.Box = box
 	if r.o.Size == "" {
 		r.o.Size = box.Droplet.Size
@@ -126,14 +131,13 @@ func (r *run) refuseProduct(ctx context.Context, box *cibox.Box, central string)
 		}
 		return p, "", nil
 	}
-	var why string
 	p.deployKeys, why = r.readKeys()
 	return p, why, nil
 }
 
 // installProduct puts on a product box what it is made from, then has the Factory's release set it up: the deploy key,
-// what the box knows of itself and the product's clone. A trial box gets the clone's tree instead, and no key. Its job
-// service waits for its broker logins, which come from the central Droplet.
+// what the box knows of itself, the product's clone and the box's logins. A trial box gets the clone's tree instead,
+// and no key.
 func (r *run) installProduct(ctx context.Context, p plan) error {
 	box := r.d.Box
 	note, err := box.Note()
@@ -162,6 +166,9 @@ func (r *run) installProduct(ctx context.Context, p plan) error {
 	if err := r.putHostFile(ctx); err != nil {
 		return err
 	}
+	if err := r.putLogins(ctx, p); err != nil { // before the set-up, which gives them to the daemon's user
+		return err
+	}
 	if err := r.setUp(ctx, p, r.trial); err != nil {
 		return err
 	}
@@ -170,7 +177,6 @@ func (r *run) installProduct(ctx context.Context, p plan) error {
 			return err
 		}
 	}
-	// The unit is skipped, with no failure, while the box has no login for it.
 	if _, err := r.run(ctx, "start the job service", "systemctl start "+box.Services.Jobs, nil, scriptLimit); err != nil {
 		r.showUnits(ctx, []string{box.Services.Jobs})
 		return err

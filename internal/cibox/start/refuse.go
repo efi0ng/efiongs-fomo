@@ -21,6 +21,7 @@ type plan struct {
 	appKey     string   // the GitHub App's key file (a live box)
 	program    []byte   // a trial box's own set-up program
 	tree       []byte   // a trial product box's clone, as a tar
+	logins     [][]byte // a product box's, as the central Droplet keeps them, in the order of loginFiles
 	// launcherURL and launcherSHA are the pinned launcher a central Droplet's or product box's fresh box fetches.
 	launcherURL, launcherSHA string
 }
