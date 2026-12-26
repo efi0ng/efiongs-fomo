@@ -168,7 +168,6 @@ func TestALandingRequestsTermsReachTheRental(t *testing.T) {
 	for name, bad := range map[string]func(*pool.RequestIn){
 		"no pull request":  func(in *pool.RequestIn) { in.Origin = nil },
 		"a negative price": func(in *pool.RequestIn) { in.MaxPricePerHour = -1 },
-		"a cpu landing":    func(in *pool.RequestIn) { in.CPU = true },
 	} {
 		in := landingIn("PR-2")
 		bad(&in)
@@ -376,5 +375,82 @@ func TestAGrantsRunningSinceIsWhenTheProviderReportedRunning(t *testing.T) {
 	l := r.landing("PR-8")
 	if !l.OK || !l.RunningSince.Equal(running) {
 		t.Fatalf("running_since %v, want %v (the grant: %+v)", l.RunningSince, running, l)
+	}
+}
+
+func cpuLandingConfig() pool.Config {
+	c := landingConfig()
+	c.CPU = &pool.CPU{MaxPricePerHour: 0.2, DiskGB: 40, Flavours: []string{"cpu5c"}, VCPUs: 4, RAMGB: 8}
+	return c
+}
+
+func cpuLandingIn(forPR string) pool.RequestIn {
+	in := landingIn(forPR)
+	in.CPU = true
+	return in
+}
+
+// Claim: a CPU landing pod is a landing pod: a new one, in the reserved place and under max_pods, removed at release, at
+// lapse and when its request gave up and nobody takes it; a card request of the same pull request never takes it over.
+func TestACPULandingPodIsALandingPodAndACardRequestNeverTakesIt(t *testing.T) {
+	r := newRig(t, cpuLandingConfig())
+	a, b := r.request("a"), r.request("b") // the two shared places
+	one := r.pool.Request(r.ctx, cpuLandingIn("PR-1"))
+	if !a.OK || !b.OK || !one.OK || !one.CPU || one.Kind != pool.KindLanding || !strings.HasPrefix(one.Pod.Name, "land-") {
+		t.Fatalf("the CPU landing: %+v", one)
+	}
+	full := cpuLandingIn("PR-2")
+	full.RefuseIfFull = true
+	if got := r.pool.Request(r.ctx, full); got.OK || !got.Full {
+		t.Fatalf("a fourth pod under max_pods 3: %+v", got)
+	}
+	r.release(one.Lease)
+	if r.fake.Has(one.Pod.Name) {
+		t.Fatalf("the released CPU landing pod stays")
+	}
+	two := r.pool.Request(r.ctx, cpuLandingIn("PR-2"))
+	r.tick(26 * time.Minute)
+	if r.fake.Has(two.Pod.Name) || r.saved()[two.Pod.Name].Why != pool.WhyLapsed || !r.saved()[two.Pod.Name].CPU {
+		t.Fatalf("the lapsed CPU landing pod: %+v", r.saved()[two.Pod.Name])
+	}
+
+	r = newRig(t, cpuLandingConfig())
+	r.fake.Hold, r.fake.Entered = make(chan struct{}), make(chan string, 2)
+	ctx, cancel := context.WithCancel(r.ctx)
+	got := make(chan pool.Reply, 1)
+	go func() { got <- r.pool.Request(ctx, cpuLandingIn("PR-9")) }()
+	orphan := <-r.fake.Entered
+	cancel()
+	<-got
+	close(r.fake.Hold)
+	r.pool.Wait()
+	card := r.landing("PR-9")
+	if !card.OK || card.CPU || card.Pod.Name == orphan {
+		t.Fatalf("a card request of the same pull request: %+v (the CPU pod nobody waits for is %s)", card, orphan)
+	}
+	r.tick(61 * time.Second)
+	r.pool.Wait()
+	if r.fake.Has(orphan) || r.saved()[orphan].Why != pool.WhyUnclaimed {
+		t.Errorf("the CPU pod nobody waits for stays: %+v", r.saved()[orphan])
+	}
+}
+
+// Claim: where the pool can rent a landing no CPU pod (no [cpu] table, or no provider the request may use rents one),
+// it rents a card pod and the grant says so.
+func TestACPULandingThePoolCannotRentGetsACardPod(t *testing.T) {
+	noTable := newRig(t, landingConfig())
+	onlyOther := newRig(t, cpuLandingConfig())
+	onlyOther.other.NoDev = true // as a provider that rents no CPU pods
+	leftOut := cpuLandingIn("PR-1")
+	leftOut.ExcludeProviders = []string{"fake"}
+	for name, c := range map[string]struct {
+		r  *rig
+		in pool.RequestIn
+	}{"no table": {noTable, cpuLandingIn("PR-1")}, "its CPU provider left out": {onlyOther, leftOut}} {
+		got := c.r.pool.Request(c.r.ctx, c.in)
+		sorts := append(c.r.fake.SortsRented(), c.r.other.SortsRented()...)
+		if !got.OK || got.CPU || got.Kind != pool.KindLanding || len(sorts) != 1 || sorts[0].CPU || !sorts[0].Landing {
+			t.Errorf("%s: %+v, rented %+v", name, got, sorts)
+		}
 	}
 }

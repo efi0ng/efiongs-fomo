@@ -193,3 +193,30 @@ func TestLoadTakesALinuxDeployKeyOnEveryPlatformAndRefusesARelativeOne(t *testin
 		}
 	}
 }
+
+// Claim: the scope's "pod" is the product's word for the pod to rent, kept when an uncovered path or the host's floor
+// changes the scope; a failed scope names none.
+func TestTheScopesPodIsKeptWhateverBecomesOfTheScopeButAFailure(t *testing.T) {
+	r := newRig(t, nil)
+	base := r.mainHead()
+	cases := []struct {
+		name, script, key, pod string
+	}{
+		{"named", `echo '{"key":"g","tests":["t/a"],"uncovered":"","static":true,"pod":"cpu"}'`, "g", PodCPU},
+		{"no field", `echo '{"key":"full","tests":[],"uncovered":"","static":true}'`, Full, ""},
+		{"null", `echo '{"key":"full","tests":[],"uncovered":"","static":true,"pod":null}'`, Full, ""},
+		{"no text", `echo '{"key":"full","tests":[],"uncovered":"","static":true,"pod":5}'`, Full, "5"},
+		{"uncovered", `echo '{"key":"g","tests":["t/a"],"uncovered":"app/x","static":true,"pod":"cpu"}'`, Full, PodCPU},
+		{"failed", `echo '{"pod":"cpu"}'; exit 3`, Full, ""},
+	}
+	for i, c := range cases {
+		head := r.branch("b", base, map[string]string{"scope.sh": c.script + "\n", "app/n.txt": string(rune('a' + i))})
+		if p := mustPrepare(t, r, r.request("b", head, base)); p.Scope.Key != c.key || p.Scope.Pod != c.pod {
+			t.Errorf("%s: %#v", c.name, p.Scope)
+		}
+	}
+	head := r.branch("b", base, map[string]string{"scope.json": `{"key":"none","tests":[],"uncovered":"","static":false,"pod":"cpu"}`, "rules/r.txt": "e\n"})
+	if p := mustPrepare(t, r, r.request("b", head, base)); p.Scope.Key != TestsOnly || p.Scope.Pod != PodCPU {
+		t.Errorf("the host's floor: %#v", p.Scope)
+	}
+}

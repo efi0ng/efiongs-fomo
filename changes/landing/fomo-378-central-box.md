@@ -11,3 +11,5 @@ The scheduled jobs of a project with a product box that run its code now run the
 
 A daemon file's `[[reviews.repo]]` may name the repository's own deploy key (`deploy_key_file` with `ssh_command`). The review desk fills `@DEV_BOT@` and `@DEV_EMAIL@` from the repository's `factory.toml` where the daemon file has no value, and refuses, by name, settings that keep one of its marks unfilled.
 
+
+The scope command's JSON output may name the pod to rent in `"pod"`: `"gpu"` or `"cpu"`. For `"cpu"` the run leases a CPU landing pod (no card), under the same spend cap and lease rules; where the pool gives none, it goes on with a card pod and says so. With no field, a failed scope or `"gpu"` the run rents a card pod, as before; any other value gets a card pod too, and the run says which. An uncovered path and the host's floor keep the word. A scheduled full suite runs no scope and rents a card pod. The pod's `POD_CARD` is the CPU flavour, such as `cpu5c`.

@@ -214,6 +214,8 @@ func (s *leaseStages) event(kind, provider, card, why string, price float64, fai
 		s.say(fmt.Sprintf("Renting: %s %s ($%.2f an hour) is running; checking it.", provider, card, price))
 	case "dropped":
 		s.stage(StageDropped(card, why), -1, false)
+	case "card_pod":
+		s.say(fmt.Sprintf("No CPU pod: %s; using a card pod.", why))
 	case "failed_start":
 		s.say(fmt.Sprintf("A pod from %s was dropped (%s); failed starts so far: %d of %d.", orDefault(provider, "the pool"), why, failed, s.maxFailed))
 	}

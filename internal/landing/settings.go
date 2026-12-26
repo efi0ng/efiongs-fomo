@@ -22,7 +22,8 @@ type Settings struct {
 	// StartScript is the path, in the merged commit, of the one file a pod is given.
 	StartScript string `toml:"start_script"`
 	// ScopeCommand is the merged commit's own scope code, run in the trial merge with the base and the merge
-	// commit appended as arguments. It prints {"key", "tests", "uncovered", "static"} as JSON. ScopeUser is the
+	// commit appended as arguments. It prints {"key", "tests", "uncovered", "static"} as JSON, and may name the pod
+	// to rent in "pod": "gpu" or "cpu". ScopeUser is the
 	// separate user it runs as where the host has one.
 	ScopeCommand []string `toml:"scope_command"`
 	ScopeUser    string   `toml:"scope_user"`

@@ -123,7 +123,15 @@ func (e Env) Rent(ctx context.Context, p Prepared, r Rental) (Leased, error) {
 	}
 
 	stage(StageRenting, -1, false)
-	e.Say(fmt.Sprintf("Leasing a card pod from the pool (at most $%.2f an hour; $%.2f for the run).", price, cap))
+	cpu, problem := p.Scope.podKind()
+	if problem != "" {
+		e.Say(problem)
+	}
+	word := "card"
+	if cpu {
+		word = "CPU"
+	}
+	e.Say(fmt.Sprintf("Leasing a %s pod from the pool (at most $%.2f an hour; $%.2f for the run).", word, price, cap))
 	say := &lineSay{say: func(line string) {
 		if r.Stage == nil || !takeStage(line, r.Stage) {
 			e.Say(line)
@@ -135,7 +143,7 @@ func (e Env) Rent(ctx context.Context, p Prepared, r Rental) (Leased, error) {
 	deps.Progress = &leaseStages{stage: stage, say: e.Say, maxFailed: l.FailedMax, waited: map[string]bool{}}
 	leased.Report = lease.Run(ctx, deps, lease.Settings{
 		Plan: p.Request.Plan, Branch: p.Request.Branch, Run: r.RunID, By: r.By, Machine: machine, For: forWords(p.Request),
-		MaxPricePerHour: price, Cards: e.Settings.Cards, ExcludeProviders: e.Settings.ExcludeProviders,
+		CPU: cpu, MaxPricePerHour: price, Cards: e.Settings.Cards, ExcludeProviders: e.Settings.ExcludeProviders,
 		Ready: ready, Renting: seconds(l.Renting), MaxFailedStarts: l.FailedMax, RemovedBeforeUse: l.Removed, Cap: seconds(l.PodCap),
 		Renew: seconds(l.Renew), Poll: seconds(l.Poll), Grace: seconds(l.Grace), MinFreeCPUs: l.MinFreeCPUs, MaxSlowdown: l.MaxSlowdown,
 		KeyFile: r.KeyFile, Check: e.Settings.PodCheck, CheckDir: e.Release, CheckEnv: e.Environ, Command: append(append([]string{}, r.Command...), specFile), Stdout: say, Stderr: say,

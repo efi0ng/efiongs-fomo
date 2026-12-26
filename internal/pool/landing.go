@@ -72,6 +72,12 @@ func (s Sort) LeavesOut(provider string) bool {
 	return s.Terms != nil && slices.Contains(s.Terms.ExcludeProviders, provider)
 }
 
+// rentsCPU is whether the pool has CPU pods and a provider the request does not leave out rents them.
+func (p *Pool) rentsCPU(s Sort) bool {
+	s.CPU = true
+	return p.cfg.CPU != nil && slices.ContainsFunc(p.providers, func(prov Provider) bool { return prov.Rents(s) && !s.LeavesOut(prov.Name()) })
+}
+
 // lostFail is a landing rental's failure whose request had gone, kept for the same pull request's next request.
 type lostFail struct {
 	outcome outcome
@@ -82,13 +88,13 @@ type lostFail struct {
 const lostFailKeep = 2 * time.Minute
 
 // orphanLocked is the landing pod of the request's pull request that no request waits for any more (its round ended, or
-// its caller came back): a rental under way or a ready pod, never one granted before. The next request takes it over, as
-// a review's next round finds the pod it started.
+// its caller came back): a rental under way or a ready pod of the request's kind, never one granted before. The next
+// request takes it over, as a review's next round finds the pod it started.
 func (p *Pool) orphanLocked(w *waiter, owned map[string]bool) *pod {
 	forPR := normalOrigin(w.req.Origin).For
 	var found *pod
 	for _, pd := range p.pods {
-		if pd.landing() && pd.For == forPR && !owned[pd.Name] && !pd.Removing && pd.Lease == "" && pd.LastLease == "" && len(pd.Uses) == 0 &&
+		if pd.landing() && pd.For == forPR && pd.CPU == w.sort.CPU && !owned[pd.Name] && !pd.Removing && pd.Lease == "" && pd.LastLease == "" && len(pd.Uses) == 0 &&
 			(found == nil || pd.Started.Before(found.Started)) {
 			found = pd
 		}

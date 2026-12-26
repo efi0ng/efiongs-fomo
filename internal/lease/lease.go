@@ -40,6 +40,7 @@ type Settings struct {
 	MaxPricePerHour   float64
 	Cards             []string
 	ExcludeProviders  []string
+	CPU               bool // ask for a CPU pod; where the pool gives none the run goes on with a card pod, and says so
 
 	Ready            time.Duration // a pod must be fit this long after it began to run
 	Renting          time.Duration // renting stops after this long in all
@@ -71,7 +72,7 @@ type Deps struct {
 
 // Run asks for pods until COMMAND has run on one, or the rules end the run.
 func Run(ctx context.Context, d Deps, s Settings) Report {
-	r := &run{d: d, s: s, prog: progress{d.Progress, d.Clock}, started: d.Clock.Now(), removed: map[string]int{}}
+	r := &run{d: d, s: s, prog: progress{d.Progress, d.Clock}, started: d.Clock.Now(), removed: map[string]int{}, cpu: s.CPU}
 	r.rep.Pods, r.rep.FailedStarts = []PodReport{}, []FailedStart{}
 	r.exclude = slices.Clone(s.ExcludeProviders)
 	r.loop(ctx)
@@ -92,6 +93,8 @@ type run struct {
 	exclude []string
 	say     string // the last thing rounds said
 	gaveUp  bool   // the pool gave up a rental during the last round
+	cpu     bool   // a CPU pod is asked for
+	refusal string // the words of an outright refusal during the last round
 }
 
 func (r *run) loop(ctx context.Context) {
@@ -107,8 +110,9 @@ func (r *run) loop(ctx context.Context) {
 		}
 		r.prog.say(event{Event: "waiting", Cards: r.s.Cards, FailedStarts: len(r.rep.FailedStarts)})
 		in := pool.RequestIn{V: pool.ProtocolVersion, Plan: r.s.Plan, Branch: r.s.Branch, Run: r.s.Run, Kind: pool.KindLanding,
-			Origin:          &pool.Origin{By: r.s.By, Machine: r.s.Machine, For: r.s.For},
+			CPU: r.cpu, Origin: &pool.Origin{By: r.s.By, Machine: r.s.Machine, For: r.s.For},
 			MaxPricePerHour: r.s.MaxPricePerHour, Cards: r.s.Cards, ExcludeProviders: slices.Clone(r.exclude)}
+		r.refusal = ""
 		reply, outcome := rounds.Ask(ctx, watcher{r.d.Pool, r}, r.d.Clock, in, left, 0, func(m string) { r.say = m })
 		switch {
 		case outcome == rounds.Granted:
@@ -120,6 +124,8 @@ func (r *run) loop(ctx context.Context) {
 		case ctx.Err() != nil:
 			r.rep.End = EndStopped
 			return
+		case r.cpu && r.refusal != "": // a pool of an older release refuses a landing that asks for a CPU pod
+			r.cardPod("the pool refused one (" + r.refusal + ")")
 		default:
 			r.noPod(r.say)
 			return
@@ -128,6 +134,12 @@ func (r *run) loop(ctx context.Context) {
 }
 
 func (r *run) noPod(why string) { r.rep.End, r.rep.Reason = EndNoPod, why }
+
+// cardPod goes on with a card pod where a CPU pod was asked for, and says why.
+func (r *run) cardPod(why string) {
+	r.cpu = false
+	r.prog.say(event{Event: "card_pod", Why: why, FailedStarts: len(r.rep.FailedStarts)})
+}
 
 // watcher sees each reply, to count a rental the pool gave up (a "no pod" naming its provider) as a failed start and
 // end its round, so the next round asks with that provider counted. A "no pod" naming none (no card on offer, no place
@@ -146,6 +158,8 @@ func (w watcher) Request(ctx context.Context, in pool.RequestIn) (pool.Reply, er
 		reply.NoPod = false
 	case err == nil && reply.NoPod: // no card on offer or no place yet: nothing was rented, the rounds go on
 		w.r.prog.say(event{Event: "waiting", Cards: w.r.s.Cards, Why: reply.Error, FailedStarts: len(w.r.rep.FailedStarts)})
+	case err == nil && !reply.OK:
+		w.r.refusal = reply.Error
 	}
 	return reply, err
 }
@@ -167,6 +181,9 @@ func (r *run) use(ctx context.Context, grant pool.Reply) bool {
 		running = r.d.Clock.Now()
 	}
 	pod := PodReport{Name: access.Name, Provider: access.Provider, Card: grant.Card, PricePerHour: grant.PricePerH}
+	if r.cpu && !grant.CPU {
+		r.cardPod("the pool rents none for this request")
+	}
 	r.prog.say(event{Event: "running", Provider: access.Provider, Card: grant.Card, PricePerHour: grant.PricePerH, FailedStarts: len(r.rep.FailedStarts)})
 
 	work, cancel := context.WithCancelCause(ctx)

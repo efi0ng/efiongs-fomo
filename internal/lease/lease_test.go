@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -202,6 +203,41 @@ func TestAnOlderPoolsRefusalOfLandingEndsTheRunAsNoPod(t *testing.T) {
 	rep := g.run(context.Background())
 	if rep.End != EndNoPod || !strings.Contains(rep.Reason, `kind is "dev" or left out`) || len(rep.Pods) != 0 || rep.ExitCode() != ExitNoPod {
 		t.Errorf("report: %+v", rep)
+	}
+}
+
+// Claim: a run that asks for a CPU pod goes on with a card pod, and says why once, where the pool gives none: a pool of
+// an older release refuses the request, and one that rents no CPU pods grants a card.
+func TestACPUPodThePoolDoesNotGiveIsACardPodAndSaidOnce(t *testing.T) {
+	cpuGrant := grant("pod-a", "prov")
+	cpuGrant.CPU = true
+	old := "a landing request needs origin.for, a price that is not negative, and no cpu"
+	for name, c := range map[string]struct {
+		script []pool.Reply
+		asked  []bool
+		said   []string
+	}{
+		"a CPU pod":     {[]pool.Reply{cpuGrant}, []bool{true}, nil},
+		"an older pool": {[]pool.Reply{{V: 1, Error: old}, grant("pod-a", "prov")}, []bool{true, false}, []string{"the pool refused one (" + old + ")"}},
+		"no CPU pods":   {[]pool.Reply{grant("pod-a", "prov")}, []bool{true}, []string{"the pool rents none for this request"}},
+	} {
+		g := newRig(t, c.script...)
+		g.settings.CPU = true
+		rep := g.run(context.Background())
+		requests, _, _ := g.pool.snapshot()
+		var asked []bool
+		for _, in := range requests {
+			asked = append(asked, in.CPU)
+		}
+		var said []string
+		for _, e := range g.events() {
+			if e.Event == "card_pod" {
+				said = append(said, e.Why)
+			}
+		}
+		if rep.End != EndDone || !slices.Equal(asked, c.asked) || !slices.Equal(said, c.said) {
+			t.Errorf("%s: end %q, asked %v, said %q", name, rep.End, asked, said)
+		}
 	}
 }
 

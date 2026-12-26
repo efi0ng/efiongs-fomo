@@ -68,7 +68,7 @@ func (e Env) Prepare(ctx context.Context, req Request) (Prepared, error) {
 	m := e.WorkOutScope(ctx, p.Work, req.Branch, req.Base, req.Head)
 	p.Merge, p.StartScript, p.Scope = m.Merge, m.StartScript, m.Scope
 	if p.Scope.Key != None && p.Scope.Uncovered == "" && e.IsStaticOnly(ctx, p.Work, req.Head, req.Base) {
-		p.Scope = Scope{Key: StaticOnly, Static: true}
+		p.Scope = Scope{Key: StaticOnly, Static: true, Pod: p.Scope.Pod}
 	}
 	if err := e.finish(ctx, &p, false); err != nil {
 		return p, err

@@ -32,6 +32,24 @@ type Scope struct {
 	Uncovered string   // the first changed path no rule covers, or the reason a scope failed: both make it full
 	Static    bool     // false only for `none`: no static checks either
 	Note      string
+	Pod       string // the kind of pod the scope's output names, as it gave it; "": none
+}
+
+// The kinds of pod a scope may name. With no word, or any other, the run rents a card pod.
+const (
+	PodGPU = "gpu"
+	PodCPU = "cpu"
+)
+
+// podKind is whether the run rents a CPU pod, and what to say of a word that names no kind.
+func (s Scope) podKind() (cpu bool, problem string) {
+	switch s.Pod {
+	case PodCPU:
+		return true, ""
+	case PodGPU, "":
+		return false, ""
+	}
+	return false, fmt.Sprintf("The scope's pod %q is not %s or %s; renting a card pod.", s.Pod, PodGPU, PodCPU)
 }
 
 // keptEnvironment is all the scope code is given: what git and the common runtimes need, nothing from the job's own
@@ -113,6 +131,9 @@ func (e Env) RunScopeCode(ctx context.Context, tree, base, merge string) (Scope,
 			return Scope{}, scopeFailed("its output could not be read")
 		}
 	}
+	if raw := out["pod"]; len(raw) > 0 && string(raw) != "null" && json.Unmarshal(raw, &s.Pod) != nil {
+		s.Pod = string(raw) // no text: an unknown word, which the run says
+	}
 	if problem := contradiction(s); problem != "" {
 		return Scope{}, scopeFailed("its output contradicts itself: " + problem)
 	}
@@ -122,7 +143,7 @@ func (e Env) RunScopeCode(ctx context.Context, tree, base, merge string) (Scope,
 // covered is the scope, or full when it names an uncovered path, whatever its key.
 func covered(s Scope) Scope {
 	if s.Uncovered != "" {
-		return Scope{Key: Full, Uncovered: s.Uncovered, Static: true}
+		return Scope{Key: Full, Uncovered: s.Uncovered, Static: true, Pod: s.Pod}
 	}
 	return s
 }
@@ -143,7 +164,7 @@ func (e Env) withFloor(s Scope, changed []string) Scope {
 		}
 	}
 	slices.Sort(tests)
-	return Scope{Key: s.Key, Tests: tests, Uncovered: s.Uncovered, Static: true, Note: s.Note}
+	return Scope{Key: s.Key, Tests: tests, Uncovered: s.Uncovered, Static: true, Note: s.Note, Pod: s.Pod}
 }
 
 // cardsOnly says whether the diff only modifies existing cards: every changed path is a card and git's own status

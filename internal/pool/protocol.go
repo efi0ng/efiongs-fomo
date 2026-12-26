@@ -52,7 +52,8 @@ type RequestIn struct {
 	// The landing fields, for kind "landing" only (origin.for names the pull request it serves, and is needed). All
 	// optional, so the protocol version stays: a pool that predates kind "landing" refuses the request. A landing is
 	// always given a new pod, never an idle one; the price is the highest an hour (0: the project's cap), Cards are
-	// tried first and ExcludeProviders are left out of the rental.
+	// tried first and ExcludeProviders are left out of the rental. With CPU it is a CPU pod, or a card pod where the
+	// pool can rent none for the request: the grant's CPU says which.
 	MaxPricePerHour  float64  `json:"max_price_per_hour,omitempty"`
 	Cards            []string `json:"cards,omitempty"`
 	ExcludeProviders []string `json:"exclude_providers,omitempty"`
