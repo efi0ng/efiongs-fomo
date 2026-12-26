@@ -38,7 +38,8 @@ type Box struct {
 	// CistoreConfig is the project's log store key names, a path in the project; the store's records (sweeps, pods) are read through it.
 	CistoreConfig string
 	// Queues are a central Droplet's, one for each product (Central); a box with them has no LandedNote.
-	Queues []Queue
+	Queues       []Queue
+	ProductBoxes []string // a box-file central Droplet's product boxes, by name, in the box file's order
 	// Pods are how the names of a central Droplet\'s pool pods begin (Central); a listed project\'s are in Facts.Pods.
 	Pods []Pod
 }

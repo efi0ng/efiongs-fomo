@@ -9,16 +9,17 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/sources"
 )
 
-// The CI box's memory: a line under the Now tab's Droplet row, a graph of the last hour under it and an amber warning.
+// A box's memory: a line under its row on the Now tab, a graph of the last hour under it and an amber warning.
 const (
 	memoryStale   = 3 * time.Minute  // the newest reading older than this is "can't tell" (the same minute-report rule as a pod's)
 	memoryGap     = 90 * time.Second // readings further apart than this are not joined: a minute without one is a gap
 	pressureWarn  = 10.0             // some avg60, in percent
 	swapWarnMB    = 1024.0
 	memoryTopRows = 3
+	topNameChars  = 32 // of a process's or a user's name in the hover
 )
 
-// MemoryView is the box's memory line with the top processes on hover, and the graph of the hour.
+// MemoryView is a box's memory line with the top processes on hover, and the graph of the hour.
 type MemoryView struct {
 	Words string       `json:"words"`
 	Hover string       `json:"hover,omitempty"`
@@ -32,34 +33,55 @@ type MemoryGraph struct {
 	Swap   string `json:"swap"` // empty on a box without swap
 	Load   string `json:"load"`
 	Over   string `json:"over"`
+	Label  string `json:"label"` // what the graph is, naming its box
 }
 
-// freshMemory is the newest reading when it is not older than three minutes.
+// newestFresh is the newest reading when it is not older than three minutes.
+func newestFresh(readings []sources.MemoryReading, now time.Time) (sources.MemoryReading, bool) {
+	if len(readings) == 0 || now.Sub(readings[len(readings)-1].At()) > memoryStale {
+		return sources.MemoryReading{}, false
+	}
+	return readings[len(readings)-1], true
+}
+
+// freshMemory is the Droplet's newest reading where it is up and the reading is not older than three minutes.
 func freshMemory(in Inputs) (sources.MemoryReading, bool) {
-	r := in.BoxMemory
-	if !r.OK() || len(r.V.Readings) == 0 || !in.Droplet.OK() || !in.Droplet.V.Up {
+	if !in.BoxMemory.OK() || !in.Droplet.OK() || !in.Droplet.V.Up {
 		return sources.MemoryReading{}, false
 	}
-	newest := r.V.Readings[len(r.V.Readings)-1]
-	if in.Now.Sub(newest.At()) > memoryStale {
-		return sources.MemoryReading{}, false
-	}
-	return newest, true
+	return newestFresh(in.BoxMemory.V.Readings, in.Now)
 }
 
 func swapUsedMB(r sources.MemoryReading) float64 { return r.SwapTotalMB - r.SwapFreeMB }
+
+// boxOwner is whose memory the Droplet's graph is: the CI box's, or with a box file the central Droplet's by name.
+func boxOwner(in Inputs) string {
+	if in.CentralBox != "" {
+		return in.CentralBox + "'s"
+	}
+	return "The CI box's"
+}
 
 // memoryOf is nil while the box is not up or the first reading has not been asked for.
 func memoryOf(in Inputs) *MemoryView {
 	if in.BoxMemory.Pending || in.BoxMemory.Absent || !in.Droplet.OK() || !in.Droplet.V.Up {
 		return nil
 	}
-	view := &MemoryView{Words: "Memory: " + CantTell("")}
+	var readings []sources.MemoryReading
 	if in.BoxMemory.OK() {
-		view.Graph = memoryGraph(in.BoxMemory.V.Readings, in.Now)
+		readings = in.BoxMemory.V.Readings
 	}
-	r, ok := freshMemory(in)
-	if !ok {
+	newest, ok := freshMemory(in)
+	return memoryView(readings, newest, ok, boxOwner(in), in.Now)
+}
+
+// memoryView is one box's memory line and graph: the newest reading's figures where it is fresh, else "can't tell".
+func memoryView(readings []sources.MemoryReading, r sources.MemoryReading, fresh bool, owner string, now time.Time) *MemoryView {
+	view := &MemoryView{Words: "Memory: " + CantTell(""), Graph: memoryGraph(readings, now)}
+	if view.Graph != nil {
+		view.Graph.Label = owner + " memory, swap and load over the last hour"
+	}
+	if !fresh {
 		return view
 	}
 	swap := "none"
@@ -69,19 +91,29 @@ func memoryOf(in Inputs) *MemoryView {
 	view.Words = fmt.Sprintf("Memory %.0f MB free · swap %s · load %.2f", r.MemAvailableMB, swap, r.Load1)
 	var top []string
 	for _, p := range r.Top[:min(memoryTopRows, len(r.Top))] {
-		top = append(top, fmt.Sprintf("%s · %s · %.0f MB", p.Name, p.User, p.MB))
+		// A process names itself, on a product box in any way it likes: one line each, cut.
+		top = append(top, fmt.Sprintf("%s · %s · %.0f MB", oneLine(p.Name, topNameChars), oneLine(p.User, topNameChars), p.MB))
 	}
 	view.Hover = strings.Join(top, "\n")
 	return view
 }
 
-// boxMemoryWarning is amber while the newest reading shows pressure of 10% or more or over 1 GB of swap in use, and goes with the
-// first reading under both. An old reading says nothing: the line says it can't tell.
+// boxMemoryWarning is the Droplet's; with a box file it names it.
 func boxMemoryWarning(in Inputs) []Warning {
 	r, ok := freshMemory(in)
 	if !ok {
 		return nil
 	}
+	name := "The CI box"
+	if in.CentralBox != "" {
+		name = in.CentralBox
+	}
+	return shortOfMemory(name, r)
+}
+
+// shortOfMemory is amber while a box's newest reading shows pressure of 10% or more or over 1 GB of swap in use, and goes with
+// the first reading under both. An old reading says nothing: the line says it can't tell.
+func shortOfMemory(name string, r sources.MemoryReading) []Warning {
 	var why []string
 	if r.PSIAvg60 != nil && *r.PSIAvg60 >= pressureWarn {
 		why = append(why, fmt.Sprintf("memory pressure %.0f%% over the last minute", *r.PSIAvg60))
@@ -92,7 +124,7 @@ func boxMemoryWarning(in Inputs) []Warning {
 	if len(why) == 0 {
 		return nil
 	}
-	return []Warning{{Level: Amber, Title: "The CI box is short of memory.", Detail: strings.Join(why, " and ") + ". A landing may stall; the box's memory is on the Now tab."}}
+	return []Warning{{Level: Amber, Title: name + " is short of memory.", Detail: strings.Join(why, " and ") + ". A landing may stall; the box's memory is on the Now tab."}}
 }
 
 func memoryGraph(readings []sources.MemoryReading, now time.Time) *MemoryGraph {

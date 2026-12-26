@@ -3,9 +3,7 @@ package sources
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -21,7 +19,7 @@ const (
 	memoryKeep        = 14 * 24 * time.Hour // what the history file keeps
 	memoryHistoryFile = "box-memory.jsonl"
 	memoryTrimEvery   = time.Hour
-	memoryClockSkew   = 2 * time.Minute // a reading further ahead than this is the box's clock being wrong, never a reading
+	MemoryClockSkew   = 2 * time.Minute // a reading further ahead than this is the box's clock being wrong, never a reading
 )
 
 // memoryCore are the fields the words divide by or show; a line without one (or with it null) is not read as zero.
@@ -73,14 +71,10 @@ func ParseMemoryLine(line string) (MemoryReading, bool) {
 type BoxMemory struct{ Readings []MemoryReading }
 
 type boxMemory struct {
-	box     Box
-	now     func() time.Time
-	file    string // the history file; empty keeps no history
-	loaded  bool
-	have    []MemoryReading
-	cursor  int64    // the newest reading taken from the journal or the file; the next journal read starts after it
-	pending []string // lines the history file refused; tried again at the next read
-	trimmed time.Time
+	memoryHistory
+	box    Box
+	now    func() time.Time
+	cursor int64 // the newest reading taken from the journal or the file; the next journal read starts after it
 }
 
 // BoxMemorySource asks every 60 s. state is the monitor's state folder, where box-memory.jsonl keeps 14 days of readings for agents
@@ -95,29 +89,13 @@ func BoxMemorySource(b Box, now func() time.Time, state string) Source {
 
 func (m *boxMemory) read() (any, error) {
 	now := m.now()
-	if !m.loaded {
-		m.loaded = true
-		past := m.history(now)
-		for _, r := range past {
-			m.cursor = max(m.cursor, r.T)
-		}
-		m.have = windowOf(past, now)
+	for _, r := range m.load(now) {
+		m.cursor = max(m.cursor, r.T)
 	}
 	m.fetch(now)
 	m.have = windowOf(m.have, now)
 	m.trim(now)
 	return BoxMemory{Readings: append([]MemoryReading(nil), m.have...)}, nil
-}
-
-func windowOf(readings []MemoryReading, now time.Time) []MemoryReading {
-	var kept []MemoryReading
-	for _, r := range readings {
-		if !r.At().Before(now.Add(-MemoryWindow)) && !r.At().After(now.Add(memoryClockSkew)) {
-			kept = append(kept, r)
-		}
-	}
-	sort.SliceStable(kept, func(i, j int) bool { return kept[i].T < kept[j].T })
-	return kept
 }
 
 // since is where the journal read starts: after the newest reading seen, so a monitor that was closed overnight catches up the
@@ -154,7 +132,7 @@ func (m *boxMemory) fetch(now time.Time) {
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
 		r, ok := ParseMemoryLine(line)
-		if !ok || seen[r.T] || r.T < since || r.At().After(now.Add(memoryClockSkew)) {
+		if !ok || seen[r.T] || r.T < since || r.At().After(now.Add(MemoryClockSkew)) {
 			continue
 		}
 		seen[r.T] = true
@@ -163,84 +141,4 @@ func (m *boxMemory) fetch(now time.Time) {
 		raw = append(raw, line)
 	}
 	m.appendLines(raw)
-}
-
-// history is every reading in the file that is understood and not from the future.
-func (m *boxMemory) history(now time.Time) []MemoryReading {
-	var found []MemoryReading
-	for _, line := range m.fileLines() {
-		if r, ok := ParseMemoryLine(line); ok && !r.At().After(now.Add(memoryClockSkew)) {
-			found = append(found, r)
-		}
-	}
-	return found
-}
-
-func (m *boxMemory) fileLines() []string {
-	if m.file == "" {
-		return nil
-	}
-	data, err := os.ReadFile(m.file)
-	if err != nil {
-		return nil
-	}
-	return strings.Split(string(data), "\n")
-}
-
-// appendLines writes the new lines after any the file refused before; what it cannot write stays pending for the next read.
-func (m *boxMemory) appendLines(lines []string) {
-	m.pending = append(m.pending, lines...)
-	if m.file == "" {
-		m.pending = nil
-		return
-	}
-	if len(m.pending) == 0 {
-		return
-	}
-	f, err := os.OpenFile(m.file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	if _, err := f.WriteString(strings.Join(m.pending, "\n") + "\n"); err == nil {
-		m.pending = nil
-	}
-}
-
-// trim drops the lines older than 14 days (and any that are not readings), at start and then once an hour; the lines it keeps are
-// kept as they are.
-func (m *boxMemory) trim(now time.Time) {
-	if m.file == "" || now.Sub(m.trimmed) < memoryTrimEvery {
-		return
-	}
-	m.trimmed = now
-	TrimMemoryFile(m.file, now)
-}
-
-// TrimMemoryFile rewrites the history file with the readings from the last 14 days, whole and in their order.
-func TrimMemoryFile(file string, now time.Time) {
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return
-	}
-	var kept []string
-	for _, line := range strings.Split(string(data), "\n") {
-		if r, ok := ParseMemoryLine(line); ok && !r.At().Before(now.Add(-memoryKeep)) {
-			kept = append(kept, line)
-		}
-	}
-	text := ""
-	if len(kept) > 0 {
-		text = strings.Join(kept, "\n") + "\n"
-	}
-	if text == string(data) {
-		return
-	}
-	tmp := file + ".tmp"
-	if os.WriteFile(tmp, []byte(text), 0o600) != nil {
-		return
-	}
-	if os.Rename(tmp, file) != nil {
-		_ = os.Remove(tmp)
-	}
 }

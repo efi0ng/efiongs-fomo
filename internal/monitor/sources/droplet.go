@@ -14,6 +14,8 @@ const (
 	dropletEvery = 30 * time.Second
 	// boxSize is what starting it would build, so what starting it would cost while it is down.
 	boxSize = "s-1vcpu-1gb"
+	// ProductDropletKind begins the name of a product box's DigitalOcean reading; the box's name follows.
+	ProductDropletKind = "box_droplet"
 )
 
 // Droplet is the CI box: up or down, how long, what it costs an hour and so far. Down, CostPerHour is what starting it would cost.
@@ -81,6 +83,13 @@ func DropletSource(open func() (Cloud, error), name string, now func() time.Time
 		}
 		return ReadDroplet(do, name, now())
 	}}
+}
+
+// ProductDropletSource is DropletSource for a product box, whose DigitalOcean tag is its name.
+func ProductDropletSource(open func() (Cloud, error), name string, now func() time.Time) Source {
+	source := DropletSource(open, name, now).(Named)
+	source.N = SourceName(ProductDropletKind, name)
+	return source
 }
 
 // DigitalOceanFrom opens DigitalOcean with the admin key in the secrets, over http (nil: the usual client with its time limit).

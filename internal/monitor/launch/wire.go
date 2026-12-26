@@ -87,6 +87,9 @@ func wire(s settings.Settings, c Config, exe, logs, state string) wiring {
 	if central != nil && central.Name == s.Droplet && w.setup.BoxProject == "" && len(w.setup.Projects) > 0 {
 		w.setup.BoxProject, w.commands.BoxProject = w.setup.Projects[0], w.setup.Projects[0]
 	}
+	if central != nil && central.Name == s.Droplet {
+		w.setup.CentralBox, w.setup.ProductBoxes = central.Name, central.ProductBoxes
+	}
 	w.setup.Names = sources.PodNamesOf(facts).With(central)
 	w.commands.Names = w.setup.Names
 	// Windows runs every button; a Mac offers a project's where its checkout holds the launcher; Linux has no window, so no button.

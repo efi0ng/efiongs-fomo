@@ -192,7 +192,7 @@ func assess(in Inputs) ([]pod, []Warning) {
 	}
 	pods := podsOf(in, verdicts)
 	found := machineWarnings(verdicts, in.running())
-	for _, more := range [][]Warning{podWarnings(pods), dropletWarning(in), spendWarning(in.Spend), poolWarnings(in.Pool), boxMemoryWarning(in)} {
+	for _, more := range [][]Warning{podWarnings(pods), dropletWarning(in), spendWarning(in.Spend), poolWarnings(in.Pool), boxMemoryWarning(in), productWarnings(in)} {
 		found = append(found, more...)
 	}
 	sort.SliceStable(found, func(i, j int) bool { return found[i].Level == Red && found[j].Level != Red })

@@ -34,6 +34,9 @@ func headline(in Inputs, red bool) Headline {
 		}
 	}
 	add(in.Droplet.OK(), in.Droplet.Pending, in.Droplet.V.Up, in.Droplet.V.CostPerHour)
+	for _, p := range in.Products {
+		add(p.Droplet.OK(), p.Droplet.Pending, p.Droplet.V.Up, p.Droplet.V.CostPerHour)
+	}
 	for _, m := range []Reading[sources.Machines]{in.RunPod, in.VastAI} {
 		add(m.OK(), m.Pending, m.V.Up(), m.V.CostPerHour())
 	}
