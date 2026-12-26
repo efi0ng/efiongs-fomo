@@ -37,6 +37,8 @@ The settings file `monitor.toml` and the state folder (`state/monitor` in the Fa
 * A sweep result `running`, `lost` or `refused` is not shown as a failure (nothing a person can fix from the row; a refused one says why); `red`, `gone` and `failed` are.
 * The model-spend bar and its cap count money plus subscription estimates; the totals under the bar are money only.
 * Today's spend sums only the newest UTC day among projects; a daily limit of 0 shows the figure with no bar and never warns.
+* The header's Merges counts the clock's UTC day, so just after midnight Tests and Other can still be the previous day's.
+* Each repository's pull requests are read as one page by last update: with more updated in a day, the header's Merges counts low.
 * A repository that cannot be read puts "can't tell" in the Pull requests note and leaves the others' rows shown, with no count.
 * Go back checks the kept program's sha256 against its release's manifest in that run before it swaps, and refuses otherwise.
 * No Remove button for a machine whose removal runs.

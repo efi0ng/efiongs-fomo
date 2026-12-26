@@ -55,6 +55,7 @@ GitHub as the project's App (`internal/githubapp`, statuses and comments with th
 * A suite's known-flaky list is read as the tested commit has it, as of the day the run was judged.
 * A scheduled check's filing is found again by the `Set:` line of its issue text; a check may not be named like a folder the job folder uses.
 * The daemon never removes `daemon.stop`: a daemon started with it present stops again.
+* `[daemon] soak_marker` is still accepted: a Factory release that refuses it is held back while a project's `factory.toml` sets it.
 * A change to leasing or result reading counts after the daemon's release, a pod script at its own landing.
 
 
