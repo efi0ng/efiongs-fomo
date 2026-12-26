@@ -158,6 +158,12 @@ func (l *Loop) collectBox(ctx context.Context, r landing.Request) error {
 	}
 	waiting := n.RetryAt != ""
 	run, err := l.Jobs.Get(ctx, r.Job)
+	if err == nil && waiting && run.State == "running" { // it did start: noted before the job's words are written into the note
+		n.RetryAt = ""
+		if err := l.writeNote(n); err != nil {
+			return err
+		}
+	}
 	end := l.hear() // after the answer: what the job said before it ended has arrived with it
 	var unknown Unknown
 	var silent NoAnswer
@@ -173,11 +179,7 @@ func (l *Loop) collectBox(ctx context.Context, r landing.Request) error {
 	case err != nil:
 		return err
 	case run.State == "running":
-		if !waiting {
-			return nil
-		}
-		n.RetryAt = "" // it did start
-		return l.writeNote(n)
+		return nil
 	case run.State != "ended" || run.ID != r.Job || run.Kind != l.Kind:
 		return l.finish(ctx, r, stopped(strings.TrimRight(fmt.Sprintf("The test job %s: %s", run.State, run.Error), ": "), r.Target, "stopped"))
 	case waitWhy(run, end) != "":
