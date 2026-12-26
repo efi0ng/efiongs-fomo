@@ -1,5 +1,9 @@
 # dev-pod changelog
 
+## 2.3.3
+
+No change in what it does: the package it reads broker logins with now also makes a product box's.
+
 ## 2.3.2
 
 The pinned account installs are Claude Code 2.1.358 and OpenCode 2.6.7 (were 2.1.337 and 2.4.5).

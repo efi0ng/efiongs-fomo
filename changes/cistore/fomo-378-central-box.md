@@ -1,2 +1,0 @@
-MINOR
-A host that holds a job's token and no bucket key can now read and list that job's own folder, as well as write to it: `get`, `list` and `put-dir` take `--token-file F` (the file `cistore token` wrote) and reach only that folder, through links `cistore serve` signs for one object at a time. `wait` with a config that has a broker and no `[keys]` table waits for the written event alone. `serve` answers these on the job's link subject, so the broker's config does not change; the central Droplet's `serve` must be of this release before a product box asks it.

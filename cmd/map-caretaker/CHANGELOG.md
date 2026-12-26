@@ -1,5 +1,9 @@
 # map-caretaker changelog
 
+## 0.3.0
+
+`map-caretaker run --project DIR` takes the branch audited and the settings file from the `factory.toml` of a copy of the repository, in place of `--target` and `--settings`, for a box that cannot know them when its job is written. With it the job runs nothing of the project's on the box: the first pass is given `word_limit_command` to run on its pod, the job's clone checks a tracked symlink out as a plain file, and its review session reads no `.env` of the project's clone. Without `--project` nothing changes.
+
 ## 0.2.3
 
 Rebuilt with the shared landing code, which no longer reads soak runs; no change in behaviour.

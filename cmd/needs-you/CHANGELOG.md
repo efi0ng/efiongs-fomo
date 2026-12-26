@@ -1,5 +1,9 @@
 # needs-you changelog
 
+## 0.5.2
+
+No change in what it does: the package it reads broker logins with now also makes a product box's.
+
 ## 0.5.1
 
 No change in what it does: it imports packages that gained the Factory host file's place and reader (`machinedir.HostFiles`, `agentconf.ReadHost`).
