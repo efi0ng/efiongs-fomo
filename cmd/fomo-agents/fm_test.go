@@ -27,6 +27,7 @@ func fmRelease() map[string]string {
 type fmRig struct {
 	setup
 	place string
+	bin   string // an absolute folder on every system, where the fake harnesses are found
 	start *fmStartRecord
 }
 
@@ -45,8 +46,9 @@ func newFmRig(t *testing.T) *fmRig {
 	s.e.home = s.home
 	s.e.lister = func(h string) ([]string, error) { return []string{fmModels[h]}, nil }
 	rec := &fmStartRecord{shellEnv: []string{"KEEP=1"}}
+	bin := filepath.Join(s.home, "bin")
 	s.e.launch = launchEnv{
-		lookPath: func(name string) (string, error) { return filepath.Join("/bin", name), nil },
+		lookPath: func(name string) (string, error) { return filepath.Join(bin, name), nil },
 		chdir:    func(dir string) error { rec.dir = dir; return nil },
 		start: func(program string, args, environ []string) (int, error) {
 			rec.program, rec.args, rec.environ = program, args, environ
@@ -54,7 +56,7 @@ func newFmRig(t *testing.T) *fmRig {
 			return 0, nil
 		},
 	}
-	return &fmRig{setup: s, place: fmplace.Dir(s.home), start: rec}
+	return &fmRig{setup: s, place: fmplace.Dir(s.home), bin: bin, start: rec}
 }
 
 // fm runs `fomo-agents fm ...`; hints go after `--`.
@@ -223,7 +225,7 @@ func TestFmStartsEachHarnessInThePlaceWithTheSkillInvoked(t *testing.T) {
 		if code != 0 || out != "" || strings.Contains(errs, "warning") {
 			t.Fatalf("%s: exit %d, stdout %q, stderr %q", c.harness, code, out, errs)
 		}
-		if r.start.dir != r.place || r.start.program != filepath.Join("/bin", c.harness) || !slices.Equal(r.start.args, c.want) {
+		if r.start.dir != r.place || r.start.program != filepath.Join(r.bin, c.harness) || !slices.Equal(r.start.args, c.want) {
 			t.Errorf("%s: dir %q, program %q, args %q; want dir %q, args %q", c.harness, r.start.dir, r.start.program, r.start.args, r.place, c.want)
 		}
 	}
