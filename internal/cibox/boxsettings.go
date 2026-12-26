@@ -29,10 +29,12 @@ func (b *Box) productNames() Names {
 }
 
 // jobSettings narrows a product box's names to the settings its jobs read, which its factory.toml's [landing] names.
+// Its test takes the spend cap for one run too, where that may be set at all.
 func (b *Box) jobSettings() {
 	read := []string{b.Landing.SpendKey, b.Landing.ReadyKey}
 	other := func(n string) bool { return !slices.Contains(read, n) }
 	b.Names.Box, b.Names.Settable = slices.DeleteFunc(b.Names.Box, other), slices.DeleteFunc(b.Names.Settable, other)
+	b.Names.Once = slices.DeleteFunc(slices.Clone(b.Names.Settable), func(n string) bool { return n != b.Landing.SpendKey })
 }
 
 // PagesSetting is whether the pages part reads the setting, at each set-up.

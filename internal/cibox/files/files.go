@@ -168,8 +168,8 @@ func (r *run) set(ctx context.Context, o SetOptions) error {
 	if !ok {
 		return failed("give the setting as KEY=VALUE")
 	}
-	if o.Once && box.FactorySetUp() {
-		return failed("--once is for the run of a project's one box, which neither box of a box file has; nothing was written")
+	if o.Once && box.Central != nil {
+		return failed("--once is for a box's next test, and the central Droplet runs none: give --product; nothing was written")
 	}
 	if o.Once && !slices.Contains(box.Names.Once, key) {
 		return failf("%s cannot be set once: the test job takes only %s for one run; nothing was written", key, strings.Join(box.Names.Once, ", "))

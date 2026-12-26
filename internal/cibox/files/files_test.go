@@ -523,7 +523,8 @@ func TestSettingsSetOnACentralDropletAndItsProductBox(t *testing.T) {
 		{box: product, assignment: "SPEND_CAP=1.5", want: "on example-product; the job service restarted to take it", written: "SPEND_CAP=1.5\n"},
 		{box: product, assignment: "SPEND_CAP=3", want: "must be dollars from 0.10 to 2.00"},
 		{box: product, assignment: "PAGES_READER=me", want: "is not a setting of acme/project's product box"},
-		{box: product, assignment: "SPEND_CAP=1", once: true, want: "--once is for"},
+		{box: product, assignment: "SPEND_CAP=1", once: true, want: "/srv/factory/settings.once.env on example-product; the next landing reads it, then it is gone"},
+		{box: central, assignment: "SPEND_CAP=1", once: true, want: "--once is for"},
 		{box: central, assignment: "SPEND_CAP=1", want: "nothing on the central Droplet reads SPEND_CAP"},
 		{box: central, assignment: "PAGES_READER=me", want: "the pages take it at the next set-up", written: "PAGES_READER=me\n"},
 	} {
@@ -532,7 +533,8 @@ func TestSettingsSetOnACentralDropletAndItsProductBox(t *testing.T) {
 		d := r.deps()
 		d.Tailnet = onlineBox{[]string{"example-factory", "example-product"}}
 		err := files.Set(context.Background(), d, files.SetOptions{Assignment: c.assignment, Once: c.once, Name: c.box.Droplet.Name})
-		if (err == nil) != (c.written != "") || !strings.Contains(r.said(), c.want) || r.box.files["/srv/factory/settings.env"] != c.written {
+		refused := c.written == "" && !strings.HasSuffix(c.want, "then it is gone")
+		if (err != nil) != refused || !strings.Contains(r.said(), c.want) || r.box.files["/srv/factory/settings.env"] != c.written {
 			t.Errorf("%s on %s (once %v): %v, said %q, wrote %q", c.assignment, c.box.Droplet.Name, c.once, err, r.said(), r.box.files["/srv/factory/settings.env"])
 		}
 	}
