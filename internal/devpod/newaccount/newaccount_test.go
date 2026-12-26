@@ -43,9 +43,9 @@ func loads(t *testing.T, entry string) config.Target {
 
 // Claim 2: the printed entry loads as a machine file entry, with the host key, a Windows path with backslashes and an address as given.
 func TestThePrintedEntryLoadsAsAMachineFileEntry(t *testing.T) {
-	entry := newaccount.Entry("worker", `C:\fomo`, "PC-1", 2222, `C:\Users\me\AppData\Local\efiongs-fomo\accounts\worker\ssh_key`, hostKey)
+	entry := newaccount.Entry("worker", `C:\fomo`, "PC-1", 2222, `C:\Users\me\AppData\Local\efiongs-fomo\keys\worker`, hostKey)
 	tg := loads(t, entry)
-	if tg.HostKey != hostKey || !tg.Windows() || tg.Folder != `C:\fomo` || tg.Port != 2222 || tg.Address != "PC-1" || !strings.HasSuffix(tg.KeyFile, `worker\ssh_key`) {
+	if tg.HostKey != hostKey || !tg.Windows() || tg.Folder != `C:\fomo` || tg.Port != 2222 || tg.Address != "PC-1" || !strings.HasSuffix(tg.KeyFile, `keys\worker`) {
 		t.Errorf("the target read back: %+v", tg)
 	}
 	if strings.Contains(entry, "password") {

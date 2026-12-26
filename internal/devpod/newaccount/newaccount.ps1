@@ -15,8 +15,10 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-$KeyFile = Join-Path $env:LOCALAPPDATA "efiongs-fomo\accounts\$UserName\ssh_key"
-$KnownHosts = Join-Path (Split-Path $KeyFile) 'known_hosts'
+# The key goes in the Factory's keys folder, keys/<target> (the target is named after the user), which the deny rules cover.
+$KeyFile = Join-Path $env:LOCALAPPDATA "efiongs-fomo\keys\$UserName"
+# The last check's one ssh login pins the host in a file of its own, removed after it: sessions use the machine file's.
+$KnownHosts = Join-Path ([IO.Path]::GetTempPath()) "new-account-known_hosts-$([guid]::NewGuid().ToString('N'))"
 $Owner = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $Problems = [System.Collections.Generic.List[string]]::new()
@@ -195,7 +197,8 @@ $port = Get-SshPort
 if ($DryRun) { Write-Host '  would: log in by ssh as the account' }
 else {
     $ssh = @('-i', $KeyFile, '-p', $port, '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'LogLevel=ERROR', '-o', "UserKnownHostsFile=$($KnownHosts -replace '\\', '/')", "$UserName@localhost")
-    $who = & ssh.exe @ssh 'whoami' 2>&1
+    try { $who = & ssh.exe @ssh 'whoami' 2>&1 }
+    finally { Remove-Item -LiteralPath $KnownHosts -Force -ErrorAction SilentlyContinue }
     if ($LASTEXITCODE -eq 0 -and "$who".Trim().EndsWith("\$UserName")) { Write-Host "  ok: ssh login answers as $("$who".Trim())" }
     else { $Problems.Add("ssh login as $UserName failed: $("$who" | Select-Object -Last 1)") }
 }
