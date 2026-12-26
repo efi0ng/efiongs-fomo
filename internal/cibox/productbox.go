@@ -192,10 +192,14 @@ type ProductNote struct {
 // Note is the text of a product box's ProductCopy.
 func (b *Box) Note() (string, error) {
 	p := b.Product
+	return ProductNote{Repo: p.Repo, Box: p.Box, Settings: p.Settings, Branch: p.Branch, Broker: p.Broker,
+		DeployKey: b.Landing.DeployKey, DeployKeyProof: b.Landing.DeployKeyProof}.Text()
+}
+
+// Text is the note as ProductCopy holds it.
+func (n ProductNote) Text() (string, error) {
 	var text bytes.Buffer
-	err := toml.NewEncoder(&text).Encode(ProductNote{Repo: p.Repo, Box: p.Box, Settings: p.Settings, Branch: p.Branch, Broker: p.Broker,
-		DeployKey: b.Landing.DeployKey, DeployKeyProof: b.Landing.DeployKeyProof})
-	if err != nil {
+	if err := toml.NewEncoder(&text).Encode(n); err != nil {
 		return "", fmt.Errorf("%s cannot be written: %w", ProductCopy, err)
 	}
 	return text.String(), nil

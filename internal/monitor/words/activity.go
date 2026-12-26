@@ -8,6 +8,7 @@ import (
 // offers to open.
 const (
 	leftBehindCode = 3 // exit code of stop_start: the Droplet is stopped but DigitalOcean still holds something of the box
+	readyCode      = 4 // exit code of stop_start: the Droplet was ready by then, so nothing was stopped
 )
 
 // ActivityView is the last command: its words, whether it runs ("running"), ended well ("done") or did not ("failed"), a note
@@ -48,6 +49,9 @@ func activityView(in Inputs) *ActivityView {
 		return nil
 	}
 	running, done, failed := progressWords(a.V.Action, a.V.Title)
+	if a.V.Action == startDropletID && a.V.OnProducts { // the central Droplet is up: what is left, and what can fail, is a product box
+		running, failed = startingProducts, "A product box didn't start"
+	}
 	state, text := "running", running
 	if !a.V.Running {
 		state, text = "failed", failed
@@ -61,6 +65,10 @@ func activityView(in Inputs) *ActivityView {
 	}
 	if kindOfID(a.V.Action) == stopStartKind && a.V.ExitCode != nil && *a.V.ExitCode == leftBehindCode {
 		view.Text, view.State, view.Note = "Something was left in DigitalOcean", "failed", "see the log"
+		view.Log = a.V.Log
+	}
+	if kindOfID(a.V.Action) == stopStartKind && a.V.ExitCode != nil && *a.V.ExitCode == readyCode {
+		view.Text, view.State, view.Note = "The Droplet is ready, so nothing was stopped", "failed", "press Stop again"
 		view.Log = a.V.Log
 	}
 	return view

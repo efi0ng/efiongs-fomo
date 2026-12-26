@@ -2,6 +2,7 @@ package browsertest
 
 import (
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 const (
 	memoryFile  = "../internal/monitor/model/testdata/box_memory_model.json"
 	factoryFile = "../internal/monitor/model/testdata/factory_actions_model.json"
+	boxesFile   = "../internal/monitor/model/testdata/product_boxes_model.json"
 )
 
 // the things each tab draws that no other does, by the tab's id.
@@ -107,45 +109,59 @@ func TestTheNotFactoryFigureAndItsHoverShowOnlyWhenTheModelGivesThem(t *testing.
 	}
 }
 
-func TestTheNowTabDrawsTheBoxMemoryUnderTheDropletLineAfterTheSpendBarsAsGoDrewIt(t *testing.T) {
+func TestTheNowTabDrawsEachBoxsMemoryUnderItsOwnLineAfterTheSpendBarsAsGoDrewIt(t *testing.T) {
 	for _, engine := range engines {
-		t.Run(engine, func(t *testing.T) {
-			d := open(t, engine, memoryFile)
-			var name string
-			var m *memory
-			for _, r := range d.view.Now.Merging.Rows {
-				if r.Memory != nil {
-					name, m = r.Name, r.Memory
+		for _, file := range []string{memoryFile, boxesFile} {
+			t.Run(engine+"/"+filepath.Base(file), func(t *testing.T) {
+				d := open(t, engine, file)
+				boxes := 0
+				for _, r := range d.view.Now.Merging.Rows {
+					m := r.Memory
+					if m == nil {
+						continue
+					}
+					boxes++
+					if len(m.Graph) == 0 {
+						t.Fatalf("%s has no graph, so this shows nothing of it", r.Name)
+					}
+					box := fmt.Sprintf(`.rows > div:has(.mem):has(.row .what b:text-is(%q))`, r.Name)
+					if got := d.text(t, box+" .mem .words"); got != m.Words {
+						t.Errorf("%s: the memory line is %q, want %q", r.Name, got, m.Words)
+					}
+					if got, err := d.page.Locator(box + " .mem .words").GetAttribute("title"); err != nil || got != m.Hover {
+						t.Errorf("%s: the hover is %q (%v), want the top processes %q", r.Name, got, err, m.Hover)
+					}
+					if got, err := d.page.Locator(box + " .mem svg").GetAttribute("aria-label"); err != nil || got != m.Graph["label"] {
+						t.Errorf("%s: the graph is labelled %q (%v), want %q", r.Name, got, err, m.Graph["label"])
+					}
+					for _, kind := range []string{"memory", "swap", "load", "over"} {
+						got, err := d.page.Locator(box + " .mem svg path." + kind).EvaluateAll(`ps => ps.map(p => p.getAttribute("d"))`)
+						if err != nil {
+							t.Fatal(err)
+						}
+						var want []any
+						if m.Graph[kind] != "" {
+							want = []any{m.Graph[kind]}
+						}
+						if fmt.Sprint(got) != fmt.Sprint(want) {
+							t.Errorf("%s: the %s path is %v, want Go's %v", r.Name, kind, got, want)
+						}
+					}
 				}
-			}
-			if m == nil || len(m.Graph) == 0 {
-				t.Fatal("the model has no box memory with a graph, so this shows nothing")
-			}
-			if got := d.text(t, ".mem .words"); got != m.Words {
-				t.Errorf("the memory line is %q, want %q", got, m.Words)
-			}
-			if got, err := d.page.Locator(".mem .words").GetAttribute("title"); err != nil || got != m.Hover {
-				t.Errorf("the hover is %q (%v), want the top processes %q", got, err, m.Hover)
-			}
-			if got := d.text(t, ".rows > div:has(.mem) > .row .what b"); got != name {
-				t.Errorf("the memory sits under the row %q, want %q", got, name)
-			}
-			d.above(t, ".rows > div:has(.mem) > .row", ".mem")
-			d.above(t, ".spend:last-of-type", ".mem")
-			for _, kind := range []string{"memory", "swap", "load", "over"} {
-				got, err := d.page.Locator(".mem svg path." + kind).EvaluateAll(`ps => ps.map(p => p.getAttribute("d"))`)
-				if err != nil {
-					t.Fatal(err)
+				if boxes == 0 || d.count(t, ".mem") != boxes {
+					t.Fatalf("the model has %d box(es) with memory, the page draws %d", boxes, d.count(t, ".mem"))
 				}
-				var want []any
-				if m.Graph[kind] != "" {
-					want = []any{m.Graph[kind]}
+				d.above(t, ".rows > div:has(.mem) > .row", ".mem")
+				d.above(t, ".spend:last-of-type", ".mem")
+				// A process's name is text: it makes no element, and nothing is wider than the window.
+				if d.count(t, "#main img, #main b b") != 0 || len(d.ran(t)) != 0 {
+					t.Errorf("a box's text was drawn as markup; ran %q", d.ran(t))
 				}
-				if fmt.Sprint(got) != fmt.Sprint(want) {
-					t.Errorf("the %s path is %v, want Go's %v", kind, got, want)
+				if over := number(t, d.page, `document.querySelector("main").scrollWidth - document.querySelector("main").clientWidth`); over > 0 {
+					t.Errorf("the Now tab is %v px wider than the window", over)
 				}
-			}
-		})
+			})
+		}
 	}
 }
 

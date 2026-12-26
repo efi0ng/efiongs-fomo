@@ -120,9 +120,10 @@ type reportsReply struct {
 	OK      bool          `json:"ok"`
 	Error   string        `json:"error,omitempty"`
 	Reports []reportedJob `json:"reports,omitempty"`
+	Boxes   *boxesReply   `json:"boxes,omitempty"` // in every answer that is ok
 }
 
-// listReports answers `{"v":1}` with the last report of every job, oldest job id first.
+// listReports answers `{"v":1}` with the last report of every job, oldest job id first, and each box's readings.
 func (s *jobServer) listReports(msg *nats.Msg) {
 	var req struct {
 		V int `json:"v"`
@@ -138,6 +139,8 @@ func (s *jobServer) listReports(msg *nats.Msg) {
 	for id, r := range s.reports {
 		out.Reports = append(out.Reports, reportedJob{Job: id, Kind: r.kind, ReceivedS: int64(now.Sub(r.at).Seconds()), Report: r.raw})
 	}
+	boxes := s.boxes()
+	out.Boxes = &boxes
 	s.mu.Unlock()
 	sort.Slice(out.Reports, func(i, j int) bool { return out.Reports[i].Job < out.Reports[j].Job })
 	if msg.Reply == "" {

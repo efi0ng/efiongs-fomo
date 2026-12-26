@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/boxreading"
 	"github.com/efi0ng/efiongs-fomo/internal/brokerconf"
 	"github.com/efi0ng/efiongs-fomo/internal/jobs"
 	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
@@ -246,5 +248,53 @@ func TestAProductBoxsLoginsReachItsPoolAndTokensAndNothingOfOthers(t *testing.T)
 				t.Errorf("the box's %s login called %s", file, subject)
 			}
 		}
+	}
+}
+
+// Claim: a health reading reaches serve only on the subject of the login that sent it: each product box's driver login
+// on its own box's, the central driver login on the central Droplet's, and no other login on any.
+func TestOnlyABoxsOwnDriverLoginSendsItsReading(t *testing.T) {
+	login := boxBroker(t)
+	serve := login(brokerconf.ServeCred)
+	heard := make(chan string, 100)
+	for _, subject := range []string{boxreading.SubjectCentral, boxreading.SubjectProducts} {
+		if _, err := serve.Subscribe(subject, func(m *nats.Msg) { heard <- string(m.Data) + " on " + m.Subject }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = serve.Flush()
+	logins := []string{brokerconf.PoolCred, brokerconf.AgentCred, brokerconf.MonitorCred, brokerconf.DriverCred, brokerconf.JobsCred,
+		brokerconf.CallerCred, brokerconf.NeedsYouCred, brokerconf.OwnerCred}
+	for _, box := range []string{"box-a", "box-b"} {
+		for _, file := range brokerconf.BoxFiles {
+			logins = append(logins, boxLogin(box, file))
+		}
+	}
+	for _, file := range logins {
+		nc := login(file)
+		for _, subject := range []string{boxreading.SubjectCentral, boxreading.SubjectProduct("box-a"), boxreading.SubjectProduct("box-b")} {
+			_ = nc.Publish(subject, []byte(file))
+		}
+		_ = nc.Flush()
+	}
+	var got []string
+	for {
+		select {
+		case m := <-heard:
+			got = append(got, m)
+			continue
+		case <-time.After(500 * time.Millisecond):
+		}
+		break
+	}
+	slices.Sort(got)
+	want := []string{
+		brokerconf.DriverCred + " on " + boxreading.SubjectCentral,
+		boxLogin("box-a", brokerconf.DriverCred) + " on " + boxreading.SubjectProduct("box-a"),
+		boxLogin("box-b", brokerconf.DriverCred) + " on " + boxreading.SubjectProduct("box-b"),
+	}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("serve heard\n%q\nwant\n%q", got, want)
 	}
 }

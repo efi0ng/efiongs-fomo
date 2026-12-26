@@ -1,6 +1,7 @@
-// Package memory is the box's memory reading: one JSON line from /proc, which the box's timer writes to the journal each minute and the Services Monitor
-// reads over ssh. A process is its name and its user, never its command line: a token in an argument must not reach the journal or a computer's log.
-// The line's keys, their order and its spacing are the ones the Monitor's reader was written for.
+// Package memory is the box's memory reading: one JSON line from /proc, which the box's timer writes to the journal each minute, where the Services Monitor
+// can read it over ssh, and which a central Droplet and a product box also send to the central broker (Sender). A process is its name and its user, never its
+// command line: a token in an argument must not reach the journal or a computer's log. The line's keys, their order and its spacing are the ones the
+// Monitor's reader was written for.
 package memory
 
 import (

@@ -242,7 +242,7 @@ function drawSettings(s) {
     priority);
 }
 
-// The CI box's memory: its line (the top processes on hover) and the graph of the hour. Go gives the paths, 60 wide and 100 high.
+// A box's memory: its line (the top processes on hover) and the graph of the hour. Go gives the paths, 60 wide and 100 high.
 function memory(m) {
   const words = el("div", { className: "words", title: m.hover || "" }, m.words);
   if (!m.graph) return el("div", { className: "mem" }, words);
@@ -250,7 +250,7 @@ function memory(m) {
   svg.setAttribute("viewBox", "0 0 60 100");
   svg.setAttribute("preserveAspectRatio", "none");
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "The CI box's memory, swap and load over the last hour");
+  svg.setAttribute("aria-label", m.graph.label);
   for (const kind of ["memory", "swap", "load", "over"]) {
     if (!m.graph[kind]) continue;
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");

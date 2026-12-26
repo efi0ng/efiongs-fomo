@@ -52,8 +52,11 @@ type PodReport struct {
 	Body      *PodBody
 }
 
-// Reports is every dev pod's last report.
-type Reports struct{ Pods []PodReport }
+// Reports is every dev pod's last report, and with a box file the boxes' health.
+type Reports struct {
+	Pods  []PodReport
+	Boxes BoxReadings
+}
 
 // Of is the report of the job, nil when there is none.
 func (r Reports) Of(job string) *PodReport {
@@ -74,26 +77,33 @@ type reportsReply struct {
 		ReceivedS int64           `json:"received_s"`
 		Report    json.RawMessage `json:"report"`
 	} `json:"reports"`
+	Boxes json.RawMessage `json:"boxes"`
 }
 
-// ReportsSource asks cistore for the pods' reports. No login, no broker, no answer or an answer that is not ok is "can't tell".
-func ReportsSource(d PoolDeps) Source {
+// ReportsSource asks cistore for the pods' reports, and for the boxes' health when boxes is given. No login, no broker, no answer or
+// an answer that is not ok is "can't tell"; the boxes' readings already held are kept.
+func ReportsSource(d PoolDeps, boxes *BoxStore) Source {
 	return Named{N: "reports", L: "Pod reports", Do: func() (any, error) {
+		var reports Reports
+		var field json.RawMessage
 		data, err := d.ask(reportsSubject, "the pods' reports")
-		if err != nil {
-			return Reports{}, err
+		if err == nil {
+			reports, field, err = parseReports(data)
 		}
-		return parseReports(data)
+		if boxes != nil {
+			reports.Boxes = boxes.take(field)
+		}
+		return reports, err
 	}}
 }
 
-func parseReports(data []byte) (Reports, error) {
+func parseReports(data []byte) (Reports, json.RawMessage, error) {
 	var reply reportsReply
 	if json.Unmarshal(data, &reply) != nil {
-		return Reports{}, unavailable("the pods' reports weren't understood")
+		return Reports{}, nil, unavailable("the pods' reports weren't understood")
 	}
 	if !reply.OK {
-		return Reports{}, unavailableBecause(reply.Error, "the pods' reports could not be listed")
+		return Reports{}, nil, unavailableBecause(reply.Error, "the pods' reports could not be listed")
 	}
 	out := Reports{Pods: []PodReport{}}
 	for _, r := range reply.Reports {
@@ -102,7 +112,7 @@ func parseReports(data []byte) (Reports, error) {
 		}
 		out.Pods = append(out.Pods, PodReport{Job: r.Job, ReceivedS: r.ReceivedS, Body: podBody(r.Report)})
 	}
-	return out, nil
+	return out, reply.Boxes, nil
 }
 
 // podBody is the report's body, nil when the report is not the version-1 dev report with a state and an idle time that make sense.

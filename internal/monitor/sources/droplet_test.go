@@ -125,6 +125,15 @@ func TestTheDropletIsReadFromDigitalOceanAndAFailureNeverCarriesTheKey(t *testin
 	if got := h.seen[0].Header.Get("Authorization"); got != "Bearer do-secret-token" {
 		t.Errorf("the key goes in the header: %q", got)
 	}
+	// A Droplet powered off is still there, and billed; only a product box keeps its state when the price cannot be read.
+	h.routes[api+"/droplets?tag_name=acme-ci&per_page=50"] = okReply(`{"droplets": [{"status": "off", "size_slug": "s-9", "created_at": "2026-12-04T09:00:00Z", "region": {"slug": "fra1"}}]}`)
+	product := ReadSafely(ProductDropletSource(open, "acme-ci", func() time.Time { return at }))
+	if got, ok := product.Value.(Droplet); !ok || !got.Up || got.Running() || !got.PriceUnknown || got.CostSoFar != nil || got.Place != "s-9 · fra1" {
+		t.Errorf("off, its size not priced: %+v", product)
+	}
+	if central := ReadSafely(DropletSource(open, "acme-ci", func() time.Time { return at })); !central.CantTell {
+		t.Errorf("the central Droplet without a price: %+v", central)
+	}
 	h.routes[api+"/droplets?tag_name=acme-ci&per_page=50"] = okReply(`{"droplets": []}`)
 	if d, err = ReadDroplet(do, "acme-ci", at); err != nil || d.Up || d.CostPerHour != 0.00893 {
 		t.Errorf("down: what starting it would cost an hour: %+v %v", d, err)

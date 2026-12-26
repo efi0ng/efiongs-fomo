@@ -1,0 +1,522 @@
+{
+  "title": "Factory Monitor",
+  "error": "",
+  "header": {
+    "colour": "red",
+    "label": "Costing money for nothing",
+    "rate": "$0.600",
+    "runs": [
+      {
+        "kind": "merges",
+        "label": "Merges",
+        "count": "1"
+      },
+      {
+        "kind": "tests",
+        "label": "Tests",
+        "count": "456"
+      },
+      {
+        "kind": "scheduled",
+        "label": "Other",
+        "count": "789"
+      }
+    ],
+    "rest": "",
+    "restHover": ""
+  },
+  "warnings": [
+    {
+      "level": "red",
+      "title": "ChatGPT is not signed in.",
+      "detail": "Pods can't start on your ChatGPT login.",
+      "actions": [
+        {
+          "id": "signin:chatgpt",
+          "label": "Sign in",
+          "tone": "go",
+          "hint": "",
+          "tooltip": "",
+          "busy": "Signing in…",
+          "ask": null,
+          "then": null,
+          "askNow": false
+        }
+      ]
+    },
+    {
+      "level": "amber",
+      "title": "Claude's login ends in 2 days.",
+      "detail": "Pods can't start on it after that. Sign in again to renew it.",
+      "actions": [
+        {
+          "id": "signin:claude",
+          "label": "Sign in",
+          "tone": "go",
+          "hint": "",
+          "tooltip": "",
+          "busy": "Signing in…",
+          "ask": null,
+          "then": null,
+          "askNow": false
+        }
+      ]
+    },
+    {
+      "level": "red",
+      "title": "1 pod should be gone.",
+      "detail": "plan-930-prune-cards: idle 52m, everything pushed.",
+      "actions": [
+        {
+          "id": "drop:sample-dev-3",
+          "label": "Drop…",
+          "tone": "danger",
+          "hint": "",
+          "tooltip": "",
+          "busy": "Dropping…",
+          "ask": {
+            "question": "Drop this pod?",
+            "detail": "plan-930-prune-cards.",
+            "confirm": "Drop",
+            "keep": "Keep it"
+          },
+          "then": null,
+          "askNow": false
+        }
+      ]
+    },
+    {
+      "level": "amber",
+      "title": "1 session is blocked.",
+      "detail": "plan-817-pod-progress: idle 1h 12m, unpushed.",
+      "actions": null
+    },
+    {
+      "level": "amber",
+      "title": "sample-acme is short of memory.",
+      "detail": "1.6 GB of swap in use. A landing may stall; the box's memory is on the Now tab.",
+      "actions": null
+    },
+    {
+      "level": "amber",
+      "title": "No health reading from sample-beta.",
+      "detail": "None came for over 3 minutes. Check it with: ci-box status --product sample-beta",
+      "actions": null
+    }
+  ],
+  "now": {
+    "today": {
+      "spend": {
+        "label": "Today's pod runs",
+        "figure": "$412.50 of $1000.00",
+        "percent": 41,
+        "near": false,
+        "parts": [
+          {
+            "kind": "merges",
+            "percent": 15
+          },
+          {
+            "kind": "tests",
+            "percent": 10
+          },
+          {
+            "kind": "scheduled",
+            "percent": 16.2
+          }
+        ]
+      },
+      "model": {
+        "label": "Today's model spend",
+        "figure": "can't tell",
+        "hover": "Pod sessions, reviews and map caretaker passes, and the fomo-factory account; other sessions on this PC are not in it.",
+        "near": false,
+        "parts": [],
+        "key": []
+      }
+    },
+    "merging": {
+      "status": "idle",
+      "rows": [
+        {
+          "dot": "up",
+          "name": "Droplet sample-ci",
+          "sub": "s-1vcpu-1gb · lon1 · up 1 h 30 min",
+          "figure": "$0.013",
+          "memory": {
+            "words": "Memory 900 MB free · swap 100 MB · load 0.30",
+            "hover": "nats-server · nats · 50 MB",
+            "graph": {
+              "memory": "M39.7,60.0L40.7,59.2L41.7,58.5L42.7,57.8L43.7,57.0L44.7,56.2L45.7,55.5L46.7,54.8L47.7,54.0L48.7,53.2L49.7,52.5L50.7,51.7L51.7,51.0L52.7,50.2L53.7,49.5L54.7,48.8L55.7,48.0L56.7,47.2L57.7,46.5L58.7,45.8L59.7,45.0",
+              "swap": "M39.7,100.0L40.7,100.0L41.7,100.0L42.7,100.0L43.7,100.0L44.7,100.0L45.7,100.0L46.7,100.0L47.7,100.0L48.7,100.0L49.7,100.0L50.7,99.5L51.7,99.0L52.7,98.5L53.7,98.0L54.7,97.6L55.7,97.1L56.7,96.6L57.7,96.1L58.7,95.6L59.7,95.1",
+              "load": "M39.7,85.0L40.7,70.0L41.7,75.0L42.7,80.0L43.7,85.0L44.7,70.0L45.7,75.0L46.7,80.0L47.7,85.0L48.7,70.0L49.7,75.0L50.7,80.0L51.7,85.0L52.7,70.0L53.7,75.0L54.7,80.0L55.7,85.0L56.7,70.0L57.7,75.0L58.7,80.0L59.7,85.0",
+              "over": "",
+              "label": "sample-ci's memory, swap and load over the last hour"
+            }
+          }
+        },
+        {
+          "dot": "busy",
+          "name": "Droplet sample-acme",
+          "sub": "s-4vcpu-8gb · fra1 · up 1 h 30 min",
+          "figure": "$0.210",
+          "memory": {
+            "words": "Memory 300 MB free · swap 1600 MB · load 0.30",
+            "hover": "\u003cimg src=x onerror=alert(1)\u003e · a\"b\u0026\u003cb\u003e · 5200 MB\ntwo lines · factory · 900 MB\nwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww… · factory · 100 MB",
+            "graph": {
+              "memory": "M39.5,7.5L40.5,7.3L41.5,7.1L42.5,6.9L43.5,6.8L44.5,6.6L45.5,6.4L46.5,6.2L47.5,6.0L48.5,5.8L49.5,5.6L50.5,5.4L51.5,5.2L52.5,5.1L53.5,4.9L54.5,4.7L55.5,4.5L56.5,4.3L57.5,4.1L58.5,3.9L59.5,3.8",
+              "swap": "M39.5,31.6L40.5,31.2L41.5,30.7L42.5,30.2L43.5,29.7L44.5,29.2L45.5,28.7L46.5,28.2L47.5,27.7L48.5,27.2L49.5,26.8L50.5,26.3L51.5,25.8L52.5,25.3L53.5,24.8L54.5,24.3L55.5,23.8L56.5,23.3L57.5,22.9L58.5,22.4L59.5,21.9",
+              "load": "M39.5,85.0L40.5,70.0L41.5,75.0L42.5,80.0L43.5,85.0L44.5,70.0L45.5,75.0L46.5,80.0L47.5,85.0L48.5,70.0L49.5,75.0L50.5,80.0L51.5,85.0L52.5,70.0L53.5,75.0L54.5,80.0L55.5,85.0L56.5,70.0L57.5,75.0L58.5,80.0L59.5,85.0",
+              "over": "",
+              "label": "sample-acme's memory, swap and load over the last hour"
+            }
+          }
+        },
+        {
+          "dot": "busy",
+          "name": "Droplet sample-beta",
+          "sub": "s-2vcpu-4gb · fra1 · up 1 h 30 min",
+          "figure": "$0.110",
+          "memory": {
+            "words": "Memory: can't tell",
+            "graph": {
+              "memory": "M30.0,37.5L31.0,37.1L32.0,36.7L33.0,36.4L34.0,36.0L35.0,35.6L36.0,35.2L37.0,34.9L38.0,34.5L39.0,34.1L40.0,33.8L41.0,33.4L42.0,33.0L43.0,32.6L44.0,32.2L45.0,31.9L46.0,31.5L47.0,31.1L48.0,30.8L49.0,30.4L50.0,30.0",
+              "swap": "M30.0,100.0L31.0,99.5L32.0,99.0L33.0,98.5L34.0,98.0L35.0,97.6L36.0,97.1L37.0,96.6L38.0,96.1L39.0,95.6L40.0,95.1L41.0,94.6L42.0,94.1L43.0,93.7L44.0,93.2L45.0,92.7L46.0,92.2L47.0,91.7L48.0,91.2L49.0,90.7L50.0,90.2",
+              "load": "M30.0,85.0L31.0,70.0L32.0,75.0L33.0,80.0L34.0,85.0L35.0,70.0L36.0,75.0L37.0,80.0L38.0,85.0L39.0,70.0L40.0,75.0L41.0,80.0L42.0,85.0L43.0,70.0L44.0,75.0L45.0,80.0L46.0,85.0L47.0,70.0L48.0,75.0L49.0,80.0L50.0,85.0",
+              "over": "",
+              "label": "sample-beta's memory, swap and load over the last hour"
+            }
+          }
+        }
+      ],
+      "actions": null,
+      "note": ""
+    },
+    "pods": {
+      "count": 4,
+      "rows": [
+        {
+          "dot": "busy",
+          "tone": "",
+          "name": "plan-922-stats-page",
+          "sub": "Session · working",
+          "up": "3h 10m",
+          "rent": "$0.41",
+          "model": "~$6.10",
+          "modelHover": "Billed by token to your key: the harness's own figure, else the tokens at the model's list price",
+          "key": "sample-dev-1",
+          "detail": [
+            " pod · RunPod · $0.13/h",
+            "Everything is pushed"
+          ],
+          "drop": {
+            "id": "drop:sample-dev-1",
+            "label": "Drop…",
+            "tone": "danger",
+            "hint": "",
+            "tooltip": "",
+            "busy": "Dropping…",
+            "ask": {
+              "question": "Drop this pod?",
+              "detail": "plan-922-stats-page.",
+              "confirm": "Drop",
+              "keep": "Keep it"
+            },
+            "then": null,
+            "askNow": false
+          }
+        },
+        {
+          "dot": "wait",
+          "tone": "wait",
+          "name": "plan-817-pod-progress",
+          "sub": "Session · blocked · unpushed",
+          "up": "5h 02m",
+          "rent": "$0.65",
+          "model": "~$11.40",
+          "modelHover": "Billed by token to your key: the harness's own figure, else the tokens at the model's list price",
+          "key": "sample-dev-2",
+          "detail": [
+            " pod · RunPod · $0.13/h",
+            "Unpushed work"
+          ],
+          "drop": {
+            "id": "drop_force:sample-dev-2",
+            "label": "Drop…",
+            "tone": "danger",
+            "hint": "",
+            "tooltip": "",
+            "busy": "Dropping…",
+            "ask": {
+              "question": "Drop this pod?",
+              "detail": "plan-817-pod-progress.",
+              "confirm": "Drop",
+              "keep": "Keep it"
+            },
+            "then": {
+              "question": "Are you sure?",
+              "detail": "There's unpushed work on the pod. It will be lost.",
+              "confirm": "Drop anyway",
+              "keep": "Keep it"
+            },
+            "askNow": false
+          }
+        },
+        {
+          "dot": "bad",
+          "tone": "red",
+          "name": "plan-930-prune-cards",
+          "sub": "Session · idle 52m · not removed",
+          "up": "2h 15m",
+          "rent": "$0.29",
+          "model": "~$4.20",
+          "modelHover": "Billed by token to your key: the harness's own figure, else the tokens at the model's list price",
+          "key": "sample-dev-3",
+          "detail": [
+            " pod · RunPod · $0.13/h",
+            "Everything is pushed"
+          ],
+          "drop": {
+            "id": "drop:sample-dev-3",
+            "label": "Drop…",
+            "tone": "danger",
+            "hint": "",
+            "tooltip": "",
+            "busy": "Dropping…",
+            "ask": {
+              "question": "Drop this pod?",
+              "detail": "plan-930-prune-cards.",
+              "confirm": "Drop",
+              "keep": "Keep it"
+            },
+            "then": null,
+            "askNow": false
+          }
+        },
+        {
+          "dot": "unknown",
+          "tone": "",
+          "name": "plan-940-no-report",
+          "sub": "Session · can't tell",
+          "up": "10m",
+          "rent": "$0.02",
+          "model": "can't tell",
+          "modelHover": "No report from the pod in the last 3 minutes",
+          "key": "sample-dev-4",
+          "detail": [
+            " pod · RunPod · $0.13/h",
+            "Can't tell if there's unpushed work"
+          ],
+          "drop": {
+            "id": "drop_force:sample-dev-4",
+            "label": "Drop…",
+            "tone": "danger",
+            "hint": "",
+            "tooltip": "",
+            "busy": "Dropping…",
+            "ask": {
+              "question": "Drop this pod?",
+              "detail": "plan-940-no-report.",
+              "confirm": "Drop",
+              "keep": "Keep it"
+            },
+            "then": {
+              "question": "Are you sure?",
+              "detail": "Can't tell if there's unpushed work on the pod.",
+              "confirm": "Drop anyway",
+              "keep": "Keep it"
+            },
+            "askNow": false
+          }
+        }
+      ],
+      "empty": ""
+    }
+  },
+  "merges": {
+    "spend": {
+      "label": "Today's pod runs",
+      "figure": "$412.50 of $1000.00",
+      "percent": 41,
+      "near": false,
+      "parts": [
+        {
+          "kind": "merges",
+          "percent": 15
+        },
+        {
+          "kind": "tests",
+          "percent": 10
+        },
+        {
+          "kind": "scheduled",
+          "percent": 16.2
+        }
+      ]
+    },
+    "pulls": {
+      "count": 3,
+      "rows": [
+        {
+          "dot": "busy",
+          "name": "#5 plan-218-the-monitor-window",
+          "url": "https://github.com/example-org/sample-app/pull/5",
+          "sub": "running the tests, 45% · 6 min",
+          "chip": "Testing",
+          "tone": "amber"
+        },
+        {
+          "dot": "down",
+          "name": "#231 plan-197-drop-pi",
+          "url": "https://github.com/example-org/sample-app/pull/231",
+          "sub": "waiting for your approval",
+          "chip": "Needs your review",
+          "tone": "blue"
+        },
+        {
+          "dot": "down",
+          "name": "#6 plan-300-next",
+          "url": "https://github.com/example-org/sample-app/pull/6",
+          "sub": "approved · waiting for GitHub to merge",
+          "chip": "Waits its turn",
+          "tone": "muted"
+        }
+      ],
+      "note": ""
+    },
+    "runner": {
+      "status": "idle",
+      "rows": [
+        {
+          "dot": "up",
+          "name": "Droplet sample-ci",
+          "sub": "s-1vcpu-1gb · lon1 · up 1 h 30 min",
+          "figure": "$0.013"
+        }
+      ],
+      "actions": [
+        {
+          "id": "stop:droplet",
+          "label": "Stop",
+          "tone": "plain",
+          "hint": "",
+          "tooltip": "",
+          "busy": "Stopping…",
+          "ask": null,
+          "then": null,
+          "askNow": false
+        }
+      ],
+      "note": ""
+    },
+    "factory": {
+      "rows": [
+        {
+          "dot": "up",
+          "name": "Factory Monitor",
+          "sub": "v0.1.0 · newest",
+          "figure": ""
+        },
+        {
+          "dot": "up",
+          "name": "Factory package",
+          "sub": "v2.3.2 · newest",
+          "figure": ""
+        }
+      ],
+      "actions": []
+    }
+  },
+  "history": {
+    "choices": [
+      {
+        "id": "all",
+        "label": "All",
+        "chosen": true
+      },
+      {
+        "id": "merges",
+        "label": "Merges",
+        "chosen": false
+      },
+      {
+        "id": "sweeps",
+        "label": "Sweeps",
+        "chosen": false
+      },
+      {
+        "id": "pods",
+        "label": "Pods",
+        "chosen": false
+      }
+    ],
+    "rows": [
+      {
+        "name": "#9 plan-9-demo",
+        "note": "",
+        "hover": "#9 plan-9-demo",
+        "url": "https://github.com/example-org/sample-app/pull/9",
+        "tone": "",
+        "when": {
+          "text": "04/12 05:30"
+        },
+        "time": {
+          "text": "00:06"
+        },
+        "pod": {
+          "text": ""
+        },
+        "podCost": {
+          "text": "$0.55"
+        },
+        "harness": {
+          "text": ""
+        },
+        "model": {
+          "text": ""
+        },
+        "modelCost": {
+          "text": ""
+        },
+        "sub": {
+          "text": ""
+        }
+      }
+    ],
+    "note": ""
+  },
+  "balance": "RunPod $14.90 · Vast.ai $6.10",
+  "activity": null,
+  "tabs": [
+    {
+      "id": "now",
+      "name": "Now",
+      "count": 0
+    },
+    {
+      "id": "merges",
+      "name": "Merges",
+      "count": 3
+    },
+    {
+      "id": "history",
+      "name": "History",
+      "count": 0
+    }
+  ],
+  "settings": {
+    "installUpdates": true,
+    "usePaidKey": false,
+    "offersLogin": true,
+    "providers": {
+      "order": [
+        "RunPod",
+        "Vast.ai"
+      ],
+      "enabled": false,
+      "hover": "not connected yet"
+    }
+  },
+  "updated": "updated 12:00:00",
+  "version": "monitor v0.1.0"
+}

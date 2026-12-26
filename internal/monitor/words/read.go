@@ -47,12 +47,16 @@ func kept[T any](known map[string]sources.Result, name string) T {
 // Setup is what the window knows besides the readings: the projects it lists, whose each pod is, what this computer offers and the
 // versions of the Factory on it.
 type Setup struct {
-	Names      sources.PodNames     // whose a rented machine or a pool pod is, by the beginning of its name
-	Projects   []string             // the listed projects, in the order of the settings
-	BoxProject string               // the project whose box settings name the Droplet; "" when none does
-	ReadOnly   bool                 // this computer offers no button (the commands behind them do not run here)
-	Runs       func(id string) bool // which buttons this computer can run (nil: all); the Mac runs a project's only where its checkout and launcher are
-	Factory    Factory
+	Names      sources.PodNames // whose a rented machine or a pool pod is, by the beginning of its name
+	Projects   []string         // the listed projects, in the order of the settings
+	BoxProject string           // the project whose box settings name the Droplet; "" when none does
+	// CentralBox is the Droplet's name where this computer's box file is its own, and ProductBoxes that file's product boxes: every box's
+	// health then comes with the pods' reports.
+	CentralBox   string
+	ProductBoxes []string
+	ReadOnly     bool                 // this computer offers no button (the commands behind them do not run here)
+	Runs         func(id string) bool // which buttons this computer can run (nil: all); the Mac runs a project's only where its checkout and launcher are
+	Factory      Factory
 	// Refused is a window whose settings file was refused: it has no reading and no project, so no project command can run in it and nothing is
 	// running that it could miss (only the update, which it starts itself).
 	Refused bool
@@ -79,6 +83,8 @@ type Inputs struct {
 	Pool         Reading[sources.Pool]
 	PoolKept     sources.Pool // what the pool source still remembered when it could not tell: its ended uses, no pods
 	Reports      Reading[sources.Reports]
+	ReportsKept  sources.Reports // what the reports source still held when it could not tell: the boxes' readings, no pods
+	Products     []productBox
 	Account      Reading[sources.Account]
 	AccountKept  sources.Account // what the account source still remembered when it could not tell
 	Setup
@@ -92,7 +98,7 @@ func InputsOf(results []sources.Result, setup Setup) Inputs {
 	for _, r := range results {
 		known[r.Name] = r
 	}
-	return Inputs{
+	in := Inputs{
 		Droplet: readBox[sources.Droplet](known, "droplet"), DropletMerge: readBox[sources.DropletMerge](known, "droplet_merge"),
 		DropletTools: readBox[sources.DropletTools](known, "droplet_tools"), BoxMemory: readBox[sources.BoxMemory](known, "box_memory"),
 		Activity: read[sources.Activity](known, "activity"),
@@ -105,6 +111,9 @@ func InputsOf(results []sources.Result, setup Setup) Inputs {
 		Pool: read[sources.Pool](known, "pool"), PoolKept: kept[sources.Pool](known, "pool"), Reports: read[sources.Reports](known, "reports"),
 		Account: read[sources.Account](known, "account"), AccountKept: kept[sources.Account](known, "account"), Setup: setup,
 	}
+	in.ReportsKept = kept[sources.Reports](known, "reports")
+	in.takeBoxes(known)
+	return in
 }
 
 // readBox is a reading of the Droplet: one no listed project's settings name is absent (nothing there to read), never "checking…" once
@@ -200,5 +209,5 @@ type Row struct {
 	Figure string      `json:"figure"`
 	Hover  string      `json:"hover,omitempty"`
 	URL    string      `json:"url,omitempty"`    // a catalog page the line opens in the browser
-	Memory *MemoryView `json:"memory,omitempty"` // the CI box's memory under the line (the Now tab's Droplet line)
+	Memory *MemoryView `json:"memory,omitempty"` // a box's memory under its line (the Now tab's Droplet and product box lines)
 }
