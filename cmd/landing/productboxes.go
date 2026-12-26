@@ -50,18 +50,14 @@ func asServices(boxes map[string]*daemon.BoxJobs) map[string]daemon.JobService {
 // boxSchedules are the schedules of a project whose product box runs its code: its suite when it has a [daemon.suite]
 // table and each [[daemon.check]], on its box's kinds, beside those the daemon's file gives (the map caretaker's). The
 // daemon reads them from the project's copy because root, which writes the daemon's file, reads no product file; the
-// file holds their periods. Those with a period of 0 are off. Without a box they are the file's alone.
+// file holds their periods. One with no period there, or 0, is off. Without a box they are the file's alone.
 func boxSchedules(e daemon.Entry, facts queue.Facts) []daemon.Schedule {
 	all := slices.Clone(e.Schedule)
 	if e.Box == "" {
 		return all
 	}
 	add := func(name, kind, task, setting string) {
-		days, set := e.Periods[setting]
-		if !set {
-			days = daemon.DefaultDays
-		}
-		all = append(all, daemon.Schedule{Name: name, Kind: kind, Days: days, Task: task})
+		all = append(all, daemon.Schedule{Name: name, Kind: kind, Days: e.Periods[setting], Task: task})
 	}
 	if facts.Suite != nil {
 		add(daemon.SuiteSchedule, boxjob.SuiteKind(e.Box), daemon.TaskSuite, daemon.SuiteSetting)

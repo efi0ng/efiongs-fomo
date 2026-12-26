@@ -39,8 +39,9 @@ A project with box = NAME (its product box) has its pull request test run by tha
 job service's file names: the daemon sends the request as the start's arguments, writes the box's stage words into its own
 note and reads the job's record from the log store (it needs [logstore]). A box on another release, busy or not answering
 is waited for: no status is posted and no try is used. Such a project's scheduled full suite (with a [daemon.suite] table)
-and each [[daemon.check]] also run on its box; the daemon takes them from the project's copy, every day unless the project's
-periods table says otherwise (SWEEP_SUITE_DAYS, SWEEP_<NAME>_DAYS), and lists them in <dir>/schedules.json. A run the box
+and each [[daemon.check]] also run on its box; the daemon takes them from the project's copy and lists them in
+<dir>/schedules.json. Each is off until the project's periods table gives its days (SWEEP_SUITE_DAYS, SWEEP_<NAME>_DAYS;
+0 is off too). A run the box
 cannot make is a refused one, tried again on a later day.
 
 A [reviews] table (kind, dir, progress, and a [[reviews.repo]] for each repository: name, config, template, optionally

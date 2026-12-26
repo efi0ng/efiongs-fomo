@@ -100,6 +100,10 @@ func (d Deps) productSweepLines(ctx context.Context, ip string, say func(string,
 			if s.Task == daemon.TaskSuite {
 				sweep.Note = "when the target moves"
 			}
+			if setting := daemon.PeriodSetting(s.Task); setting != "" && s.Days == 0 {
+				say("%s: off (to run it, give %s its days: `%s settings set %s=N`)", sweep.Name, setting, d.CommandName, setting)
+				continue
+			}
 			say("%s", d.sweepLine(ctx, sweep, p.LogPrefix, s.Name, s.Days))
 		}
 	}

@@ -11,7 +11,7 @@ import (
 )
 
 // A project of a product box takes its suite and checks from its own facts, on its box's kinds and job service, with the
-// periods the daemon's file holds; the map caretaker stays on the daemon's own. A project with no box has its file's
+// periods the daemon's file holds, and one it holds none for is off: nothing is spent unchosen. The map caretaker stays on the daemon's own. A project with no box has its file's
 // schedules alone.
 func TestAProductBoxsProjectRunsItsSuiteAndChecksThereAndTheCaretakerHere(t *testing.T) {
 	caretaker := daemon.Schedule{Name: "map-caretaker", Kind: "map-caretaker-example", Days: 2, Task: daemon.TaskAudit}
@@ -20,7 +20,7 @@ func TestAProductBoxsProjectRunsItsSuiteAndChecksThereAndTheCaretakerHere(t *tes
 	got := boxSchedules(e, facts)
 	want := []daemon.Schedule{caretaker,
 		{Name: "full-suite", Kind: "full-suite-example", Days: 3, Task: daemon.TaskSuite},
-		{Name: "downloads", Kind: "check-downloads-example", Days: 1, Task: "check:downloads"},
+		{Name: "downloads", Kind: "check-downloads-example", Days: 0, Task: "check:downloads"},
 		{Name: "slow-tests", Kind: "check-slow-tests-example", Days: 0, Task: "check:slow-tests"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("schedules %+v", got)

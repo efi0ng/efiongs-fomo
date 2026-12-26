@@ -46,6 +46,7 @@ The central broker ([pod-pool](pod-pool.md) `broker-config` gives each box an ac
 ## Gotchas
 * A test waits, and is no failure, when the box runs another Factory release, another job holds the clone at another commit, or the box does not answer: the pending status stays, no try is used, and it is asked again after 1 minute, doubling to 15. A closed, newly pushed or retargeted pull request ends the wait.
 * A scheduled job the box cannot run is a `refused` run and its day is used; a box silent before the start uses no day.
+* A product's suite and checks are off until the central Droplet's settings give each a period; `status` names the setting. Its test needs none.
 * Stage and end messages are lost on a daemon that is not listening: the job service's record and the log store are the truth.
 * The logins are made only when the central Droplet starts: a product added to the box file later needs the central Droplet started again, and after that every product box too (old logins, maybe an old broker address).
 * The clone moves only for a job and at a provisioning, so a change of the provisioning script waits for the next Factory release or start.

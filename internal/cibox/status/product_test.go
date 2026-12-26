@@ -58,5 +58,5 @@ func TestAProductBoxHasItsLinesAndTheCentralDropletListsIt(t *testing.T) {
 	r.box.answers = []answer{{"/srv/factory/products/acme/project/queue/schedules.json",
 		ok(`[{"Name":"full-suite","Days":2,"Task":"suite"},{"Name":"downloads","Days":0,"Task":"check:downloads"}]`)}}
 	got := r.run("example-factory")
-	check(t, got[2:4], []string{"full-suite (acme/project): last 2026-12-06 green, next due 2026-12-08 (when the target moves)", "downloads (acme/project): off"})
+	check(t, got[2:4], []string{"full-suite (acme/project): last 2026-12-06 green, next due 2026-12-08 (when the target moves)", "downloads (acme/project): off (to run it, give SWEEP_DOWNLOADS_DAYS its days: `ci-box settings set SWEEP_DOWNLOADS_DAYS=N`)"})
 }
