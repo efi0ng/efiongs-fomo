@@ -40,10 +40,6 @@
       "tests": {
         "cost": 0.5,
         "runs": 1
-      },
-      "soaks": {
-        "cost": 0.12,
-        "runs": 1
       }
     }
   },

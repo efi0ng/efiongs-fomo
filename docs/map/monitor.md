@@ -32,12 +32,15 @@ The settings file `monitor.toml` and the state folder (`state/monitor` in the Fa
 * GitHub's matching-refs endpoint ignores paging and returns every tag. The Factory release reading is one conditional (ETag) GET of it: an unchanged answer is a 304 and costs none of the App installation's 5,000 an hour [off-repo]. A paging loop over it never ended and used the whole limit within the hour.
 * Paged readings stop with "can't tell" after 50 pages; a provider machine list (RunPod cursor, Vast.ai `next_token`) stops with an error on a repeated cursor or after 50 pages.
 * A command log whose name is taken moves a millisecond on (create-exclusive), so no log overwrites another and names still sort by start.
-* The map caretaker's sweep records are found by their `task` (`map-caretaker`) under any schedule name, never by the project's name for the schedule; the day's spend reads sweep records newest first, counting only the caretaker's 4 newest (the scheduled pass and 3 reruns), however many other sweeps came after them, and none that started before the previous UTC day (those are not read). One read-only mapping shows records and leases made under the caretaker's earlier name as the caretaker; the words say "Map caretaker".
+* The map caretaker's sweep records are found by their `task` (`map-caretaker`) under any schedule name, never by the project's name for the schedule; the day's spend reads sweep records newest first, counting every caretaker pass that rented a pod, with no cap (a closed pull request's record or a refused pass is no run), and none that started before the previous UTC day (those are not read). One read-only mapping shows records and leases made under the caretaker's earlier name as the caretaker; the words say "Map caretaker".
 * A pod's report more than 3 minutes old reads "can't tell".
 * A provider in the pool's `failed_providers` gives one amber warning "<Provider> isn't answering the pod pool."; none when the pool itself cannot be read.
 * A sweep result `running`, `lost` or `refused` is not shown as a failure (nothing a person can fix from the row; a refused one says why); `red`, `gone` and `failed` are.
 * The model-spend bar and its cap count money plus subscription estimates; the totals under the bar are money only.
 * Today's spend sums only the newest UTC day among projects; a daily limit of 0 shows the figure with no bar and never warns.
+* The header's Merges counts the clock's UTC day, so just after midnight Tests and Other can still be the previous day's.
+* Each repository's pull requests are read as one page by last update: with more updated in a day, the header's Merges counts low.
+* Tests and Other share one reading and Merges needs the History comments: unreadable comments or one malformed cost marker show "?" even for a knowable count (accepted).
 * A repository that cannot be read puts "can't tell" in the Pull requests note and leaves the others' rows shown, with no count.
 * Go back checks the kept program's sha256 against its release's manifest in that run before it swaps, and refuses otherwise.
 * No Remove button for a machine whose removal runs.

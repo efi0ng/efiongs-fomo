@@ -63,7 +63,7 @@ func TestAnAuditBranchPrefixThatTheQueueWouldNeverTakeIsRefused(t *testing.T) {
 func TestLandWithNoAuditScheduleRunsWithANoteAndLandsNoAudit(t *testing.T) {
 	audit := "protected = [\"q.md\"]\nbranch_prefix = \"wip/map-caretaker-\"\ncard_dir = \"docs/map\"\nprinciples_card = \"principles.md\"\n" +
 		"map_prompt = \"a\"\ninvariant_prompt = \"b\"\nword_limit_command = \"c\"\n[[checks]]\nname = \"map\"\ncommand = \"d\"\n"
-	daemonTable := "\n[daemon]\nowner = \"the-owner\"\naccept_label = \"accept-flaky\"\nresult_marker = \"acme-landing\"\nsoak_marker = \"acme-soak\"\n" +
+	daemonTable := "\n[daemon]\nowner = \"the-owner\"\naccept_label = \"accept-flaky\"\nresult_marker = \"acme-landing\"\n" +
 		"review_marker = \"acme-review\"\nhead_result_marker = \"acme-head-result\"\nsession_bot = \"acme-dev[bot]\"\n" +
 		"\n[[daemon.caretaker]]\nname = \"map\"\nsettings = \"audit.toml\"\npriority = \"low\"\nauthor = \"audit[bot]\"\n"
 	for name, c := range map[string]struct {

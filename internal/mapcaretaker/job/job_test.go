@@ -517,7 +517,6 @@ max_slowdown = 2
 owner = "owner"
 accept_label = "accept"
 result_marker = "r"
-soak_marker = "s"
 review_marker = "v"
 head_result_marker = "h"
 session_bot = "dev[bot]"

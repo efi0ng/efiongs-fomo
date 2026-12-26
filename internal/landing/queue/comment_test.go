@@ -9,7 +9,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 )
 
-var markers = Markers{Result: "acme-landing", Soak: "acme-soak", Review: "acme-review", LandingBot: bot, SessionBot: "acme-dev[bot]"}
+var markers = Markers{Result: "acme-landing", Review: "acme-review", LandingBot: bot, SessionBot: "acme-dev[bot]"}
 
 func parse(t *testing.T, doc string) Result {
 	t.Helper()
@@ -66,12 +66,11 @@ func TestALandedCommentCarriesTheReleaseAndTheTotalCostOfThePR(t *testing.T) {
 		comment(bot, "x\n\n<!-- acme-landing: {\"run_id\": \"r1\", \"cost_usd\": 0.25, \"approved_head\": \"h\"} -->"),
 		comment("acme-dev[bot]", "review\n<!-- acme-review: {\"run_id\": \"c1\", \"cost_usd\": 0.4, \"model_usd\": 0.3, \"head\": \"h\"} -->"),
 		comment("someone", "<!-- acme-landing: {\"run_id\": \"r9\", \"cost_usd\": 9.0} -->"),
-		comment(bot, "<!-- acme-soak: {\"run_id\": \"s1\", \"cost_usd\": 0.1, \"head\": \"h\"} -->"),
 		comment(bot, "<!-- acme-landing: {\"cost_usd\": \"bad\"} -->"),
 		comment(bot, "cut <!-- acme-landing: {\"run_id\""),
 	}}
 	want := "**Landed**\n\n- Landed as `aaaaaaa` on `main`\n- Released as `acme-v1.2.3`\n" +
-		"- Total cost of this PR: $1.05 (review pods $0.40, review model $0.30, landings $0.35; 2 markers not read)\n\n" +
+		"- Total cost of this PR: $0.95 (review pods $0.40, review model $0.30, landings $0.25; 2 markers not read)\n\n" +
 		`<!-- acme-landing: {"run_id": null, "cost_usd": null, "approved_head": "` + base + `"} -->`
 	if got := ResultComment(r, prior, markers, "main"); got != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, want)

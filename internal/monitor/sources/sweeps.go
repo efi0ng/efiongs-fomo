@@ -15,7 +15,6 @@ import (
 const (
 	scheduledScan = 30 // the newest of the scheduler's own records read
 	sweepsScan    = 30 // the newest sweep records read
-	auditScan     = 4  // the day's caretaker passes allowed: the scheduled one and 3 reruns
 )
 
 // CaretakerTask is the task the Factory writes in each of the map caretaker's sweep records and names its leases by; the project
@@ -74,15 +73,15 @@ type Sweeps struct {
 	Records []SweepRecord
 }
 
-// readSweeps reads the newest scan records under prefix (sweeps/ or sweeps/<name>/), newest first by run id (the UTC start), counting only
-// those keep accepts (nil: all), so records it refuses never use up the scan, and none whose run id is before since ("" for no limit),
-// which are not read. A folder that cannot be listed is an error; a record that
-// cannot be read or understood is left out.
-func readSweeps(store Store, prefix string, scan int, since string, keep func(SweepRecord) bool) ([]SweepRecord, error) {
+// readSweeps reads the newest scan records (0: no limit) under prefix (sweeps/ or sweeps/<name>/), newest first by run id (the UTC start),
+// counting only those keep accepts (nil: all), so records it refuses never use up the scan, and none whose run id is before since ("" for no
+// limit), which are not read. A folder that cannot be listed is an error; a record that cannot be fetched or understood is left out, and
+// unfetched says whether any could not be fetched.
+func readSweeps(store Store, prefix string, scan int, since string, keep func(SweepRecord) bool) (records []SweepRecord, unfetched bool, err error) {
 	read := ReadStore(store)
 	code, out := read("list", ciLogsPrefix+prefix)
 	if code != 0 {
-		return nil, errors.New("the sweeps folder can't be read")
+		return nil, false, errors.New("the sweeps folder can't be read")
 	}
 	type key struct{ name, id string }
 	var keys []key
@@ -94,14 +93,18 @@ func readSweeps(store Store, prefix string, scan int, since string, keep func(Sw
 		}
 	}
 	sort.Slice(keys, func(i, j int) bool { return keys[i].id > keys[j].id })
-	records := []SweepRecord{}
+	records = []SweepRecord{}
 	for _, k := range keys {
 		if k.id < since {
 			break
 		}
 		code, text := read("get", ciLogsPrefix+"sweeps/"+k.name+"/"+k.id+".json")
+		if code != 0 {
+			unfetched = true
+			continue
+		}
 		var r SweepRecord
-		if code != 0 || json.Unmarshal([]byte(text), &r) != nil || r.Sweep == "" {
+		if json.Unmarshal([]byte(text), &r) != nil || r.Sweep == "" {
 			continue
 		}
 		if keep != nil && !keep(r) {
@@ -111,13 +114,13 @@ func readSweeps(store Store, prefix string, scan int, since string, keep func(Sw
 			break
 		}
 	}
-	return records, nil
+	return records, unfetched, nil
 }
 
 // SweepsSource reads the newest 30 sweep records, beside ScheduledRecords. A folder it cannot read is "can't tell".
 func SweepsSource(project string, store Store) Source {
 	return Named{N: SourceName("sweeps", project), L: "Sweeps", Do: func() (any, error) {
-		records, err := readSweeps(store, "sweeps/", sweepsScan, "", nil)
+		records, _, err := readSweeps(store, "sweeps/", sweepsScan, "", nil)
 		return Sweeps{project, records}, err
 	}}
 }
@@ -135,20 +138,19 @@ func (r SweepRecord) AuditPod() bool {
 }
 
 // SpendRecords are the records the day's spend adds up from ci-logs: the scheduled full runs' job records and the map caretaker's sweep
-// records (as results.Records), nil when ci-logs cannot be read, so the kinds the comments give still count. A caretaker pass's cost here
-// leaves out its model's: (that is in the model spend); an older record with no model cost keeps its whole cost, which cannot
-// be split. The bool is whether the sweeps' folder was read, for the model spend's "at least".
+// records (as results.Records) of the passes that rented a pod, so the record of a closed pull request or a refused pass is no second run.
+// A caretaker pass's cost here leaves out its model's: (that is in the model spend); an older record with no model cost keeps its whole
+// cost, which cannot be split. A folder that cannot be listed adds nothing and the other is still read; the records are nil when nothing
+// could be read, so the kinds the comments give still count. The bool is whether both folders were listed and every record of today or
+// the previous UTC day of now was fetched.
 //
-// It reads no record that started before the previous UTC day (the day's spend is today's; a pass begun just before midnight still counts).
-func SpendRecords(store Store, now func() time.Time) func() ([]results.Record, bool) {
-	scheduled := ScheduledRecords(store)
-	return func() ([]results.Record, bool) {
-		records := scheduled()
-		if records == nil {
-			return nil, false
-		}
-		// The caretaker's newest records, however many other sweeps came after them; an unreadable folder adds nothing.
-		swept, err := readSweeps(store, "sweeps/", auditScan, now().UTC().AddDate(0, 0, -1).Format("20060102"), SweepRecord.Caretaker)
+// It reads no sweep record that started before that previous day (the day's spend is today's; a pass begun just before midnight still counts).
+func SpendRecords(store Store) func(now time.Time) ([]results.Record, bool) {
+	return func(now time.Time) ([]results.Record, bool) {
+		since := now.UTC().AddDate(0, 0, -1).Format("20060102")
+		records, fetched := ScheduledRecords(store, since)
+		// Every one since then, with no cap: a cap could stop the read before a record that cannot be fetched.
+		swept, unfetched, err := readSweeps(store, "sweeps/", 0, since, SweepRecord.AuditPod)
 		for _, r := range swept {
 			cost := 0.0
 			if r.CostUSD != nil {
@@ -158,43 +160,46 @@ func SpendRecords(store Store, now func() time.Time) func() ([]results.Record, b
 				}
 			}
 			records = append(records, results.Record{StartedUTC: r.Started, RunID: r.RunID, CostUSD: cost, Scheduled: true,
-				Audit: r.AuditPod(), ModelUSD: r.ModelUSD, Harness: r.Harness, Model: r.Model})
+				ModelUSD: r.ModelUSD, Harness: r.Harness, Model: r.Model})
 		}
-		return records, err == nil
+		return records, fetched && !unfetched && err == nil
 	}
 }
 
 var runID = regexp.MustCompile(`^\d{8}-\d{6}-`)
 
 // ScheduledRecords reads the job records of the scheduled full runs from the bucket's ci-logs (scheduled/<run id>/job.json): the newest 30
-// the scheduler made, hand-run trials left out before the count. It returns nil when ci-logs cannot be read, so the kinds the comments give
-// still count.
-func ScheduledRecords(store Store) func() []results.Record {
-	return func() []results.Record {
-		read := ReadStore(store)
-		code, out := read("list", ciLogsPrefix+"scheduled/")
-		if code != 0 {
-			return nil
-		}
-		var ids []string
-		for _, line := range strings.Split(out, "\n") {
-			key, _, _ := strings.Cut(line, "\t")
-			if id := path.Base(path.Dir(key)); path.Base(key) == "job.json" && runID.MatchString(id) {
-				ids = append(ids, id)
-			}
-		}
-		sort.Sort(sort.Reverse(sort.StringSlice(ids)))
-		records := []results.Record{}
-		for _, id := range ids {
-			code, text := read("get", ciLogsPrefix+"scheduled/"+id+"/job.json")
-			var r results.Record
-			if code != 0 || json.Unmarshal([]byte(text), &r) != nil || !r.Scheduled {
-				continue
-			}
-			if records = append(records, r); len(records) == scheduledScan {
-				break
-			}
-		}
-		return records
+// the scheduler made, hand-run trials left out before the count. It returns nil when ci-logs cannot be listed, so the kinds the comments
+// give still count. fetched is false then, and when a record whose run id is dated since (YYYYMMDD) or later could not be fetched; an
+// older one is not today's.
+func ScheduledRecords(store Store, since string) (records []results.Record, fetched bool) {
+	read := ReadStore(store)
+	code, out := read("list", ciLogsPrefix+"scheduled/")
+	if code != 0 {
+		return nil, false
 	}
+	var ids []string
+	for _, line := range strings.Split(out, "\n") {
+		key, _, _ := strings.Cut(line, "\t")
+		if id := path.Base(path.Dir(key)); path.Base(key) == "job.json" && runID.MatchString(id) {
+			ids = append(ids, id)
+		}
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(ids)))
+	records, fetched = []results.Record{}, true
+	for _, id := range ids {
+		code, text := read("get", ciLogsPrefix+"scheduled/"+id+"/job.json")
+		if code != 0 {
+			fetched = fetched && id < since
+			continue
+		}
+		var r results.Record
+		if json.Unmarshal([]byte(text), &r) != nil || !r.Scheduled {
+			continue
+		}
+		if records = append(records, r); len(records) == scheduledScan {
+			break
+		}
+	}
+	return records, fetched
 }

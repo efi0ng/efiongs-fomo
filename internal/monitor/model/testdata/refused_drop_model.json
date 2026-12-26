@@ -9,7 +9,7 @@
       {
         "kind": "merges",
         "label": "Merges",
-        "count": "123"
+        "count": "1"
       },
       {
         "kind": "tests",
@@ -17,8 +17,8 @@
         "count": "456"
       },
       {
-        "kind": "soaks",
-        "label": "Soaks",
+        "kind": "scheduled",
+        "label": "Other",
         "count": "789"
       }
     ],
@@ -109,7 +109,7 @@
             "percent": 10
           },
           {
-            "kind": "soaks",
+            "kind": "scheduled",
             "percent": 16.2
           }
         ]
@@ -288,7 +288,7 @@
           "percent": 10
         },
         {
-          "kind": "soaks",
+          "kind": "scheduled",
           "percent": 16.2
         }
       ]

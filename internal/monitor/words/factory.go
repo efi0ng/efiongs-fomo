@@ -43,6 +43,7 @@ func oneSpend(r Reading[[]sources.SpendToday]) Reading[sources.SpendToday] {
 		}
 		out.V.Day, out.V.Cap, out.V.ModelCap = s.Day, s.Cap, s.ModelCap
 		out.V.Spent += s.Spent
+		out.V.ScheduledUnread = out.V.ScheduledUnread || s.ScheduledUnread
 		for _, k := range s.Kinds {
 			i := 0
 			for i < len(out.V.Kinds) && out.V.Kinds[i].Kind != k.Kind {

@@ -22,10 +22,9 @@ type Daemon struct {
 	Owner string `toml:"owner"`
 	// AcceptLabel is the label with which the owner lets a run go on when only known-flaky tests fail.
 	AcceptLabel string `toml:"accept_label"`
-	// The names of the hidden markers in the landing's comments (`<!-- name: {...} -->`): a landing result, a soak's
-	// cost and a review run's cost.
+	// The names of the hidden markers in the landing's comments (`<!-- name: {...} -->`): a landing result and a
+	// review run's cost.
 	ResultMarker string `toml:"result_marker"`
-	SoakMarker   string `toml:"soak_marker"`
 	ReviewMarker string `toml:"review_marker"`
 	// HeadResultMarker is the name of the hidden trailer (`<!-- name: JOB -->`) that ends a result comment and makes its post
 	// idempotent: a restart finds the comment already there.
@@ -66,7 +65,8 @@ func LoadDaemon(folder string) (Daemon, error) {
 		return Daemon{}, fmt.Errorf("%s has no [daemon] table", file)
 	}
 	for _, k := range md.Undecoded() {
-		if len(k) > 0 && k[0] == "daemon" {
+		// soak_marker is read by nothing, but a release from before 2026-12-26 refuses a file without it, so files keep it.
+		if len(k) > 0 && k[0] == "daemon" && k.String() != "daemon.soak_marker" {
 			return Daemon{}, fmt.Errorf("%s: [daemon] has an unknown key %s", file, k)
 		}
 	}
@@ -132,7 +132,7 @@ func LoadFacts(folder string) (Facts, error) {
 		audit = &daemon.Caretaker[0].Audit
 	}
 	return Facts{Target: plan.Base, DraftMarker: plan.PR.DraftMarker, Owner: daemon.Owner, AcceptLabel: daemon.AcceptLabel,
-		Markers: Markers{Result: daemon.ResultMarker, Soak: daemon.SoakMarker, Review: daemon.ReviewMarker, HeadResult: daemon.HeadResultMarker,
+		Markers: Markers{Result: daemon.ResultMarker, Review: daemon.ReviewMarker, HeadResult: daemon.HeadResultMarker,
 			LandingBot: settings.BotLogin, SessionBot: daemon.SessionBot}, Releases: daemon.Release, Suite: daemon.Suite, Checks: daemon.Check, Audit: audit}, nil
 }
 

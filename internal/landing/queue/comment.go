@@ -15,11 +15,11 @@ import (
 )
 
 // Markers are the project's comment markers (names, in `<!-- name: {...} -->`) and the two bots whose comments count.
-// The result marker is the landing's own; a review run's cost marker is posted by either bot, the soak's and the
-// result's by the landing's only.
+// The result marker is the landing's own; a review run's cost marker is posted by either bot, the result's by the
+// landing's only.
 type Markers struct {
-	Result, Soak, Review, HeadResult string
-	LandingBot, SessionBot           string
+	Result, Review, HeadResult string
+	LandingBot, SessionBot     string
 }
 
 // Prior are the comments already on the pull request when a comment is written; Unread is true when they could not
@@ -110,14 +110,14 @@ func readMarker(text string) marker {
 }
 
 // TotalCostLine is the PR's total cost: the cost markers the two bots posted in the comments (others' are ignored)
-// and this landing's cost, counted once (its comment is not posted yet). A soak counts with the landings.
+// and this landing's cost, counted once (its comment is not posted yet).
 func TotalCostLine(thisLanding *Cost, prior Prior, m Markers) string {
 	if prior.Unread {
 		return "- Total cost of this PR: not read"
 	}
 	both := []string{m.LandingBot, m.SessionBot}
 	reviews := findMarkers(prior.Comments, both, m.Review, true)
-	others := append(findMarkers(prior.Comments, []string{m.LandingBot}, m.Result, false), findMarkers(prior.Comments, []string{m.LandingBot}, m.Soak, false)...)
+	others := findMarkers(prior.Comments, []string{m.LandingBot}, m.Result, false)
 	var pods, model, landings float64
 	unread := 0
 	for _, r := range reviews {

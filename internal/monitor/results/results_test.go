@@ -8,7 +8,7 @@ import (
 )
 
 // sampleBots are the names the shared samples are written with.
-var sampleBots = Bots{Landing: "acme-landing[bot]", Session: "acme-session[bot]", Result: "acme-result", Soak: "acme-soak", Review: "acme-review"}
+var sampleBots = Bots{Landing: "acme-landing[bot]", Session: "acme-session[bot]", Result: "acme-result", Review: "acme-review"}
 
 func post(login, body string) Comment {
 	c := Comment{CreatedAt: "2026-12-12T10:00:00Z", Body: body, IssueURL: "x/issues/5"}
@@ -54,7 +54,7 @@ func TestTheSamplesReadAsTheHandWrittenResultOutcomesAndSpendByKind(t *testing.T
 		t.Errorf("the review run the shared sample holds, with its model's cost, harness and model: %+v", reviews)
 	}
 	withScheduled, _ := DaySpend(expected.DaySpend.Day, comments, []Record{{StartedUTC: "2026-12-04T03:00:00Z", CostUSD: 1.5, Scheduled: true}, {RunID: "20261203-020000-x", CostUSD: 9}}, sampleBots)
-	if last := withScheduled[len(withScheduled)-1]; last.Kind != "scheduled" || last.Runs != 1 || last.Cost != 1.5 || Total(withScheduled) != 2.51 {
+	if last := withScheduled[len(withScheduled)-1]; last.Kind != "scheduled" || last.Runs != 1 || last.Cost != 1.5 || Total(withScheduled) != 2.39 {
 		t.Errorf("the scheduled full runs add to the total only: %+v", withScheduled)
 	}
 }
@@ -81,7 +81,7 @@ func TestOnlyTheNamedBotsCommentsCountSoAReplacedAppIsFollowedAndTheOldNamesAreN
 }
 
 func TestTheDaysSpendCountsOnlyTheProjectsOwnMarkersAndLoginsAndAProjectWithoutAMarkerHasNoSuchRuns(t *testing.T) {
-	apps := Bots{Landing: "one[bot]", Session: "eva[bot]", Result: "acme-result", Soak: "acme-soak", Review: "acme-review"}
+	apps := Bots{Landing: "one[bot]", Session: "eva[bot]", Result: "acme-result", Review: "acme-review"}
 	review := func(login, marker, cost string) Comment {
 		return post(login, `Review.<!-- `+marker+`: {"head":"h","run_id":"r","ran":true,"cost_usd":`+cost+`,"model_usd":0,"route":"subscription"} -->`)
 	}
@@ -95,7 +95,7 @@ func TestTheDaysSpendCountsOnlyTheProjectsOwnMarkersAndLoginsAndAProjectWithoutA
 		t.Errorf("0.5 and 0.25 under its own marker, from its own bots: %+v", spend)
 	}
 	bare, err := DaySpend("2026-12-12", comments, nil, Bots{Landing: "one[bot]", Session: "eva[bot]"})
-	if err != nil || Total(bare) != 0 || bare[0].Runs+bare[1].Runs+bare[2].Runs != 0 {
+	if err != nil || Total(bare) != 0 || bare[0].Runs+bare[1].Runs != 0 {
 		t.Errorf("a project with no markers has no runs of any kind: %+v, %v", bare, err)
 	}
 }

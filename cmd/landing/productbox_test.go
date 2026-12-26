@@ -164,7 +164,6 @@ max_slowdown = 2
 owner = "o"
 accept_label = "a"
 result_marker = "r"
-soak_marker = "s"
 review_marker = "v"
 head_result_marker = "h"
 session_bot = "b"

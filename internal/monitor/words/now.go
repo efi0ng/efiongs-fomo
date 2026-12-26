@@ -11,29 +11,57 @@ import (
 // subjects are what a command on a runner is called in a line: lower case in a sentence, capitalised at its start.
 var subjects = map[string]string{"droplet": "the Droplet"}
 
-// Run is one of the header's three counts of today's pod runs.
+// Run is one of the header's three counts of today.
 type Run struct {
 	Kind  string `json:"kind"`
 	Label string `json:"label"`
 	Count string `json:"count"`
 }
 
-var spendKinds = [][2]string{{"merges", "Merges"}, {"tests", "Tests"}, {"soaks", "Soaks"}} // in the bar and the header, in this order
+// spendKinds are the bar's parts and the header's counts, in this order. "Other" is the scheduled runs (full suites and the map
+// caretaker); its id stays "scheduled" because "other" is a class of the model bar.
+var spendKinds = [][2]string{{"merges", "Merges"}, {"tests", "Tests"}, {"scheduled", "Other"}}
 
-// runsToday is the header's three counts: "…" until GitHub is asked, none (so the page hides them) when it cannot tell.
-func runsToday(r Reading[sources.SpendToday]) []Run {
-	if !r.Pending && !r.OK() {
-		return nil
+// runsToday is the header's three counts, each in the state of its own reading. Merges counts the pull requests merged, by anyone,
+// so it comes from the merged readings and not from the landing's runs, which are the bar's Merges money.
+func runsToday(in Inputs) []Run {
+	counts := map[string]string{
+		"merges":    countOf(in.Merged, mergedOn(in.Merged.V, in.Now)),
+		"tests":     countOf(in.Spend, kindOf(in.Spend.V, "tests").Runs),
+		"scheduled": countOf(in.Spend, kindOf(in.Spend.V, "scheduled").Runs),
+	}
+	if in.Spend.V.ScheduledUnread {
+		counts["scheduled"] = "?"
 	}
 	runs := make([]Run, 0, len(spendKinds))
 	for _, k := range spendKinds {
-		count := "…"
-		if r.OK() {
-			count = fmt.Sprint(kindOf(r.V, k[0]).Runs)
-		}
-		runs = append(runs, Run{Kind: k[0], Label: k[1], Count: count})
+		runs = append(runs, Run{Kind: k[0], Label: k[1], Count: counts[k[0]]})
 	}
 	return runs
+}
+
+// countOf is "…" while the reading is pending, "?" when a project's cannot be read, else the number.
+func countOf[T any](r Reading[T], n int) string {
+	switch {
+	case r.Pending:
+		return "…"
+	case r.CantTell:
+		return "?"
+	}
+	return fmt.Sprint(n)
+}
+
+// mergedOn is how many pull requests were merged into their project's target on the UTC day of at.
+func mergedOn(projects []sources.MergedPullRequests, at time.Time) int {
+	day, n := at.UTC().Format(time.DateOnly), 0
+	for _, p := range projects {
+		for _, pr := range p.PRs {
+			if pr.IntoTarget && pr.MergedAt.UTC().Format(time.DateOnly) == day {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 func kindOf(s sources.SpendToday, kind string) results.Spend {
@@ -66,18 +94,22 @@ func spendBar(r Reading[sources.SpendToday]) SpendBar {
 	if !r.OK() {
 		return SpendBar{Label: label, Figure: unread(r), Parts: []SpendPart{}}
 	}
+	figure := Money(r.V.Spent)
+	if r.V.ScheduledUnread { // the total lacks scheduled runs
+		figure = "~" + figure
+	}
 	parts := make([]SpendPart, 0, len(spendKinds))
 	if r.V.Cap <= 0 { // no daily mark set: the figure alone, no bar
 		for _, k := range spendKinds {
 			parts = append(parts, SpendPart{k[0], 0})
 		}
-		return SpendBar{Label: label, Figure: Money(r.V.Spent), Parts: parts}
+		return SpendBar{Label: label, Figure: figure, Parts: parts}
 	}
 	scale := max(r.V.Cap, r.V.Spent)
 	for _, k := range spendKinds {
 		parts = append(parts, SpendPart{k[0], roundEven(kindOf(r.V, k[0]).Cost/scale*1000) / 10})
 	}
-	return SpendBar{Label: label, Figure: Money(r.V.Spent) + " of " + Money(r.V.Cap),
+	return SpendBar{Label: label, Figure: figure + " of " + Money(r.V.Cap),
 		Percent: roundEven(min(100, r.V.Spent/r.V.Cap*100)), Near: overCap(r), Parts: parts}
 }
 

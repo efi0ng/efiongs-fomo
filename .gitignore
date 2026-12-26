@@ -11,7 +11,6 @@
 /cmd/cistore/cistore
 /pod-check
 /fomo-agents
-/soak-check
 __pycache__/
 *.pyc
 /tmp/

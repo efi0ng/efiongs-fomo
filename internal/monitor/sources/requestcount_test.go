@@ -59,7 +59,7 @@ func TestEachReadingMakesAKnownNumberOfRequestsAndAnUnchangedSecondReadIsAllNotM
 		{"two open pull requests", 2, func(g *GitHub) error { _, err := ReadPullRequests(g); return err }, 11, 9},
 		{"merged pull requests", 1, func(g *GitHub) error { _, err := ReadMergedPullRequests(g, now); return err }, 4, 2},
 		{"today's spend", 1, func(g *GitHub) error {
-			r := ReadSafely(SpendSource(g, func() time.Time { return now }, func() ([]results.Record, bool) { return nil, true }, Limits{}))
+			r := ReadSafely(SpendSource(g, func() time.Time { return now }, func(time.Time) ([]results.Record, bool) { return nil, true }, Limits{}))
 			if _, ok := Value[SpendToday](r); !ok {
 				return fmt.Errorf("%+v", r)
 			}

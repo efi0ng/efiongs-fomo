@@ -58,7 +58,6 @@ const daemonTOML = `
 owner = "the-owner"
 accept_label = "accept-flaky"
 result_marker = "acme-landing"
-soak_marker = "acme-soak"
 review_marker = "acme-review"
 head_result_marker = "acme-head-result"
 session_bot = "acme-dev[bot]"
@@ -82,7 +81,7 @@ func TestTheDaemonTableHoldsOnlyNewFactsAndTheRestComesFromThePlanAndLandingTabl
 		t.Fatal(err)
 	}
 	want := Facts{Target: "main", DraftMarker: "<!-- acme-submit: draft -->", Owner: "the-owner", AcceptLabel: "accept-flaky",
-		Markers: Markers{Result: "acme-landing", Soak: "acme-soak", Review: "acme-review", HeadResult: "acme-head-result", LandingBot: "acme-landing[bot]", SessionBot: "acme-dev[bot]"}}
+		Markers: Markers{Result: "acme-landing", Review: "acme-review", HeadResult: "acme-head-result", LandingBot: "acme-landing[bot]", SessionBot: "acme-dev[bot]"}}
 	if !reflect.DeepEqual(facts, want) {
 		t.Fatalf("facts %+v, want %+v", facts, want)
 	}
@@ -106,13 +105,28 @@ func TestTheDaemonTableRefusesUnknownMissingAndEmptyKeysByName(t *testing.T) {
 	}{
 		{"no table", projectTOML, "has no [daemon] table"},
 		{"an unknown key", projectTOML + daemonTOML + "target = \"main\"\n", "[daemon] has an unknown key daemon.target"},
-		{"a missing key", projectTOML + strings.Replace(daemonTOML, "soak_marker = \"acme-soak\"\n", "", 1), "[daemon] soak_marker is missing"},
+		{"a missing key", projectTOML + strings.Replace(daemonTOML, "result_marker = \"acme-landing\"\n", "", 1), "[daemon] result_marker is missing"},
 		{"an empty key", projectTOML + strings.Replace(daemonTOML, "owner = \"the-owner\"", "owner = \" \"", 1), "[daemon] owner is empty"},
 	}
 	for _, tc := range cases {
 		if _, err := LoadDaemon(project(t, tc.text)); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %v, want it to say %q", tc.name, err, tc.want)
 		}
+	}
+}
+
+func TestTheOldSoakMarkerKeyIsAcceptedAndIgnored(t *testing.T) {
+	want, err := LoadDaemon(project(t, projectTOML+daemonTOML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"soak_marker = \"acme-soak\"\n", "soak_marker = \"\"\n"} {
+		if got, err := LoadDaemon(project(t, projectTOML+daemonTOML+line)); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%q: %+v %v, want %+v", line, got, err, want)
+		}
+	}
+	if _, err := LoadDaemon(project(t, projectTOML+daemonTOML+"soak_markers = \"x\"\n")); err == nil || !strings.Contains(err.Error(), "unknown key daemon.soak_markers") {
+		t.Errorf("a misspelt key: %v", err)
 	}
 }
 

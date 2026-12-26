@@ -102,16 +102,16 @@ func centralOf(central project.Box, listed []Project) *project.Box {
 func (d Deps) projectSources(p Project) []Scheduled {
 	f := p.Facts
 	g := NewGitHub(Repo{Project: p.Name, Repository: p.Repository, Landing: p.Landing != nil && *p.Landing, Owner: f.Owner, Target: f.Target, DraftMark: f.DraftMarker,
-		Bots: results.Bots{Landing: f.LandingBot, Session: f.DevBot, Result: f.ResultMarker, Soak: f.SoakMarker, Review: f.ReviewMarker}, Releases: f.Releases},
+		Bots: results.Bots{Landing: f.LandingBot, Session: f.DevBot, Result: f.ResultMarker, Review: f.ReviewMarker}, Releases: f.Releases},
 		GitHubDeps{Secrets: d.Secrets, HTTP: d.HTTP, BaseURL: d.GitHub, Now: d.Now})
-	var scheduled func() ([]results.Record, bool)
+	var scheduled func(time.Time) ([]results.Record, bool)
 	var store Store
 	if f.Box != nil && f.Box.CistoreConfig != "" {
 		store = RealStore(filepath.Join(p.Checkout, filepath.FromSlash(f.Box.CistoreConfig)), d.Secrets)
 		if d.Store != nil {
 			store = d.Store(p)
 		}
-		scheduled = SpendRecords(store, d.Now)
+		scheduled = SpendRecords(store)
 	}
 	all := []Scheduled{
 		{Source: PullRequestsSource(g), Every: time.Minute},
