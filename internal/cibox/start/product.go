@@ -2,21 +2,19 @@ package start
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
-	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/envfile"
-	"github.com/efi0ng/efiongs-fomo/internal/cibox/status"
-	"github.com/efi0ng/efiongs-fomo/internal/jobs"
 )
 
 // `ci-box start --product` builds a product box: a Droplet of the product's size with the product's own tag, the
 // product's clone and settings, and the Factory's release, which sets up the job service and nothing else of the
 // Factory's. It is given the product's read-only deploy key, its own logins to the central Droplet and the pods' key,
-// and no other secret.
+// and no other secret. A live product box that exists is not built again: it is refreshed (see Refresh).
 
 // ProductQuery is what to read of a product's repository, with the deploy key in KeyFile.
 type ProductQuery struct {
@@ -63,6 +61,14 @@ func runProduct(ctx context.Context, d Deps, o Options) error {
 	}
 	if why != "" {
 		return r.refused(why)
+	}
+	// What says how to build a box is not dropped in silence: such a start meets the box that exists and is refused.
+	if !r.trial && o.Region == "" && o.Size == "" && o.Ref == "" {
+		refreshing, stop := context.WithTimeout(ctx, startLimit)
+		defer stop()
+		if err := Refresh(refreshing, d, product.Box); !errors.Is(err, ErrNoBox) {
+			return err
+		}
 	}
 	p, why, err := r.refuseProduct(ctx, box, central)
 	if err != nil {
@@ -229,18 +235,7 @@ func (r *run) installProduct(ctx context.Context, p plan) error {
 		r.showUnits(ctx, []string{box.Services.Jobs})
 		return err
 	}
-	// systemd is done once the program runs, not once it answers the central daemon over the broker.
-	if err := r.wait(ctx, "the job service answering", jobsWait, 5*time.Second, func() (bool, error) {
-		res, err := r.d.SSH.Run(ctx, r.ip, status.JobsCommand(box, "list"), nil, sshLimit)
-		var reply jobs.Reply
-		return err == nil && res.Code == 0 && status.ReadReply(res.Output, &reply) && reply.OK, ctx.Err()
-	}); err != nil {
-		if ctx.Err() == nil {
-			r.showUnits(ctx, []string{box.Services.Jobs})
-		}
-		return err
-	}
-	return nil
+	return r.awaitJobs(ctx)
 }
 
 // jobsWait is the minutes a product box's job service has to answer once it is started.

@@ -228,6 +228,9 @@ func mergingGroup(in Inputs, withPR bool, levels map[string]string, ph runnerPha
 	if len(rows) == 0 {
 		rows = append(rows, Row{Dot: "down", Name: "Merge runner", Sub: "down · approved pull requests wait"})
 	}
+	if withPR {
+		rows = append(rows, productRows(in, levels)...)
+	}
 	return MergingView{Status: mergingStatus(in, runners, ph), Rows: rows}
 }
 

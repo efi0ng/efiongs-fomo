@@ -34,6 +34,9 @@ func headline(in Inputs, red bool) Headline {
 		}
 	}
 	add(in.Droplet.OK(), in.Droplet.Pending, in.Droplet.V.Up, in.Droplet.V.CostPerHour)
+	for _, p := range in.Products {
+		add(p.Droplet.OK(), p.Droplet.Pending, p.Droplet.V.Up, p.Droplet.V.CostPerHour)
+	}
 	for _, m := range []Reading[sources.Machines]{in.RunPod, in.VastAI} {
 		add(m.OK(), m.Pending, m.V.Up(), m.V.CostPerHour())
 	}
@@ -141,10 +144,17 @@ const (
 
 var readinessWords = map[string]string{phaseStarting: "starting… not ready yet", phaseSilent: "up but not answering"}
 
-// dropletPhase is empty when the Droplet is down or ready (no Start of it runs and its merge state is answered); else starting
-// while a Start of it runs or it is younger than a start takes, else silent.
+// startingProducts is what the window says while a Start, its central Droplet ready, is on the product boxes.
+const startingProducts = "Starting the product boxes…"
+
+// onProducts is whether the running Start has said the central Droplet is ready. The Droplet then lands as usual, so it
+// has no phase of the Start's and its Stop is the usual one, which never ends a merge run by force.
+func (in Inputs) onProducts() bool { return in.Activity.OK() && in.Activity.V.StartOnProducts }
+
+// dropletPhase is empty when the Droplet is down or ready (no Start of it runs and its merge state is answered, or the
+// Start is on the product boxes); else starting while a Start of it runs or it is younger than a start takes, else silent.
 func dropletPhase(in Inputs, running []string) string {
-	if !in.Droplet.OK() || !in.Droplet.V.Up {
+	if !in.Droplet.OK() || !in.Droplet.V.Up || in.onProducts() {
 		return ""
 	}
 	if contains(running, startDropletID) {
@@ -184,7 +194,7 @@ func transition(in Inputs, source string, running []string) string {
 			return phaseStopping
 		}
 	}
-	if contains(running, "start:"+source) && reading && !up {
+	if contains(running, "start:"+source) && reading && !up && !in.onProducts() {
 		return phaseBooting
 	}
 	return ""

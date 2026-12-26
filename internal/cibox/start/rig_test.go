@@ -111,6 +111,10 @@ type world struct {
 	devPodCalls                 int
 	regionMs                    map[string]time.Duration
 	extraPeers                  []tailnet.Peer
+	ips                         map[string]string            // a Droplet's tailnet address where it is not boxIP
+	files                       map[string]map[string][]byte // by address: what `cat` reads there, and what was written
+	answers                     func(ip string) bool         // whether the job service at ip answers; nil: it does
+	onSSH                       func(ip, command string) error
 	listFailedProvider          bool
 }
 
@@ -119,7 +123,7 @@ func newWorld(t *testing.T) *world {
 	b := boxtest.Box(t)
 	b.Landing = landing.Settings{BotLogin: "example-bot[bot]", DeployKey: "/srv/box/.ssh/deploy", DeployKeyProof: "/etc/box-deploy.sha256"}
 	w := &world{t: t, box: b, root: b.Root, home: t.TempDir(), now: time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC), nextID: 4000,
-		boxFiles: map[string][]byte{}, boxModes: map[string]string{}, failCommand: map[string]remote.Result{}, tcpOpen: true, appLogin: "example-bot[bot]", originHead: "master",
+		ips: map[string]string{}, files: map[string]map[string][]byte{}, boxFiles: map[string][]byte{}, boxModes: map[string]string{}, failCommand: map[string]remote.Result{}, tcpOpen: true, appLogin: "example-bot[bot]", originHead: "master",
 		regionMs: map[string]time.Duration{"ams3": 40 * time.Millisecond, "nyc1": 90 * time.Millisecond, "fra1": 25 * time.Millisecond}}
 	w.liveDir, w.trialDir = filepath.Join(w.home, "creds"), filepath.Join(w.home, "creds", "trials", trialName)
 	w.write(filepath.Join(w.root, "tools/box/pod-pool.toml"), poolTemplate)
@@ -355,7 +359,11 @@ func (n *fakeTailnet) Status(context.Context) (tailnet.Status, error) {
 	peers := map[string]tailnet.Peer{}
 	if n.polls > n.peerAfter {
 		for _, d := range n.droplets {
-			peers[d.Name] = tailnet.Peer{HostName: d.Name, DNSName: d.Name + ".tail.test.", Online: true, TailscaleIPs: []string{boxIP}}
+			ip := boxIP
+			if other := n.ips[d.Name]; other != "" {
+				ip = other
+			}
+			peers[d.Name] = tailnet.Peer{HostName: d.Name, DNSName: d.Name + ".tail.test.", Online: true, TailscaleIPs: []string{ip}}
 		}
 	}
 	for i, p := range n.extraPeers {
@@ -408,6 +416,11 @@ func (s *fakeSSH) Run(ctx context.Context, ip, command string, stdin []byte, _ t
 		w.cancel()
 		return remote.Result{}, context.Canceled
 	}
+	if w.onSSH != nil {
+		if err := w.onSSH(ip, command); err != nil {
+			return remote.Result{}, err
+		}
+	}
 	for key, res := range w.failCommand {
 		if strings.Contains(command, key) {
 			return res, nil
@@ -417,6 +430,7 @@ func (s *fakeSSH) Run(ctx context.Context, ip, command string, stdin []byte, _ t
 	case strings.Contains(command, "mv -f"):
 		path := strings.Trim(targetOf.FindStringSubmatch(command)[1], "'")
 		w.boxFiles[path] = stdin
+		w.put(ip, path, stdin)
 		w.boxModes[path] = modeOf.FindStringSubmatch(command)[1]
 		return remote.Result{}, nil
 	case strings.HasPrefix(command, "REF="):
@@ -431,11 +445,25 @@ func (s *fakeSSH) Run(ctx context.Context, ip, command string, stdin []byte, _ t
 	case strings.Contains(string(stdin), "ssh-keygen"):
 		return remote.Result{Output: "ssh-ed25519 AAAAagent pool-agent\n"}, nil
 	case strings.Contains(command, "job-runner") && strings.Contains(command, " list "):
+		if w.answers != nil && !w.answers(ip) {
+			return remote.Result{Code: 1, Output: "no answer"}, nil
+		}
 		return remote.Result{Output: `{"v":1,"ok":true,"jobs":[]}`}, nil
 	case strings.HasPrefix(command, "cat "):
+		if data, ok := w.files[ip][strings.TrimPrefix(command, "cat ")]; ok {
+			return remote.Result{Output: string(data)}, nil
+		}
 		return remote.Result{Output: "login of " + strings.TrimPrefix(command, "cat ")}, nil
 	}
 	return remote.Result{}, nil
+}
+
+// put is a file at the address ip.
+func (w *world) put(ip, path string, data []byte) {
+	if w.files[ip] == nil {
+		w.files[ip] = map[string][]byte{}
+	}
+	w.files[ip][path] = data
 }
 
 func (w *world) said() string { return w.out.String() }

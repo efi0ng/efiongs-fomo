@@ -35,6 +35,7 @@ func Central() (*Box, error) {
 	central := &Box{Name: box.Droplet.Name, ToolsFile: box.ToolsFile(), MemoryUnit: box.Services.Memory, Pods: CentralPods(box)}
 	for _, p := range box.Central.Products {
 		central.Queues = append(central.Queues, Queue{Repository: p.Repo, Note: path.Join(box.ProductFolders(p).Queue, landing.RequestName)})
+		central.ProductBoxes = append(central.ProductBoxes, p.Box)
 	}
 	return central, nil
 }

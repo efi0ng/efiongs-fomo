@@ -56,18 +56,28 @@ func Sources(d Deps) []Scheduled {
 			box = b
 		}
 	}
+	// With a box file every box's health comes over the broker, in the answer the reports source asks for.
+	var health *BoxStore
 	if c := d.Central; c != nil && c.Name == d.Droplet {
 		box = centralOf(*c, d.Projects)
+		health = NewBoxStore(c.ProductBoxes, d.State, d.Now)
 	}
 	pods := PodNamesOf(facts).With(d.Central)
 	all = append(all, Scheduled{Source: ActivitySource(d.Logs, d.Alive, d.Now), Pace: ActivityPace})
 	if box != nil {
 		b := Box{Tailnet: d.Tailnet, SSH: d.SSH, Facts: *box}
+		do := DigitalOceanFrom(d.Secrets, d.HTTP)
 		all = append(all,
-			Scheduled{Source: DropletSource(DigitalOceanFrom(d.Secrets, d.HTTP), box.Name, d.Now), Every: dropletEvery},
+			Scheduled{Source: DropletSource(do, box.Name, d.Now), Every: dropletEvery},
 			Scheduled{Source: DropletMergeSource(b, d.Now), Every: dropletSSHEvery},
-			Scheduled{Source: DropletToolsSource(b), Every: dropletSSHEvery},
-			Scheduled{Source: BoxMemorySource(b, d.Now, d.State), Every: dropletSSHEvery})
+			Scheduled{Source: DropletToolsSource(b), Every: dropletSSHEvery})
+		if health == nil {
+			all = append(all, Scheduled{Source: BoxMemorySource(b, d.Now, d.State), Every: dropletSSHEvery})
+		} else {
+			for _, name := range box.ProductBoxes {
+				all = append(all, Scheduled{Source: ProductDropletSource(do, name, d.Now), Every: dropletEvery})
+			}
+		}
 	}
 	for _, p := range d.Projects {
 		all = append(all, d.projectSources(p)...)
@@ -79,7 +89,7 @@ func Sources(d Deps) []Scheduled {
 	for _, name := range Providers {
 		all = append(all, Scheduled{Source: MachinesSource(providers, name), Every: machinesEvery}, Scheduled{Source: BalanceSource(providers, name), Every: balanceEvery})
 	}
-	return append(all, Scheduled{Source: PoolSource(d.Pool), Every: poolEvery}, Scheduled{Source: ReportsSource(d.Pool), Every: reportsEvery},
+	return append(all, Scheduled{Source: PoolSource(d.Pool), Every: poolEvery}, Scheduled{Source: ReportsSource(d.Pool, health), Every: reportsEvery},
 		Scheduled{Source: AccountSource(d.Pool, d.Accounts, d.State, d.Now), Every: reportsEvery})
 }
 

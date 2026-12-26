@@ -6,6 +6,7 @@ paths:
   - internal/cibox/setup/product.go
   - internal/cibox/start/logins.go
   - internal/cibox/start/product.go
+  - internal/cibox/start/refresh.go
   - internal/cibox/update
   - internal/jobs/box.go
   - internal/landing/boxjob
@@ -27,6 +28,7 @@ How two kinds of box work together when a box file ([ci-box](ci-box.md)) names a
 * **Central Droplet:** the [landing daemon](landing-daemon.md) keeps every product's queue (gates, statuses, comments, branch updates, merges, releases, schedules, the [map caretaker](map-caretaker.md), the review desk) beside the pool, broker, log store, pages and needs-you. It starts and reads each product box's jobs over the broker.
 * **Product box**, one for each product: a [job service](job-runner.md) whose jobs run that product's code from its clone: the pull request test (scope, `before_pod`, `prose_only`, `pod_check`), the full suite and the `[[daemon.check]]` checks. The job leases its pod from the central pool. No daemon, broker, pool or log store of its own.
 * **What it holds:** the product's read-only deploy key, its own broker logins, the pool's address and pods' key; it reads and writes a run's log-store folder with that run's token ([cistore](cistore.md)).
+* **What the Factory puts on every one and relies on:** the user `factory`, which its jobs and timers run as (and the `[landing] scope_user` where named); the job service; the box's broker logins and the central broker's address (the latter also in `/etc/efiongs-fomo/product-box.toml`); the health reading each minute (`factory-memory`, sent with the driver login); the hourly self-update (`factory-update`, none on a plain trial).
 * **Its `settings.env`** holds only what its jobs read, the names its `factory.toml`'s `[landing] spend_key` and `ready_key` give, where the box file lists them (and never a secret's): `start --product` sends this computer's values, `settings set --product P` changes one, under the product's own spend ceiling at its target's tip.
 * **A request** is the arguments of the job's start; the box sends stage words and the end as messages; the test's record (a scheduled job's answer) is in the run's own log-store folder, which the daemon reads with the bucket key; a test's or a suite's record it copies to the product's place (`internal/landing/boxjob`). A scheduled run is not settled on a reply for another job, nor before its suite's record is copied: both are asked again on the next pass.
 * **A check's answer** is `scheduled-checks/<name>/job.json` below the box's home. The folder is cleared at each run and its name is the product's, so it is apart from the Factory's own folders.
@@ -48,7 +50,7 @@ The central broker ([pod-pool](pod-pool.md) `broker-config` gives each box an ac
 * A scheduled job the box cannot run is a `refused` run and its day is used; a box silent before the start uses no day.
 * A product's suite and checks are off until the central Droplet's settings give each a period; `status` names the setting. Its test needs none.
 * Stage and end messages are lost on a daemon that is not listening: the job service's record and the log store are the truth.
-* The logins are made only when the central Droplet starts: a product added to the box file later needs the central Droplet started again, and after that every product box too (old logins, maybe an old broker address).
+* The logins are made only when the central Droplet starts: a product added to the box file later needs the central Droplet started again. A product box that stayed up then has old logins and an old broker address until `start --product P` gives it the new ones, with no rebuild, where its job service does not answer. A central live `start` does that itself for each product box of the box file once its Droplet is ready, and builds one that has no Droplet ([ci-box](ci-box.md)).
 * The clone moves only for a job and at a provisioning, so a change of the provisioning script waits for the next Factory release or start.
 * A new `[[daemon.check]]` is refused until its product box is provisioned again.
 * Provisioning stops the job service: a job started just after an update's last idle check is stopped, not waited for.

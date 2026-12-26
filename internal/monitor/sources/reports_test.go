@@ -34,7 +34,7 @@ func TestTheReportsAreReadOnTheMonitorLoginAndAShapeNotUnderstoodIsUnreadableNev
 	 {"job":"acme-dev-5","kind":"dev","received_s":5,"report":{"v":1,"kind":"dev","body":{"state":"working","idle_s":-4}}},
 	 {"job":"acme-dev-6","kind":"dev","received_s":5,"report":{"v":1,"kind":"dev","body":{"state":"working","idle_s":0,"status":"not an object"}}},
 	 {"job":"other","kind":"merge","received_s":5,"report":{"v":1,"kind":"merge","body":{}}}]}`)
-	got, ok := Value[Reports](ReadSafely(ReportsSource(b.deps(b.login))))
+	got, ok := Value[Reports](ReadSafely(ReportsSource(b.deps(b.login), nil)))
 	if !ok || len(got.Pods) != 6 {
 		t.Fatalf("every dev report is listed, other kinds are not: %+v", got)
 	}
@@ -68,13 +68,13 @@ func TestNoAnswerAnErrorAnswerOrNothingUnderstoodIsCantTellForTheReports(t *test
 		if body != "" {
 			serveReports(t, b, body)
 		}
-		if r := ReadSafely(ReportsSource(b.deps(b.login))); !r.CantTell || r.Value != nil {
+		if r := ReadSafely(ReportsSource(b.deps(b.login), nil)); !r.CantTell || r.Value != nil {
 			t.Errorf("%s: %+v", name, r)
 		}
 	}
 	b := startBroker(t)
 	serveReports(t, b, `{"ok":true}`)
-	if got, ok := Value[Reports](ReadSafely(ReportsSource(b.deps(b.login)))); !ok || len(got.Pods) != 0 {
+	if got, ok := Value[Reports](ReadSafely(ReportsSource(b.deps(b.login), nil))); !ok || len(got.Pods) != 0 {
 		t.Errorf("no report at all is an empty list, not a failure: %+v", got)
 	}
 }

@@ -65,6 +65,39 @@ func boxMemory(t *testing.T) []sources.Result {
 	return append(readings, sources.Result{Name: "box_memory", Label: "CI box memory", Value: sources.BoxMemory{Readings: memory}})
 }
 
+// productBoxes is a box file's computer: the central Droplet and two product boxes, the first short of memory with process
+// names a product's code could choose, the second silent for ten minutes.
+func productBoxes(t *testing.T) (words.Setup, []sources.Result) {
+	t.Helper()
+	setup := sampleSetup()
+	setup.CentralBox, setup.ProductBoxes = "sample-ci", []string{"sample-acme", "sample-beta"}
+	readings := quiet(t, "")
+	hour := func(newest time.Duration, total, free, swap float64, top ...sources.TopProcess) []sources.MemoryReading {
+		var all []sources.MemoryReading
+		for i := 20; i >= 0; i-- {
+			all = append(all, sources.MemoryReading{T: sampleAt.Add(-newest - time.Duration(i)*time.Minute).Unix(), MemTotalMB: total,
+				MemAvailableMB: free + float64(15*i), SwapTotalMB: 2048, SwapFreeMB: 2048 - swap + float64(10*i), Load1: 0.3 + float64(i%4)/10, CPUs: 2, Top: top})
+		}
+		return all
+	}
+	change(t, readings, "reports", func(r *sources.Reports) {
+		r.Boxes = sources.BoxReadings{Told: true, Listening: time.Hour, At: sampleAt,
+			Central: hour(20*time.Second, 2000, 900, 100, sources.TopProcess{Name: "nats-server", User: "nats", MB: 50}),
+			Products: map[string][]sources.MemoryReading{
+				"sample-acme": hour(30*time.Second, 8000, 300, 1600, sources.TopProcess{Name: `<img src=x onerror=alert(1)>`, User: `a"b&<b>`, MB: 5200},
+					sources.TopProcess{Name: "two\nlines", User: "factory", MB: 900}, sources.TopProcess{Name: strings.Repeat("w", 90), User: "factory", MB: 100}),
+				"sample-beta": hour(10*time.Minute, 4000, 1200, 200, sources.TopProcess{Name: "go", User: "factory", MB: 700})}}
+	})
+	for _, box := range []struct {
+		name, place string
+		cost        float64
+	}{{"sample-acme", "s-4vcpu-8gb · fra1", 0.21}, {"sample-beta", "s-2vcpu-4gb · fra1", 0.11}} {
+		readings = append(readings, sources.Result{Name: sources.SourceName(sources.ProductDropletKind, box.name), Label: "Droplet " + box.name,
+			Value: sources.Droplet{Up: true, UpSeconds: 5400, Place: box.place, CostPerHour: 0.03571, CostSoFar: &box.cost, CreatedAt: sampleAt.Add(-90 * time.Minute)}})
+	}
+	return setup, readings
+}
+
 // refusedDrop is the sample's markup readings and the newest command: the plain drop of the second pod, which dev-pod refused.
 func refusedDrop(t *testing.T) []sources.Result {
 	t.Helper()
@@ -80,6 +113,7 @@ func refusedDrop(t *testing.T) []sources.Result {
 func TestTheVariantsTheBrowserTestsDrawAreTheOnesGoProduces(t *testing.T) {
 	updates := sampleSetup()
 	updates.Factory.Install, updates.Factory.Back = "v0.2.0", "v0.0.9"
+	boxesSetup, boxes := productBoxes(t)
 	for _, v := range []struct {
 		file, want string
 		setup      words.Setup
@@ -88,6 +122,7 @@ func TestTheVariantsTheBrowserTestsDrawAreTheOnesGoProduces(t *testing.T) {
 		{"testdata/model_spend_mixed_model.json", `"striped": true`, sampleSetup(), modelDay(t, 40)},
 		{"testdata/model_spend_near_model.json", `"near": true`, sampleSetup(), modelDay(t, 10)},
 		{"testdata/box_memory_model.json", `"memory": {`, sampleSetup(), boxMemory(t)},
+		{"testdata/product_boxes_model.json", `"title": "No health reading from sample-beta."`, boxesSetup, boxes},
 		{"testdata/factory_actions_model.json", `"id": "update:back"`, updates, quiet(t, "")},
 		{"testdata/refused_drop_model.json", `"askNow": true`, sampleSetup(), refusedDrop(t)},
 	} {

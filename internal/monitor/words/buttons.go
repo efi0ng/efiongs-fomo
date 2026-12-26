@@ -87,6 +87,9 @@ func runnerControls(in Inputs, running []string) (found []Action, note string) {
 	phase := dropletPhase(in, running)
 	reading, up := in.runnerUp(source)
 	merging, busy := mergingOf(in)
+	if up && in.onProducts() {
+		note = startingProducts // beside the usual Stop choices, unless a Stop is running
+	}
 	switch {
 	case !reading:
 	case up && transition(in, source, running) == phaseStopping: // nothing else for this runner meanwhile
@@ -101,8 +104,6 @@ func runnerControls(in Inputs, running []string) (found []Action, note string) {
 		} else if contains(running, startDropletID) {
 			found = append(found, button(stopStartKind+":droplet", "Stop…", tonePlain, stopStartAsk))
 		}
-	case up && contains(running, startKind+":"+source):
-		note = "Starting " + subjects[source] + "…"
 	case up && !busy:
 		found = append(found, button(stopKind+":"+source, "Stop", tonePlain, nil))
 	case up:

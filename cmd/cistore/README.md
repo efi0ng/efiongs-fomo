@@ -101,7 +101,7 @@ values; lines end at CR, CRLF or LF only. A line outside the format is refused b
 * `serve`: the job broker, run beside the nats-server `pod-pool broker-config` configures, as the bucket's only holder of
   the key on that side. Its Ed25519 token-signing key rests in `token_key_file` (made with mode 0600 when missing), so a restart keeps every live
   token good; with no `token_key_file` it is new at each start and a restart ends every token. The other state (issued
-  ids, the last written events, the reports) is in memory only. It answers on the broker:
+  ids, the last written events, the reports, the boxes' readings) is in memory only. It answers on the broker:
   * `cistore.token.request` (drivers only), `{"kind","job","ttl_s"}`: replies `{"ok":true,"token","ts_auth_key"}`. The
     token holds the job id, the kind, the write folder and an expiry of at most 12 h (the default). The key is a
     single-use, ephemeral, pre-approved Tailscale auth key for `pod_tag`, expiring with the token. Refused: an id outside
@@ -140,8 +140,21 @@ values; lines end at CR, CRLF or LF only. A line outside the format is refused b
     on the broker's grant, not on serve's list of issued tokens, so it works after a restart. With `progress` unset it
     refuses every entry. The broker's configuration (`pod-pool broker-config`) must allow `serve` to subscribe to
     `cistore.job.*.progress`: regenerate it when this is first turned on.
-  * `cistore.reports` (the monitor login only), `{"v":1}`: replies `{"ok":true,"reports":[{"job","kind","received_s","report"}]}`,
-    the last report of each job received in the past 12 h, `received_s` seconds ago, `report` the object as sent.
+  * `cistore.reading.central` (the central driver login) and `cistore.reading.product.<box>` (that product box's driver
+    login only): a box's health reading, the JSON line `ci-box memory` prints. The box is the one in the subject, never a
+    field of the message. Replies `{"ok":true}`, or a refusal when the message is over 4 KB, is no reading (the figures
+    `t`, `mem_total_mb`, `mem_available_mb`, `swap_total_mb`, `swap_free_mb`, `load1` and `cpus` present and in range), is
+    over 60 minutes old or is over 2 minutes ahead of `serve`'s clock. `serve` keeps the parsed reading, not the text
+    received: process and user names are cut to 32 characters with control characters and line breaks removed, three
+    processes at most. Each box has one reading a minute (the newest wins) for the last 60 minutes, in memory only. A
+    broker configured before this refuses `serve` the two subjects: it says so and answers the rest.
+  * `cistore.reports` (the monitor login only), `{"v":1}`: replies `{"ok":true,"reports":[{"job","kind","received_s","report"}],"boxes":{...}}`,
+    `reports` the last report of each job received in the past 12 h, `received_s` seconds ago, `report` the object as sent
+    (left out when there is none). `boxes` is always there:
+    `{"listening_s":N,"central":[READING],"products":{"<box>":[READING]}}`, each box's readings oldest first, a product box
+    with none left out of `products`; `listening_s` is how long `serve` has been listening, so a box with no reading can be
+    told from a `serve` just started. A `READING` has the keys of the `ci-box memory` line (`psi_some_avg10` and
+    `psi_some_avg60` may be `null`; `top` is a list of `{"name","user","mb"}`).
   Replies carry a one-line reason when refused. `serve` logs the reasons, never a token, a key or a link.
 * `token`: connects with the driver login, asks `serve` (10 s in all) and writes `{"token","ts_auth_key","broker"}` to
   `--out` with mode 0600 (`broker` is `[broker] url`, which the job must reach over the tailnet). The values go nowhere else: not stdout, not stderr. `--ttl` defaults to the 12 h maximum.

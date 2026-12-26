@@ -48,6 +48,9 @@ func activityView(in Inputs) *ActivityView {
 		return nil
 	}
 	running, done, failed := progressWords(a.V.Action, a.V.Title)
+	if a.V.Action == startDropletID && a.V.OnProducts { // the central Droplet is up: what is left, and what can fail, is a product box
+		running, failed = startingProducts, "A product box didn't start"
+	}
 	state, text := "running", running
 	if !a.V.Running {
 		state, text = "failed", failed

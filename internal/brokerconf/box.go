@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/efi0ng/efiongs-fomo/internal/boxreading"
 	"github.com/efi0ng/efiongs-fomo/internal/jobs"
 	"github.com/efi0ng/efiongs-fomo/internal/jobtoken"
 	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
@@ -20,7 +21,8 @@ import (
 //	                             stage words and end of its jobs, which the account exports to JOBCALLER only
 //	            jobcaller-<box>  jobs.<box>.list, for the box's self-update to ask whether a job runs
 //	            agent-<box>      an agent login's services: pods.request, renew, mine and release, and models.login
-//	            driver-<box>     asks serve for a job's token and for a key's last written event, and hears every written
+//	            driver-<box>     asks serve for a job's token and for a key's last written event, hears every written, and
+//	                             sends serve the box's own health reading
 
 // BoxDir is the folder of the output folder that holds each product box's logins, one folder for each box.
 const BoxDir = "products"
@@ -79,7 +81,8 @@ func (b BoxLogins) accountText(agentImports []string) string {
 		exports = append(exports, fmt.Sprintf("{stream: %q, accounts: [%q]}", s, JobCallerAccount))
 	}
 	imports := append([]string{}, agentImports...)
-	for _, s := range []string{jobtoken.Subject, subjectLookup} {
+	reading := boxreading.SubjectProduct(b.Box)
+	for _, s := range []string{jobtoken.Subject, subjectLookup, reading} {
 		imports = append(imports, fmt.Sprintf("{service: {account: %q, subject: %q}}", JobsAccount, s))
 	}
 	imports = append(imports, fmt.Sprintf("{stream: {account: %q, subject: %q}}", JobsAccount, subjectWritten))
@@ -87,7 +90,7 @@ func (b BoxLogins) accountText(agentImports []string) string {
 		b.user(b.Jobs, append(bucketPublish(jobs.BucketOf(b.Box)), jobs.EventSubjects(b.Box)...), services, ", allow_responses: true"),
 		b.user(b.Caller, []string{jobs.SubjectOn(b.Box, jobs.SubjectList)}, nil, ""),
 		b.user(b.Agent, append(append([]string{}, agentServices...), modellogin.Subject), nil, ""),
-		b.user(b.Driver, []string{jobtoken.Subject, subjectLookup}, []string{subjectWritten}, ""),
+		b.user(b.Driver, []string{jobtoken.Subject, subjectLookup, reading}, []string{subjectWritten}, ""),
 	}
 	return fmt.Sprintf("  %q {\n    jetstream: enabled\n    users = [%s]\n    exports = [%s]\n    imports = [%s]\n  }\n",
 		b.account(), strings.Join(users, ", "), strings.Join(exports, ", "), strings.Join(imports, ", "))
