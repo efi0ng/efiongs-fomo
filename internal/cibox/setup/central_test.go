@@ -70,7 +70,7 @@ func (w *world) started(t *testing.T) {
 	filled := strings.NewReplacer("@TAILNET_IP@", "100.64.0.9", "@CREDENTIALS_FILE@", "/etc/pod-pool/pool.json", "@AGENT_PUBLIC_KEY@", "ssh-ed25519 AAAAagent").Replace(template)
 	for path, text := range map[string]string{
 		"/etc/pod-pool/pod-pool.toml": filled, "/srv/factory/github-app.pem": "key\n", "/srv/factory/secrets.env": "APP_CLIENT_ID=id-1\n",
-		"/srv/factory/settings.env": "SWEEP_CARETAKER_DAYS=2\nSWEEP_SUITE_DAYS=3\nSWEEP_SLOW_TESTS_DAYS=0\n",
+		"/srv/factory/settings.env": "SWEEP_MAP_CARETAKER_DAYS=2\nSWEEP_SUITE_DAYS=3\nSWEEP_SLOW_TESTS_DAYS=0\n",
 	} {
 		w.host.Files[path] = &settest.File{Data: []byte(text), Mode: 0o600}
 	}

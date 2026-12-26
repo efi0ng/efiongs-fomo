@@ -18,7 +18,7 @@ import (
 func (l layout) centralEntries(clientID string, settings map[string]string) []daemon.Entry {
 	periods := map[string]int{}
 	for name := range settings {
-		if daemon.IsPeriodSetting(name) && name != cibox.CaretakerSetting {
+		if daemon.IsPeriodSetting(name) && !cibox.IsCaretakerSetting(name) {
 			periods[name], _ = cibox.Period(settings, name)
 		}
 	}
@@ -29,7 +29,7 @@ func (l layout) centralEntries(clientID string, settings map[string]string) []da
 			Repo: p.Repo, Checkout: f.Copy, Dir: f.Queue, Work: f.Work, JobKind: cibox.TestKind(p), LogPrefix: p.LogPrefix,
 			ClientID: clientID, KeyFile: l.appKey(), Box: p.Box, Periods: periods,
 		}
-		if days, _ := cibox.Period(settings, cibox.CaretakerSetting); p.Caretaker != nil && days > 0 {
+		if days, _ := cibox.Period(settings, cibox.CaretakerSetting(cibox.MapCaretakerName)); p.Caretaker != nil && days > 0 {
 			entry.Schedule = []daemon.Schedule{{Name: cibox.CaretakerSweep, Kind: cibox.CaretakerKind(p), Days: days, Task: daemon.TaskAudit}}
 		}
 		entries = append(entries, entry)

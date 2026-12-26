@@ -1,0 +1,1641 @@
+### live box
+run path= owner= group= mode=0 argv=["id" "nats"]
+
+--
+run path= owner= group= mode=0 argv=["useradd" "--system" "--home-dir" "/var/lib/nats" "--shell" "/usr/sbin/nologin" "nats"]
+
+--
+run path= owner= group= mode=0 argv=["id" "ci"]
+
+--
+run path= owner= group= mode=0 argv=["useradd" "--system" "--home-dir" "/srv/box" "--shell" "/usr/sbin/nologin" "ci"]
+
+--
+run path= owner= group= mode=0 argv=["id" "scope"]
+
+--
+run path= owner= group= mode=0 argv=["useradd" "--system" "--home-dir" "/var/lib/scope" "--shell" "/usr/sbin/nologin" "scope"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/github-app.pem"]
+
+--
+say path= owner= group= mode=0 argv=[]
+provision: the daemon waits for the next set-up: no APP_CLIENT_ID in /srv/box/secrets.env and no App key /srv/box/github-app.pem yet; the daemon's unit stays as it is
+--
+write path=/usr/local/bin/landing owner= group= mode=755 argv=[]
+landing v1
+--
+write path=/usr/local/bin/review owner= group= mode=755 argv=[]
+review v1
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "ci" "-g" "ci" "-m" "0755" "/srv/box/daemon" "/srv/box/review" "/srv/box/bin"]
+
+--
+write path=/srv/box/bin/landing owner=ci group=ci mode=755 argv=[]
+landing v1
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "nats" "-g" "nats" "-m" "0750" "/var/lib/nats"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "ci" "-g" "nats" "-m" "0750" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["swapon" "--show=NAME" "--noheadings"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%s" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-m" "0600" "/dev/null" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["fallocate" "-l" "2G" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["mkswap" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["swapon" "/swapfile"]
+
+--
+write path=/etc/fstab owner= group= mode=644 argv=[]
+/swapfile none swap sw 0 0
+
+--
+write path=/usr/local/bin/nats-server owner= group= mode=755 argv=[]
+nats-server program
+--
+write path=/usr/local/bin/pod-pool owner= group= mode=755 argv=[]
+pool v1
+--
+write path=/etc/pod-pool/pod-pool.toml owner= group= mode=640 argv=[]
+# the box's own pool file
+prefix = "example-review-"  # kept
+max_pods = 9
+lease_minutes = 15
+idle_minutes = 5
+backstop_minutes = 15
+
+[broker]
+listen = "100.64.0.9:4222"
+store_dir = "/var/lib/nats/js"
+url = "nats://100.64.0.9:4222"
+credentials_file = "/etc/pod-pool/pool.json"
+
+[landing]
+reserve = 1  # kept
+name_prefix = "example-ci-"
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/etc/pod-pool/pod-pool.toml"]
+
+--
+write path=/usr/local/bin/cistore owner= group= mode=755 argv=[]
+cistore v1
+--
+write path=/usr/local/bin/job-runner owner= group= mode=755 argv=[]
+jobs v1
+--
+write path=/usr/local/bin/needs-you owner= group= mode=755 argv=[]
+needs v1
+--
+write path=/srv/box/.config/example-ci/needs-you.toml owner= group= mode=600 argv=[]
+out_of_reach_seconds = 180
+pod_list_hours = 12
+answer_hours = 12
+context_max_chars = 1000
+
+[broker]
+url = "nats://100.64.0.9:4222"
+credentials_file = "/etc/pod-pool/needsyou.json"
+
+--
+write path=/etc/sudoers.d/example-ci.staged owner= group= mode=440 argv=[]
+# example box: the two things ci may do with another user's rights, and nothing else.
+ci ALL=(root) NOPASSWD: /usr/bin/systemctl start example-provision.service
+ci ALL=(scope) NOPASSWD: /usr/bin/scope --json *
+
+--
+run path= owner= group= mode=0 argv=["visudo" "-c" "-f" "/etc/sudoers.d/example-ci.staged"]
+
+--
+run path= owner= group= mode=0 argv=["mv" "-f" "/etc/sudoers.d/example-ci.staged" "/etc/sudoers.d/example-ci"]
+
+--
+write path=/srv/box/.ssh/known_hosts owner= group= mode=644 argv=[]
+git.example.test ssh-ed25519 AAAAexamplekey
+
+--
+write path=/srv/box/.gitconfig owner= group= mode=644 argv=[]
+[user]
+	name = example-bot[bot]
+	email = 1+example-bot[bot]@users.noreply.example.test
+[core]
+	sshCommand = ssh -i /srv/box/.ssh/deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/box/.ssh/known_hosts
+
+--
+write path=/var/lib/scope/.gitconfig owner= group= mode=644 argv=[]
+[safe]
+	directory = *
+
+--
+write path=/etc/pod-pool/cistore.toml owner=ci group=ci mode=644 argv=[]
+# key names
+[keys]
+bucket = "BUCKET_NAME"
+write = "LOG_KEY"
+
+[broker]
+url = "nats://100.64.0.9:4222"
+driver_credentials = "/etc/pod-pool/driver.json"
+
+[serve]
+kinds = ["runs"]
+
+--
+say path= owner= group= mode=0 argv=[]
+provision: /etc/pod-pool/cistore.toml names this release's keys
+--
+write path=/srv/box/settings.env owner= group= mode=600 argv=[]
+
+--
+write path=/srv/box/settings.once.env owner= group= mode=600 argv=[]
+
+--
+write path=/srv/box/.config/efiongs-fomo/host.toml owner=ci group=ci mode=644 argv=[]
+# Marks a Factory host: fomo-agents takes the package release from the Factory's range, whatever a project's
+# [agents] package says. A package line below holds this host to a version or range of its own.
+
+--
+run path= owner= group= mode=0 argv=["chown" "-R" "ci:ci" "/srv/box" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "scope" "-g" "scope" "-m" "0700" "/var/lib/scope"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0711" "/srv/box"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.ssh"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/.ssh"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0700" "/srv/box/.ssh"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.config"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/.config"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0700" "/srv/box/.config"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.config/example-ci"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/.config/example-ci"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0700" "/srv/box/.config/example-ci"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/daemon"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/review"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/bin"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/bin"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0755" "/srv/box/bin"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:nats" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0750" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.config/efiongs-fomo/host.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/.config/efiongs-fomo/host.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0644" "/srv/box/.config/efiongs-fomo/host.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/github-app.pem"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/github-app-caretaker.pem"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.config/example-ci/agent.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.config/example-ci/agent_ssh_key"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.config/example-ci/pod-pool.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/project/.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/secrets.env"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/secrets.env"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/box/secrets.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/settings.env"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/settings.env"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/box/settings.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/settings.once.env"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/settings.once.env"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/box/settings.once.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.ssh/deploy"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.ssh/known_hosts"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/.ssh/known_hosts"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0644" "/srv/box/.ssh/known_hosts"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.gitconfig"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/.gitconfig"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0644" "/srv/box/.gitconfig"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/pool.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/ssh_key"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/pool.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/pod-pool.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/etc/pod-pool/pod-pool.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0640" "/etc/pod-pool/pod-pool.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/nats-server.conf"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/cistore.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/etc/pod-pool/cistore.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0644" "/etc/pod-pool/cistore.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/serve.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/driver.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/cistore-issuer.seed"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/jobs.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.config/example-ci/jobcaller.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.config/example-ci/job-runner.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/needsyou.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.config/example-ci/needs-you.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/.config/example-ci/needs-you.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/box/.config/example-ci/needs-you.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/bin/landing"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/bin/landing"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0755" "/srv/box/bin/landing"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-d" "/srv/box/work/.git"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "ci" "--" "env" "HOME=/srv/box" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.example.test" "-c" "core.sshCommand=ssh -i /srv/box/.ssh/deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/box/.ssh/known_hosts" "git@example.test:acme/project.git" "/srv/box/work"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "ci" "--" "env" "HOME=/srv/box" "/srv/box/project/.fomo-bin/fomo" "cistore" "--version"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "ci" "--" "env" "HOME=/srv/box" "/srv/box/project/.fomo-bin/fomo" "job-runner" "--version"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "ci" "--" "env" "HOME=/srv/box" "/srv/box/project/.fomo-bin/fomo" "review" "--version"]
+
+--
+write path=/srv/box/.config/example-ci/job-runner.toml owner= group= mode=600 argv=[]
+grace_seconds = 120
+log_dir = "/srv/box/job-logs"
+
+[broker]
+url = "nats://100.64.0.9:4222"
+credentials_file = "/etc/pod-pool/jobs.json"
+
+[kinds.pr-test]
+command = ["/usr/local/bin/landing", "test", "--dir", "/srv/box", "--target", "master", "--pool-config", "/srv/box/.config/example-ci/pod-pool.toml", "--pod-key", "/srv/box/.config/example-ci/agent_ssh_key", "--cistore", "/usr/local/bin/cistore", "--cistore-config", "/etc/pod-pool/cistore.toml", "--cistore-secrets", "/srv/box/secrets.env"]
+dir = "/srv/box/project"
+time_limit_seconds = 3600
+
+[kinds.full-suite]
+command = ["/usr/local/bin/landing", "suite", "--dir", "/srv/box", "--target", "master", "--pool-config", "/srv/box/.config/example-ci/pod-pool.toml", "--pod-key", "/srv/box/.config/example-ci/agent_ssh_key", "--cistore", "/usr/local/bin/cistore", "--cistore-config", "/etc/pod-pool/cistore.toml", "--cistore-secrets", "/srv/box/secrets.env"]
+dir = "/srv/box/project"
+time_limit_seconds = 7200
+
+[kinds.review]
+command = ["/usr/local/bin/review", "answer", "--daemon-file", "/etc/landing/daemons/example.toml", "--settings-from", "/srv/box/project", "--pool-login", "/srv/box/.config/example-ci", "--deploy-key-file", "/srv/box/.ssh/deploy"]
+dir = "/srv/box/project"
+time_limit_seconds = 3600
+
+[kinds.downloads-check]
+command = ["/usr/local/bin/landing", "scheduled-check", "downloads", "--dir", "/srv/box"]
+dir = "/srv/box/project"
+time_limit_seconds = 600
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/.config/example-ci/job-runner.toml"]
+
+--
+write path=/etc/systemd/system/example-nats.service owner= group= mode=644 argv=[]
+[Unit]
+Description=example pod pool broker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=nats
+ExecStart=/usr/local/bin/nats-server -c /etc/pod-pool/nats-server.conf
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+
+--
+write path=/etc/systemd/system/example-pool.service owner= group= mode=644 argv=[]
+[Unit]
+Description=example pod pool
+After=example-nats.service
+Requires=example-nats.service
+
+[Service]
+User=ci
+Group=ci
+EnvironmentFile=/etc/pod-pool/pool.env
+StateDirectory=pod-records
+StateDirectoryMode=0750
+Environment=POD_POOL_RECORDS=/var/lib/pod-records
+ExecStart=/usr/local/bin/pod-pool serve --config /etc/pod-pool/pod-pool.toml
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+--
+write path=/etc/systemd/system/example-cistore.service owner= group= mode=644 argv=[]
+[Unit]
+Description=example cistore serve
+After=example-nats.service
+Requires=example-nats.service
+ConditionPathExists=/usr/local/bin/cistore
+ConditionPathExists=/etc/pod-pool/cistore.toml
+ConditionPathExists=/etc/pod-pool/serve.json
+ConditionPathExists=/etc/pod-pool/cistore-issuer.seed
+
+[Service]
+User=ci
+Group=ci
+StateDirectory=pod-records
+StateDirectoryMode=0750
+Environment=CISTORE_POD_RECORDS=/var/lib/pod-records
+Environment=CISTORE_POD_RECORDS_FOLDER=ci-logs/pods
+ExecStart=/usr/local/bin/cistore serve --config /etc/pod-pool/cistore.toml --secrets-file /srv/box/secrets.env
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+--
+write path=/etc/systemd/system/example-jobs.service owner= group= mode=644 argv=[]
+[Unit]
+Description=example job service
+After=example-nats.service
+Requires=example-nats.service
+ConditionPathExists=/usr/local/bin/job-runner
+ConditionPathExists=/srv/box/.config/example-ci/job-runner.toml
+ConditionPathExists=/etc/pod-pool/jobs.json
+
+[Service]
+User=ci
+Group=ci
+WorkingDirectory=/srv/box/project
+EnvironmentFile=-/srv/box/settings.env
+ExecStart=/usr/local/bin/job-runner serve --config /srv/box/.config/example-ci/job-runner.toml
+OOMScoreAdjust=1000
+TimeoutStopSec=150
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+--
+write path=/etc/systemd/system/example-needs-you.service owner= group= mode=644 argv=[]
+[Unit]
+Description=example needs-you service
+After=example-nats.service
+Requires=example-nats.service
+ConditionPathExists=/usr/local/bin/needs-you
+ConditionPathExists=/srv/box/.config/example-ci/needs-you.toml
+ConditionPathExists=/etc/pod-pool/needsyou.json
+
+[Service]
+User=ci
+Group=ci
+ExecStart=/usr/local/bin/needs-you serve --config /srv/box/.config/example-ci/needs-you.toml
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+--
+write path=/etc/systemd/system/example-provision.service owner= group= mode=644 argv=[]
+[Unit]
+Description=example box provisioning
+
+[Service]
+Type=oneshot
+TimeoutStartSec=1200
+WorkingDirectory=/srv/box/project
+Environment=HOME=/root
+ExecStart=bash /srv/box/project/tools/box/provision.sh --target master
+
+--
+write path=/etc/systemd/system/example-memory.service owner= group= mode=644 argv=[]
+[Unit]
+Description=example box memory reading
+
+[Service]
+Type=oneshot
+User=ci
+Group=ci
+ExecStart=/srv/box/project/.fomo-bin/fomo ci-box memory
+
+--
+write path=/etc/systemd/system/example-memory.timer owner= group= mode=644 argv=[]
+[Unit]
+Description=example box memory reading, every 60 s
+
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=60
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "daemon-reload"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "enable" "example-nats" "example-pool" "example-cistore" "example-jobs" "example-needs-you" "example-memory.timer"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "example-nats"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "example-pool"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "example-cistore"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "example-jobs"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "example-needs-you"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "example-memory.timer"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "start" "example-memory.timer"]
+
+--
+run path= owner= group= mode=0 argv=["passwd" "-S" "root"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "example-jobs"]
+
+--
+run path= owner= group= mode=0 argv=["id" "pages"]
+
+--
+run path= owner= group= mode=0 argv=["useradd" "--system" "--home-dir" "/var/lib/pages" "--shell" "/usr/sbin/nologin" "pages"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "pages" "-g" "pages" "-m" "0700" "/var/lib/pages"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "pages" "-g" "pages" "-m" "0700" "/var/lib/pages/.ssh"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "pages" "-g" "pages" "-m" "0750" "/srv/pages"]
+
+--
+file /etc/fstab root:root 644
+/swapfile none swap sw 0 0
+
+==
+file /etc/pod-pool/cistore.toml ci:ci 644
+# key names
+[keys]
+bucket = "BUCKET_NAME"
+write = "LOG_KEY"
+
+[broker]
+url = "nats://100.64.0.9:4222"
+driver_credentials = "/etc/pod-pool/driver.json"
+
+[serve]
+kinds = ["runs"]
+
+==
+file /etc/pod-pool/pod-pool.toml root:root 640
+# the box's own pool file
+prefix = "example-review-"  # kept
+max_pods = 9
+lease_minutes = 15
+idle_minutes = 5
+backstop_minutes = 15
+
+[broker]
+listen = "100.64.0.9:4222"
+store_dir = "/var/lib/nats/js"
+url = "nats://100.64.0.9:4222"
+credentials_file = "/etc/pod-pool/pool.json"
+
+[landing]
+reserve = 1  # kept
+name_prefix = "example-ci-"
+
+==
+file /etc/sudoers.d/example-ci root:root 440
+# example box: the two things ci may do with another user's rights, and nothing else.
+ci ALL=(root) NOPASSWD: /usr/bin/systemctl start example-provision.service
+ci ALL=(scope) NOPASSWD: /usr/bin/scope --json *
+
+==
+file /etc/systemd/system/example-cistore.service root:root 644
+[Unit]
+Description=example cistore serve
+After=example-nats.service
+Requires=example-nats.service
+ConditionPathExists=/usr/local/bin/cistore
+ConditionPathExists=/etc/pod-pool/cistore.toml
+ConditionPathExists=/etc/pod-pool/serve.json
+ConditionPathExists=/etc/pod-pool/cistore-issuer.seed
+
+[Service]
+User=ci
+Group=ci
+StateDirectory=pod-records
+StateDirectoryMode=0750
+Environment=CISTORE_POD_RECORDS=/var/lib/pod-records
+Environment=CISTORE_POD_RECORDS_FOLDER=ci-logs/pods
+ExecStart=/usr/local/bin/cistore serve --config /etc/pod-pool/cistore.toml --secrets-file /srv/box/secrets.env
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+==
+file /etc/systemd/system/example-jobs.service root:root 644
+[Unit]
+Description=example job service
+After=example-nats.service
+Requires=example-nats.service
+ConditionPathExists=/usr/local/bin/job-runner
+ConditionPathExists=/srv/box/.config/example-ci/job-runner.toml
+ConditionPathExists=/etc/pod-pool/jobs.json
+
+[Service]
+User=ci
+Group=ci
+WorkingDirectory=/srv/box/project
+EnvironmentFile=-/srv/box/settings.env
+ExecStart=/usr/local/bin/job-runner serve --config /srv/box/.config/example-ci/job-runner.toml
+OOMScoreAdjust=1000
+TimeoutStopSec=150
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+==
+file /etc/systemd/system/example-memory.service root:root 644
+[Unit]
+Description=example box memory reading
+
+[Service]
+Type=oneshot
+User=ci
+Group=ci
+ExecStart=/srv/box/project/.fomo-bin/fomo ci-box memory
+
+==
+file /etc/systemd/system/example-memory.timer root:root 644
+[Unit]
+Description=example box memory reading, every 60 s
+
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=60
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
+
+==
+file /etc/systemd/system/example-nats.service root:root 644
+[Unit]
+Description=example pod pool broker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=nats
+ExecStart=/usr/local/bin/nats-server -c /etc/pod-pool/nats-server.conf
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+
+==
+file /etc/systemd/system/example-needs-you.service root:root 644
+[Unit]
+Description=example needs-you service
+After=example-nats.service
+Requires=example-nats.service
+ConditionPathExists=/usr/local/bin/needs-you
+ConditionPathExists=/srv/box/.config/example-ci/needs-you.toml
+ConditionPathExists=/etc/pod-pool/needsyou.json
+
+[Service]
+User=ci
+Group=ci
+ExecStart=/usr/local/bin/needs-you serve --config /srv/box/.config/example-ci/needs-you.toml
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+==
+file /etc/systemd/system/example-pool.service root:root 644
+[Unit]
+Description=example pod pool
+After=example-nats.service
+Requires=example-nats.service
+
+[Service]
+User=ci
+Group=ci
+EnvironmentFile=/etc/pod-pool/pool.env
+StateDirectory=pod-records
+StateDirectoryMode=0750
+Environment=POD_POOL_RECORDS=/var/lib/pod-records
+ExecStart=/usr/local/bin/pod-pool serve --config /etc/pod-pool/pod-pool.toml
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+==
+file /etc/systemd/system/example-provision.service root:root 644
+[Unit]
+Description=example box provisioning
+
+[Service]
+Type=oneshot
+TimeoutStartSec=1200
+WorkingDirectory=/srv/box/project
+Environment=HOME=/root
+ExecStart=bash /srv/box/project/tools/box/provision.sh --target master
+
+==
+file /srv/box/.config/efiongs-fomo/host.toml ci:ci 644
+# Marks a Factory host: fomo-agents takes the package release from the Factory's range, whatever a project's
+# [agents] package says. A package line below holds this host to a version or range of its own.
+
+==
+file /srv/box/.config/example-ci/job-runner.toml root:root 600
+grace_seconds = 120
+log_dir = "/srv/box/job-logs"
+
+[broker]
+url = "nats://100.64.0.9:4222"
+credentials_file = "/etc/pod-pool/jobs.json"
+
+[kinds.pr-test]
+command = ["/usr/local/bin/landing", "test", "--dir", "/srv/box", "--target", "master", "--pool-config", "/srv/box/.config/example-ci/pod-pool.toml", "--pod-key", "/srv/box/.config/example-ci/agent_ssh_key", "--cistore", "/usr/local/bin/cistore", "--cistore-config", "/etc/pod-pool/cistore.toml", "--cistore-secrets", "/srv/box/secrets.env"]
+dir = "/srv/box/project"
+time_limit_seconds = 3600
+
+[kinds.full-suite]
+command = ["/usr/local/bin/landing", "suite", "--dir", "/srv/box", "--target", "master", "--pool-config", "/srv/box/.config/example-ci/pod-pool.toml", "--pod-key", "/srv/box/.config/example-ci/agent_ssh_key", "--cistore", "/usr/local/bin/cistore", "--cistore-config", "/etc/pod-pool/cistore.toml", "--cistore-secrets", "/srv/box/secrets.env"]
+dir = "/srv/box/project"
+time_limit_seconds = 7200
+
+[kinds.review]
+command = ["/usr/local/bin/review", "answer", "--daemon-file", "/etc/landing/daemons/example.toml", "--settings-from", "/srv/box/project", "--pool-login", "/srv/box/.config/example-ci", "--deploy-key-file", "/srv/box/.ssh/deploy"]
+dir = "/srv/box/project"
+time_limit_seconds = 3600
+
+[kinds.downloads-check]
+command = ["/usr/local/bin/landing", "scheduled-check", "downloads", "--dir", "/srv/box"]
+dir = "/srv/box/project"
+time_limit_seconds = 600
+
+==
+file /srv/box/.config/example-ci/needs-you.toml root:root 600
+out_of_reach_seconds = 180
+pod_list_hours = 12
+answer_hours = 12
+context_max_chars = 1000
+
+[broker]
+url = "nats://100.64.0.9:4222"
+credentials_file = "/etc/pod-pool/needsyou.json"
+
+==
+file /srv/box/.gitconfig root:root 644
+[user]
+	name = example-bot[bot]
+	email = 1+example-bot[bot]@users.noreply.example.test
+[core]
+	sshCommand = ssh -i /srv/box/.ssh/deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/box/.ssh/known_hosts
+
+==
+file /srv/box/.ssh/known_hosts root:root 644
+git.example.test ssh-ed25519 AAAAexamplekey
+
+==
+file /srv/box/bin/landing ci:ci 755
+landing v1
+==
+file /srv/box/project/tools/box/pod-pool.toml : 0
+prefix = "example-review-"
+max_pods = 9
+lease_minutes = 15
+idle_minutes = 5
+backstop_minutes = 15
+
+[broker]
+listen = "@TAILNET_IP@:4222"
+store_dir = "/var/lib/nats/js"
+url = "nats://@TAILNET_IP@:4222"
+credentials_file = "@CREDENTIALS_FILE@"
+
+[landing]
+reserve = 1
+name_prefix = "example-ci-"
+
+==
+file /srv/box/project/tools/cistore.toml : 0
+# key names
+[keys]
+bucket = "BUCKET_NAME"
+write = "LOG_KEY"
+
+==
+file /srv/box/secrets.env ci:ci 600
+BUCKET_NAME=b
+LOG_KEY=k
+
+==
+file /srv/box/settings.env root:root 600
+
+==
+file /srv/box/settings.once.env root:root 600
+
+==
+file /usr/local/bin/cistore root:root 755
+cistore v1
+==
+file /usr/local/bin/job-runner root:root 755
+jobs v1
+==
+file /usr/local/bin/landing root:root 755
+landing v1
+==
+file /usr/local/bin/nats-server root:root 755
+nats-server program
+==
+file /usr/local/bin/needs-you root:root 755
+needs v1
+==
+file /usr/local/bin/pod-pool root:root 755
+pool v1
+==
+file /usr/local/bin/review root:root 755
+review v1
+==
+file /var/lib/scope/.gitconfig root:root 644
+[safe]
+	directory = *
+
+==
+### trial box
+run path= owner= group= mode=0 argv=["id" "nats"]
+
+--
+run path= owner= group= mode=0 argv=["useradd" "--system" "--home-dir" "/var/lib/nats" "--shell" "/usr/sbin/nologin" "nats"]
+
+--
+run path= owner= group= mode=0 argv=["id" "ci"]
+
+--
+run path= owner= group= mode=0 argv=["useradd" "--system" "--home-dir" "/srv/box" "--shell" "/usr/sbin/nologin" "ci"]
+
+--
+run path= owner= group= mode=0 argv=["id" "scope"]
+
+--
+run path= owner= group= mode=0 argv=["useradd" "--system" "--home-dir" "/var/lib/scope" "--shell" "/usr/sbin/nologin" "scope"]
+
+--
+write path=/usr/local/bin/landing owner= group= mode=755 argv=[]
+landing v1
+--
+write path=/usr/local/bin/review owner= group= mode=755 argv=[]
+review v1
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "ci" "-g" "ci" "-m" "0755" "/srv/box/daemon" "/srv/box/review" "/srv/box/bin"]
+
+--
+write path=/srv/box/bin/landing owner=ci group=ci mode=755 argv=[]
+landing v1
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "nats" "-g" "nats" "-m" "0750" "/var/lib/nats"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "ci" "-g" "nats" "-m" "0750" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["swapon" "--show=NAME" "--noheadings"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%s" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-m" "0600" "/dev/null" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["fallocate" "-l" "2G" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["mkswap" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["swapon" "/swapfile"]
+
+--
+write path=/etc/fstab owner= group= mode=644 argv=[]
+/swapfile none swap sw 0 0
+
+--
+write path=/usr/local/bin/nats-server owner= group= mode=755 argv=[]
+nats-server program
+--
+write path=/usr/local/bin/pod-pool owner= group= mode=755 argv=[]
+pool v1
+--
+write path=/usr/local/bin/cistore owner= group= mode=755 argv=[]
+cistore v1
+--
+write path=/usr/local/bin/job-runner owner= group= mode=755 argv=[]
+jobs v1
+--
+write path=/usr/local/bin/needs-you owner= group= mode=755 argv=[]
+needs v1
+--
+write path=/etc/sudoers.d/example-ci.staged owner= group= mode=440 argv=[]
+# example box: the two things ci may do with another user's rights, and nothing else.
+ci ALL=(root) NOPASSWD: /usr/bin/systemctl start example-provision.service
+ci ALL=(scope) NOPASSWD: /usr/bin/scope --json *
+
+--
+run path= owner= group= mode=0 argv=["visudo" "-c" "-f" "/etc/sudoers.d/example-ci.staged"]
+
+--
+run path= owner= group= mode=0 argv=["mv" "-f" "/etc/sudoers.d/example-ci.staged" "/etc/sudoers.d/example-ci"]
+
+--
+write path=/srv/box/.ssh/known_hosts owner= group= mode=644 argv=[]
+git.example.test ssh-ed25519 AAAAexamplekey
+
+--
+write path=/srv/box/.gitconfig owner= group= mode=644 argv=[]
+[user]
+	name = example-bot[bot]
+	email = 1+example-bot[bot]@users.noreply.example.test
+[core]
+	sshCommand = ssh -i /srv/box/.ssh/deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/box/.ssh/known_hosts
+
+--
+write path=/var/lib/scope/.gitconfig owner= group= mode=644 argv=[]
+[safe]
+	directory = *
+
+--
+write path=/srv/box/secrets.env owner= group= mode=600 argv=[]
+
+--
+write path=/srv/box/settings.env owner= group= mode=600 argv=[]
+
+--
+write path=/srv/box/settings.once.env owner= group= mode=600 argv=[]
+
+--
+write path=/srv/box/.config/efiongs-fomo/host.toml owner=ci group=ci mode=644 argv=[]
+# Marks a Factory host: fomo-agents takes the package release from the Factory's range, whatever a project's
+# [agents] package says. A package line below holds this host to a version or range of its own.
+
+--
+run path= owner= group= mode=0 argv=["chown" "-R" "ci:ci" "/srv/box" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "scope" "-g" "scope" "-m" "0700" "/var/lib/scope"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0711" "/srv/box"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.ssh"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/.ssh"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0700" "/srv/box/.ssh"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.config"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/.config"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0700" "/srv/box/.config"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.config/example-ci"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/daemon"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/review"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/bin"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/bin"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0755" "/srv/box/bin"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.config/efiongs-fomo/host.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/.config/efiongs-fomo/host.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0644" "/srv/box/.config/efiongs-fomo/host.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/github-app.pem"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/github-app-caretaker.pem"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.config/example-ci/agent.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.config/example-ci/agent_ssh_key"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.config/example-ci/pod-pool.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/project/.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/secrets.env"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/secrets.env"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/box/secrets.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/settings.env"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/settings.env"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/box/settings.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/settings.once.env"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/settings.once.env"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/box/settings.once.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.ssh/deploy"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.ssh/known_hosts"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/.ssh/known_hosts"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0644" "/srv/box/.ssh/known_hosts"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.gitconfig"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/.gitconfig"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0644" "/srv/box/.gitconfig"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/pool.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/ssh_key"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/pool.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/pod-pool.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/nats-server.conf"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/cistore.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/serve.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/driver.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/cistore-issuer.seed"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/jobs.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.config/example-ci/jobcaller.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.config/example-ci/job-runner.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/needsyou.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/.config/example-ci/needs-you.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/box/bin/landing"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "ci:ci" "/srv/box/bin/landing"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0755" "/srv/box/bin/landing"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "ci" "--" "env" "HOME=/srv/box" "/srv/box/project/.fomo-bin/fomo" "cistore" "--version"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "ci" "--" "env" "HOME=/srv/box" "/srv/box/project/.fomo-bin/fomo" "job-runner" "--version"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "ci" "--" "env" "HOME=/srv/box" "/srv/box/project/.fomo-bin/fomo" "review" "--version"]
+
+--
+write path=/etc/systemd/system/example-nats.service owner= group= mode=644 argv=[]
+[Unit]
+Description=example pod pool broker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=nats
+ExecStart=/usr/local/bin/nats-server -c /etc/pod-pool/nats-server.conf
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+
+--
+write path=/etc/systemd/system/example-pool.service owner= group= mode=644 argv=[]
+[Unit]
+Description=example pod pool
+After=example-nats.service
+Requires=example-nats.service
+
+[Service]
+User=ci
+Group=ci
+EnvironmentFile=/etc/pod-pool/pool.env
+ExecStart=/usr/local/bin/pod-pool serve --config /etc/pod-pool/pod-pool.toml
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+--
+write path=/etc/systemd/system/example-cistore.service owner= group= mode=644 argv=[]
+[Unit]
+Description=example cistore serve
+After=example-nats.service
+Requires=example-nats.service
+ConditionPathExists=/usr/local/bin/cistore
+ConditionPathExists=/etc/pod-pool/cistore.toml
+ConditionPathExists=/etc/pod-pool/serve.json
+ConditionPathExists=/etc/pod-pool/cistore-issuer.seed
+
+[Service]
+User=ci
+Group=ci
+ExecStart=/usr/local/bin/cistore serve --config /etc/pod-pool/cistore.toml --secrets-file /srv/box/secrets.env
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+--
+write path=/etc/systemd/system/example-jobs.service owner= group= mode=644 argv=[]
+[Unit]
+Description=example job service
+After=example-nats.service
+Requires=example-nats.service
+ConditionPathExists=/usr/local/bin/job-runner
+ConditionPathExists=/srv/box/.config/example-ci/job-runner.toml
+ConditionPathExists=/etc/pod-pool/jobs.json
+
+[Service]
+User=ci
+Group=ci
+WorkingDirectory=/srv/box/project
+EnvironmentFile=-/srv/box/settings.env
+ExecStart=/usr/local/bin/job-runner serve --config /srv/box/.config/example-ci/job-runner.toml
+OOMScoreAdjust=1000
+TimeoutStopSec=150
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+--
+write path=/etc/systemd/system/example-needs-you.service owner= group= mode=644 argv=[]
+[Unit]
+Description=example needs-you service
+After=example-nats.service
+Requires=example-nats.service
+ConditionPathExists=/usr/local/bin/needs-you
+ConditionPathExists=/srv/box/.config/example-ci/needs-you.toml
+ConditionPathExists=/etc/pod-pool/needsyou.json
+
+[Service]
+User=ci
+Group=ci
+ExecStart=/usr/local/bin/needs-you serve --config /srv/box/.config/example-ci/needs-you.toml
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+--
+write path=/etc/systemd/system/example-provision.service owner= group= mode=644 argv=[]
+[Unit]
+Description=example box provisioning
+
+[Service]
+Type=oneshot
+TimeoutStartSec=1200
+WorkingDirectory=/srv/box/project
+Environment=HOME=/root
+ExecStart=bash /srv/box/project/tools/box/provision.sh --target master --trial
+
+--
+write path=/etc/systemd/system/example-memory.service owner= group= mode=644 argv=[]
+[Unit]
+Description=example box memory reading
+
+[Service]
+Type=oneshot
+User=ci
+Group=ci
+ExecStart=/srv/box/project/.fomo-bin/fomo ci-box memory
+
+--
+write path=/etc/systemd/system/example-memory.timer owner= group= mode=644 argv=[]
+[Unit]
+Description=example box memory reading, every 60 s
+
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=60
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "daemon-reload"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "enable" "example-nats" "example-pool" "example-cistore" "example-jobs" "example-needs-you" "example-memory.timer"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "example-nats"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "example-pool"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "example-cistore"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "example-jobs"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "example-needs-you"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "example-memory.timer"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "start" "example-memory.timer"]
+
+--
+run path= owner= group= mode=0 argv=["passwd" "-S" "root"]
+
+--
+run path= owner= group= mode=0 argv=["id" "pages"]
+
+--
+run path= owner= group= mode=0 argv=["useradd" "--system" "--home-dir" "/var/lib/pages" "--shell" "/usr/sbin/nologin" "pages"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "pages" "-g" "pages" "-m" "0700" "/var/lib/pages"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "pages" "-g" "pages" "-m" "0700" "/var/lib/pages/.ssh"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "pages" "-g" "pages" "-m" "0750" "/srv/pages"]
+
+--
+file /etc/fstab root:root 644
+/swapfile none swap sw 0 0
+
+==
+file /etc/sudoers.d/example-ci root:root 440
+# example box: the two things ci may do with another user's rights, and nothing else.
+ci ALL=(root) NOPASSWD: /usr/bin/systemctl start example-provision.service
+ci ALL=(scope) NOPASSWD: /usr/bin/scope --json *
+
+==
+file /etc/systemd/system/example-cistore.service root:root 644
+[Unit]
+Description=example cistore serve
+After=example-nats.service
+Requires=example-nats.service
+ConditionPathExists=/usr/local/bin/cistore
+ConditionPathExists=/etc/pod-pool/cistore.toml
+ConditionPathExists=/etc/pod-pool/serve.json
+ConditionPathExists=/etc/pod-pool/cistore-issuer.seed
+
+[Service]
+User=ci
+Group=ci
+ExecStart=/usr/local/bin/cistore serve --config /etc/pod-pool/cistore.toml --secrets-file /srv/box/secrets.env
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+==
+file /etc/systemd/system/example-jobs.service root:root 644
+[Unit]
+Description=example job service
+After=example-nats.service
+Requires=example-nats.service
+ConditionPathExists=/usr/local/bin/job-runner
+ConditionPathExists=/srv/box/.config/example-ci/job-runner.toml
+ConditionPathExists=/etc/pod-pool/jobs.json
+
+[Service]
+User=ci
+Group=ci
+WorkingDirectory=/srv/box/project
+EnvironmentFile=-/srv/box/settings.env
+ExecStart=/usr/local/bin/job-runner serve --config /srv/box/.config/example-ci/job-runner.toml
+OOMScoreAdjust=1000
+TimeoutStopSec=150
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+==
+file /etc/systemd/system/example-memory.service root:root 644
+[Unit]
+Description=example box memory reading
+
+[Service]
+Type=oneshot
+User=ci
+Group=ci
+ExecStart=/srv/box/project/.fomo-bin/fomo ci-box memory
+
+==
+file /etc/systemd/system/example-memory.timer root:root 644
+[Unit]
+Description=example box memory reading, every 60 s
+
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=60
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
+
+==
+file /etc/systemd/system/example-nats.service root:root 644
+[Unit]
+Description=example pod pool broker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=nats
+ExecStart=/usr/local/bin/nats-server -c /etc/pod-pool/nats-server.conf
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+
+==
+file /etc/systemd/system/example-needs-you.service root:root 644
+[Unit]
+Description=example needs-you service
+After=example-nats.service
+Requires=example-nats.service
+ConditionPathExists=/usr/local/bin/needs-you
+ConditionPathExists=/srv/box/.config/example-ci/needs-you.toml
+ConditionPathExists=/etc/pod-pool/needsyou.json
+
+[Service]
+User=ci
+Group=ci
+ExecStart=/usr/local/bin/needs-you serve --config /srv/box/.config/example-ci/needs-you.toml
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+==
+file /etc/systemd/system/example-pool.service root:root 644
+[Unit]
+Description=example pod pool
+After=example-nats.service
+Requires=example-nats.service
+
+[Service]
+User=ci
+Group=ci
+EnvironmentFile=/etc/pod-pool/pool.env
+ExecStart=/usr/local/bin/pod-pool serve --config /etc/pod-pool/pod-pool.toml
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+==
+file /etc/systemd/system/example-provision.service root:root 644
+[Unit]
+Description=example box provisioning
+
+[Service]
+Type=oneshot
+TimeoutStartSec=1200
+WorkingDirectory=/srv/box/project
+Environment=HOME=/root
+ExecStart=bash /srv/box/project/tools/box/provision.sh --target master --trial
+
+==
+file /srv/box/.config/efiongs-fomo/host.toml ci:ci 644
+# Marks a Factory host: fomo-agents takes the package release from the Factory's range, whatever a project's
+# [agents] package says. A package line below holds this host to a version or range of its own.
+
+==
+file /srv/box/.gitconfig root:root 644
+[user]
+	name = example-bot[bot]
+	email = 1+example-bot[bot]@users.noreply.example.test
+[core]
+	sshCommand = ssh -i /srv/box/.ssh/deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/box/.ssh/known_hosts
+
+==
+file /srv/box/.ssh/known_hosts root:root 644
+git.example.test ssh-ed25519 AAAAexamplekey
+
+==
+file /srv/box/bin/landing ci:ci 755
+landing v1
+==
+file /srv/box/project/tools/box/pod-pool.toml : 0
+prefix = "example-review-"
+max_pods = 9
+lease_minutes = 15
+idle_minutes = 5
+backstop_minutes = 15
+
+[broker]
+listen = "@TAILNET_IP@:4222"
+store_dir = "/var/lib/nats/js"
+url = "nats://@TAILNET_IP@:4222"
+credentials_file = "@CREDENTIALS_FILE@"
+
+[landing]
+reserve = 1
+name_prefix = "example-ci-"
+
+==
+file /srv/box/project/tools/cistore.toml : 0
+# key names
+[keys]
+bucket = "BUCKET_NAME"
+write = "LOG_KEY"
+
+==
+file /srv/box/secrets.env root:root 600
+
+==
+file /srv/box/settings.env root:root 600
+
+==
+file /srv/box/settings.once.env root:root 600
+
+==
+file /usr/local/bin/cistore root:root 755
+cistore v1
+==
+file /usr/local/bin/job-runner root:root 755
+jobs v1
+==
+file /usr/local/bin/landing root:root 755
+landing v1
+==
+file /usr/local/bin/nats-server root:root 755
+nats-server program
+==
+file /usr/local/bin/needs-you root:root 755
+needs v1
+==
+file /usr/local/bin/pod-pool root:root 755
+pool v1
+==
+file /usr/local/bin/review root:root 755
+review v1
+==
+file /var/lib/scope/.gitconfig root:root 644
+[safe]
+	directory = *
+
+==

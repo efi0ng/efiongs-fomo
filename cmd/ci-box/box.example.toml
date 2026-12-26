@@ -83,5 +83,5 @@ pod_oauth = ["POD_OAUTH_ID", "POD_OAUTH_SECRET"]
 [settings]
 # SWEEP_SUITE_DAYS is the period of each product's scheduled full suite, and SWEEP_<NAME>_DAYS (the check's name in
 # capitals, - as _) that of its [[daemon.check]] NAME: list the latter here to set it. Left unset, a period is 1 day.
-box = ["PAGES_READER", "PAGES_REPOSITORY", "SWEEP_SUITE_DAYS", "SWEEP_CARETAKER_DAYS"]
-settable = ["PAGES_READER", "PAGES_REPOSITORY", "SWEEP_SUITE_DAYS", "SWEEP_CARETAKER_DAYS"]
+box = ["PAGES_READER", "PAGES_REPOSITORY", "SWEEP_SUITE_DAYS", "SWEEP_MAP_CARETAKER_DAYS"]
+settable = ["PAGES_READER", "PAGES_REPOSITORY", "SWEEP_SUITE_DAYS", "SWEEP_MAP_CARETAKER_DAYS"]

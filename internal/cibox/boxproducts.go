@@ -5,8 +5,10 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing/boxjob"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 )
 
 // BoxCaretaker is a product's map caretaker as a central Droplet needs it. What the audit does is the product's own
@@ -21,10 +23,20 @@ type BoxCaretaker struct {
 	ModelCapSetting string `toml:"model_cap_setting" optional:"true"`
 }
 
-// The central map caretaker's schedule: its name in the records and the setting that holds its period.
+// MapCaretakerName is the [[daemon.caretaker]] name of the one entry the Factory accepts today.
+const MapCaretakerName = "map"
+
+// CaretakerSetting is the setting that holds the period of the caretaker of that [[daemon.caretaker]] name.
+func CaretakerSetting(name string) string { return daemon.CheckSetting(name + "-caretaker") }
+
+// IsCaretakerSetting is whether a setting holds a caretaker's period, which is never the period of a product's check.
+func IsCaretakerSetting(name string) bool {
+	return daemon.IsPeriodSetting(name) && strings.HasSuffix(name, "_CARETAKER_DAYS")
+}
+
+// The central map caretaker's schedule: its name in the records.
 const (
-	CaretakerSweep   = "map-caretaker"
-	CaretakerSetting = "SWEEP_CARETAKER_DAYS"
+	CaretakerSweep = "map-caretaker"
 	// caretakerLimitSeconds is over the longest run session settings give: root reads none, so the limit cannot follow them.
 	caretakerLimitSeconds = 4 * 3600
 	// maxProductBox keeps a job kind that ends in the box's name within what a schedule's kind may have.
