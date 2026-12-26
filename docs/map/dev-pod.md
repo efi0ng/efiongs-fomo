@@ -42,7 +42,7 @@ The pool's broker (a lease for one pod) and, with `[model_login]`, the Monitor's
 
 ## Gotchas
 * The lease is confirmed (the one renew) as the last stage, once the guard runs; the pool ends a lease nobody confirmed after its first `lease_minutes`, so the whole set-up must fit in that time, and an `up` that is killed leaves no pod.
-* `target session` takes its identity only from the folder it runs in (`cmd/dev-pod/target.go`, no folder option), so the Floor manager's own process, whose place `.env` is agent-one, runs it in a tab in the product's checkout ([pm-check](pm-check.md)).
+* `target session` takes its identity only from the folder it runs in (`cmd/dev-pod/target.go`, no folder option), so the Floor manager's own process, whose place `.env` is agent-one, runs it from the product's checkout (a subshell or a tab there; [pm-check](pm-check.md)).
 * The pool alone never removes an idle dev pod: the guard does, and the age cap is the hard limit whatever the pod holds.
 * The look needs each repository to be a full clone: in a single-branch clone a branch pushed under another name leaves no remote-tracking branch, so its commits count as unpushed.
 * A look that fails or times out reports "can't tell" (`unpushed` null), never "pushed", and never lets the guard clear the marker.
