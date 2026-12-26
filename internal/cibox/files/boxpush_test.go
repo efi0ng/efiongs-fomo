@@ -26,8 +26,8 @@ deploy_key_proof = "/etc/product-deploy.sha256"
 `
 )
 
-// A changed box file goes to the box root's and mode 600; a copy that changed since it was read is left alone, and a box
-// with no copy is given none. A central Droplet is first sent each product's deploy key and proof, and a product box that
+// A changed box file goes to the box root's and mode 600; a copy that changed since it was read is left alone, and no key
+// is sent then, and a box with no copy is given none. A central Droplet is then sent each product's deploy key and proof, and a product box that
 // is up its own, at the places it says it keeps them.
 func TestABoxPushWritesOnlyOverTheCopyItRead(t *testing.T) {
 	for name, c := range map[string]struct {
@@ -37,9 +37,9 @@ func TestABoxPushWritesOnlyOverTheCopyItRead(t *testing.T) {
 		want                   string
 		writes                 []string
 	}{
-		"changed":            {onBox: "old\n", want: "rewritten; its next set-up reads it", writes: []string{productKey, keyProof, cibox.BoxCopy}},
+		"changed":            {onBox: "old\n", want: "rewritten; its next set-up reads it", writes: []string{cibox.BoxCopy, productKey, keyProof}},
 		"the same":           {onBox: boxtest.CentralText, want: "unchanged", writes: []string{productKey, keyProof}},
-		"changed since read": {onBox: "old\n", meanwhile: "another push\n", refused: true, want: "changed meanwhile; nothing was written", writes: []string{productKey, keyProof}},
+		"changed since read": {onBox: "old\n", meanwhile: "another push\n", refused: true, want: "changed meanwhile; nothing was written"},
 		"not a central box":  {refused: true, want: "has no box file, so it is not a central Droplet"},
 		"a product box up": {onBox: boxtest.CentralText, note: boxNote, peers: []string{"example-product"}, want: "deploy key sent to example-product",
 			writes: []string{productKey, keyProof, "/srv/product/deploy", "/etc/product-deploy.sha256"}},
