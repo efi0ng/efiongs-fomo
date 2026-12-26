@@ -15,6 +15,7 @@ import (
 	starter "github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/planconf"
+	"github.com/efi0ng/efiongs-fomo/internal/planworktree"
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
 )
 
@@ -48,7 +49,15 @@ type Options struct {
 
 // Run is the whole submit; it returns the exit status. A refusal is printed as "Not made: <why>".
 func Run(ctx context.Context, o Options) int {
-	if err := o.run(ctx); err != nil {
+	fetched := false
+	err := o.run(ctx, &fetched)
+	// Last, so the output of the commands and the PR message never bury it; a run refused before its fetch has none.
+	defer func() {
+		if fetched {
+			planworktree.WarnMainCheckout(o.Stderr, o.Main, o.Config.Base)
+		}
+	}()
+	if err != nil {
 		var stop stopped
 		if errors.As(err, &stop) {
 			return stop.code
@@ -64,7 +73,7 @@ type stopped struct{ code int }
 
 func (s stopped) Error() string { return fmt.Sprintf("a command exited with %d", s.code) }
 
-func (o Options) run(ctx context.Context) error {
+func (o Options) run(ctx context.Context, fetched *bool) error {
 	issue, err := Issue(o.Plan)
 	if err != nil {
 		return err
@@ -93,6 +102,7 @@ func (o Options) run(ctx context.Context) error {
 	if out, err := git(tree, "fetch", "origin", fmt.Sprintf("+refs/heads/%s:refs/remotes/%s", o.Target, remote)); err != nil {
 		return fmt.Errorf("%s could not be fetched: %s", remote, out)
 	}
+	*fetched = true
 	if !o.Draft {
 		// The fork point, not the target's tip: a card reworded on the target since is not this branch's change.
 		fork, err := git(tree, "merge-base", "HEAD", remote)

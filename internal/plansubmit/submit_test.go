@@ -383,3 +383,22 @@ func TestIssueAndCheckConfigPrefixes(t *testing.T) {
 		t.Errorf("%v", got)
 	}
 }
+
+func TestTheMainCheckoutWarningComesLastAndLeavesTheExitCodeAlone(t *testing.T) {
+	p := newProject(t)
+	gitfixture.Write(t, p.Main, "stray.txt", "x")
+	if code := p.submit(t, true); code != 0 || !strings.HasSuffix(p.errs.String(), "they may be the owner's or another session's.\n") ||
+		!strings.Contains(p.errs.String(), "stray.txt") || !strings.HasSuffix(p.out.String(), "\n") {
+		t.Fatalf("code %d, stderr %q", code, p.errs.String())
+	}
+	// A command that fails: its code and message stay, the warning follows them.
+	p.cfg.Submit = []planconf.Command{cmd("git", "rev-parse", "--verify", "no-such-ref")}
+	if code := p.submit(t, true); code != 128 || !strings.Contains(p.errs.String(), "Not made: git exited with 128\nwarning: the main checkout ") {
+		t.Errorf("failed command: code %d, stderr %q", code, p.errs.String())
+	}
+	// Refused before the fetch: no warning.
+	gitfixture.Write(t, p.tree, "dirty.txt", "x")
+	if code := p.submit(t, true); code != 1 || strings.Contains(p.errs.String(), "warning") {
+		t.Errorf("dirty tree: code %d, stderr %q", code, p.errs.String())
+	}
+}

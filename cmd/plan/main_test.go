@@ -148,3 +148,23 @@ func TestSubmitFromTheWorktreeUsesTheBranchsPlanTable(t *testing.T) {
 		t.Errorf("from the main checkout: code %d, stderr %q", code, errs)
 	}
 }
+
+// The warning about the main checkout comes last, and changes neither the exit code nor the path printed.
+func TestNewWarnsAboutTheMainCheckoutLastAndNotWhenRefusedBeforeTheFetch(t *testing.T) {
+	p := gitfixture.New(t, map[string]string{"factory.toml": factory}, map[string]string{"stray.txt": "x"})
+	settings := t.TempDir()
+	gitfixture.Write(t, settings, ".fomo-bin/"+filepath.Base(planworktree.Binary(settings, runtime.GOOS)), "launcher")
+	if code, _, errs := runPlan(t, p.Main, "", "new", "Bad"); code != 1 || strings.Contains(errs, "warning") {
+		t.Errorf("refused before the fetch: code %d, stderr %q", code, errs)
+	}
+	code, out, errs := runPlan(t, p.Main, "", "new", "one", "--settings-from", settings)
+	if want := filepath.Join(p.Root, "worktrees", "one"); code != 0 || strings.TrimSpace(out) != want ||
+		!strings.HasPrefix(errs, "warning: the main checkout "+p.Main+" has\n") || !strings.Contains(errs, "stray.txt") {
+		t.Fatalf("code %d, stdout %q, stderr %q", code, out, errs)
+	}
+	// The branch now exists: refused before the fetch again, so no warning.
+	code, _, errs = runPlan(t, p.Main, "", "new", "one", "--settings-from", settings)
+	if code != 1 || errs != "Not made: branch wip/one already exists\n" {
+		t.Errorf("code %d, stderr %q", code, errs)
+	}
+}
