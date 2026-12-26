@@ -211,7 +211,10 @@ func (r *run) set(ctx context.Context, o SetOptions) error {
 // secretNames are the names the project lists as secrets.
 func secretNames(b *cibox.Box) []string {
 	s := b.Secrets
-	names := slices.Concat(s.Box, s.Required, s.Trial, s.TrialRequired, s.Bucket, s.PodOAuth, []string{s.AppKeyFile, s.CaretakerKeyFile})
+	names := slices.Concat(s.Box, s.Required, s.Trial, s.TrialRequired, s.Bucket, s.PodOAuth, []string{s.AppKeyFile})
+	for _, k := range b.CaretakerKeys() {
+		names = append(names, k.Setting)
+	}
 	return slices.DeleteFunc(names, func(n string) bool { return n == "" })
 }
 
@@ -318,10 +321,13 @@ func (r *run) push(ctx context.Context) error {
 	if err := r.write(ctx, ip, box.AppKey(), owner, []byte(cibox.LF(string(appKey))), nil); err != nil { // first: the secrets name it
 		return err
 	}
-	if k := box.Secrets.CaretakerKeyFile; k != "" && get(k) != "" {
-		if data, err := os.ReadFile(get(k)); err != nil {
-			r.say("%s names %s, which is missing: not sent; the map caretaker will not run", k, get(k))
-		} else if err := r.write(ctx, ip, box.CaretakerKey(), owner, []byte(cibox.LF(string(data))), nil); err != nil {
+	for _, k := range box.CaretakerKeys() {
+		if get(k.Setting) == "" {
+			continue
+		}
+		if data, err := os.ReadFile(get(k.Setting)); err != nil {
+			r.say("%s names %s, which is missing: not sent; the map caretaker will not run", k.Setting, get(k.Setting))
+		} else if err := r.write(ctx, ip, k.OnBox, owner, []byte(cibox.LF(string(data))), nil); err != nil {
 			return err
 		}
 	}

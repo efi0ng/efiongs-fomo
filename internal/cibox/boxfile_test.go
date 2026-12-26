@@ -29,6 +29,17 @@ func TestABoxFileRefusesByNameAConstantAnUnknownAMissingOrAnUnsafeKey(t *testing
 		"a trial's name":   {change("name = \"example-factory\"", "name = \"factory-trial-a\""), "droplet.name \"factory-trial-a\" is a trial's name"},
 		"app id not sent":  {change("client_id_secret = \"APP_CLIENT_ID\"", "client_id_secret = \"OTHER_ID\""), "app.client_id_secret \"OTHER_ID\" is not in secrets.box"},
 		"one pod secret":   {change("\"POD_OAUTH_ID\", ", ""), "secrets.pod_oauth"},
+		"no pod image":     {change("image = \"registry.example/test:1\"\n", ""), "pods.image is missing"},
+		"a broken image":   {change("registry.example/dev:1", "dev image"), "pods.dev_image"},
+		"a free pod":       {change("max_price_per_hour = 1.10", "max_price_per_hour = 0"), "pods.max_price_per_hour"},
+		"a CPU price of 0": {change("max_pods = 6", "max_pods = 6\ncpu_max_price_per_hour = 0"), "pods.cpu_max_price_per_hour"},
+		"a count of 0":     {change("max_pods = 6", "max_pods = 6\nkeep_free = 0"), "pods.keep_free"},
+		"too few pods":     {change("max_pods = 6", "max_pods = 3"), "keep_free must leave room"},
+		"a key not sent":   {change("key_secret = \"RUNPOD_API_KEY_FOR_POOL\"", "key_secret = \"OTHER_KEY\""), "pods.provider.key_secret \"OTHER_KEY\" is not in secrets.box"},
+		"a repo of dots":   {change("repo = \"acme/project\"", "repo = \"acme/..\""), "product.repo"},
+		"one log place":    {change("[[review.repo]]", "[[product]]\nrepo = \"acme/two\"\nbox = \"two\"\ntag = \"tag:two\"\nsettings = \"b.toml\"\n\n[[review.repo]]"), "product.log_prefix \".\" is another product's"},
+		"a caretaker's id": {strings.Replace(boxtest.CentralCaretakerText(), "\"CARETAKER_CLIENT_ID\", ", "", 1), "client_id_secret \"CARETAKER_CLIENT_ID\" is not in secrets.box"},
+		"the App's key":    {strings.Replace(boxtest.CentralCaretakerText(), "key_file_secret = \"CARETAKER_KEY_FILE\"", "key_file_secret = \"APP_KEY_FILE\"", 1), "names another App's key file"},
 	} {
 		if _, err := cibox.ParseBoxFile(c.text, "central.toml"); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: error %v, want one naming %q", name, err, c.want)

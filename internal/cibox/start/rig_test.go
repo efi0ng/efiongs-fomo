@@ -35,6 +35,8 @@ const (
 	appKeyText = "sentinel-app-key\n"
 	deployText = "sentinel-deploy-key\n"
 	tsAuthKey  = "tskey-auth-sentinel"
+	// launcherSum stands for the pinned launcher's sha256.
+	launcherSum = "0123abc"
 	// originURL is the project checkout's origin, unlike the settings' ssh address the Droplet clones from.
 	originURL = "https://example.test/acme/project.git"
 )
@@ -183,6 +185,7 @@ func (w *world) deps() start.Deps {
 		},
 		AppLogin:  func(context.Context, string, string) (string, error) { return w.appLogin, nil },
 		Preflight: func(context.Context) error { return nil },
+		Launcher:  func() (string, string, error) { return "https://example.test/fomo-linux-amd64", launcherSum, nil },
 		RoundTrip: func(_ context.Context, host string) (time.Duration, bool) {
 			d, ok := w.regionMs[strings.TrimSuffix(host, ".digitaloceanspaces.com")]
 			return d, ok

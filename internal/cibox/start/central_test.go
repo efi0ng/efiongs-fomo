@@ -2,6 +2,7 @@ package start_test
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -62,8 +63,20 @@ func TestACentralTrialStartNeedsOnlyItsBoxFile(t *testing.T) {
 	}
 	boxCopyIsRootsAlone(t, w)
 	all := strings.Join(w.commands, "\n")
-	if len(w.callsOf("Archive")) != 0 || strings.Contains(all, "git clone") || strings.Contains(all, "REF=") || !strings.Contains(all, "ci-box set-up --trial") {
+	if len(w.callsOf("Archive")) != 0 || strings.Contains(all, "git clone") || strings.Contains(all, "REF=") {
 		t.Errorf("the commands:\n%s", all)
+	}
+	// The fresh box has no Factory release: the pinned launcher is fetched, checked before it runs, and places the release,
+	// whose provision (or the trial's own program) does the rest.
+	script := provisioning(t, w)
+	for _, want := range []string{`curl -fsSL -o "$app/.fomo-bin/fomo.new" https://example.test/fomo-linux-amd64`, `echo 0123abc"  $app/.fomo-bin/fomo.new" | sha256sum -c -`,
+		`HOME=/srv/factory "$app/.fomo-bin/fomo" fomo-agents install "$app"`, "exec /root/ci-box-trial provision --trial; fi", `exec "$app/.fomo-bin/fomo" ci-box provision --trial`} {
+		if !strings.Contains(script, want) {
+			t.Errorf("the script lacks %s:\n%s", want, script)
+		}
+	}
+	if string(w.boxFiles["/srv/factory/app/factory.toml"]) != cibox.CentralFactoryToml {
+		t.Errorf("the app folder's factory.toml: %q", w.boxFiles["/srv/factory/app/factory.toml"])
 	}
 	if strings.Join(tags, ",") != "tag:example-factory" {
 		t.Errorf("the key's tags %v", tags)
@@ -76,6 +89,18 @@ func TestACentralTrialStartNeedsOnlyItsBoxFile(t *testing.T) {
 	}
 }
 
+// provisioning is the script that was sent to `bash -s` to provision the box.
+func provisioning(t *testing.T, w *world) string {
+	t.Helper()
+	for _, in := range w.inputs {
+		if strings.Contains(in, "ci-box provision") {
+			return in
+		}
+	}
+	t.Fatal("no provisioning script was sent")
+	return ""
+}
+
 // A central Droplet's live start gives it the box file in place of a clone, and refuses a branch: there is no product's code to take.
 func TestACentralLiveStartClonesNothingAndTakesNoBranch(t *testing.T) {
 	w := centralWorld(t)
@@ -85,12 +110,31 @@ func TestACentralLiveStartClonesNothingAndTakesNoBranch(t *testing.T) {
 	var tags []string
 	d := w.deps()
 	d.Tailscale = taggedTailscale{&tags}
+	w.box = caretakerBox(t)
+	w.root, d.Box = w.box.Root, w.box
+	w.values["CARETAKER_KEY_FILE"] = filepath.Join(w.home, "app.pem")
 	if err := w.run(d, start.Options{}); err != nil {
 		t.Fatal(err, w.said())
 	}
-	boxCopyIsRootsAlone(t, w)
+	if strings.Contains(provisioning(t, w), "--trial\n") {
+		t.Errorf("a live start provisions as a trial:\n%s", provisioning(t, w))
+	}
+	// Each product's caretaker App key has its own place on the box, and the secrets file names that place.
+	if key := "/srv/factory/github-app-caretaker-example-product.pem"; string(w.boxFiles[key]) != appKeyText || !strings.Contains(string(w.boxFiles["/srv/factory/secrets.env"]), "CARETAKER_KEY_FILE="+key+"\n") {
+		t.Errorf("the caretaker's key %q, the secrets file:\n%s", w.boxFiles[key], w.boxFiles["/srv/factory/secrets.env"])
+	}
 	all := strings.Join(w.commands, "\n")
 	if strings.Contains(all, "git clone") || !strings.Contains(all, "systemctl start factory-daemon") || string(w.boxFiles["/srv/factory/.ssh/deploy"]) != deployText {
 		t.Errorf("the commands:\n%s", all)
 	}
+}
+
+// caretakerBox is the box of a box file whose product has a map caretaker.
+func caretakerBox(t *testing.T) *cibox.Box {
+	t.Helper()
+	b, err := cibox.CentralBox(boxtest.CentralCaretakerText(), "central.toml", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }

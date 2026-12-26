@@ -2,6 +2,7 @@ package cibox
 
 import (
 	"fmt"
+	"path"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -18,6 +19,8 @@ import (
 type BoxFile struct {
 	Droplet BoxDroplet `toml:"droplet"`
 	App     BoxApp     `toml:"app"`
+	// Pods is what the Droplet's pool rents.
+	Pods BoxPods `toml:"pods"`
 	// Products are those whose landing queue the central daemon keeps.
 	Products []Product `toml:"product"`
 	Review   BoxReview `toml:"review"`
@@ -67,6 +70,10 @@ type Product struct {
 	Tag  string `toml:"tag"`
 	// Settings is the path of the product box's settings file in the product's repository.
 	Settings string `toml:"settings"`
+	// LogPrefix is the product's place in the log store: "." (the store's own) when left out, so only one product may leave it out.
+	LogPrefix string `toml:"log_prefix" optional:"true"`
+	// Caretaker is what the central map caretaker job of this product needs beyond the product's own [[daemon.caretaker]]; nil for none.
+	Caretaker *BoxCaretaker `toml:"caretaker"`
 }
 
 // BoxReview is the review desk.
@@ -126,6 +133,12 @@ func ParseBoxFile(text, source string) (*BoxFile, error) {
 	if !md.IsDefined("droplet", "swap_gb") {
 		f.Droplet.SwapGB = defaultSwapGB
 	}
+	f.Pods.defaults(md)
+	for i := range f.Products { // md cannot see inside a list: an empty place reads as left out
+		if strings.TrimSpace(f.Products[i].LogPrefix) == "" {
+			f.Products[i].LogPrefix = "."
+		}
+	}
 	if err := f.validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", source, err)
 	}
@@ -154,6 +167,9 @@ func (f *BoxFile) validate() error {
 			return fmt.Errorf("%s %q is not a tailnet tag (tag:name)", t[0], t[1])
 		}
 	}
+	if err := f.Pods.validate(f); err != nil {
+		return err
+	}
 	if err := f.validateProducts(); err != nil {
 		return err
 	}
@@ -164,10 +180,10 @@ func (f *BoxFile) validate() error {
 }
 
 func (f *BoxFile) validateProducts() error {
-	repos, boxes := map[string]bool{}, map[string]bool{f.Droplet.Name: true}
+	repos, boxes, places, keys := map[string]bool{}, map[string]bool{f.Droplet.Name: true}, map[string]bool{}, map[string]bool{f.App.KeyFileSecret: true}
 	for _, p := range f.Products {
 		switch {
-		case !ownerName.MatchString(p.Repo):
+		case !ownerName.MatchString(p.Repo) || slices.ContainsFunc(strings.Split(p.Repo, "/"), dots): // the copy's folder is made from it
 			return fmt.Errorf("product.repo %q is not owner/name", p.Repo)
 		case repos[strings.ToLower(p.Repo)]:
 			return fmt.Errorf("product.repo %q is given twice", p.Repo)
@@ -181,11 +197,27 @@ func (f *BoxFile) validateProducts() error {
 			return fmt.Errorf("product.tag %q is a tailnet tag (tag:name) of its own: not the Droplet's and not the pods'", p.Tag)
 		case !filepath.IsLocal(filepath.FromSlash(p.Settings)):
 			return fmt.Errorf("product.settings %q must be a path inside the product's repository", p.Settings)
+		case !filepath.IsLocal(filepath.FromSlash(p.LogPrefix)):
+			return fmt.Errorf("product.log_prefix %q must be a place inside the log store", p.LogPrefix)
+		case places[path.Clean(p.LogPrefix)]:
+			return fmt.Errorf("product.log_prefix %q is another product's: each product has its own place", p.LogPrefix)
 		}
-		repos[strings.ToLower(p.Repo)], boxes[p.Box] = true, true
+		if c := p.Caretaker; c != nil {
+			if err := c.validate(f, p.Box); err != nil {
+				return fmt.Errorf("product %s: %w", p.Repo, err)
+			}
+			if keys[c.KeyFileSecret] {
+				return fmt.Errorf("product.caretaker.key_file_secret %q names another App's key file", c.KeyFileSecret)
+			}
+			keys[c.KeyFileSecret] = true
+		}
+		repos[strings.ToLower(p.Repo)], boxes[p.Box], places[path.Clean(p.LogPrefix)] = true, true, true
 	}
 	return nil
 }
+
+// dots is a path segment that names no folder of its own.
+func dots(segment string) bool { return segment == "." || segment == ".." }
 
 func (f *BoxFile) validateReview() error {
 	seen := map[string]bool{}

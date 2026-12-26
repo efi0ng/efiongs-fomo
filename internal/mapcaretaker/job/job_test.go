@@ -473,3 +473,79 @@ func TestATrialRunsSubmitIsToldItIsATrial(t *testing.T) {
 		}
 	}
 }
+
+// Given a copy of the project in place of a branch and a settings file, the job takes both from the copy's factory.toml,
+// and refuses a copy that names no caretaker before anything is leased.
+func TestAProjectCopyNamesTheBranchAndTheSettingsFile(t *testing.T) {
+	const factory = `[plan]
+worktrees = "../w"
+base = "master"
+
+[landing]
+start_script = "ci/start.sh"
+scope_command = ["/usr/bin/scope"]
+scope_user = "scope"
+floor_paths = ["ci/**"]
+floor_tests = ["t/test_scope.py"]
+card_paths = ["docs/map/?*.md"]
+deploy_key = "/srv/box/.ssh/deploy"
+deploy_key_proof = "/etc/box-deploy.sha256"
+bot_login = "example-bot[bot]"
+bot_name = "example-bot[bot]"
+bot_email = "1+example-bot[bot]@users.noreply.example.test"
+spend_key = "SPEND_CAP"
+spend_default = 0.67
+spend_ceiling = 2.00
+suite_spend = 0.67
+cards = ["Example Card"]
+
+[landing.limits]
+scope_seconds = 120
+git_seconds = 120
+clone_seconds = 600
+command_seconds = 300
+ready_seconds = 300
+renting_seconds = 900
+pod_cap_seconds = 1652
+renew_seconds = 300
+poll_seconds = 5
+grace_seconds = 20
+max_failed_starts = 5
+removed_before_use = 2
+min_free_cpus = 8
+max_slowdown = 2
+
+[daemon]
+owner = "owner"
+accept_label = "accept"
+result_marker = "r"
+soak_marker = "s"
+review_marker = "v"
+head_result_marker = "h"
+session_bot = "dev[bot]"
+`
+	for name, caretaker := range map[string]string{
+		"named": "\n[[daemon.caretaker]]\nname = \"map\"\nsettings = \"tools/audit.toml\"\npriority = \"low\"\n", "none": "",
+	} {
+		r := newRig(t)
+		project := t.TempDir()
+		if err := os.WriteFile(filepath.Join(project, "factory.toml"), []byte(factory+caretaker), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		r.opts.Project, r.opts.Target, r.opts.Settings = project, "", ""
+		r.review = func(r *rig, argv []string, _ func(string)) (int, error) {
+			session(r, argv, result.Result{Ran: true}, nil)
+			return 0, nil
+		}
+		a := r.run()
+		if caretaker == "" {
+			if r.launched != 0 || !strings.Contains(a.Refused, "no [[daemon.caretaker]]") {
+				t.Errorf("%s: launched %d, refused %q", name, r.launched, a.Refused)
+			}
+			continue
+		}
+		if r.launched != 1 || arg(r.argv, "--branch") != "master" {
+			t.Errorf("%s: launched %d on %q, refused %q", name, r.launched, arg(r.argv, "--branch"), a.Refused)
+		}
+	}
+}

@@ -18,12 +18,41 @@ bot_id = 1
 client_id_secret = "APP_CLIENT_ID"
 key_file_secret = "APP_KEY_FILE"
 
+# What the pool rents. No image has a default: one that lacks what a pod needs would leave every pod unusable.
+[pods]
+image = "registry.example/test:1"  # a test's and a review's pod
+dev_image = "registry.example/dev:1"
+# dev_registry_id = "..."          # the provider's credential for a private dev image
+min_cuda = "12.8"                  # the least CUDA version the images run on
+max_pods = 6
+max_price_per_hour = 1.10
+# cpu_max_price_per_hour = 0.20    # left out: no CPU pods
+# reserve = 1                      # places only landings may take
+# keep_free = 2                    # places dev pods leave for others
+# disk_gb = 40
+# min_vcpus = 8
+# min_ram_gb = 16
+
+# The providers, in the order they are tried.
+[[pods.provider]]
+name = "runpod" # or "vast", which also takes launch_mode
+key_secret = "RUNPOD_API_KEY_FOR_POOL"
+cards = ["NVIDIA GeForce RTX 4090"]
+
 # One per product whose queue the central Droplet keeps.
 [[product]]
 repo = "example-owner/example-product"
 box = "example-product-box"
 tag = "tag:example-product-box"
 settings = "tools/box/product-box.toml" # in the product's repository
+# log_prefix = "."                        # its place in the log store; only one product may leave it out
+# For a product with a map caretaker ([[daemon.caretaker]] in its factory.toml): the audit's session settings and its App.
+# [product.caretaker]
+# session = "tools/map-caretaker/session.toml" # in the product's repository
+# client_id_secret = "CARETAKER_CLIENT_ID"     # in secrets.box
+# key_file_secret = "CARETAKER_KEY_FILE"       # this computer's setting that names the App's key file
+# model_key_secret = "..."                     # in secrets.box; left out: the subscription only
+# pod_cap_setting = "..."                      # in settings.box, as model_cap_setting
 
 # One per repository whose reviews the desk answers.
 [[review.repo]]
@@ -40,5 +69,5 @@ trial_required = ["RUNPOD_API_KEY_FOR_POOL"]
 pod_oauth = ["POD_OAUTH_ID", "POD_OAUTH_SECRET"]
 
 [settings]
-box = ["PAGES_READER", "PAGES_REPOSITORY", "SWEEP_SUITE_DAYS", "SWEEP_DOWNLOADS_DAYS"]
-settable = ["PAGES_READER", "PAGES_REPOSITORY", "SWEEP_SUITE_DAYS", "SWEEP_DOWNLOADS_DAYS"]
+box = ["PAGES_READER", "PAGES_REPOSITORY", "SWEEP_SUITE_DAYS", "SWEEP_CARETAKER_DAYS"]
+settable = ["PAGES_READER", "PAGES_REPOSITORY", "SWEEP_SUITE_DAYS", "SWEEP_CARETAKER_DAYS"]

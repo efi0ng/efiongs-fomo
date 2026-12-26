@@ -4,6 +4,7 @@ package boxtest
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
@@ -203,6 +204,18 @@ bot_id = 1
 client_id_secret = "APP_CLIENT_ID"
 key_file_secret = "APP_KEY_FILE"
 
+[pods]
+image = "registry.example/test:1"
+dev_image = "registry.example/dev:1"
+min_cuda = "12.8"
+max_pods = 6
+max_price_per_hour = 1.10
+
+[[pods.provider]]
+name = "runpod"
+key_secret = "RUNPOD_API_KEY_FOR_POOL"
+cards = ["Example Card"]
+
 [[product]]
 repo = "acme/project"
 box = "example-product"
@@ -252,4 +265,18 @@ func ProjectWith(t *testing.T, text string) string {
 		}
 	}
 	return root
+}
+
+// CentralCaretakerText is CentralText whose product has a map caretaker, with the secrets and setting it names.
+func CentralCaretakerText() string {
+	text := strings.Replace(CentralText, "settings = \"tools/box/product.toml\"\n", `settings = "tools/box/product.toml"
+
+[product.caretaker]
+session = "tools/audit/session.toml"
+client_id_secret = "CARETAKER_CLIENT_ID"
+key_file_secret = "CARETAKER_KEY_FILE"
+pod_cap_setting = "CARETAKER_POD_CAP"
+`, 1)
+	text = strings.Replace(text, `box = ["APP_CLIENT_ID", `, `box = ["APP_CLIENT_ID", "CARETAKER_CLIENT_ID", `, 1)
+	return strings.Replace(text, `box = ["PAGES_READER"]`, `box = ["PAGES_READER", "CARETAKER_POD_CAP"]`, 1)
 }

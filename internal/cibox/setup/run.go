@@ -28,6 +28,8 @@ type run struct {
 	opt   Options
 	// daemon is the daemon's file for this box, "" when the box waits for the next set-up.
 	daemon string
+	// program is a central trial box's own set-up program, which its provisioning service then runs; "" is the release's.
+	program string
 }
 
 // Run brings the box to this release's state. It stops at the first step that cannot be done; from the first program
@@ -51,7 +53,12 @@ func Run(box *cibox.Box, h Host, fetch Fetcher, nats NatsPin, opt Options) error
 	if r.daemon, err = r.daemonFile(); err != nil { // before anything changes
 		return err
 	}
-	units := r.l.units(opt.Target, opt.Trial, r.daemon != "")
+	if box.Central != nil && opt.Trial { // the release may not provision yet what the trial's own program does
+		if code, _ := h.Run([]string{"test", "-x", cibox.TrialProgram}); code == 0 {
+			r.program = cibox.TrialProgram
+		}
+	}
+	units := r.l.units(opt.Target, opt.Trial, r.daemon != "", r.program)
 	before := make([]*saved, len(units))
 	for i, u := range units {
 		var err error
@@ -78,9 +85,13 @@ func (r *run) putBack() []fallback {
 	}
 }
 
-// addUsers makes the broker's user, the daemon's and the scope step's, none of which can log in.
+// addUsers makes the broker's user, the daemon's and, where the box runs a project's scope, the scope step's, none of which can log in.
 func (r *run) addUsers() error {
-	for _, u := range [][2]string{{r.box.Users.Broker, r.box.Users.BrokerHome}, {r.l.ci(), r.box.Folders.Home}, {r.l.scope(), r.box.Users.ScopeHome}} {
+	users := [][2]string{{r.box.Users.Broker, r.box.Users.BrokerHome}, {r.l.ci(), r.box.Folders.Home}}
+	if r.l.scope() != "" {
+		users = append(users, [2]string{r.l.scope(), r.box.Users.ScopeHome})
+	}
+	for _, u := range users {
 		if code, _ := r.h.Run([]string{"id", u[0]}); code != 0 {
 			if err := sh(r.h, "useradd", "--system", "--home-dir", u[1], "--shell", "/usr/sbin/nologin", u[0]); err != nil {
 				return err
@@ -120,7 +131,11 @@ func (r *run) apply(units []unitFile, changed []bool) error {
 	if err != nil {
 		return err
 	}
-	limits, err := r.updatePoolLimits(poolPinned)
+	pool := r.updatePoolLimits
+	if r.box.Central != nil {
+		pool = r.refreshPool
+	}
+	limits, err := pool(poolPinned)
 	if err != nil {
 		return err
 	}
@@ -171,7 +186,13 @@ func (r *run) apply(units []unitFile, changed []bool) error {
 	if err := r.own(); err != nil {
 		return err
 	}
-	r.ensureWorkClone()
+	if r.box.Central != nil {
+		if err := r.ensureProducts(); err != nil {
+			return err
+		}
+	} else {
+		r.ensureWorkClone()
+	}
 	r.warmToolCache()
 	jobsConfig, err := r.putJobConfig() // before the daemon's check and its unit: the check reads the config the daemon will run with
 	if err != nil {
@@ -301,9 +322,11 @@ func (r *run) installSudoers() error {
 
 // putGitFiles writes GitHub's published host key and the git settings of the daemon's user and the scope step's, where each of them reads them.
 func (r *run) putGitFiles() error {
-	for _, f := range []struct{ path, text string }{
-		{r.l.knownHosts(), r.box.Droplet.HostKey + "\n"}, {r.l.gitConfig(), r.l.gitConfigText()}, {r.l.scopeGitConfig(), scopeGitConfigText()},
-	} {
+	files := []struct{ path, text string }{{r.l.knownHosts(), r.box.Droplet.HostKey + "\n"}, {r.l.gitConfig(), r.l.gitConfigText()}}
+	if r.l.scope() != "" {
+		files = append(files, struct{ path, text string }{r.l.scopeGitConfig(), scopeGitConfigText()})
+	}
+	for _, f := range files {
 		if _, err := writeIfChanged(r.h, f.path, f.text, 0o644); err != nil {
 			return err
 		}
@@ -358,9 +381,10 @@ func (r *run) own() error {
 	if err := sh(h, "chown", "-R", ci+":"+ci, r.box.Folders.Home, r.box.Pool.Dir); err != nil {
 		return err
 	}
-	scope := r.l.scope()
-	if err := sh(h, "install", "-d", "-o", scope, "-g", scope, "-m", "0700", r.box.Users.ScopeHome); err != nil {
-		return err
+	if scope := r.l.scope(); scope != "" {
+		if err := sh(h, "install", "-d", "-o", scope, "-g", scope, "-m", "0700", r.box.Users.ScopeHome); err != nil {
+			return err
+		}
 	}
 	for _, o := range append(r.l.folders(), r.l.files()...) {
 		if code, _ := h.Run([]string{"test", "-e", o.path}); code != 0 {

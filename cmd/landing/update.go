@@ -30,7 +30,7 @@ func newUpdater(file daemon.File, service daemon.JobService, say func(string)) *
 		return nil
 	}
 	up := &selfupdate.Updater{
-		Dir: file.Host.Dir, Daemon: file.Path, Program: u.Program, Setup: u.Setup, Jobs: service,
+		Dir: file.Host.Dir, Daemon: file.Path, Program: u.Program, Setup: u.Setup, Release: u.Release, Jobs: service,
 		Git: landing.ExecGit, Exec: execIn, Fill: fillCache(u.Tools), Newest: factoryNewest, Now: time.Now, Say: say, Limits: selfupdate.DefaultLimits,
 	}
 	for _, e := range file.Host.Projects {

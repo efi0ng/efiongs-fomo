@@ -251,7 +251,7 @@ func (u *Updater) bring(ctx context.Context, rec Record) (outcome, string, strin
 			_ = os.RemoveAll(c + toolsUndo)
 		}
 	}()
-	for _, p := range u.Projects {
+	for _, p := range u.holders() {
 		if err := keepTools(p.Checkout); err != nil {
 			restoreTools(installed)
 			return transient, "the Factory tooling of " + p.Repo + " could not be kept for an undo: " + err.Error(), ""
@@ -270,7 +270,7 @@ func (u *Updater) bring(ctx context.Context, rec Record) (outcome, string, strin
 	if placed == "" || placed == str(rec.Package) || (rec.PackageFailure != nil && rec.PackageFailure.Package == placed) {
 		return nothing, "", placed
 	}
-	first := u.Projects[0].Checkout
+	first := u.holders()[0].Checkout
 	pin, err := launcher.LoadPin(filepath.Join(first, filepath.FromSlash(launcher.PinFile)))
 	if err != nil {
 		return refused, err.Error(), placed
@@ -350,7 +350,7 @@ func restoreTools(checkouts []string) {
 func (u *Updater) placed() (placed, differ string) {
 	seen := map[string][]string{}
 	var order []string
-	for _, p := range u.Projects {
+	for _, p := range u.holders() {
 		pkg := placedPackage(p.Checkout)
 		if _, ok := seen[pkg]; !ok {
 			order = append(order, pkg)
@@ -367,7 +367,15 @@ func (u *Updater) placed() (placed, differ string) {
 	return u.placedFirst(), "projects hold different Factory releases (" + strings.Join(parts, "; ") + "); the box's choice puts one release in every copy, so this is a guard"
 }
 
-func (u *Updater) placedFirst() string { return placedPackage(u.Projects[0].Checkout) }
+func (u *Updater) placedFirst() string { return placedPackage(u.holders()[0].Checkout) }
+
+// holders are the folders that hold the Factory's release: the one named, else each project's copy.
+func (u *Updater) holders() []Project {
+	if u.Release != "" {
+		return []Project{{Repo: "the Factory's release folder", Checkout: u.Release}}
+	}
+	return u.Projects
+}
 
 // replace puts the new program at the start path: written whole and then renamed, so a service manager never starts half.
 func (u *Updater) replace(program string) error {

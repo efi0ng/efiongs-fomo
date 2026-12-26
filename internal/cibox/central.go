@@ -1,7 +1,6 @@
 package cibox
 
 import (
-	_ "embed"
 	"fmt"
 	"os"
 	"path"
@@ -17,18 +16,18 @@ const (
 	defaultImage  = "ubuntu-24-04-x64"
 	defaultSwapGB = 2
 	centralHome   = "/srv/factory"
-	centralApp    = centralHome + "/app" // the Factory's release on the box
+	// CentralAppDir is the Factory's own release on the box: no product's clone.
+	CentralAppDir = centralHome + "/app"
 	// githubHostKey is GitHub's published ed25519 host key.
 	githubHostKey = "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+	// CentralFactoryToml is the factory.toml of the Factory's folder on the box, which `fomo-agents install` needs: it chooses nothing.
+	CentralFactoryToml = "# Written by ci-box: the Factory's own folder on a central Droplet, where `fomo-agents install` places the Factory's release. Edit nothing.\n"
 )
 
 var centralTrial = Trial{
 	NamePrefix: "factory-trial-", MaxSuffix: 12, PodPrefix: "factory-trialpods-", DevPrefix: "factory-trialdev-", LandingPrefix: "factory-trialci-",
 	LeaseMinutes: 15, IdleMinutes: 2, BackstopMinutes: 3,
 }
-
-//go:embed central-pool.toml
-var centralPool string
 
 // The names of the log store's keys, as the Factory's own cistore.toml has them.
 var centralStoreKeys = [][2]string{
@@ -50,7 +49,7 @@ func CentralBox(text, source, root string) (*Box, error) {
 		Droplet: Droplet{Name: f.Droplet.Name, Size: f.Droplet.Size, Image: f.Droplet.Image, SwapGB: f.Droplet.SwapGB, Label: "Factory", HostKey: githubHostKey},
 		Users:   Users{Daemon: "factory", Broker: "nats", BrokerHome: "/var/lib/nats", Sudoers: DefaultSudoers},
 		Folders: Folders{
-			Home: centralHome, App: centralApp, Work: centralHome + "/work", JobsWork: centralHome + "/jobs-work", JobLogs: centralHome + "/job-logs",
+			Home: centralHome, App: CentralAppDir, Work: centralHome + "/work", JobsWork: centralHome + "/jobs-work", JobLogs: centralHome + "/job-logs",
 			Daemon: centralHome + "/daemon", Review: centralHome + "/review", Bin: centralHome + "/bin", Config: centralHome + "/.config",
 		},
 		Services: Services{
@@ -61,7 +60,7 @@ func CentralBox(text, source, root string) (*Box, error) {
 		Pool:     Pool{Dir: "/etc/pod-pool", BrokerPort: 4222, PodTag: f.Droplet.PodTag},
 		Daemon: Daemon{
 			Name: "factory", LogPrefix: ".", ClientIDSecret: f.App.ClientIDSecret, Tools: []string{"cistore", "job-runner", "review"},
-			Progress: []string{path.Join(centralApp, ".fomo-bin", "fomo"), "progress", "link"},
+			Progress: []string{path.Join(CentralAppDir, ".fomo-bin", "fomo"), "progress", "link"},
 		},
 		PC: PC{Folder: DefaultPCFolder, DeployKeyFile: DefaultDeployKeyFile},
 		Secrets: Secrets{
@@ -70,20 +69,23 @@ func CentralBox(text, source, root string) (*Box, error) {
 		},
 		Names: Names{Box: f.Names.Box, Settable: f.Names.Settable},
 		Trial: centralTrial,
+		// The jobs that run a product's code are its product box's: here are only those that run the Factory's.
 		Sweeps: []Sweep{
 			{Name: "full-suite", Setting: "SWEEP_SUITE_DAYS", Job: "full-suite", Task: "suite", Note: "when the target moves"},
-			{Name: "downloads", Setting: "SWEEP_DOWNLOADS_DAYS", Job: "downloads-check", Task: "check:downloads"},
+			{Name: CaretakerSweep, Setting: CaretakerSetting, Task: "map-caretaker"}, // its job is each product's own (CaretakerKind)
 		},
-		Jobs: []Job{
-			{Name: "pr-test", Kind: JobTest, TimeLimitSeconds: 3600}, {Name: "full-suite", Kind: JobSuite, TimeLimitSeconds: 7200},
-			{Name: "review", Kind: JobReview, TimeLimitSeconds: 3600}, {Name: "downloads-check", Kind: JobDownloads, TimeLimitSeconds: 600},
-		},
+		Jobs: []Job{{Name: "review", Kind: JobReview, TimeLimitSeconds: 3600}},
 		Pages: &Pages{
 			User: "pages", Home: "/var/lib/pages", Root: "/srv/pages", ConfigDir: "/etc/factory-pages", SocketDir: "/run/factory-pages",
 			Service: "factory-pages", PullService: "factory-pages-pull", ReaderSetting: "PAGES_READER", RepositorySetting: "PAGES_REPOSITORY",
 			KeyFileSecret: "PAGES_KEY_FILE", ToolsDir: "/usr/local/lib/factory-tools",
 		},
 		DevPod: f.DevPod,
+	}
+	for _, p := range f.Products {
+		if p.Caretaker != nil {
+			s.Jobs = append(s.Jobs, Job{Name: CaretakerKind(p), Kind: JobMapCaretaker, TimeLimitSeconds: caretakerLimitSeconds})
+		}
 	}
 	l := landing.Settings{
 		DeployKey: centralHome + "/.ssh/deploy", DeployKeyProof: "/etc/efiongs-fomo/deploy.sha256",
@@ -92,11 +94,11 @@ func CentralBox(text, source, root string) (*Box, error) {
 	return &Box{Settings: s, Landing: l, Root: root, Central: f}, nil
 }
 
-// PoolTemplate is the pool settings with their marks still in them: a central Droplet's are the Factory's, a product's box
-// reads its release's file.
+// PoolTemplate is the pool settings with their marks still in them: a central Droplet's are the Factory's with its box
+// file's pods, a product's box reads its release's file.
 func (b *Box) PoolTemplate() (string, error) {
 	if b.Central != nil {
-		return centralPool, nil
+		return poolText(centralPoolConfig(b.Central))
 	}
 	data, err := os.ReadFile(filepath.Join(b.Root, filepath.FromSlash(b.Pool.Template)))
 	return string(data), err

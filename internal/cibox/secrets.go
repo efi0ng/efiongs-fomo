@@ -21,8 +21,10 @@ func (b *Box) SecretPairs(get func(name string) string, names []string, live boo
 		if get(b.Secrets.AppKeyFile) != "" {
 			pairs = append(pairs, envfile.Pair{Key: b.Secrets.AppKeyFile, Value: b.AppKey()})
 		}
-		if k := b.Secrets.CaretakerKeyFile; k != "" && get(k) != "" {
-			pairs = append(pairs, envfile.Pair{Key: k, Value: b.CaretakerKey()})
+		for _, k := range b.CaretakerKeys() {
+			if get(k.Setting) != "" {
+				pairs = append(pairs, envfile.Pair{Key: k.Setting, Value: k.OnBox})
+			}
 		}
 	}
 	return pairs

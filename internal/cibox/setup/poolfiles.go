@@ -98,14 +98,20 @@ func (r *run) updatePoolLimits(pinned bool) (bool, error) {
 	if err != nil {
 		return skip(err)
 	}
-	if text == string(old) {
-		return false, nil
-	}
 	if _, err := readPool(text); err != nil {
 		return skip(err)
 	}
+	return r.putPool(string(old), text)
+}
+
+// putPool writes the pool file when its text changed; true when it did. A write that fails is said and the old file stays.
+func (r *run) putPool(old, text string) (bool, error) {
+	if text == old {
+		return false, nil
+	}
 	if err := r.h.Write(r.l.poolConfig(), []byte(text), Spec{Mode: 0o640}); err != nil {
-		return skip(err)
+		r.h.Say(fmt.Sprintf("provision: the pool limits were not updated (%v); the pool keeps the old file", err))
+		return false, nil
 	}
 	return true, sh(r.h, "chown", r.l.ci()+":"+r.l.ci(), r.l.poolConfig()) // at once, so a later failure never leaves it root's and unreadable by the pool
 }
@@ -151,16 +157,16 @@ func (r *run) takeStoreNames() (bool, error) {
 	if err != nil || !found {
 		return false, err
 	}
-	keys, found, err := read(r.h, r.l.releaseKeys())
-	if err != nil || !found {
-		return false, fmt.Errorf("%s is not readable", r.l.releaseKeys())
+	keys, source, err := r.keyNames()
+	if err != nil {
+		return false, err
 	}
 	var doc struct {
 		Keys map[string]string `toml:"keys"`
 	}
-	meta, err := toml.Decode(string(keys), &doc)
+	meta, err := toml.Decode(keys, &doc)
 	if err != nil {
-		return false, fmt.Errorf("%s: %w", r.l.releaseKeys(), err)
+		return false, fmt.Errorf("%s: %w", source, err)
 	}
 	var missing []string
 	for _, key := range meta.Keys() {
@@ -176,7 +182,7 @@ func (r *run) takeStoreNames() (bool, error) {
 		r.h.Say(fmt.Sprintf("provision: %s keeps its keys; %s lacks %s", r.l.cistoreConfig(), r.l.SecretsFile(), strings.Join(missing, ", ")))
 		return false, nil
 	}
-	text := withKeys(string(config), string(keys))
+	text := withKeys(string(config), keys)
 	if text == string(config) {
 		return false, nil
 	}
@@ -185,4 +191,17 @@ func (r *run) takeStoreNames() (bool, error) {
 	}
 	r.h.Say(fmt.Sprintf("provision: %s names this release's keys", r.l.cistoreConfig()))
 	return true, nil
+}
+
+// keyNames is this release's [keys] table and where it is from: a product box's release file, a central Droplet's the Factory's own.
+func (r *run) keyNames() (text, source string, err error) {
+	if r.box.Central != nil {
+		text, err = r.box.StoreKeys()
+		return text, "the Factory's log store keys", err
+	}
+	data, found, err := read(r.h, r.l.releaseKeys())
+	if err != nil || !found {
+		return "", "", fmt.Errorf("%s is not readable", r.l.releaseKeys())
+	}
+	return string(data), r.l.releaseKeys(), nil
 }

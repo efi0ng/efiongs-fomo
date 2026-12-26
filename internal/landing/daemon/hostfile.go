@@ -80,11 +80,14 @@ type LogStore struct {
 	Secrets []string `toml:"secrets"`
 }
 
-// Update is how the daemon updates itself; without the table it does not. Every key is required.
+// Update is how the daemon updates itself; without the table it does not. Every key but release is required.
 type Update struct {
 	Program string   `toml:"program"` // the start path: the program the service manager starts, replaced by a copy the daemon's user can write
 	Setup   []string `toml:"setup"`   // the set-up command and its arguments, run as the daemon's user
 	Tools   []string `toml:"tools"`   // the tools besides landing whose pinned programs must be in the cache
+	// Release is the folder that holds the Factory's release, where its install runs: for a host whose projects' copies
+	// are only read, so nothing in them is ever run. Left out, each project's copy holds the release.
+	Release string `toml:"release,omitempty"`
 }
 
 // Host is one daemon's file.
@@ -148,6 +151,9 @@ func LoadFile(path string) (File, error) {
 			if !md.IsDefined("update", k) {
 				return File{}, fmt.Errorf("%s: [update] %s is missing", path, k)
 			}
+		}
+		if md.IsDefined("update", "release") && strings.TrimSpace(u.Release) == "" {
+			return File{}, fmt.Errorf("%s: [update] release is empty", path)
 		}
 		if strings.TrimSpace(u.Program) == "" || len(u.Setup) == 0 || strings.TrimSpace(u.Setup[0]) == "" {
 			return File{}, fmt.Errorf("%s: [update] program and setup must not be empty", path)

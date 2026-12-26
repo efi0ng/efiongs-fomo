@@ -30,6 +30,7 @@ const usage = `usage: ci-box start [--region R] [--size S] [--ref REF] [--target
        ci-box stop [--wait | --force] [--name NAME] [--box FILE | --config FILE]
        ci-box status [--name NAME] [--box FILE | --config FILE]
        ci-box set-up [--target BRANCH] [--trial] [--config FILE]
+       ci-box provision [--trial]
        ci-box settings set KEY=VALUE [--once] [--name NAME] [--box FILE | --config FILE]
        ci-box secrets push [--name NAME] [--box FILE | --config FILE]
        ci-box box push [--name NAME] [--box FILE]
@@ -77,6 +78,8 @@ func run(args []string, out, errs io.Writer) int {
 		err = statusCommand(args[1:], out)
 	case "set-up":
 		err = setUpCommand(args[1:], out, realSetUp())
+	case "provision":
+		err = provisionCommand(args[1:], out, realSetUp())
 	case "settings":
 		err = settingsCommand(args[1:], out)
 	case "secrets":

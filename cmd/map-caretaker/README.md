@@ -9,7 +9,7 @@ map-caretaker prompt          --settings FILE --card CARD [--program NAME]
 map-caretaker invariant-prompt --settings FILE --card CARD [--map-check PROGRAM] [--state FILE]
 map-caretaker submit          --settings FILE --card CARD [--trial] [--base BRANCH] [--repo OWNER/NAME --client-id ID --key-file FILE]
                           [--map-check PROGRAM] [--state FILE] [--out DIR] [--result FILE]
-map-caretaker run             --dir DIR --target BRANCH --repo URL --settings FILE --session FILE --secrets FILE
+map-caretaker run             --dir DIR (--target BRANCH --settings FILE | --project DIR) --repo URL --session FILE --secrets FILE
                           --client-id-secret NAME --key-file-secret NAME [--model-key-secret NAME]
                           [--pod-cap-env NAME] [--model-cap-env NAME] --review PROGRAM --pool-login DIR
                           [--deploy-key-file FILE] [--program NAME] RUN_ID CARD [DROPPED_PR]
@@ -77,6 +77,8 @@ command = "map-check check"
 ## run: the job on the box
 
 `run` is what the box's job service starts for each audit (`ci-box` writes the kind: a job of kind `map-caretaker`, which takes a run id, a card file name and, for a rerun, the digits of a dropped pull request's number). It runs as the box's own user, never root, and does no git or pod work of its own beyond what is below.
+
+`--project DIR` names a copy of the project's repository (a central Droplet keeps one): the job reads the branch (`[plan] base`) and the settings file (`[[daemon.caretaker]] settings`) from its `factory.toml`, in place of `--target` and `--settings`, and runs nothing in it.
 
 1. It reads the App's client id, the path of the App's key file and, when `--model-key-secret` is given, the model's key, from the box's secrets file (`--secrets`). Each one missing is named, never shown.
 2. It makes a clone of its own in `<dir>/map-caretaker/clone` at the head of `--target` (a shallow fetch; an ssh `--repo` uses `--deploy-key-file`) and reads `--settings` and `--session` from it, so a branch can never change what the audit may spend or edit. It refuses when the settings protect no card, the card is protected or missing, the session settings' `base_branch` is not the target, the harness is not OpenCode, or the session settings do not upload `MAP_CARETAKER_APP_KEY` and `MAP_CARETAKER_CLIENT_ID` as `[[secret_files]]` (the pod could not publish).

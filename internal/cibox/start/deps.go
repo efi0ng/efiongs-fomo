@@ -65,6 +65,8 @@ type Deps struct {
 	AppLogin func(ctx context.Context, clientID, keyFile string) (string, error)
 	// Preflight proves the programs the box will fetch can be had before anything is created.
 	Preflight func(ctx context.Context) error
+	// Launcher is where this computer's pin says the box's `fomo` is, and its sha256: a central Droplet's fresh box fetches it.
+	Launcher func() (url, sha256 string, err error)
 	// RoundTrip is the time to open a connection to host, ok false when it cannot be reached.
 	RoundTrip func(ctx context.Context, host string) (time.Duration, bool)
 	// TCP says whether something answers on ip:port.

@@ -21,9 +21,7 @@ const (
 	archiveLimit   = 5 * time.Minute
 	provisionLimit = 25 * time.Minute
 	putLimit       = 15 * time.Minute
-	// trialProgram is where a trial's own set-up program is put: root's. The project's script runs it when it is there.
-	trialProgram = "/root/ci-box-trial"
-	tailChars    = 800
+	tailChars      = 800
 )
 
 // put writes content at p on the box, whole and atomically, its folder made first: root's until the set-up gives it to its user.
@@ -66,16 +64,19 @@ func (r *run) putHostFile(ctx context.Context) error {
 	return r.put(ctx, r.d.Box.HostFile(), []byte(text), 0o644)
 }
 
-// setUp runs the set-up (the project's own script from the clone, a central Droplet's the release's) and says what the box
+// setUp runs the set-up (the project's own script from the clone, a central Droplet's provisioning) and says what the box
 // said when it fails.
-func (r *run) setUp(ctx context.Context, trial bool) error {
-	command := ""
+func (r *run) setUp(ctx context.Context, p plan, trial bool) error {
+	command, stdin := "", []byte(nil)
 	if r.d.Box.Central != nil {
-		command = centralSetUpCommand(r.d.Box, trial)
+		if err := r.put(ctx, path.Join(r.d.Box.Folders.App, "factory.toml"), []byte(cibox.CentralFactoryToml), 0o644); err != nil {
+			return err
+		}
+		command, stdin = "bash -s", []byte(centralSetUp(r.d.Box, trial, p.launcherURL, p.launcherSHA))
 	} else {
 		command = setUpCommand(r.d.Box, r.o.Target, trial)
 	}
-	res, err := r.run(ctx, "set-up", command, nil, provisionLimit)
+	res, err := r.run(ctx, "set-up", command, stdin, provisionLimit)
 	if err != nil {
 		r.showTail(res.Output)
 	}
@@ -136,14 +137,14 @@ func (r *run) install(ctx context.Context, p plan) error {
 			return err
 		}
 		if p.program != nil {
-			if err := r.put(ctx, trialProgram, p.program, 0o755); err != nil {
+			if err := r.put(ctx, cibox.TrialProgram, p.program, 0o755); err != nil {
 				return err
 			}
 		}
 		if err := r.putHostFile(ctx); err != nil {
 			return err
 		}
-		return r.setUp(ctx, true)
+		return r.setUp(ctx, p, true)
 	}
 	if err := r.put(ctx, box.Landing.DeployKey, []byte(p.deployKey), 0o600); err != nil {
 		return err
@@ -167,7 +168,7 @@ func (r *run) install(ctx context.Context, p plan) error {
 	if err := r.putHostFile(ctx); err != nil {
 		return err
 	}
-	if err := r.setUp(ctx, false); err != nil {
+	if err := r.setUp(ctx, p, false); err != nil {
 		return err
 	}
 	sum := sha256.Sum256([]byte(p.deployKey))
@@ -221,8 +222,10 @@ func (r *run) putLiveFiles(ctx context.Context, p plan, settingsThere bool) erro
 	if err := r.put(ctx, box.AppKey(), []byte(p.appKey), 0o600); err != nil {
 		return err
 	}
-	if err := r.putOptionalKey(ctx, box.Secrets.CaretakerKeyFile, box.CaretakerKey(), "the map caretaker will not run", false); err != nil {
-		return err
+	for _, k := range box.CaretakerKeys() {
+		if err := r.putOptionalKey(ctx, k.Setting, k.OnBox, "the map caretaker will not run", false); err != nil {
+			return err
+		}
 	}
 	if box.Pages != nil {
 		if err := r.putOptionalKey(ctx, box.Pages.KeyFileSecret, box.Pages.Key(), "the pages will not run", true); err != nil {

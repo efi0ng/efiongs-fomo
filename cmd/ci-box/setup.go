@@ -84,5 +84,5 @@ func setUpBox(host setup.Host, config string) (*cibox.Box, error) {
 	case config != "":
 		return nil, fmt.Errorf("this box has %s, which is all its set-up reads: give no --config", cibox.BoxCopy)
 	}
-	return cibox.CentralBox(string(text), cibox.BoxCopy, ".")
+	return cibox.CentralBox(string(text), cibox.BoxCopy, cibox.CentralAppDir)
 }

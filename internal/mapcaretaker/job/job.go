@@ -19,6 +19,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/queue"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule/audit"
 	"github.com/efi0ng/efiongs-fomo/internal/mapcaretaker"
 	"github.com/efi0ng/efiongs-fomo/internal/review/config"
@@ -54,6 +55,9 @@ type Options struct {
 	Dir         string // the daemon's folder: the answer is <Dir>/map-caretaker/job.json
 	RunID, Card string // the schedule's two arguments
 	Target      string // the branch audited, and the one the session's base_branch must name
+	// Project is a copy of the repository whose factory.toml gives Target and Settings, in place of the two: for a host
+	// that cannot know them when it writes the job's command. It is read and nothing in it runs.
+	Project     string
 	Repo        string // where the box clones the project from
 	Settings    string // the map caretaker settings file, in the repository at the target's head
 	Session     string // the review session settings, in the repository at the target's head
@@ -140,10 +144,14 @@ func (r *runner) run(ctx context.Context, a *audit.Answer) {
 		r.refuse(a, "%s", why)
 		return
 	}
+	if why := r.fromProject(); why != "" {
+		r.refuse(a, "%s", why)
+		return
+	}
 	clone := filepath.Join(r.folder, "clone")
 	head, err := r.fetch(ctx, clone)
 	if err != nil {
-		r.refuse(a, "the head of %s could not be fetched: %v", o.Target, err)
+		r.refuse(a, "the head of %s could not be fetched: %v", r.o.Target, err)
 		return
 	}
 	settings, cfg, why := r.load(clone)
@@ -168,6 +176,24 @@ func (r *runner) run(ctx context.Context, a *audit.Answer) {
 		return
 	}
 	r.session(ctx, a, clone, head, files, keys)
+}
+
+// fromProject takes the target and the audit's settings file from the project's copy, when the job was given one.
+func (r *runner) fromProject() string {
+	if r.o.Project == "" {
+		return ""
+	}
+	facts, err := queue.LoadFacts(r.o.Project)
+	switch {
+	case err != nil:
+		return "the project's copy cannot be read: " + err.Error()
+	case facts.Audit == nil:
+		return "the project's factory.toml has no [[daemon.caretaker]]"
+	case !filepath.IsLocal(filepath.FromSlash(facts.Audit.Settings)):
+		return "the project's [[daemon.caretaker]] settings is not a path inside the project"
+	}
+	r.o.Target, r.o.Settings = facts.Target, facts.Audit.Settings
+	return ""
 }
 
 // readKeys reads the secrets the audit needs from the box's secrets file; each missing one is named, none is shown.

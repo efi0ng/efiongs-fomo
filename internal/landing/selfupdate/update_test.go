@@ -806,3 +806,31 @@ func TestAReleaseIsNotSwappedInWhenTheRunningNoteCannotBeWritten(t *testing.T) {
 		t.Fatalf("the program was replaced with its note unwritten: swaps %d, program %q", r.swaps, r.programText())
 	}
 }
+
+// With a folder for the Factory's release, the install runs there alone: a project's copy is only read, so nothing of the
+// release is put in it and no program of it is run.
+func TestAReleaseFolderIsTheOnlyPlaceTheReleaseIsInstalled(t *testing.T) {
+	o := newOrigin(t)
+	c := o.clone(head(t, o.work))
+	r := newRig(t, c)
+	release := t.TempDir()
+	r.up.Release, r.placed[release] = release, "v1.0.0"
+	r.writePlaced(release)
+	var installed []string
+	exec := r.up.Exec
+	r.up.Exec = func(ctx context.Context, dir string, argv ...string) (int, string) {
+		if len(argv) > 2 && argv[1] == "fomo-agents" {
+			installed = append(installed, dir)
+		}
+		return exec(ctx, dir, argv...)
+	}
+	r.began()
+	r.newest, r.placed[release] = "v2.0.0", "v2.0.0"
+	r.later()
+	if !r.update() || r.record()["package"] != "v2.0.0" || len(installed) != 1 || installed[0] != release {
+		t.Fatalf("installed in %v, record %v", installed, r.record())
+	}
+	if _, err := os.Stat(filepath.Join(c, ".fomo.running")); err == nil {
+		t.Error("the release the daemon runs was noted in a project's copy")
+	}
+}

@@ -89,6 +89,7 @@ func startCommand(args []string, out io.Writer) error {
 			return (&githubapp.Client{ClientID: id, KeyFile: keyFile}).BotLogin(ctx)
 		},
 		Preflight: func(context.Context) error { return preflight(box.Root) },
+		Launcher:  func() (string, string, error) { return pinnedLauncher(box.Root) },
 		DevPodSettings: func(context.Context, string) (string, error) {
 			computer, err := devPodComputer(box)
 			if err != nil {
@@ -173,6 +174,19 @@ func preflight(root string) error {
 	}
 	_, err = setup.DefaultNats.Program(archive)
 	return err
+}
+
+// pinnedLauncher is where the pin's `fomo` for the box is published, and its sha256.
+func pinnedLauncher(root string) (url, sha256 string, err error) {
+	pin, err := launcher.LoadPin(filepath.Join(root, filepath.FromSlash(launcher.PinFile)))
+	if err != nil {
+		return "", "", err
+	}
+	file, err := launcher.File(pin, "fomo", setup.PlatformKey)
+	if err != nil {
+		return "", "", err
+	}
+	return launcher.Default().AssetURL(pin.Suite, file.Name), file.SHA256, nil
 }
 
 // roundTrip is the median time of three connections to host:443, ok false when one cannot be made.

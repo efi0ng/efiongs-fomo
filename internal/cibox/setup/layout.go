@@ -79,10 +79,15 @@ func (l layout) folders() []owned {
 
 func (l layout) files() []owned {
 	ci, nats := l.ci(), l.Users.Broker
-	return []owned{
-		{l.HostFile(), ci, ci, 0o644},
-		{l.AppKey(), ci, ci, 0o600},
-		{l.CaretakerKey(), ci, ci, 0o600},
+	files := []owned{{l.HostFile(), ci, ci, 0o644}, {l.AppKey(), ci, ci, 0o600}}
+	if l.Central == nil { // a product box lists its caretaker's place whether or not it names a key
+		files = append(files, owned{l.CaretakerKey(), ci, ci, 0o600})
+	} else {
+		for _, k := range l.CaretakerKeys() {
+			files = append(files, owned{k.OnBox, ci, ci, 0o600})
+		}
+	}
+	return append(files, []owned{
 		{l.cred(brokerconf.AgentCred), ci, ci, 0o600},
 		{l.cred(cibox.AgentKeyName), ci, ci, 0o600},
 		{l.cred(cibox.PoolConfigName), ci, ci, 0o600},
@@ -108,7 +113,7 @@ func (l layout) files() []owned {
 		{l.pool(brokerconf.NeedsYouCred), ci, ci, 0o600},
 		{l.needsYouConfig(), ci, ci, 0o600},
 		{l.startPath(), ci, ci, 0o755},
-	}
+	}...)
 }
 
 // caddyPath is the pinned pages server's program, in its versioned folder.

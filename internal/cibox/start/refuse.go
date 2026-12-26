@@ -19,6 +19,8 @@ type plan struct {
 	deployKey string // this computer's copy of the deploy key (a live box)
 	appKey    string // the GitHub App's key file (a live box)
 	program   []byte // a trial box's own set-up program
+	// launcherURL and launcherSHA are the pinned launcher a central Droplet's fresh box fetches.
+	launcherURL, launcherSHA string
 }
 
 // refusal is the reason a start stops before it creates anything, "" when it goes on; err is a call that could not be made.
@@ -76,6 +78,11 @@ func (r *run) refuse(ctx context.Context) (p plan, refusal string, err error) {
 	}
 	if err := r.d.Preflight(ctx); err != nil {
 		return p, err.Error(), nil
+	}
+	if box.Central != nil {
+		if p.launcherURL, p.launcherSHA, err = r.d.Launcher(); err != nil {
+			return p, err.Error(), nil
+		}
 	}
 	return r.readFiles(p)
 }

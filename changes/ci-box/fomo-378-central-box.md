@@ -3,3 +3,5 @@ MINOR
 
 * Name the box file in `<user config folder>/efiongs-fomo/ci-box.toml` as `box_file = "/path/to/it"`, or give `--box FILE`. With neither, `ci-box` reads a product's settings as before, and `--config` still does, whatever that file names.
 * `start` puts the box file on the Droplet, readable by root only, and `ci-box box push` sends a changed one.
+* A central Droplet runs only the Factory's code. Its new `ci-box provision` (its provisioning service runs it) installs `git`, `openssh-client` and `sudo`, places the Factory's release in `/srv/factory/app`, then sets the box up. Each product's repository is cloned there as data: no product script, venv, scope user or sudo rule, and no job that runs a product's code.
+* The box file must say what the pool rents, in `[pods]` and `[[pods.provider]]`: the pod and dev pod images, `min_cuda`, `max_pods`, the price cap and the providers with their key names and cards. A product may add `log_prefix` (only one may leave it out) and, for its map caretaker, `[product.caretaker]`.

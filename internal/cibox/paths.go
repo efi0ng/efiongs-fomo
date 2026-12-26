@@ -31,6 +31,10 @@ const (
 	AppKeyEntry = "app_key"
 )
 
+// TrialProgram is where a trial start puts its own set-up program on a box: root's. A product's script, and a central
+// Droplet's provisioning, run it when it is there.
+const TrialProgram = "/root/ci-box-trial"
+
 // What a settings file that leaves out `[pc] folder`, `[users] sudoers` or `[pc] deploy_key_file` gets: the Factory's own names, never a project's.
 const (
 	DefaultPCFolder      = "efiongs-fomo-ci"
