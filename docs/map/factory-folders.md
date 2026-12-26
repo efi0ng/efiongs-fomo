@@ -2,6 +2,7 @@
 paths:
   - internal/machinedir
   - internal/secretfile
+  - internal/fmplace
   - internal/githubapp/settings.go
 ---
 # factory folders
@@ -12,6 +13,7 @@ Where the Factory keeps its own files on one computer, shared by every project b
 * `internal/machinedir`: the base folder and its subfolders, for every Factory program. The base is `efiongs-fomo` in the local app data folder on Windows (`AppData\Local` under the user folder when `LOCALAPPDATA` is unset), `~/Library/Application Support/efiongs-fomo` on a Mac, `efiongs-fomo` in `$XDG_CONFIG_HOME` or `~/.config` on Linux (a relative `XDG_CONFIG_HOME` or `XDG_CACHE_HOME` is ignored: the home default is used). The host file `host.toml` (beside `secrets`, not in it; `/etc/efiongs-fomo` or `%ProgramData%\efiongs-fomo` as its machine-wide place, read when the user's is absent) marks a Factory host ([fomo-agents](fomo-agents.md)). Subfolders: `secrets` (`settings.env`, `secrets.env`, `secrets.<identity>.env`), `logins` (model logins), `ci` (this computer's CI box logins), `backup`, `keys` (target accounts' keys, `keys/<target>`) and `state/<program>` (`monitor`, `linear`, `needs-you`, `dev-pod`, and `model-login-switch.json`). Downloads go to the cache folder: `cache` in the base on Windows, `efiongs-fomo` in the user's cache folder elsewhere (`suites` for the launcher, `agents` for the package).
 * What a machine holds, each with whether it may be removed and whether to back it up. Back up the secrets (privately, outside every repository); everything else is made again or fetched again.
   * `secrets/` (`settings.env`, `secrets.env`, `secrets.<identity>.env`), written by the owner. Do not remove. Back up.
+  * The Floor manager's place, `~/.config/efiongs-fomo/pm/` in the home folder on every system (not under the base: `internal/fmplace`): `pm.toml`, `page.md`, `notes.md` the developer writes, a `.env` that holds only an identity name (`FOMO_IDENTITY=agent-one`, never a secret, so the folder is no entry of the deny list), and what `fomo-agents fm setup` writes and places (`factory.toml`, `.fomo/`, `.fomo-bin/fomo`; [fomo-agents](fomo-agents.md)). Do not remove: `pm.toml`, `page.md`, `notes.md` and `.env` are the developer's. Back up those four.
   * `host.toml`: the host file, beside `secrets/` and not in it; marks the computer as a Factory host and may name its own Factory package. Written by `fomo-agents host set` and the Factory's set-ups, never by hand or from a checkout. Removing it returns the account to the product's range. No backup.
   * `logins/`: the model logins; the Monitor renews the ChatGPT login there. Removing it means signing in again. No backup: a copy goes stale.
   * `ci/`: this computer's CI box logins and keys, the pool broker's login for the Monitor and, where `dev-pod`'s `feed_dir` names it, the feed records (`dev_pod_feed-<name>.json`). Removing it stops the CI box and the Monitor's pod readings until the logins are given again. Back up with the secrets.

@@ -23,12 +23,13 @@ type launchEnv struct {
 	// start runs program with args in this process's place (Unix: it returns only when that failed) or as a child it
 	// waits for (Windows); a child's exit status is the code.
 	start   func(program string, args, environ []string) (code int, err error)
+	chdir   func(dir string) error // the Floor manager moves into its place before it starts (a harness has no folder option); nil is os.Chdir
 	environ []string
 	windows bool
 }
 
 func systemLaunch() launchEnv {
-	return launchEnv{lookPath: exec.LookPath, start: startproc.Start, environ: os.Environ(), windows: runtime.GOOS == "windows"}
+	return launchEnv{lookPath: exec.LookPath, start: startproc.Start, chdir: os.Chdir, environ: os.Environ(), windows: runtime.GOOS == "windows"}
 }
 
 // stringList is a repeatable flag.
@@ -102,18 +103,9 @@ func runHarness(o options, harness, exe string, exeArgs, passed []string, errs i
 		}
 	}
 	l := e.launch
-	if exe == "" {
-		found, err := l.lookPath(harness)
-		if err != nil {
-			return 0, fmt.Errorf("%s is not on the PATH; give its program with --exe", harness)
-		}
-		var before []string
-		if exe, before, err = resolveProgram(found, l.windows, l.lookPath); err != nil {
-			return 0, err
-		}
-		exeArgs = append(before, exeArgs...)
-	} else if exe, err = l.lookPath(exe); err != nil {
-		return 0, fmt.Errorf("--exe: %v", err)
+	exe, exeArgs, err = findHarness(l, harness, exe, exeArgs)
+	if err != nil {
+		return 0, err
 	}
 	model := cfg.Harness[harness].Model
 	args := harnessArgs(harness, root, model, passed)
@@ -122,4 +114,25 @@ func runHarness(o options, harness, exe string, exeArgs, passed []string, errs i
 		return 0, fmt.Errorf("cannot start %s: %v", exe, err)
 	}
 	return code, nil
+}
+
+// findHarness is the program to start for harness, with the arguments that come before the others: --exe's program when
+// given, else the harness on the PATH (a wrapper script is resolved to the program it stands for).
+func findHarness(l launchEnv, harness, exe string, exeArgs []string) (string, []string, error) {
+	if exe != "" {
+		found, err := l.lookPath(exe)
+		if err != nil {
+			return "", nil, fmt.Errorf("--exe: %v", err)
+		}
+		return found, exeArgs, nil
+	}
+	found, err := l.lookPath(harness)
+	if err != nil {
+		return "", nil, fmt.Errorf("%s is not on the PATH; give its program with --exe", harness)
+	}
+	program, before, err := resolveProgram(found, l.windows, l.lookPath)
+	if err != nil {
+		return "", nil, err
+	}
+	return program, append(before, exeArgs...), nil
 }

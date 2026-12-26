@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/efi0ng/efiongs-fomo/internal/fmplace"
 	"github.com/efi0ng/efiongs-fomo/internal/tomlstrict"
 )
 
@@ -39,12 +40,6 @@ func (e *SettingsError) Error() string {
 	return fmt.Sprintf("%s\nsettings file: %s\nexample:\n%s", e.Reason, e.File, settingsExample)
 }
 
-// settingsDir is ~/.config/efiongs-fomo/pm in the user's home folder on every system, not the system's own
-// configuration folder.
-func settingsDir(home string) string {
-	return filepath.Join(home, ".config", "efiongs-fomo", "pm")
-}
-
 type settingsFile struct {
 	Products  []string `toml:"products"`
 	LoginFrom string   `toml:"login_from"`
@@ -54,7 +49,7 @@ type settingsFile struct {
 // LoadSettings reads ~/.config/efiongs-fomo/pm/pm.toml. A missing file, an unknown or missing key and a path that is
 // not absolute are each a *SettingsError that names the fault.
 func LoadSettings(home string) (Settings, error) {
-	dir := settingsDir(home)
+	dir := fmplace.Dir(home)
 	file := filepath.Join(dir, "pm.toml")
 	refuse := func(format string, args ...any) (Settings, error) {
 		return Settings{}, &SettingsError{File: file, Reason: fmt.Sprintf(format, args...)}
