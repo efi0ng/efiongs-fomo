@@ -45,6 +45,13 @@ func (in Inputs) boxReadings() sources.BoxReadings {
 // still waiting for its logins, so none is warned of as down or silent.
 func (in Inputs) starting() bool { return contains(in.running(), startDropletID) }
 
+// justStarted is whether a Start that reached the product boxes ended so lately that a box it gave its logins last may
+// have had no minute to send a reading.
+func (in Inputs) justStarted() bool {
+	a := in.Activity
+	return a.OK() && a.V.Action == startDropletID && a.V.OnProducts && !a.V.Running && a.V.Age < memoryStale
+}
+
 // centralReady is whether a product box can report at all: not while the central Droplet is stopped, starting or unreadable.
 func centralReady(in Inputs) bool {
 	if !in.Droplet.OK() || !in.Droplet.V.Up {
@@ -77,7 +84,7 @@ func freshProduct(in Inputs, p productBox) (sources.MemoryReading, bool) {
 // listened that long: a box with no reading in that answer is silent however long ago its last one was.
 func silent(in Inputs, p productBox) bool {
 	boxes := in.boxReadings()
-	if !p.Droplet.OK() || !p.Droplet.V.Up || !centralReady(in) || in.starting() || !in.Reports.OK() || !boxes.Told || boxes.Listening < memoryStale {
+	if !p.Droplet.OK() || !p.Droplet.V.Up || !centralReady(in) || in.starting() || in.justStarted() || !in.Reports.OK() || !boxes.Told || boxes.Listening < memoryStale {
 		return false
 	}
 	sent := sentBy(in, p)

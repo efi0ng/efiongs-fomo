@@ -79,4 +79,15 @@ func TestAStartOnItsProductBoxesLeavesTheDropletsUsualStopAndNeverForcesOne(t *t
 		!reflect.DeepEqual(titles(v), []string{box + " is down."}) || v.Merges.Runner.Note != "" || offerIDs(v) != "stop:droplet" {
 		t.Errorf("after a failed Start: %+v %q %q", v.Activity, titles(v), offerIDs(v))
 	}
+
+	// A box the Start gave its logins last has not had a minute to send: it is not silent until a reading is overdue.
+	ended := commandLogs(t, nil, ready+"# exit 0\n")
+	for age, want := range map[time.Duration][]string{0: nil, 3 * time.Minute: {"No health reading from " + box + "."}} {
+		a := ended.Value.(sources.Activity)
+		a.Age = age
+		v = decideBoxes(withBoxFile(box), dropletUp, dropletIdle(), ok("activity", "Last command", a), productDroplet(box, boxUpSince(5*time.Hour)), boxReport(answered(nil)))
+		if !reflect.DeepEqual(titles(v), want) {
+			t.Errorf("%v after the Start: warnings %q, want %q", age, titles(v), want)
+		}
+	}
 }
