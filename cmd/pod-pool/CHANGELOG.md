@@ -1,5 +1,9 @@
 # pod-pool changelog
 
+## 0.17.0
+
+`broker-config` lets the central driver login and each product box's driver login send their own box's health reading to `cistore serve`. A central Droplet takes these rights when it is next started.
+
 ## 0.16.0
 
 `pod-pool broker-config` takes `--product-box NAME`, repeatable: each named box gets a broker account of its own, with logins for its job service (`jobs.json`, which may also publish its jobs' stage words and ends), its self-update (`jobcaller.json`, `jobs.<box>.list` only), its pool calls (`agent.json`) and its log-store tokens (`driver.json`), written in `<out>/products/<NAME>/`. `jobcaller.json` of the central Droplet also reaches each box's job service and hears its stages and ends. Without the flag the config is unchanged.

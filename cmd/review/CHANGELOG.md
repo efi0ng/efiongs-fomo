@@ -1,5 +1,9 @@
 # review changelog
 
+## 1.2.1
+
+Rebuilt with the shared broker-config code; no change in behaviour.
+
 ## 1.2.0
 
 `review answer` reads a daemon file whose `[update]` table names the Factory's release folder (`release`), or whose project of a product box has `periods`.

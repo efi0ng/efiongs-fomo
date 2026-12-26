@@ -1,5 +1,9 @@
 # needs-you changelog
 
+## 0.5.3
+
+Rebuilt with the shared broker-config code; no change in behaviour.
+
 ## 0.5.2
 
 No change in what it does: the package it reads broker logins with now also makes a product box's.

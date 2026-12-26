@@ -1,5 +1,11 @@
 # monitor changelog
 
+## 0.9.0
+
+With a box file, the Now tab shows each product box (up or down, cost, memory and graph), warns by name when one is down, silent or short of memory, and reads every box's health over the broker instead of ssh.
+
+While a Start is on the product boxes, after the central Droplet is ready, the Monitor says "Starting the product boxes…" and offers the Droplet's usual Stop buttons, not the one that ends the Start. A Start that fails there says "A product box didn't start".
+
 ## 0.8.0
 
 On a computer whose `ci-box.toml` names a box file, the Droplet of that file is read as the central Droplet: a running landing comes from the daemon's note of each product over one ssh call, not from the processes on the Droplet, since its tests run on the products' boxes. A landing that waits for its product's box shows as one, with why, unless another product's test is running, which shows instead. With no box file nothing changes.
