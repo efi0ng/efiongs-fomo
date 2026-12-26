@@ -28,8 +28,9 @@ type Reader interface {
 	Limit(out string) bool
 	// Failure is the line that says why a command failed.
 	Failure(out string) string
-	// Strict is whether the harness's own cost cannot be trusted: the meter prices each step itself and a pass whose
-	// spend cannot be counted is stopped.
+	// Strict is whether the harness's own cost cannot be trusted: the meter prices each step itself from the list. A
+	// step that cannot be read or priced is not counted and stops nothing (the time limits hold the pass), and the
+	// result's model_spend.known says how much was read.
 	Strict() bool
 }
 
