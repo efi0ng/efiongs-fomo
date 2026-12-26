@@ -1,5 +1,9 @@
 # plan changelog
 
+## 0.3.0
+
+`plan new` and `plan submit` print a warning, last, when the project's main checkout has changed or untracked files, commits not on `origin/<base>`, or another branch checked out. It names the files and says what to do; it never changes the exit code or stops the command.
+
 ## 0.2.2
 
 No change in what it does: it imports packages that gained the Factory host file's place and reader (`machinedir.HostFiles`, `agentconf.ReadHost`).
