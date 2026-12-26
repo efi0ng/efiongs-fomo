@@ -11,6 +11,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
 	"github.com/efi0ng/efiongs-fomo/internal/tomlstrict"
 )
 
@@ -202,6 +203,8 @@ func (f *BoxFile) validateProducts() error {
 			return fmt.Errorf("product.box %q is not a host name (lower-case letters, digits and -)", p.Box)
 		case boxes[p.Box]:
 			return fmt.Errorf("product.box %q is already a box of this file", p.Box)
+		case shadowed(boxes, p.Box) != "":
+			return fmt.Errorf("product.box %q cannot be told from the box %q on the tailnet, which names a second machine of one name with -1", p.Box, shadowed(boxes, p.Box))
 		case len(p.Box) > maxProductBox:
 			return fmt.Errorf("product.box %q is over %d characters, too long for its job kinds", p.Box, maxProductBox)
 		case !filepath.IsLocal(filepath.FromSlash(p.DeployKey)):
@@ -231,6 +234,16 @@ func (f *BoxFile) validateProducts() error {
 		repos[strings.ToLower(p.Repo)], boxes[p.Box], places[path.Clean(p.LogPrefix)], deployKeys[path.Clean(p.DeployKey)] = true, true, true, true
 	}
 	return nil
+}
+
+// shadowed is a box of boxes that the tailnet lookup could not tell from name, "" when there is none.
+func shadowed(boxes map[string]bool, name string) string {
+	for other := range boxes {
+		if tailnet.Shadows(name, other) || tailnet.Shadows(other, name) {
+			return other
+		}
+	}
+	return ""
 }
 
 // dots is a path segment that names no folder of its own.

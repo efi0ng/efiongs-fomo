@@ -26,6 +26,7 @@ func TestABoxFileRefusesByNameAConstantAnUnknownAMissingOrAnUnsafeKey(t *testing
 		"no product":        {change("[[product]]\nrepo = \"acme/project\"\nbox = \"example-product\"\ntag = \"tag:example-product\"\nsettings = \"tools/box/product.toml\"\n", ""), "product is missing"},
 		"a shared tag":      {change("tag = \"tag:example-product\"", "tag = \"tag:example-factory\""), "product.tag"},
 		"the box's name":    {change("box = \"example-product\"", "box = \"example-factory\""), "product.box \"example-factory\" is already a box"},
+		"a second machine":  {change("box = \"example-product\"", "box = \"example-factory-1\""), "cannot be told from the box \"example-factory\""},
 		"a trial's name":    {change("name = \"example-factory\"", "name = \"factory-trial-a\""), "droplet.name \"factory-trial-a\" is a trial's name"},
 		"app id not sent":   {change("client_id_secret = \"APP_CLIENT_ID\"", "client_id_secret = \"OTHER_ID\""), "app.client_id_secret \"OTHER_ID\" is not in secrets.box"},
 		"one pod secret":    {change("\"POD_OAUTH_ID\", ", ""), "secrets.pod_oauth"},
