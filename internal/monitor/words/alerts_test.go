@@ -160,6 +160,7 @@ func TestSpendAtTheCapWarnsThatTheTotalIsOverAndRunsGoOn(t *testing.T) {
 		r    sources.Result
 		want string
 	}{"a cent under": {spendOf(9.99, [3]int{}, [3]float64{}), ""}, "at the cap": {spendOf(10, [3]int{}, [3]float64{}), over},
+		"at the cap, scheduled runs unread": {ok("spend", "s", sources.SpendToday{Cap: 10, Spent: 10, ScheduledUnread: true}), strings.Replace(over, "cost $", "cost ~$", 1)},
 		"cannot tell": {failed("spend", "s", "no key"), ""}, "not asked": {pending("spend", "s"), ""}} {
 		if got := title(row.r); got != row.want {
 			t.Errorf("%s: %q, want %q", name, got, row.want)
