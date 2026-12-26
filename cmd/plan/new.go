@@ -7,24 +7,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/planconf"
 	"github.com/efi0ng/efiongs-fomo/internal/planworktree"
 )
-
-// mainCheckout is the main checkout of the repository that holds dir: the parent of the shared git folder, so a run
-// from one of its worktrees finds it too.
-func mainCheckout(dir string) (string, error) {
-	out, err := command.New("git", "-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
-	if err != nil {
-		return "", fmt.Errorf("%s is not in a git repository", dir)
-	}
-	common := strings.TrimSpace(string(out))
-	if filepath.Base(common) != ".git" {
-		return "", fmt.Errorf("%s: the repository has no main checkout (a bare repository)", common)
-	}
-	return filepath.Dir(common), nil
-}
 
 func runNew(args []string, e env) int {
 	flags := flag.NewFlagSet("new", flag.ContinueOnError)
@@ -37,17 +22,26 @@ func runNew(args []string, e env) int {
 		fmt.Fprintln(e.stderr, usage)
 		return exitUsage
 	}
-	tree, err := makeWorktree(e, flags.Arg(0), *from)
+	var main, base string
+	fetched := false
+	tree, err := makeWorktree(e, flags.Arg(0), *from, func(m, b string) { main, base, fetched = m, b, true })
+	code := exitDone
 	if err != nil {
 		fmt.Fprintf(e.stderr, "Not made: %v\n", err)
-		return exitFailed
+		code = exitFailed
+	} else {
+		fmt.Fprintln(e.stdout, tree)
 	}
-	fmt.Fprintln(e.stdout, tree)
-	return exitDone
+	// Last, so nothing after it buries it; a run refused before its fetch has nothing to say about the checkout.
+	if fetched {
+		planworktree.WarnMainCheckout(e.stderr, main, base)
+	}
+	return code
 }
 
-func makeWorktree(e env, plan, from string) (string, error) {
-	main, err := mainCheckout(e.cwd)
+// makeWorktree makes the worktree; onFetched is called with the main checkout and base once origin's base is fetched.
+func makeWorktree(e env, plan, from string, onFetched func(main, base string)) (string, error) {
+	main, err := planworktree.MainCheckout(e.cwd)
 	if err != nil {
 		return "", err
 	}
@@ -60,7 +54,8 @@ func makeWorktree(e env, plan, from string) (string, error) {
 			return "", err
 		}
 	}
-	return planworktree.New(planworktree.Options{Main: main, Plan: plan, Config: cfg, SettingsFrom: from, Stderr: e.stderr})
+	return planworktree.New(planworktree.Options{Main: main, Plan: plan, Config: cfg, SettingsFrom: from, Stderr: e.stderr,
+		Fetched: func() { onFetched(main, cfg.Base) }})
 }
 
 // reorder puts the flags before the plan name, so `new <plan> --settings-from X` parses (the flag package stops at the

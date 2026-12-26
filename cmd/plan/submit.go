@@ -11,6 +11,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/planconf"
 	"github.com/efi0ng/efiongs-fomo/internal/plansubmit"
+	"github.com/efi0ng/efiongs-fomo/internal/planworktree"
 )
 
 func runSubmit(args []string, e env) int {
@@ -27,7 +28,7 @@ func runSubmit(args []string, e env) int {
 		fmt.Fprintln(e.stderr, usage)
 		return exitUsage
 	}
-	main, err := mainCheckout(e.cwd)
+	main, err := planworktree.MainCheckout(e.cwd)
 	var cfg planconf.Plan
 	tree := ""
 	if err == nil {

@@ -35,6 +35,7 @@ type Options struct {
 	GOOS         string    // the system whose copy entries apply; "" is this one
 	Stderr       io.Writer // notes ("carrying on from ...")
 
+	Fetched    func() // called once origin's base is fetched, so the caller can check the main checkout against it
 	afterCheck func() // a test's hook: another run's work between the checks and `git worktree add`
 }
 
@@ -72,6 +73,9 @@ func New(o Options) (made string, err error) {
 	start, err := startPoint(o.Main, branch, p.Base)
 	if err != nil {
 		return "", err
+	}
+	if o.Fetched != nil {
+		o.Fetched()
 	}
 	if strings.HasPrefix(start, "origin/wip/") {
 		fmt.Fprintf(o.stderr(), "carrying on from %s\n", start)
