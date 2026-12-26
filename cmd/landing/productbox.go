@@ -97,9 +97,11 @@ func (b *productBox) environ(environ []string, o options) []string {
 }
 
 // apply makes a job a product box's: no login for the product's commands, no App key (the request says what the parent
-// commit passed), the log store by the run's token, and pods of the release the request names.
+// commit passed), the log store by the run's token, pods of the release the request names, and the pod-check the box's
+// own Factory release pins.
 func (b *productBox) apply(env *landing.Env, rental *landing.Rental, o options) {
 	env.Environ = b.environ(env.Environ, o)
+	env.Factory = o.factory
 	env.Statuses = nil
 	release := b.release
 	if b.request != nil {

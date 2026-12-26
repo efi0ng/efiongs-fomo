@@ -308,3 +308,26 @@ func TestARequestOfAnotherReleaseOrVersionIsWaitedOn(t *testing.T) {
 		t.Errorf("%s: %v", msg.Data, err)
 	}
 }
+
+// A product box reads a pod with the pod-check its own Factory release pins: the product's script places no Factory
+// package in its clone, so a run there must not look for the pin in it.
+func TestAProductBoxReadsAPodWithItsOwnFactoryReleasesPodCheck(t *testing.T) {
+	w := newBoxWorld(t)
+	sum := strings.Repeat("ab", 32)
+	gitfixture.Write(t, w.factory, ".fomo/skills/efiongs-fomo-map/scripts/tools-manifest.json",
+		`{"suite": "v0.20990101.0", "tools": {"pod-check": {"version": "1", "files": {"linux-amd64": {"name": "pod-check-linux-amd64", "sha256": "`+sum+`"}}}}}`)
+	o := options{release: w.clone, dir: w.jobDir, boxJobs: w.config, factory: w.factory}
+	box, err := openProductBox(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range []string{"test", "suite"} {
+		job, err := newJob(o, command, func(string) {}, box)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reading, err := job.Env.Reading(); err != nil || !strings.Contains(reading, "/download/v0.20990101.0/pod-check-linux-amd64") || !strings.Contains(reading, sum) {
+			t.Errorf("%s reads a pod with %q, %v", command, reading, err)
+		}
+	}
+}

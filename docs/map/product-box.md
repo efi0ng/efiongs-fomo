@@ -46,7 +46,6 @@ The central broker ([pod-pool](pod-pool.md) `broker-config` gives each box an ac
 * The logins are made only when the central Droplet starts: a product added to the box file later needs the central Droplet started again, and after that every product box too (old logins, maybe an old broker address).
 * The clone moves only for a job and at a provisioning, so a change of the provisioning script waits for the next Factory release or start.
 * On a fresh box the script runs before the job user exists; later the clone is that user's, and git run there as root refuses it.
-* With no `reading_command`, the landing reads the pod-check pin from the product's clone: the provisioning script places the Factory's package there, or every run stops before renting.
 * A product command's environment drops the settings that name a job's logins; the files stay readable to it.
 
 ## Avoid

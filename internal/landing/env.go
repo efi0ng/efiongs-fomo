@@ -47,9 +47,12 @@ type Env struct {
 	Settings Settings
 	Release  string // the installed release's checkout: where the settings were read, whose origin gives the clone's URL
 	Dir      string // the job's folder: the request, the one-run settings, the clones
-	Git      Git
-	Run      Runner
-	Host     Host
+	// Factory is the folder holding the Factory's release where that is not Release (a product box, whose Release is the
+	// product's clone): the tools its pods are read with are the ones that release pins. "" is Release.
+	Factory string
+	Git     Git
+	Run     Runner
+	Host    Host
 	// Statuses reads the commit statuses of a commit, newest first.
 	Statuses func(ctx context.Context, sha string) ([]githubapp.Status, error)
 	// Environ is the process environment, as KEY=VALUE.
