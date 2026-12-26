@@ -82,3 +82,17 @@ func TestTheSetUpReadsOnlyTheBoxsCopyOfItsBoxFile(t *testing.T) {
 		t.Errorf("the set-up ran:\n%s", made)
 	}
 }
+
+// A central Droplet's provisioning that stops before its set-up says why.
+func TestACentralProvisioningThatFailsSaysWhy(t *testing.T) {
+	host := settest.New()
+	host.Files[cibox.BoxCopy] = &settest.File{Data: []byte(boxtest.CentralText), Mode: 0o600}
+	host.Answer = func(argv []string) (int, string, bool) {
+		return 1, "no release", strings.Contains(strings.Join(argv, " "), "fomo-agents install")
+	}
+	var out bytes.Buffer
+	deps := setUpDeps{Getenv: emptyEnv, Host: func(io.Writer) setup.Host { return host }}
+	if err := provisionCommand(nil, &out, deps); !errors.Is(err, errReported) || !strings.HasPrefix(out.String(), "provision failed: the Factory's release was not placed") {
+		t.Errorf("%v, said %q", err, out.String())
+	}
+}
