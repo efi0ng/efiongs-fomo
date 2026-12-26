@@ -50,6 +50,8 @@ The central broker ([pod-pool](pod-pool.md) `broker-config` gives each box an ac
 * Stage and end messages are lost on a daemon that is not listening: the job service's record and the log store are the truth.
 * The logins are made only when the central Droplet starts: a product added to the box file later needs the central Droplet started again, and after that every product box too (old logins, maybe an old broker address).
 * The clone moves only for a job and at a provisioning, so a change of the provisioning script waits for the next Factory release or start.
+* A new `[[daemon.check]]` is refused until its product box is provisioned again.
+* Provisioning stops the job service: a job started just after an update's last idle check is stopped, not waited for.
 * On a fresh box the script runs before the job user exists; later the clone is that user's, and git run there as root refuses it.
 * A product command's environment drops the settings that name a job's logins; the files stay readable to it.
 
