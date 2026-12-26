@@ -10,6 +10,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/brokerconf"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/boxjob"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/mapcaretaker"
 )
@@ -223,10 +224,18 @@ func (l layout) jobCommand(job cibox.Job, target string) []string {
 		return l.mapCaretakerCommand(target)
 	}
 	if check, ok := daemon.CheckName(kind); ok {
-		return []string{l.Program(programLanding), "scheduled-check", check, "--dir", l.Folders.Home}
+		argv := []string{l.Program(programLanding), "scheduled-check", check, "--dir", l.Folders.Home}
+		if l.Product != nil { // its job runs from the product's clone, at the target's tip, with no login in its environment
+			argv = append(argv, "--target", target, "--box-jobs", l.JobConfig())
+		}
+		return argv
 	}
-	return []string{l.Program(programLanding), kind, "--dir", l.Folders.Home, "--target", target, "--pool-config", l.cred(cibox.PoolConfigName), "--pod-key", l.cred(cibox.AgentKeyName),
+	argv := []string{l.Program(programLanding), kind, "--dir", l.Folders.Home, "--target", target, "--pool-config", l.cred(cibox.PoolConfigName), "--pod-key", l.cred(cibox.AgentKeyName),
 		"--cistore", l.Program(programCistore), "--cistore-config", l.cistoreConfig(), "--cistore-secrets", l.SecretsFile()}
+	if l.Product != nil {
+		argv = append(argv, "--box-jobs", l.JobConfig(), "--factory", l.Folders.App)
+	}
+	return argv
 }
 
 // jobConfigText is the job service's file: one kind for each of the project's jobs, run in the release's tree (a
@@ -242,6 +251,9 @@ func (l layout) jobConfigText(url, target string) string {
 		fmt.Fprintf(&b, "\n[kinds.%s]\ncommand = %s\ndir = %s\ntime_limit_seconds = %d\n", j.Name, strs(l.jobCommand(j, target)), str(l.jobDir()), j.TimeLimitSeconds)
 		if j.Kind == cibox.JobMapCaretaker {
 			fmt.Fprintf(&b, "args_match = %s\n", strs([]string{mapcaretaker.RunIDPattern, mapcaretaker.CardPattern, mapcaretaker.DroppedPattern}))
+		}
+		if j.Kind == cibox.JobTest && l.Product != nil { // the central daemon's request
+			fmt.Fprintf(&b, "args_match = %s\n", strs(boxjob.ArgsMatch))
 		}
 	}
 	return b.String()

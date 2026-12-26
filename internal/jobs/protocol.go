@@ -19,6 +19,10 @@ const (
 // Services are all the subjects the service answers.
 var Services = []string{SubjectStart, SubjectGet, SubjectList, SubjectStop}
 
+// ArgumentNotAllowed is in the refusal of a start whose argument the kind does not allow, which a caller of another
+// release than the service's may send.
+const ArgumentNotAllowed = "does not allow the argument"
+
 // Bucket is the key-value bucket the service owns.
 const Bucket = "jobs"
 

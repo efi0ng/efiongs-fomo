@@ -55,6 +55,7 @@ type Settings struct {
 	KeyFile  string   // the path COMMAND is given; the key itself is never read here
 	Check    []string // the project's own check of a pod, run before COMMAND; empty: none
 	CheckDir string   // the folder Check runs in; empty: this process's
+	CheckEnv []string // what Check's environment is made from, before the pod's facts; nil: this process's
 	Command  []string
 
 	Stdout, Stderr io.Writer
@@ -171,9 +172,13 @@ func (r *run) use(ctx context.Context, grant pool.Reply) bool {
 	work, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	go r.renew(work, cancel, grant.Lease)
-	env := r.env(access, grant)
+	env := r.env(access, grant, os.Environ())
+	checkEnv := env
+	if r.s.CheckEnv != nil {
+		checkEnv = r.env(access, grant, r.s.CheckEnv)
+	}
 
-	kind, why := r.fit(work, access, running, env)
+	kind, why := r.fit(work, access, running, checkEnv)
 	switch {
 	case ctx.Err() != nil:
 		r.end(ctx, grant, &pod, running, EndStopped)
@@ -273,10 +278,10 @@ func (r *run) fit(ctx context.Context, access pool.PodAccess, running time.Time,
 	return kindUnfit, "the project's check refused the pod (" + err.Error() + ")"
 }
 
-// env is the environment COMMAND and the check run in: the pod's address, port, user and the path of the key, never
-// the key and never the lease.
-func (r *run) env(a pool.PodAccess, grant pool.Reply) []string {
-	return append(os.Environ(),
+// env is the environment COMMAND and the check run in: base and the pod's address, port, user and the path of the
+// key, never the key and never the lease.
+func (r *run) env(a pool.PodAccess, grant pool.Reply, base []string) []string {
+	return append(slices.Clip(base),
 		"POD_NAME="+a.Name, "POD_PROVIDER="+a.Provider, "POD_CARD="+grant.Card, "POD_ADDRESS="+a.Address,
 		"POD_PORT="+strconv.Itoa(a.Port), "POD_USER="+a.User, "POD_HOST_KEY="+a.HostKey, "POD_KEY_FILE="+r.s.KeyFile)
 }

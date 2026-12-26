@@ -166,6 +166,7 @@ func (a *app) eachFile(folder string, fn func(rel, path string) error) (skipped 
 func (a *app) putDir(args []string) error {
 	fs, c := newFlags("put-dir")
 	noOverwrite := fs.Bool("no-overwrite", false, "")
+	tokenFile := fs.String("token-file", "", "")
 	pos, err := parse(fs, args, 2, 0)
 	if err != nil {
 		return err
@@ -173,6 +174,12 @@ func (a *app) putDir(args []string) error {
 	prefix, folder := pos[0], pos[1]
 	if info, err := os.Lstat(folder); err != nil || !info.IsDir() {
 		return errors.New(folder + " is not a folder (a link to one is refused)")
+	}
+	if *tokenFile != "" {
+		if *noOverwrite {
+			return usageErr("put-dir: --no-overwrite needs the bucket key, which a job's token does not give")
+		}
+		return a.putDirWithToken(*tokenFile, prefix, folder)
 	}
 	if job := a.jobFileOf(); job != "" {
 		return a.putDirViaSession(job, prefix, folder, *noOverwrite)
@@ -227,9 +234,20 @@ func (a *app) putDir(args []string) error {
 
 var hexHash = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
 
+// download writes an object's content to w and returns the content's sha-256 and the one the object stores, if any.
+type download func(ctx context.Context, w io.Writer) (got, stored string, err error)
+
+// bucketDownload is download with the bucket key.
+func bucketDownload(cl *s3.Client, key string) download {
+	return func(ctx context.Context, w io.Writer) (string, string, error) {
+		got, err := cl.Get(ctx, key, w)
+		return got.SHA256, got.Stored, err
+	}
+}
+
 // fetch downloads key to a temporary file beside dest (or the system's), checks it against want (else the hash the
 // object stores, if any) and only then moves it to dest. A mismatch leaves dest untouched. An empty dest is stdout.
-func (a *app) fetch(cl *s3.Client, key, dest, want string) error {
+func (a *app) fetch(from download, key, dest, want string) error {
 	dir := os.TempDir()
 	if dest != "" {
 		dir = filepath.Dir(dest)
@@ -241,7 +259,7 @@ func (a *app) fetch(cl *s3.Client, key, dest, want string) error {
 	defer os.Remove(tmp.Name())
 	ctx, cancel := context.WithTimeout(context.Background(), downloadLimit)
 	defer cancel()
-	got, err := cl.Get(ctx, key, tmp)
+	got, stored, err := from(ctx, tmp)
 	if cerr := tmp.Close(); err == nil && cerr != nil {
 		err = errors.New("cannot write " + dir + ": " + reason(cerr))
 	}
@@ -249,10 +267,10 @@ func (a *app) fetch(cl *s3.Client, key, dest, want string) error {
 		return err
 	}
 	if want == "" {
-		want = got.Stored
+		want = stored
 	}
-	if want != "" && !strings.EqualFold(want, got.SHA256) {
-		return fmt.Errorf("get %s: sha256 is %s, not the expected %s; nothing written", key, got.SHA256, strings.ToLower(want))
+	if want != "" && !strings.EqualFold(want, got) {
+		return fmt.Errorf("get %s: sha256 is %s, not the expected %s; nothing written", key, got, strings.ToLower(want))
 	}
 	if dest == "" {
 		in, err := os.Open(tmp.Name())
@@ -272,6 +290,7 @@ func (a *app) fetch(cl *s3.Client, key, dest, want string) error {
 func (a *app) get(args []string) error {
 	fs, c := newFlags("get")
 	sha := fs.String("sha256", "", "")
+	tokenFile := fs.String("token-file", "", "")
 	pos, err := parse(fs, args, 1, 1)
 	if err != nil {
 		return err
@@ -279,22 +298,29 @@ func (a *app) get(args []string) error {
 	if *sha != "" && !hexHash.MatchString(*sha) {
 		return usageErr("get: --sha256 is 64 hex digits")
 	}
-	cl, err := a.open(c)
-	if err != nil {
-		return err
-	}
 	dest := ""
 	if len(pos) == 2 {
 		dest = pos[1]
 	}
-	return a.fetch(cl, pos[0], dest, *sha)
+	if *tokenFile != "" {
+		return a.getWithToken(*tokenFile, pos[0], dest, *sha)
+	}
+	cl, err := a.open(c)
+	if err != nil {
+		return err
+	}
+	return a.fetch(bucketDownload(cl, pos[0]), pos[0], dest, *sha)
 }
 
 func (a *app) list(args []string) error {
 	fs, c := newFlags("list")
+	tokenFile := fs.String("token-file", "", "")
 	pos, err := parse(fs, args, 1, 0)
 	if err != nil {
 		return err
+	}
+	if *tokenFile != "" {
+		return a.listWithToken(*tokenFile, pos[0])
 	}
 	cl, err := a.open(c)
 	if err != nil {
@@ -400,7 +426,7 @@ func (a *app) sync(args []string) error {
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 			return errors.New("cannot create " + filepath.Dir(dest) + ": " + reason(err))
 		}
-		if err := a.fetch(cl, o.Key, dest, ""); err != nil {
+		if err := a.fetch(bucketDownload(cl, o.Key), o.Key, dest, ""); err != nil {
 			return err
 		}
 		fmt.Fprintln(a.out, "get "+o.Key)
@@ -447,10 +473,15 @@ func (a *app) putDirViaSession(job, prefix, folder string, noOverwrite bool) err
 	if noOverwrite {
 		return usageErr("put-dir: --no-overwrite needs the bucket key, which a job's session does not hold")
 	}
+	return a.putEach(prefix, folder, func(key, p string) error { return a.putViaSession(job, key, p) })
+}
+
+// putEach gives put every regular file of folder under prefix, where nothing is skipped as unchanged.
+func (a *app) putEach(prefix, folder string, one func(key, path string) error) error {
 	var put int
 	others, err := a.eachFile(folder, func(rel, p string) error {
 		key := joinKey(prefix, rel)
-		if err := a.putViaSession(job, key, p); err != nil {
+		if err := one(key, p); err != nil {
 			return fmt.Errorf("put %s: %w", key, err)
 		}
 		fmt.Fprintln(a.out, "put "+key)

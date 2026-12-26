@@ -1,6 +1,10 @@
 package landing
 
-import "regexp"
+import (
+	"regexp"
+
+	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
+)
 
 // StatusContext is the commit status the landing posts; only the landing bot's are trusted.
 const StatusContext = "landing/tests"
@@ -27,4 +31,18 @@ func PassedBase(description string) (string, bool) {
 		return "", false
 	}
 	return m[1], true
+}
+
+// TestedBase is the base a commit's tests passed on, as the landing bot's newest status of rows (newest first) says it:
+// only that bot's newest answer counts.
+func TestedBase(rows []githubapp.Status, bot string) (string, bool) {
+	for _, row := range rows {
+		if row.Context == StatusContext && row.Creator == bot {
+			if row.State != "success" {
+				return "", false
+			}
+			return PassedBase(row.Description)
+		}
+	}
+	return "", false
 }

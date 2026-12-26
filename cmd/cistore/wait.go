@@ -190,7 +190,7 @@ func (a *app) wait(args []string) error {
 	if err != nil {
 		return err
 	}
-	cl, err := a.openWith(c, cfg)
+	check, err := a.bucketCheck(c, cfg, pos[0])
 	if err != nil {
 		return err
 	}
@@ -202,15 +202,7 @@ func (a *app) wait(args []string) error {
 	timeout := time.Duration(*seconds) * time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), timeout+callLimit)
 	defer cancel()
-	h, found, err := waiter.Wait(ctx, key, timeout, func(ctx context.Context) (hit, bool, error) {
-		callCtx, cancel := context.WithTimeout(ctx, callLimit)
-		defer cancel()
-		obj, err := cl.Head(callCtx, key)
-		if errors.Is(err, s3.ErrNotFound) {
-			return hit{}, false, nil
-		}
-		return hit{"stored", obj.SHA256}, err == nil, err
-	})
+	h, found, err := waiter.Wait(ctx, key, timeout, check)
 	if err != nil {
 		return err
 	}
@@ -222,6 +214,27 @@ func (a *app) wait(args []string) error {
 	}
 	fmt.Fprintln(a.out, h.source+" "+h.sha)
 	return nil
+}
+
+// bucketCheck is how a wait looks at the bucket for key. A config with no [keys] (a box with no bucket key) has no look:
+// only an event serve relayed ends its wait.
+func (a *app) bucketCheck(c *common, cfg config, key string) (checkFunc, error) {
+	if k := cfg.Keys; k.Endpoint == "" && k.Bucket == "" && k.KeyID == "" && k.Secret == "" && cfg.Broker.URL != "" {
+		return func(context.Context) (hit, bool, error) { return hit{}, false, nil }, nil
+	}
+	cl, err := a.openWith(c, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) (hit, bool, error) {
+		callCtx, cancel := context.WithTimeout(ctx, callLimit)
+		defer cancel()
+		obj, err := cl.Head(callCtx, key)
+		if errors.Is(err, s3.ErrNotFound) {
+			return hit{}, false, nil
+		}
+		return hit{"stored", obj.SHA256}, err == nil, err
+	}, nil
 }
 
 // waiterFor is the injected waiter, else the event wait when the config names a broker and the driver login, else

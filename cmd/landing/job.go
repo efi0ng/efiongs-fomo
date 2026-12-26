@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/boxjob"
 	"github.com/efi0ng/efiongs-fomo/internal/lease"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 	"github.com/efi0ng/efiongs-fomo/internal/pool/client"
@@ -37,6 +39,7 @@ type options struct {
 	secrets                              stringList
 	suite, acceptFlaky                   bool
 	plan, branch, head, base, resultJSON string
+	boxJobs, factory                     string
 	pr                                   int
 }
 
@@ -57,6 +60,8 @@ func parse(command string, args []string, errs io.Writer, getenv func(string) st
 	f.StringVar(&o.by, "by", "", "who asks the pool: session, daemon or schedule")
 	if command != "run" {
 		f.StringVar(&o.logPrefix, "log-prefix", ".", "the project's place in the log store, where jobs/ and scheduled/ are written")
+		f.StringVar(&o.boxJobs, "box-jobs", "", "on a product box: the job service's file")
+		f.StringVar(&o.factory, "factory", "", "on a product box: the folder holding the box's Factory release")
 	}
 	if command == "run" {
 		f.BoolVar(&o.suite, "suite", false, "the whole suite of --target, not a pull request")
@@ -82,6 +87,9 @@ func parse(command string, args []string, errs io.Writer, getenv func(string) st
 	if o.dir == "" || o.target == "" {
 		return o, fmt.Errorf("--dir and --target are needed")
 	}
+	if (o.boxJobs == "") != (o.factory == "") {
+		return o, fmt.Errorf("--box-jobs and --factory come together")
+	}
 	if o.by == "" {
 		o.by = map[string]string{"test": pool.OriginDaemon, "suite": pool.OriginSchedule, "run": pool.OriginSession}[command]
 	}
@@ -90,10 +98,20 @@ func parse(command string, args []string, errs io.Writer, getenv func(string) st
 
 // job is test, suite and run: the exit status is the document's (suite: 0 once its answer is written).
 func job(command string, args []string, out, errs io.Writer, getenv func(string) string) int {
+	var asked []string // a product box's request travels as arguments of its own
+	if command == "test" {
+		args, asked = splitRequest(args)
+	}
 	o, err := parse(command, args, errs, getenv)
+	if err == nil && command == "test" && (len(asked) > 0) != (o.boxJobs != "") {
+		err = fmt.Errorf("a request's arguments and --box-jobs come together")
+	}
 	if err != nil {
 		fmt.Fprintf(errs, "landing %s: %v\n", command, err)
 		return landing.ExitUsage
+	}
+	if command == "test" && o.boxJobs != "" {
+		return boxTest(o, asked, out, errs)
 	}
 	var req landing.Request
 	if command == "test" {
@@ -119,8 +137,25 @@ func job(command string, args []string, out, errs io.Writer, getenv func(string)
 	say := func(line string) { fmt.Fprintln(out, line) }
 	started := time.Now().UTC()
 
+	var box *productBox // the suite on a product box: its clone at the target's tip, held for the run
+	if o.boxJobs != "" {
+		if box, err = openProductBox(o); err != nil {
+			fmt.Fprintf(errs, "landing %s: %v\n", command, err)
+			return landing.ExitUsage
+		}
+		var leave func()
+		leave, err = box.enter(ctx, o, "")
+		defer leave()
+		if errors.Is(err, landing.ErrCloneBusy) {
+			fmt.Fprintf(errs, "landing %s: %v\n", command, err)
+			return boxjob.ExitWait
+		}
+	}
 	var doc landing.Document
-	runner, err := newJob(o, command, say)
+	var runner landing.Job
+	if err == nil {
+		runner, err = newJob(o, command, say, box)
+	}
 	switch {
 	case err != nil:
 		doc = unstarted(o, command, req, started, err)
@@ -193,8 +228,9 @@ func writeSuiteAnswer(dir string, doc landing.Document, started time.Time) error
 	return os.WriteFile(filepath.Join(folder, "job.json"), append(data, '\n'), 0o644)
 }
 
-// newJob is the real job for the options: the settings, the host's tools and, when a pod is asked for, the pool.
-func newJob(o options, command string, say func(string)) (landing.Job, error) {
+// newJob is the real job for the options: the settings, the host's tools and, when a pod is asked for, the pool. box is
+// nil except on a product box.
+func newJob(o options, command string, say func(string), box *productBox) (landing.Job, error) {
 	release, err := filepath.Abs(o.release)
 	if err != nil {
 		return landing.Job{}, err
@@ -211,11 +247,13 @@ func newJob(o options, command string, say func(string)) (landing.Job, error) {
 	if self, err := os.Executable(); err == nil {
 		rental.Command = []string{self, "pod"}
 	}
-	if command == "test" {
+	if command == "test" && box == nil {
 		rental.StageFile = filepath.Join(o.dir, landing.RequestName)
 	}
-	store := landing.Cistore{Program: o.cistore, Config: o.cistoreConfig, Secrets: o.secrets, Run: landing.ExecRunner}
-	j := landing.NewJob(env, rental, store)
+	if box != nil {
+		box.apply(&env, &rental, o)
+	}
+	j := landing.NewJob(env, rental, rental.Cistore.Store())
 	j.LogPrefix = o.logPrefix
 	j.Rent = func(ctx context.Context, p landing.Prepared, r landing.Rental) (landing.Leased, error) {
 		deps, closePool, err := leaseDeps(o, env)

@@ -12,6 +12,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/setup"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/setup/settest"
 	"github.com/efi0ng/efiongs-fomo/internal/jobs"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/boxjob"
 )
 
 const productNote = `repo = "acme/project"
@@ -81,10 +82,17 @@ func TestAProductBoxSetUpMakesItsJobsAndNoServiceOfTheCentralDroplets(t *testing
 	if !slices.Equal(kinds, []string{"check-downloads-example-product", "full-suite-example-product", "pr-test-example-product"}) || config.Broker.URL != "nats://100.64.0.5:4222" || config.Box != "example-product" {
 		t.Errorf("kinds %v at %s for box %q", kinds, config.Broker.URL, config.Box)
 	}
-	if test := config.Kinds["pr-test-example-product"].Command; !slices.Contains(test, "main") || test[1] != "test" {
-		t.Errorf("the test's command %v", test)
+	// The test takes the central daemon's request as arguments, and knows from the box's job file and Factory folder that it
+	// is on a product box; the other jobs know it too.
+	test := config.Kinds["pr-test-example-product"]
+	onBox := " --box-jobs /srv/factory/.config/efiongs-fomo-ci/job-runner.toml --factory /srv/factory/app"
+	if line := strings.Join(test.Command, " "); !strings.HasPrefix(line, "/usr/local/bin/landing test --dir /srv/factory --target main ") || !strings.HasSuffix(line, onBox) || !slices.Equal(test.ArgsMatch, boxjob.ArgsMatch) {
+		t.Errorf("the test's command %v, args_match %v", test.Command, test.ArgsMatch)
 	}
-	if check := config.Kinds["check-downloads-example-product"].Command; strings.Join(check, " ") != "/usr/local/bin/landing scheduled-check downloads --dir /srv/factory" {
+	if line := strings.Join(config.Kinds["full-suite-example-product"].Command, " "); !strings.HasSuffix(line, onBox) {
+		t.Errorf("the suite's command %v", line)
+	}
+	if check := config.Kinds["check-downloads-example-product"].Command; strings.Join(check, " ") != "/usr/local/bin/landing scheduled-check downloads --dir /srv/factory --target main --box-jobs /srv/factory/.config/efiongs-fomo-ci/job-runner.toml" {
 		t.Errorf("the check's command %v", check)
 	}
 	for _, program := range []string{"nats-server", "pod-pool", "needs-you", "review", "map-caretaker"} {

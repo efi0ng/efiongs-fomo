@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -203,6 +202,9 @@ func jobConnectOptions(job, token string, dialer natsDialer, retryFirst bool) []
 		nats.IgnoreAuthErrorAbort(), nats.RetryOnFailedConnect(retryFirst)}
 }
 
+// broker is the session's connection as the job asks on it.
+func (s *session) broker() jobBroker { return jobBroker{job: s.job, nc: s.nc} }
+
 func (s *session) endSoon() { s.endOnce.Do(func() { close(s.end) }) }
 
 func (s *session) handle(ctx context.Context, conn net.Conn) {
@@ -225,7 +227,7 @@ func (s *session) handle(ctx context.Context, conn net.Conn) {
 			break
 		}
 		callCtx, cancel := context.WithTimeout(ctx, callLimit)
-		if err := s.put(callCtx, req.Key, req.File); err != nil {
+		if err := s.broker().put(callCtx, s.http, req.Key, req.File); err != nil {
 			rep.Error = err.Error()
 		} else {
 			rep.OK = true
@@ -239,7 +241,7 @@ func (s *session) handle(ctx context.Context, conn net.Conn) {
 			break
 		}
 		callCtx, cancel := context.WithTimeout(ctx, callLimit)
-		if _, err := s.brokerCall(callCtx, "report", req.Report); err != nil {
+		if _, err := s.broker().call(callCtx, "report", req.Report); err != nil {
 			var refused refusedError
 			rep.Error, rep.Refused = err.Error(), errors.As(err, &refused)
 		} else {
@@ -254,7 +256,7 @@ func (s *session) handle(ctx context.Context, conn net.Conn) {
 			break
 		}
 		callCtx, cancel := context.WithTimeout(ctx, callLimit)
-		if _, err := s.brokerCall(callCtx, "progress", req.Entry); err != nil {
+		if _, err := s.broker().call(callCtx, "progress", req.Entry); err != nil {
 			var refused refusedError
 			rep.Error, rep.Refused = err.Error(), errors.As(err, &refused)
 		} else {
@@ -303,60 +305,4 @@ func (s *session) needsYou(ctx context.Context, conn net.Conn, req sessionReques
 		return
 	}
 	rep.OK, rep.Data = true, msg.Data
-}
-
-// brokerCall asks the broker one question on this job's subject and returns its reply.
-func (s *session) brokerCall(ctx context.Context, what string, body any) (reply, error) {
-	var r reply
-	data, _ := json.Marshal(body)
-	msg, err := s.nc.RequestWithContext(ctx, "cistore.job."+s.job+"."+what, data)
-	if err != nil {
-		return r, errors.New("the broker did not answer the " + what + " request in time")
-	}
-	if json.Unmarshal(msg.Data, &r) != nil {
-		return r, errors.New("the broker's answer is not usable")
-	}
-	if !r.OK {
-		return r, refusedError{"refused: " + r.Error}
-	}
-	return r, nil
-}
-
-// put uploads one file through a link serve signs for it, then announces it. The link is never printed or logged.
-func (s *session) put(ctx context.Context, key, file string) error {
-	f, err := openRegular(file)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	sha, err := f.sha256()
-	if err != nil {
-		return err
-	}
-	r, err := s.brokerCall(ctx, "link", keyRequest{Key: key, SHA256: sha, MD5: f.md5})
-	if err != nil {
-		return err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, r.URL, f)
-	if err != nil {
-		return errors.New("the link cannot be used")
-	}
-	req.ContentLength = f.size
-	req.Header.Set("X-Amz-Meta-Sha256", sha) // both headers are signed into the link: the object is what the job declared
-	req.Header.Set("Content-MD5", f.md5)
-	resp, err := s.http.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return fmt.Errorf("the upload took longer than %s", callLimit)
-		}
-		return errors.New("the upload failed: no answer")
-	}
-	resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("the upload was refused (%d)", resp.StatusCode)
-	}
-	if _, err := s.brokerCall(ctx, "written", writtenEvent{Key: key, SHA256: sha, Size: f.size}); err != nil {
-		return errors.New("uploaded, but the written event failed: " + err.Error())
-	}
-	return nil
 }

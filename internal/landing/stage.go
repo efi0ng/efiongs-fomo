@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -61,48 +62,87 @@ type StageFunc func(stage string, percent int, fresh bool)
 // NoStage says nothing.
 func NoStage(string, int, bool) {}
 
-// NewStageWriter adds the stage to the record in path, which the daemon wrote, keeping every field of it and adding
-// stage_started (kept while the words stay, as the percent moves). It writes nothing when there is no record (a run by
-// hand), when nothing changed, or when the file cannot be replaced: a note of progress never stops a run. The record is
-// replaced whole by a rename of a file of its own, so a reader sees the old record or the new one, never half.
-func NewStageWriter(path string, now func() time.Time) StageFunc {
+// StageState is a stage as the daemon's record holds it.
+type StageState struct {
+	Stage   string
+	Started string // when the words began: kept while they stay, as the percent moves
+	Percent int    // -1 for none
+}
+
+// NewStages is a StageFunc that gives emit each change, one call at a time. A change emit does not take is given to it
+// again with the next call.
+func NewStages(now func() time.Time, emit func(StageState) bool) StageFunc {
 	var mu sync.Mutex
-	var last struct {
-		stage   string
-		percent int
-		began   string
-		set     bool
-	}
+	var last StageState
+	var set bool
 	return func(stage string, percent int, fresh bool) {
 		mu.Lock()
 		defer mu.Unlock()
-		if last.set && last.stage == stage && last.percent == percent && !fresh {
+		if set && last.Stage == stage && last.Percent == percent && !fresh {
 			return
 		}
-		began := now().UTC().Format("2006-01-02T15:04:05.000000-07:00")
-		if last.set && last.stage == stage && !fresh {
-			began = last.began
+		next := StageState{Stage: stage, Percent: percent, Started: now().UTC().Format("2006-01-02T15:04:05.000000-07:00")}
+		if set && last.Stage == stage && !fresh {
+			next.Started = last.Started
 		}
+		if emit(next) {
+			last, set = next, true
+		}
+	}
+}
+
+// NewStageWriter adds the stage to the record in path, which the daemon wrote, keeping every field of it and adding
+// stage_started. It writes nothing when there is no record (a run by hand), when nothing changed, or when the file
+// cannot be replaced: a note of progress never stops a run. The record is replaced whole by a rename of a file of its
+// own, so a reader sees the old record or the new one, never half.
+func NewStageWriter(path string, now func() time.Time) StageFunc {
+	return NewStages(now, func(s StageState) bool {
 		data, err := os.ReadFile(path)
 		if err != nil {
-			return
+			return false
 		}
 		var record map[string]json.RawMessage
 		if json.Unmarshal(data, &record) != nil || record == nil {
-			return
+			return false
 		}
 		delete(record, "progress")
-		record["stage"], _ = json.Marshal(stage)
-		record["stage_started"], _ = json.Marshal(began)
-		if percent >= 0 {
-			record["progress"] = json.RawMessage(strconv.Itoa(percent))
+		record["stage"], _ = json.Marshal(s.Stage)
+		record["stage_started"], _ = json.Marshal(s.Started)
+		if s.Percent >= 0 {
+			record["progress"] = json.RawMessage(strconv.Itoa(s.Percent))
 		}
 		out, err := json.Marshal(record)
-		if err != nil || replaceFile(path, out) != nil {
-			return
-		}
-		last.stage, last.percent, last.began, last.set = stage, percent, began, true
+		return err == nil && replaceFile(path, out) == nil
+	})
+}
+
+// stageLine starts the line by which the pod command hands a stage to the job that runs it, where the job publishes the
+// stages itself (a product box). Every line of the pod's own output starts "pod| ", so none is taken for one.
+const stageLine = "@@stage "
+
+type stageChange struct {
+	Stage   string `json:"stage"`
+	Percent int    `json:"percent"`
+	Fresh   bool   `json:"fresh"`
+}
+
+// stageLines is the StageFunc of the pod command there.
+func stageLines(out io.Writer) StageFunc {
+	return func(stage string, percent int, fresh bool) {
+		data, _ := json.Marshal(stageChange{stage, percent, fresh})
+		fmt.Fprintf(out, "%s%s\n", stageLine, data)
 	}
+}
+
+// takeStage gives stage the change a line of the pod command holds, and says whether the line was one.
+func takeStage(line string, stage StageFunc) bool {
+	text, ok := strings.CutPrefix(line, stageLine)
+	var c stageChange
+	if !ok || json.Unmarshal([]byte(text), &c) != nil {
+		return false
+	}
+	stage(c.Stage, c.Percent, c.Fresh)
+	return true
 }
 
 // replaceFile writes data to a file of its own beside path and renames it over path.

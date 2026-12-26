@@ -165,7 +165,7 @@ func (m *Manager) Start(ctx context.Context, in StartIn) Reply {
 		return refuse(fmt.Sprintf("no job kind %q", in.Kind))
 	}
 	if arg, ok := kind.allows(in.Args); !ok {
-		return refuse(fmt.Sprintf("the kind %q does not allow the argument %q", in.Kind, arg))
+		return refuse(fmt.Sprintf("the kind %q %s %q", in.Kind, ArgumentNotAllowed, arg))
 	}
 	job, lj, cmd, err := m.spawn(in, kind)
 	if err != nil {

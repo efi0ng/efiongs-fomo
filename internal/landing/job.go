@@ -34,6 +34,10 @@ type Job struct {
 	// LogPrefix is the project's place in ci-logs for the job's record: "." or "" is its root.
 	LogPrefix string
 	Now       func() time.Time
+	// RunID is the run's id where whoever asked made it; "": made from the plan, the head and Now.
+	RunID string
+	// KeepNoRecord leaves the job's record to whoever runs the job (a product box keeps it in the run's own folder).
+	KeepNoRecord bool
 
 	Prepare      func(context.Context, Request) (Prepared, error)
 	PrepareSuite func(context.Context, string) (Prepared, error)
@@ -84,7 +88,10 @@ func (j Job) execute(ctx context.Context, d Document, p Prepared, prepErr error)
 	d.Scope, d.SelectedTests = ptr(p.Scope.Key), nonNil(p.Scope.Tests)
 	d.ScopeUncovered, d.ScopeNote = ptr(p.Scope.Uncovered), ptr(p.Scope.Note)
 	d.BranchHead = ptr(p.Head)
-	runID := RunID(d.Plan, p.Head, j.Now())
+	runID := j.RunID
+	if runID == "" {
+		runID = RunID(d.Plan, p.Head, j.Now())
+	}
 	d.RunID = ptr(runID)
 	defer func() {
 		saving := ctx
@@ -93,7 +100,9 @@ func (j Job) execute(ctx context.Context, d Document, p Prepared, prepErr error)
 			saving, done = context.WithTimeout(context.WithoutCancel(ctx), stoppedSaveLimit)
 			defer done()
 		}
-		d.Save(saving, j.Store, j.LogPrefix, j.Env.Dir, say)
+		if !j.KeepNoRecord {
+			d.Save(saving, j.Store, j.LogPrefix, j.Env.Dir, say)
+		}
 		say("land: " + d.Message)
 	}()
 

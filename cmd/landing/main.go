@@ -3,7 +3,8 @@
 // current folder, or --release); nothing a pull request changes can alter a setting, the spend ceiling or the author.
 //
 // `test` is the daemon's job for one pull request: the request is landing.json in --dir, the result goes to
-// <job id>.json beside it. `suite` is the scheduled whole-suite run of the target: its answer is full-suite/job.json
+// <job id>.json beside it (on a product box, the request is the start's arguments and the answer travels as
+// internal/landing/boxjob says). `suite` is the scheduled whole-suite run of the target: its answer is full-suite/job.json
 // in --dir. `run` is either by hand. `pod` is the command the lease runs on the pod it holds; nobody types it.
 // `scheduled-check NAME` is a project's own scheduled check: it runs the command its [[daemon.check]] lists under NAME and leaves
 // the answer in --dir/NAME/job.json. `watch` is the pull request watch: one line about the test result of the head, exit 0 landed, 1 closed or not landed,
@@ -71,6 +72,12 @@ options (each also from the environment variable named after it):
   --cistore-secrets F   a file of its secrets (repeat; or a list in the variable) LANDING_CISTORE_SECRETS
   --pod-cistore F       its program as the pod runs it (default: --cistore)  LANDING_POD_CISTORE
   --by WHO              session, daemon or schedule: who asks the pool (default daemon; suite: schedule; run: session)
+
+on a product box (the set-up writes these; the central daemon's request travels as --request-NAME=VALUE arguments):
+  --box-jobs F          the job service's file: the box's name and the login that publishes the stages and the end
+  --factory DIR         the folder holding the box's Factory release
+  test takes no landing.json there, reaches the log store with the run's job token and ends with 40, having run
+  nothing, when the request is of another release or the product's clone is busy at another commit
 exit status: 0 counted, 1 stopped or not counted, 2 usage, 10-16 and 20 the pod's outcomes (landing --help)`
 
 func main() {
