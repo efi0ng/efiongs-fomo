@@ -45,7 +45,7 @@ func Refresh(ctx context.Context, d Deps, name string) error {
 	case errors.Is(err, ErrNoBox) || errors.As(err, &told):
 		return fmt.Errorf("the product box %s: %w", product.Box, err)
 	case ctx.Err() != nil:
-		err = fmt.Errorf("interrupted: %w", ctx.Err())
+		err = cutShort(ctx)
 	}
 	return fmt.Errorf("the product box %s: %w. Nothing was destroyed: run `ci-box start --product %s` again", product.Box, err, product.Box)
 }

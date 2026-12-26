@@ -28,6 +28,8 @@ import (
 
 const usage = `usage: ci-box start [--region R] [--size S] [--ref REF] [--target BRANCH] [--name NAME [--program FILE] [--serve]] [--box FILE | --config FILE]
        ci-box start --product P [--name NAME --central NAME [--program FILE] [--serve]] [--region R] [--size S] [--ref REF] [--box FILE]
+       (with a box file, a live start of the central Droplet then sees to each product box: an up one whose job service does not answer
+       gets the new logins, a missing one is built; one that fails is named and the central Droplet stays up)
        ci-box stop [--wait | --force] [--product P] [--name NAME] [--box FILE | --config FILE]
        ci-box status [--product P] [--name NAME] [--box FILE | --config FILE]
        ci-box set-up [--target BRANCH] [--trial] [--config FILE]

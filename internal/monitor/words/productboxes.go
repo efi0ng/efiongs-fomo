@@ -41,6 +41,10 @@ func (in Inputs) boxReadings() sources.BoxReadings {
 	return in.ReportsKept.Boxes
 }
 
+// starting is whether a Start of the central Droplet runs, its product boxes' part too: a box may then be being built, or
+// still waiting for its logins, so none is warned of as down or silent.
+func (in Inputs) starting() bool { return contains(in.running(), startDropletID) }
+
 // centralReady is whether a product box can report at all: not while the central Droplet is stopped, starting or unreadable.
 func centralReady(in Inputs) bool {
 	if !in.Droplet.OK() || !in.Droplet.V.Up {
@@ -73,7 +77,7 @@ func freshProduct(in Inputs, p productBox) (sources.MemoryReading, bool) {
 // listened that long: a box with no reading in that answer is silent however long ago its last one was.
 func silent(in Inputs, p productBox) bool {
 	boxes := in.boxReadings()
-	if !p.Droplet.OK() || !p.Droplet.V.Up || !centralReady(in) || !in.Reports.OK() || !boxes.Told || boxes.Listening < memoryStale {
+	if !p.Droplet.OK() || !p.Droplet.V.Up || !centralReady(in) || in.starting() || !in.Reports.OK() || !boxes.Told || boxes.Listening < memoryStale {
 		return false
 	}
 	sent := sentBy(in, p)
@@ -89,7 +93,7 @@ func productWarnings(in Inputs) []Warning {
 		add := func(title, detail string) {
 			found = append(found, Warning{Level: Amber, Title: title, Detail: detail, Source: p.source()})
 		}
-		if p.Droplet.OK() && !p.Droplet.V.Up && centralReady(in) {
+		if p.Droplet.OK() && !p.Droplet.V.Up && centralReady(in) && !in.starting() {
 			add(p.Name+" is down.", "Its landings wait. Start it with: ci-box start --product "+p.Name)
 		}
 		if silent(in, p) {

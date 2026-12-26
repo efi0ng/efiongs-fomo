@@ -50,7 +50,7 @@ The central broker ([pod-pool](pod-pool.md) `broker-config` gives each box an ac
 * A scheduled job the box cannot run is a `refused` run and its day is used; a box silent before the start uses no day.
 * A product's suite and checks are off until the central Droplet's settings give each a period; `status` names the setting. Its test needs none.
 * Stage and end messages are lost on a daemon that is not listening: the job service's record and the log store are the truth.
-* The logins are made only when the central Droplet starts: a product added to the box file later needs the central Droplet started again. A product box that stayed up then has old logins and an old broker address until `start --product P` gives it the new ones, with no rebuild, where its job service does not answer.
+* The logins are made only when the central Droplet starts: a product added to the box file later needs the central Droplet started again. A product box that stayed up then has old logins and an old broker address until `start --product P` gives it the new ones, with no rebuild, where its job service does not answer. A central live `start` does that itself for each product box of the box file once its Droplet is ready, and builds one that has no Droplet ([ci-box](ci-box.md)).
 * The clone moves only for a job and at a provisioning, so a change of the provisioning script waits for the next Factory release or start.
 * A new `[[daemon.check]]` is refused until its product box is provisioned again.
 * Provisioning stops the job service: a job started just after an update's last idle check is stopped, not waited for.

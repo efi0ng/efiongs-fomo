@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 )
 
 // A button's command runs apart from the window, its output in one log under a monitor's logs folder, one file per run, so it
@@ -39,6 +41,9 @@ type Activity struct {
 	Found          bool   // false: there is no log
 	Previous       *Activity
 	RunningActions []string // every command still running in any folder asked, not only the newest: a Stop's log must not hide a Start's
+	OnProducts     bool     // the command said the central Droplet is ready and it is on the product boxes (a Start)
+	// StartOnProducts is whether a Start that still runs has said so, in any folder asked.
+	StartOnProducts bool
 }
 
 // ParseLog is an Activity from a log's text; alive says whether the wrapper's pid still runs, age how old the file is.
@@ -61,6 +66,9 @@ func ParseLog(text string, alive func(int) bool, age time.Duration) (Activity, e
 			}
 			a.Pid = &n
 		}
+	}
+	for _, line := range lines[1:] {
+		a.OnProducts = a.OnProducts || strings.TrimSpace(line) == cibox.ProductBoxesLine
 	}
 	for i := len(lines) - 1; i >= 0; i-- {
 		if rest, ok := strings.CutPrefix(lines[i], exitMark); ok {
@@ -155,6 +163,7 @@ func (f logFile) parse(alive func(int) bool) Activity {
 func ReadActivity(dirs []LogDir, alive func(int) bool, now time.Time) (Activity, error) {
 	var own Activity
 	var running []string
+	onProducts := false
 	for i, d := range dirs {
 		files, err := logs(d.FS, now)
 		if err != nil {
@@ -170,10 +179,11 @@ func ReadActivity(dirs []LogDir, alive func(int) bool, now time.Time) (Activity,
 		for _, f := range files[max(0, len(files)-keepLogs):] {
 			if a := f.parse(alive); a.Running {
 				running = append(running, a.Action)
+				onProducts = onProducts || a.Action == "start:droplet" && a.OnProducts
 			}
 		}
 	}
-	own.RunningActions = running
+	own.RunningActions, own.StartOnProducts = running, onProducts
 	return own, nil
 }
 

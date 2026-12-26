@@ -9,6 +9,7 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/boxtest"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/cloud"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/start"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
 	"github.com/efi0ng/efiongs-fomo/internal/tsauth"
@@ -120,6 +121,7 @@ func TestACentralLiveStartClonesNothingAndTakesNoBranch(t *testing.T) {
 	w.box = caretakerBox(t)
 	w.root, d.Box = w.box.Root, w.box
 	d.Home = w.home
+	w.droplets = []cloud.Droplet{{ID: 5, Name: productBox, Status: "active"}} // up and answering: the start leaves it as it is
 	w.values["CARETAKER_KEY_FILE"] = filepath.Join(w.home, "app.pem")
 	w.write(filepath.Join(w.home, ".ssh", "example-private-deploy"), "private repository's key\n")
 	if err := w.run(d, start.Options{}); err != nil {

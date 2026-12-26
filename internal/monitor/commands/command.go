@@ -60,7 +60,8 @@ func (c Command) Wrapped(exe string) (program string, args []string) {
 var limits = map[string]time.Duration{
 	// ci-box start, worst case 7,860 s: region probes (about 300), the Droplet active 5 min, Tailscale join 8 min, SSH 3 min (+60 s of a
 	// last probe), install ssh timeouts 1200 + 1500 + 1500, pool install 300 + 1500 + 60, the pool answering 3 min, and destroying the box
-	// on a failure (about 300). Three hours leaves a third on top.
+	// on a failure (about 300). With a box file the start goes on to the product boxes, and ci-box gives the central Droplet and all of them one
+	// limit of 170 minutes, then 5 to destroy the box it was building: 175 of the 180.
 	"start:droplet": 3 * time.Hour,
 	// ci-box stop --wait: the landing wait is --wait-minutes (default 60) = 3,600 s, then the pool sweep (180), the tailnet logout and the
 	// Droplet's destruction (about 600 together). 90 minutes.

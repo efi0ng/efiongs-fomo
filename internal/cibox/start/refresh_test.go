@@ -74,6 +74,12 @@ func upProductBox(t *testing.T) *upBox {
 		t.Error("the product's repository was read for a box that is up")
 		return start.ProductSource{}, nil
 	}
+	return lockedOut(t, w, d)
+}
+
+// lockedOut puts the product box at boxIP in w, up and with the logins of an earlier central Droplet.
+func lockedOut(t *testing.T, w *world, d start.Deps) *upBox {
+	t.Helper()
 	w.droplets = append(w.droplets, cloud.Droplet{ID: 88, Name: productBox, Status: "active"})
 	b := &upBox{w: w, d: d, roots: map[string]bool{}, jobURL: oldBroker}
 	for _, at := range boxLogins {
@@ -98,14 +104,18 @@ func upProductBox(t *testing.T) *upBox {
 		}
 		return nil
 	}
-	w.answers = func(string) bool { return b.answering }
+	w.answers = func(ip string) bool { return ip != boxIP || b.answering }
 	return b
 }
 
 // current is whether every login on the box is the central Droplet's of now, readable, with its address.
 func (b *upBox) current() bool {
 	for _, at := range boxLogins {
-		if b.roots[at[0]] || string(b.w.files[boxIP][at[0]]) != "login of "+at[1] {
+		want, written := b.w.files[otherIP][at[1]] // what the central Droplet's start wrote there, else what `cat` makes up
+		if !written {
+			want = []byte("login of " + at[1])
+		}
+		if b.roots[at[0]] || string(b.w.files[boxIP][at[0]]) != string(want) {
 			return false
 		}
 	}

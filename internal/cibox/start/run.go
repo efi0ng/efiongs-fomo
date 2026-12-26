@@ -16,7 +16,9 @@ import (
 )
 
 const (
-	// startLimit is all a start may take: the Services Monitor gives it three hours, and the clean-up after a failure has its own time within the rest.
+	// startLimit is all a start may take, a central Droplet's and its product boxes' together. The Services Monitor gives it
+	// three hours (180 minutes): 170 here, then cleanupLimit for the one box a start was building when they ran out, which
+	// leaves 5 for the launcher.
 	startLimit   = 170 * time.Minute
 	cleanupLimit = 5 * time.Minute
 	sshLimit     = time.Minute
@@ -29,8 +31,9 @@ type run struct {
 	ip    string // the box's tailnet address once it is on the tailnet
 }
 
-// Run builds the box. A refusal is said and returns ErrRefused before anything is created. A failure or an interrupt takes the box off the tailnet
-// and destroys only the Droplet this start created, on a context of its own; the first error is the one returned.
+// Run builds the box; a box file's live central Droplet then sees to its product boxes. A refusal is said and returns
+// ErrRefused before anything is created. A failure or an interrupt takes the box being built off the tailnet and destroys
+// only the Droplet this start created for it, on a context of its own; the first error is the one returned.
 func Run(ctx context.Context, d Deps, o Options) error {
 	if o.Product != "" {
 		return runProduct(ctx, d, o)
@@ -50,6 +53,9 @@ func Run(ctx context.Context, d Deps, o Options) error {
 		return r.refused(why)
 	}
 	if d.Box.Central != nil {
+		var stop context.CancelFunc
+		ctx, stop = context.WithTimeout(ctx, startLimit)
+		defer stop()
 		why, err := r.servingRefusal(ctx, true)
 		if err != nil {
 			return err
@@ -78,7 +84,10 @@ func Run(ctx context.Context, d Deps, o Options) error {
 		return r.refused(why)
 	}
 	r.sayServing()
-	return r.create(ctx, p)
+	if err := r.create(ctx, p); err != nil || d.Box.Central == nil || r.trial {
+		return err
+	}
+	return r.products(ctx)
 }
 
 // create builds the box, unless one of its name exists.
