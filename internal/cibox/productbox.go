@@ -80,7 +80,11 @@ func (b *Box) ProductNamed(name string) (Product, error) {
 
 // ProductBoxOf is p's box as far as the box file says, which is what `status` and `stop` need: its name, folders and
 // services. ReadProduct gives it what the product's own files say.
-func (b *Box) ProductBoxOf(p Product) *Box { return productBox(p, b.Root) }
+func (b *Box) ProductBoxOf(p Product) *Box {
+	box := productBox(p, b.Root)
+	box.Names = b.productNames()
+	return box
+}
 
 // FactoryProductBox is a product box's folders and services alone, as its self-update knows them: all the Factory's.
 func FactoryProductBox() *Box { return productBox(Product{}, CentralAppDir) }
@@ -142,6 +146,7 @@ func (b *Box) ReadProduct(factoryToml, settings string) error {
 	if b.Landing, err = landing.Parse(factoryToml, source); err != nil {
 		return err
 	}
+	b.jobSettings()
 	var doc struct {
 		Plan struct {
 			Base string `toml:"base"`

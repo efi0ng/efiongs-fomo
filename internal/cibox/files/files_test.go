@@ -503,3 +503,37 @@ func TestAPoolProbeThatSSHCouldNotFinishIsNotTakenForAStoppedPool(t *testing.T) 
 		t.Errorf("said %q, commands %q", r.said(), r.box.commands)
 	}
 }
+
+// A product box takes the settings its jobs read and the box file lists, under its own product's spend ceiling; a
+// central Droplet, which runs no product's job, takes none of them and says what reads the ones it does take.
+func TestSettingsSetOnACentralDropletAndItsProductBox(t *testing.T) {
+	central := boxtest.Central(t)
+	central.Names.Settable = append(central.Names.Settable, "SPEND_CAP")
+	product := central.ProductBoxOf(central.Central.Products[0])
+	if err := product.ReadProduct(boxtest.ProductFactoryToml, boxtest.ProductSettings); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		box        *cibox.Box
+		assignment string
+		once       bool
+		want       string
+		written    string
+	}{
+		{box: product, assignment: "SPEND_CAP=1.5", want: "on example-product; the job service restarted to take it", written: "SPEND_CAP=1.5\n"},
+		{box: product, assignment: "SPEND_CAP=3", want: "must be dollars from 0.10 to 2.00"},
+		{box: product, assignment: "PAGES_READER=me", want: "is not a setting of acme/project's product box"},
+		{box: product, assignment: "SPEND_CAP=1", once: true, want: "--once is for"},
+		{box: central, assignment: "SPEND_CAP=1", want: "nothing on the central Droplet reads SPEND_CAP"},
+		{box: central, assignment: "PAGES_READER=me", want: "the pages take it at the next set-up", written: "PAGES_READER=me\n"},
+	} {
+		r := newRig(t)
+		r.cibox, r.box.files = c.box, map[string]string{}
+		d := r.deps()
+		d.Tailnet = onlineBox{[]string{"example-factory", "example-product"}}
+		err := files.Set(context.Background(), d, files.SetOptions{Assignment: c.assignment, Once: c.once, Name: c.box.Droplet.Name})
+		if (err == nil) != (c.written != "") || !strings.Contains(r.said(), c.want) || r.box.files["/srv/factory/settings.env"] != c.written {
+			t.Errorf("%s on %s (once %v): %v, said %q, wrote %q", c.assignment, c.box.Droplet.Name, c.once, err, r.said(), r.box.files["/srv/factory/settings.env"])
+		}
+	}
+}

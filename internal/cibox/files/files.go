@@ -166,8 +166,8 @@ func (r *run) set(ctx context.Context, o SetOptions) error {
 	if !ok {
 		return failed("give the setting as KEY=VALUE")
 	}
-	if o.Once && box.Central != nil {
-		return failed("--once is for a landing's run, which a central box does not have; nothing was written")
+	if o.Once && box.FactorySetUp() {
+		return failed("--once is for the run of a project's one box, which neither box of a box file has; nothing was written")
 	}
 	if o.Once && !slices.Contains(box.Names.Once, key) {
 		return failf("%s cannot be set once: the test job takes only %s for one run; nothing was written", key, strings.Join(box.Names.Once, ", "))
@@ -205,21 +205,13 @@ func (r *run) set(ctx context.Context, o SetOptions) error {
 	// a schedule's period goes into the daemon's file at set-up, which the daemon's update runs
 	case box.SweepSetting(key) || box.Central != nil && daemon.IsPeriodSetting(key):
 		after = "the daemon uses the value after its next update"
+	case box.Central != nil && box.PagesSetting(key):
+		after = "the pages take it at the next set-up"
 	default:
 		after = r.takeSettings(ctx, ip)
 	}
 	r.say("%s set in %s on %s; %s", key, path, r.name, after)
 	return nil
-}
-
-// secretNames are the names the project lists as secrets.
-func secretNames(b *cibox.Box) []string {
-	s := b.Secrets
-	names := slices.Concat(s.Box, s.Required, s.Trial, s.TrialRequired, s.Bucket, s.PodOAuth, []string{s.AppKeyFile})
-	for _, k := range b.CaretakerKeys() {
-		names = append(names, k.Setting)
-	}
-	return slices.DeleteFunc(names, func(n string) bool { return n == "" })
 }
 
 // dollars is a plain decimal number: no sign, no exponent.
@@ -230,8 +222,12 @@ var dollars = regexp.MustCompile(`^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$`)
 func (r *run) refusal(ctx context.Context, key, value string) error {
 	box := r.d.Box
 	switch {
-	case slices.Contains(secretNames(box), key):
+	case slices.Contains(box.SecretNames(), key):
 		return failf("%s is a secret: `ci-box secrets push` sends the secrets, `settings set` never does", key)
+	case !slices.Contains(box.Names.Settable, key) && box.Product != nil:
+		return failf("%s is not a setting of %s's product box: it takes what its factory.toml's [landing] spend_key and ready_key name and the box file's settings.settable lists; nothing was written", key, box.Product.Repo)
+	case box.Central != nil && !box.CentralReads(key):
+		return failf("nothing on the central Droplet reads %s: a setting of a product's jobs goes to its box (`ci-box settings set --product P`); nothing was written", key)
 	case !slices.Contains(box.Names.Settable, key):
 		return failf("%s is not a setting `ci-box settings set` takes; nothing was written", key)
 	case key == box.Landing.SpendKey:

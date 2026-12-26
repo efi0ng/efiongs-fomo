@@ -69,23 +69,21 @@ func approvedCeiling(ctx context.Context, box *cibox.Box, out io.Writer) (float6
 
 func settingsCommand(args []string, out io.Writer) error {
 	if len(args) == 0 || args[0] != "set" {
-		return usageError("settings takes `set KEY=VALUE [--once] [--name NAME] [--box FILE | --config FILE]`")
+		return usageError("settings takes `set KEY=VALUE [--once] [--product P] [--name NAME] [--box FILE | --config FILE]`")
 	}
 	flags := flag.NewFlagSet("settings set", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	once := flags.Bool("once", false, "the next landing reads it and it is gone; the scheduled run never does")
 	name := flags.String("name", "", "a trial box's own name (default: the project's Droplet)")
+	product := flags.String("product", "", "the box of this product of the box file (its box or repository)")
 	source := sourceFlags(flags)
 	words, err := positional(flags, args[1:])
 	if err != nil || len(words) != 1 {
-		return usageError("settings set takes KEY=VALUE, --once, --name, --box and --config")
+		return usageError("settings set takes KEY=VALUE, --once, --product, --name, --box and --config")
 	}
 	box, err := source.open()
 	if err != nil {
 		return err
-	}
-	if *name == "" {
-		*name = box.Droplet.Name
 	}
 	deps, err := filesDeps(box, out)
 	if err != nil {
@@ -93,6 +91,22 @@ func settingsCommand(args []string, out io.Writer) error {
 	}
 	ctx, stop := interrupt.Context()
 	defer stop()
+	if *product != "" {
+		p, err := box.ProductNamed(*product)
+		if err != nil {
+			return err
+		}
+		home, _ := os.UserHomeDir()
+		productBox, err := productBoxAtTarget(ctx, box, p, home)
+		if err != nil {
+			return err
+		}
+		deps.Box, box = productBox, productBox
+		deps.Ceiling = func(context.Context) (float64, error) { return productBox.Landing.SpendCeiling, nil }
+	}
+	if *name == "" {
+		*name = box.Droplet.Name
+	}
 	return filesResult(files.Set(ctx, deps, files.SetOptions{Assignment: words[0], Once: *once, Name: *name}))
 }
 

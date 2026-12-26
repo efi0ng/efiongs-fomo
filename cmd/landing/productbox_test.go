@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -329,5 +330,16 @@ func TestAProductBoxReadsAPodWithItsOwnFactoryReleasesPodCheck(t *testing.T) {
 		if reading, err := job.Env.Reading(); err != nil || !strings.Contains(reading, "/download/v0.20990101.0/pod-check-linux-amd64") || !strings.Contains(reading, sum) {
 			t.Errorf("%s reads a pod with %q, %v", command, reading, err)
 		}
+	}
+}
+
+// The two settings a product's factory.toml names reach the job on its box, though their names begin as a login's do.
+func TestAProductBoxsJobReadsTheSettingsItsProductNames(t *testing.T) {
+	env := landing.NewEnv(landing.Settings{SpendKey: "LANDING_MAX_SPEND_USD", ReadyKey: "LANDING_READY_LIMIT_S"}, ".", ".", nil, func(string) {})
+	env.Environ = []string{"HOME=/srv/factory", "LANDING_MAX_SPEND_USD=1.5", "LANDING_POOL_CONFIG=/etc/pool.toml", "LANDING_READY_LIMIT_S=600"}
+	(&productBox{}).apply(&env, &landing.Rental{}, options{release: "."})
+	slices.Sort(env.Environ)
+	if want := []string{"HOME=/srv/factory", "LANDING_MAX_SPEND_USD=1.5", "LANDING_READY_LIMIT_S=600"}; !slices.Equal(env.Environ, want) {
+		t.Errorf("the job's environment: %q", env.Environ)
 	}
 }

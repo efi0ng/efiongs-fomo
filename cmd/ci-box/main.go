@@ -33,7 +33,7 @@ const usage = `usage: ci-box start [--region R] [--size S] [--ref REF] [--target
        ci-box set-up [--target BRANCH] [--trial] [--config FILE]
        ci-box provision [--trial]
        ci-box self-update
-       ci-box settings set KEY=VALUE [--once] [--name NAME] [--box FILE | --config FILE]
+       ci-box settings set KEY=VALUE [--once] [--product P] [--name NAME] [--box FILE | --config FILE]
        ci-box secrets push [--name NAME] [--box FILE | --config FILE]
        ci-box box push [--name NAME] [--box FILE]
        ci-box dev-pod-settings [--machine FILE] [--box FILE | --config FILE]

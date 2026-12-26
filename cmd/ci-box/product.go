@@ -19,6 +19,26 @@ import (
 // productReadLimit is all a read of a product's repository may take.
 const productReadLimit = 5 * time.Minute
 
+// productBoxAtTarget is p's box with what the product's files say at the branch it lands on, which is what its jobs
+// read: the settings the box takes and their spend ceiling.
+func productBoxAtTarget(ctx context.Context, central *cibox.Box, p cibox.Product, home string) (*cibox.Box, error) {
+	for ref := ""; ; {
+		box := central.ProductBoxOf(p)
+		keyFile := filepath.Join(home, filepath.FromSlash(box.PC.DeployKeyFile))
+		source, err := readProduct(ctx, start.ProductQuery{Repo: p.Repo, URL: box.Droplet.Repo, KeyFile: keyFile, HostKey: box.Droplet.HostKey, Ref: ref, Settings: p.Settings})
+		if err != nil {
+			return nil, fmt.Errorf("%s could not be read with %s: %w", p.Repo, keyFile, err)
+		}
+		if err := box.ReadProduct(source.FactoryToml, source.Settings); err != nil {
+			return nil, err
+		}
+		if ref != "" || source.Ref == box.Product.Target {
+			return box, nil
+		}
+		ref = box.Product.Target
+	}
+}
+
 // readProduct fetches the tip of a product's branch or tag with its deploy key into a bare repository of its own, and
 // takes the files from git's objects: nothing of the product is checked out here, so none of its symlinks reaches a file
 // of this computer's, and nothing of it runs.

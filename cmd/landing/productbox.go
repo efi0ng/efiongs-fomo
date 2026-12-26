@@ -89,18 +89,18 @@ func (b *productBox) enter(ctx context.Context, o options, commit string) (leave
 	return leave, err
 }
 
-// environ is what the product's commands get.
-func (b *productBox) environ(environ []string, o options) []string {
+// environ is what the product's commands get, with the settings keep names.
+func (b *productBox) environ(environ []string, o options, keep ...string) []string {
 	files := append([]string{b.jobsFile, b.jobs.Broker.CredentialsFile, o.poolConfig, o.credentials, o.podKey, o.cistoreConfig}, o.secrets...)
 	clone, _ := filepath.Abs(o.release)
-	return landing.WithoutLogins(environ, clone, files...)
+	return landing.WithoutLogins(environ, clone, keep, files...)
 }
 
 // apply makes a job a product box's: no login for the product's commands, no App key (the request says what the parent
 // commit passed), the log store by the run's token, pods of the release the request names, and the pod-check the box's
 // own Factory release pins.
 func (b *productBox) apply(env *landing.Env, rental *landing.Rental, o options) {
-	env.Environ = b.environ(env.Environ, o)
+	env.Environ = b.environ(env.Environ, o, env.Settings.SpendKey, env.Settings.ReadyKey) // the box's settings.env, as the job service gave it
 	env.Factory = o.factory
 	env.Statuses = nil
 	release := b.release

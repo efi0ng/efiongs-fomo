@@ -50,7 +50,12 @@ func putPaths(w *world) []string {
 // pods' key, never the bucket's or a provider's; it gets no service of the central Droplet's, this computer keeps no
 // login of it, and a start that fails destroys only the Droplet it made.
 func TestAProductBoxStartsWithItsOwnTagAndOnlyItsOwnSecrets(t *testing.T) {
-	w, d, tags, asked := productWorld(t, productSource(boxtest.ProductSettings))
+	// The product's factory.toml names a secret as its ready_key, which a box file's list may hold by mistake.
+	source := productSource(boxtest.ProductSettings)
+	source.FactoryToml = strings.Replace(source.FactoryToml, "spend_default", "ready_key = \"RUNPOD_API_KEY_FOR_POOL\"\nspend_default", 1)
+	w, d, tags, asked := productWorld(t, source)
+	w.box.Names.Box = append(w.box.Names.Box, "SPEND_CAP", "RUNPOD_API_KEY_FOR_POOL")
+	w.values["SPEND_CAP"], w.values["PAGES_READER"] = "1.2", "reader@example.test"
 	if err := w.run(d, start.Options{Product: "acme/project"}); err != nil {
 		t.Fatal(err, w.said())
 	}
@@ -67,7 +72,7 @@ func TestAProductBoxStartsWithItsOwnTagAndOnlyItsOwnSecrets(t *testing.T) {
 		creds + "pod-pool.toml": creds + "pod-pool.toml", creds + "agent_ssh_key": creds + "agent_ssh_key",
 	}
 	want := []string{"/etc/box-deploy.sha256", cibox.ProductCopy, "/srv/box/.ssh/deploy", "/srv/factory/.config/efiongs-fomo/host.toml",
-		"/srv/factory/.ssh/known_hosts", "/srv/factory/app/factory.toml", "/etc/pod-pool/cistore.toml"}
+		"/srv/factory/.ssh/known_hosts", "/srv/factory/app/factory.toml", "/etc/pod-pool/cistore.toml", "/srv/factory/settings.env"}
 	for to, from := range logins {
 		want = append(want, to)
 		if got := string(w.boxFiles[to]); got != "login of "+from || w.boxModes[to] != "600" || !slices.Contains(w.commands, otherIP+" cat "+from) {
@@ -80,6 +85,10 @@ func TestAProductBoxStartsWithItsOwnTagAndOnlyItsOwnSecrets(t *testing.T) {
 	}
 	if store := string(w.boxFiles["/etc/pod-pool/cistore.toml"]); store != "[broker]\nurl = \"nats://"+otherIP+":4222\"\ndriver_credentials = \"/etc/pod-pool/driver.json\"\n" {
 		t.Errorf("the log store's settings, with no bucket key: %q", store)
+	}
+	// Of this computer's settings, only the one a job on this box reads and the box file lists.
+	if got := string(w.boxFiles["/srv/factory/settings.env"]); got != "SPEND_CAP=1.2\n" || w.boxModes["/srv/factory/settings.env"] != "600" {
+		t.Errorf("the box's settings: %q", got)
 	}
 	if note := string(w.boxFiles[cibox.ProductCopy]); !strings.Contains(note, `broker = "nats://`+otherIP+`:4222"`) || w.boxModes[cibox.ProductCopy] != "600" {
 		t.Errorf("the box's note (mode %s):\n%s", w.boxModes[cibox.ProductCopy], note)

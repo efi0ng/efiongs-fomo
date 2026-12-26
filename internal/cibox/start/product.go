@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/envfile"
 )
 
 // `ci-box start --product` builds a product box: a Droplet of the product's size with the product's own tag, the
@@ -131,8 +133,27 @@ func (r *run) refuseProduct(ctx context.Context, box *cibox.Box, central string)
 		}
 		return p, "", nil
 	}
+	if p.settings, why = r.productSettings(); why != "" {
+		return p, why, nil
+	}
 	p.deployKeys, why = r.readKeys()
 	return p, why, nil
+}
+
+// productSettings is what this computer gives the product box's settings file, "" for nothing: its values of the names
+// the box takes. A value set here under a name the box file does not list is said, so it is not thought to be at work.
+func (r *run) productSettings() (text, refusal string) {
+	box := r.d.Box
+	for _, name := range []string{box.Landing.SpendKey, box.Landing.ReadyKey} {
+		if name != "" && r.d.Values.Get(name) != "" && !slices.Contains(box.Names.Box, name) {
+			r.say("%s is set on this computer and is not in the box file's settings.box, so %s does not get it", name, box.Droplet.Name)
+		}
+	}
+	text, err := envfile.Dump(box.SecretPairs(r.d.Values.Get, box.Names.Box, false))
+	if err != nil {
+		return "", err.Error()
+	}
+	return text, ""
 }
 
 // installProduct puts on a product box what it is made from, then has the Factory's release set it up: the deploy key,
@@ -162,6 +183,11 @@ func (r *run) installProduct(ctx context.Context, p plan) error {
 	}
 	if err != nil {
 		return err
+	}
+	if p.settings != "" { // before the set-up, which keeps the file and gives it to the daemon's user
+		if err := r.put(ctx, box.SettingsFile(), []byte(p.settings), 0o600); err != nil {
+			return err
+		}
 	}
 	if err := r.putHostFile(ctx); err != nil {
 		return err

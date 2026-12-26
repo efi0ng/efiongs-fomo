@@ -22,6 +22,7 @@ type plan struct {
 	program    []byte   // a trial box's own set-up program
 	tree       []byte   // a trial product box's clone, as a tar
 	logins     [][]byte // a product box's, as the central Droplet keeps them, in the order of loginFiles
+	settings   string   // a product box's settings file: this computer's values of the names its jobs read
 	// launcherURL and launcherSHA are the pinned launcher a central Droplet's or product box's fresh box fetches.
 	launcherURL, launcherSHA string
 }
