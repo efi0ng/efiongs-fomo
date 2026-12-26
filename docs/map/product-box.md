@@ -1,6 +1,7 @@
 ---
 paths:
   - internal/brokerconf/box.go
+  - internal/cibox/boxsettings.go
   - internal/cibox/productbox.go
   - internal/cibox/setup/product.go
   - internal/cibox/start/logins.go
@@ -25,9 +26,9 @@ How two kinds of box work together when a box file ([ci-box](ci-box.md)) names a
 
 * **Central Droplet:** the [landing daemon](landing-daemon.md) keeps every product's queue (gates, statuses, comments, branch updates, merges, releases, schedules, the [map caretaker](map-caretaker.md), the review desk) beside the pool, broker, log store, pages and needs-you. It starts and reads each product box's jobs over the broker.
 * **Product box**, one for each product: a [job service](job-runner.md) whose jobs run that product's code from its clone: the pull request test (scope, `before_pod`, `prose_only`, `pod_check`), the full suite and the `[[daemon.check]]` checks. The job leases its pod from the central pool. No daemon, broker, pool or log store of its own.
-* **What it holds:** the product's read-only deploy key, its own broker logins, the pool's address and pods' key. No GitHub write key, provider key or bucket key; it reads and writes a run's log-store folder with that run's token ([cistore](cistore.md)).
+* **What it holds:** the product's read-only deploy key, its own broker logins, the pool's address and pods' key; it reads and writes a run's log-store folder with that run's token ([cistore](cistore.md)).
 * **Its `settings.env`** holds only what its jobs read, the names its `factory.toml`'s `[landing] spend_key` and `ready_key` give, where the box file lists them (and never a secret's): `start --product` sends this computer's values, `settings set --product P` changes one, under the product's own spend ceiling at its target's tip.
-* **A request** is the arguments of the job's start; the box sends stage words and the end as messages; the test's record (a scheduled job's answer) is in the run's own log-store folder, which the daemon reads with the bucket key and copies to the product's place (`internal/landing/boxjob`).
+* **A request** is the arguments of the job's start; the box sends stage words and the end as messages; the test's record (a scheduled job's answer) is in the run's own log-store folder, which the daemon reads with the bucket key; a test's or a suite's record it copies to the product's place (`internal/landing/boxjob`).
 * **Its settings file** (in the product's repository, named by the box file): `[services] provision_script`, and optional `[droplet]` `size`, `image`, `swap_gb` and `[limits]` `test_seconds`, `suite_seconds`, `check_seconds`; any other key is refused. From the product's `factory.toml` it takes `[landing]`, `[plan] base` and the check names.
 * **Provisioning** (at start and at each self-update): the product's script runs as root in the clone with `--target BRANCH` (`--trial` on a plain trial), then the Factory's set-up.
 * **A trial product box** holds the clone's tree and no key, so it runs no job; with `--serve`, beside a serving trial central Droplet, it is a live one under a trial's name ([ci-box](ci-box.md)).
@@ -51,10 +52,9 @@ The central broker ([pod-pool](pod-pool.md) `broker-config` gives each box an ac
 * A product command's environment drops the settings that name a job's logins; the files stay readable to it.
 
 ## Avoid
-* A command from a product's repository or copy run on the central Droplet.
+* A command from a product's repository or copy run on the central Droplet, or a product's file read there as root.
 * A GitHub write key, provider key or bucket key on a product box.
 * Acting on a box's messages or records as trusted: a product's code runs there.
-* A product's or a host's name in the code of either side.
 
 ## Removed
 None known.
