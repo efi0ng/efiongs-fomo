@@ -53,6 +53,11 @@ func wire(s settings.Settings, c Config, exe, logs, state string) wiring {
 	if l := s.DailyLimits; l != nil {
 		deps.Limits = sources.Limits{Spend: l.Spend, Model: l.Model}
 	}
+	central, err := project.Central()
+	if err != nil {
+		w.problems = append(w.problems, fmt.Sprintf("the box file is not read: %v", err))
+	}
+	deps.Central = central
 	facts := map[string]project.Facts{}
 	for _, p := range s.Projects {
 		f, err := project.Read(p.Checkout, *p.Landing)
@@ -76,6 +81,11 @@ func wire(s settings.Settings, c Config, exe, logs, state string) wiring {
 			w.setup.BoxProject = p.Name
 			w.commands.BoxProject = p.Name
 		}
+	}
+	// A central Droplet is no listed project's: its buttons run from the first one's checkout, where ci-box reads the same
+	// box file.
+	if central != nil && central.Name == s.Droplet && w.setup.BoxProject == "" && len(w.setup.Projects) > 0 {
+		w.setup.BoxProject, w.commands.BoxProject = w.setup.Projects[0], w.setup.Projects[0]
 	}
 	w.setup.Names = sources.PodNamesOf(facts)
 	w.commands.Names = w.setup.Names

@@ -19,6 +19,8 @@ type Project struct {
 	Facts    queue.Facts      // the project's own facts, from its factory.toml
 	Settings landing.Settings // the installed release's [landing] table: the deploy key and its proof
 	Interval time.Duration    // between passes
+	// Box is the product box the project's test runs on, with its own job service; nil for a test beside the daemon.
+	Box *ProductBox
 	// Reload reads the project's facts and settings again from its release copy. The loop calls it at the start of
 	// each pass, so a copy the daemon moved is used at once; a failure keeps the facts and settings it has.
 	Reload func() (queue.Facts, landing.Settings, error)
@@ -72,10 +74,15 @@ type Loop struct {
 	forceUpdate bool
 	reloadSaid  string
 	refused     map[string]string // a refused audit merge, by number, head and target: not tried again until one changes
+	boxSilent   bool              // the product box's silence has been said
 }
 
-// New is the loop of the project, every call of it to GitHub limited to CallLimit.
+// New is the loop of the project, every call of it to GitHub limited to CallLimit. jobs is the job service of its test:
+// a project with a Box uses the box's.
 func New(p Project, github GitHub, updater Updater, jobs JobService) *Loop {
+	if p.Box != nil {
+		jobs = p.Box.Jobs
+	}
 	return &Loop{Project: p, Jobs: jobs, gh: limited{github, CallLimit}, updater: limitedUpdater{updater, CallLimit},
 		Now: time.Now, Sleep: sleep, Say: func(string) {}, Stopping: func() bool { return false }}
 }
@@ -96,17 +103,21 @@ func (l *Loop) Run(ctx context.Context, once bool) {
 		if err := l.safePass(ctx); err != nil {
 			l.Say(fmt.Sprintf("iteration failed:\n%v", err))
 		}
-		if once || (l.Stopping() && !l.occupied()) || ctx.Err() != nil {
+		if once || (l.Stopping() && !l.testing()) || ctx.Err() != nil {
 			return
 		}
 		for i := 0; i < max(1, int(l.Interval.Seconds())); i++ {
-			if l.Stopping() && !l.occupied() {
+			if l.Stopping() && !l.testing() {
 				return
 			}
+			l.hear()
 			l.Sleep(ctx, time.Second)
 		}
 	}
 }
+
+// testing says the slot holds a test a stop collects first.
+func (l *Loop) testing() bool { return l.occupied() && !l.waiting() }
 
 // take runs a hook that gives a line to say; its failure is said and goes no further.
 func (l *Loop) take(step func(context.Context) (string, error), ctx context.Context) {
@@ -162,7 +173,7 @@ func (l *Loop) Pass(ctx context.Context) (err error) {
 		}
 		return err
 	}
-	if !occupied {
+	if !occupied || l.waiting() { // the update may be what a waiting box waits for
 		forced := l.forceUpdate
 		l.forceUpdate = false
 		if l.selfUpdate(ctx, forced) {
@@ -399,7 +410,7 @@ func (l *Loop) chooseNext(ctx context.Context, prs []githubapp.Pull, candidates 
 		if l.holding() {
 			return nil
 		}
-		if busy, err := l.running(ctx); busy || err != nil {
+		if busy, err := l.busy(ctx); busy || err != nil {
 			return err
 		}
 		return l.update(ctx, *choice.Candidate)
@@ -409,7 +420,7 @@ func (l *Loop) chooseNext(ctx context.Context, prs []githubapp.Pull, candidates 
 		return nil
 	}
 	defer release()
-	if busy, err := l.running(ctx); busy || err != nil {
+	if busy, err := l.busy(ctx); busy || err != nil {
 		return err
 	}
 	if choice.Action == queue.ActionTest {
@@ -417,6 +428,22 @@ func (l *Loop) chooseNext(ctx context.Context, prs []githubapp.Pull, candidates 
 		return err
 	}
 	return nil
+}
+
+// busy says a test of this project runs, so nothing is started. A product box that does not answer counts as busy and
+// is no failure: nothing is posted, and it is said once until it answers.
+func (l *Loop) busy(ctx context.Context) (bool, error) {
+	busy, err := l.running(ctx)
+	var silent NoAnswer
+	if l.Box == nil || !errors.As(err, &silent) {
+		l.boxSilent = false
+		return busy, err
+	}
+	if !l.boxSilent {
+		l.boxSilent = true
+		l.Say(fmt.Sprintf("The product box does not answer, so nothing is started until it does: %v", err))
+	}
+	return true, nil
 }
 
 // Hold is hold for a hook that starts a job of its own: release must be called once the job is started, and no call to

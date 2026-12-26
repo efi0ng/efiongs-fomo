@@ -143,7 +143,7 @@ func TestReleaseTagsIsRefusedByName(t *testing.T) {
 			t.Fatal(err)
 		}
 		e := daemon.Entry{Repo: "acme/widgets", Checkout: checkout, Dir: t.TempDir(), Work: t.TempDir(), JobKind: "w-test", LogPrefix: "w"}
-		w, err := projectBuilder(nil, time.Minute, nil)(context.Background(), daemon.Host{}, e)
+		w, err := projectBuilder(nil, nil, time.Minute, nil)(context.Background(), daemon.Host{}, e)
 		if c.want == "" && (err != nil || len(w.Notes) > 0) || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
 			t.Errorf("%s: notes %q, error %v, want %q", name, w.Notes, err, c.want)
 		}

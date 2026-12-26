@@ -11,6 +11,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/efi0ng/efiongs-fomo/internal/jobs"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
 )
 
@@ -18,7 +19,7 @@ import (
 // App (the client id and the path of the key file, never a key), its test job kind and its place in the log store.
 // What the project itself says (target, markers, owner, release lines) is in its own factory.toml.
 
-// Entry is one project of a daemon's file. Every key is required.
+// Entry is one project of a daemon's file. Every key but box and schedule is required.
 type Entry struct {
 	Repo      string `toml:"repo"`       // owner/name
 	Checkout  string `toml:"checkout"`   // the installed release: its factory.toml holds the project's facts
@@ -28,6 +29,9 @@ type Entry struct {
 	LogPrefix string `toml:"log_prefix"` // its place in the log store
 	ClientID  string `toml:"client_id"`  // the App's client id
 	KeyFile   string `toml:"key_file"`   // the path of the App's private key
+	// Box is the product box whose job service runs this project's test, reached over the broker on the box's subjects.
+	// Left out, the test is a job of the daemon's own job service.
+	Box string `toml:"box,omitempty" optional:"true"`
 	// Schedule is the project's timed jobs; none means nothing runs. A project with one needs the daemon's [logstore].
 	Schedule []Schedule `toml:"schedule"`
 }
@@ -168,7 +172,7 @@ func LoadFile(path string) (File, error) {
 	typ := reflect.TypeOf(Entry{})
 	for n, entry := range host.Projects {
 		for i := 0; i < typ.NumField(); i++ {
-			if typ.Field(i).Type.Kind() != reflect.String {
+			if typ.Field(i).Type.Kind() != reflect.String || typ.Field(i).Tag.Get("optional") == "true" {
 				continue
 			}
 			key := tomlKey(typ.Field(i))
@@ -187,11 +191,27 @@ func LoadFile(path string) (File, error) {
 		return File{}, fmt.Errorf("%s: [reviews] needs the daemon's [logstore]: the review jobs' records are kept there", path)
 	}
 	for n, entry := range host.Projects {
+		if err := checkBox(entry, raw.Project[n], host.LogStore != nil); err != nil {
+			return File{}, fmt.Errorf("%s: [[project]] %d (%s): %w", path, n+1, entry.Repo, err)
+		}
 		if err := checkSchedules(entry, raw.Project[n]["schedule"], host.LogStore != nil); err != nil {
 			return File{}, fmt.Errorf("%s: [[project]] %d (%s): %w", path, n+1, entry.Repo, err)
 		}
 	}
 	return File{Path: path, Name: strings.TrimSuffix(filepath.Base(path), ".toml"), Host: host}, nil
+}
+
+// checkBox refuses a box key that names no box, and a box with no log store to read its jobs' records from.
+func checkBox(entry Entry, raw map[string]any, haveStore bool) error {
+	switch _, named := raw["box"]; {
+	case !named:
+		return nil
+	case !jobs.ValidBox(entry.Box):
+		return fmt.Errorf("box %q is not a host name (lower-case letters, digits and -)", entry.Box)
+	case !haveStore:
+		return fmt.Errorf("box needs the daemon's [logstore]: the box's test records are read from there")
+	}
+	return nil
 }
 
 var nameRe = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)

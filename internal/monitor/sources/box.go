@@ -16,7 +16,8 @@ import (
 
 // What the Droplet's daemon says about itself is read over the tailnet and this computer's own ssh (the tailnet's rules decide who may; no
 // key of ours): whether a landing job runs (pgrep), the landing note and the tooling it runs (tools.json), each its own call with its own
-// time limit. Reading only: no command here writes anything on the box.
+// time limit. A central Droplet's landing tests run on their products' boxes, which are not asked: its daemon's notes say what runs
+// (boxnotes.go). Reading only: no command here writes anything on the box.
 const (
 	// The Factory's landing test, with its landing suite and landing pod. The brackets keep pgrep from matching its own command line.
 	landJobProcess  = "[l]anding (test|suite|pod)( |$)"
@@ -115,9 +116,10 @@ type DropletMerge struct {
 	PullRequest *int // the one it is merging; nil when the box's note of it could not be read
 	Step        string
 	LastMerge   *ObservedMerge
+	Project     string // whose pull request it is, where a central Droplet's note says; "" when not known
 }
 
-// ReadDropletMerge is two ssh calls: pgrep, and the landing note only while a job runs.
+// ReadDropletMerge is two ssh calls, pgrep and the landing note only while a job runs; a central Droplet's is one, its notes.
 func ReadDropletMerge(b Box, now time.Time, watch *MergeWatch) (DropletMerge, error) {
 	peer, err := b.FindPeer()
 	if err != nil {
@@ -126,17 +128,20 @@ func ReadDropletMerge(b Box, now time.Time, watch *MergeWatch) (DropletMerge, er
 	if peer == nil {
 		return DropletMerge{LastMerge: watch.last}, nil
 	}
-	running, known := b.Landing(peer.IP)
-	if !known {
-		return DropletMerge{}, unavailable("the Droplet didn't answer")
-	}
+	var running, known bool
 	var record landingstage.Record
-	if running {
+	var project string
+	if len(b.Facts.Queues) > 0 {
+		running, record, project, known = b.noted(peer.IP)
+	} else if running, known = b.Landing(peer.IP); running {
 		if data := b.read(peer.IP, b.Facts.LandedNote); data != nil {
 			record, _ = landingstage.Decode(data)
 		}
 	}
-	m := DropletMerge{Up: true, Merging: running, Step: landingstage.StepWords(record, now), LastMerge: watch.Observe(running, record, now)}
+	if !known {
+		return DropletMerge{}, unavailable("the Droplet didn't answer")
+	}
+	m := DropletMerge{Up: true, Merging: running, Step: landingstage.StepWords(record, now), LastMerge: watch.Observe(running, record, now), Project: project}
 	if n, ok := record["pr"].(json.Number); ok {
 		if v, err := n.Int64(); err == nil {
 			number := int(v)

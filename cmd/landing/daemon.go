@@ -35,6 +35,11 @@ none means nothing runs) and need the file's [logstore]; the project's job comma
 A schedule with task = "suite" runs the project's scheduled full suite (the job kind runs landing suite) from the UTC hour of its
 factory.toml's [daemon.suite] table and files one issue when it is red.
 
+A project with box = NAME (its product box) has its pull request test run by that box's job service, over the broker the
+job service's file names: the daemon sends the request as the start's arguments, writes the box's stage words into its own
+note and reads the job's record from the log store (it needs [logstore]). A box on another release, busy or not answering
+is waited for: no status is posted and no try is used.
+
 A [reviews] table (kind, dir, progress, and a [[reviews.repo]] for each repository: name, config, template, optionally
 template_from, client_id and key_file) makes the daemon answer the reviews sessions ask for on those repositories' pull
 requests, one at a time, as the job service's kind; the repository's own review settings on its default branch name the
@@ -93,8 +98,9 @@ func startDaemon(path string, every time.Duration, once bool, out io.Writer) int
 		return 1
 	}
 	service := jobService(file.Host.Service)
-	up := newUpdater(file, service, say)
-	sup := &daemon.Supervisor{Host: file.Host, Build: projectBuilder(service, every, up), Jobs: service, Say: say}
+	boxes := boxJobs(file.Host)
+	up := newUpdater(file, daemon.EveryJobs{Here: service, Boxes: boxes}, say)
+	sup := &daemon.Supervisor{Host: file.Host, Build: projectBuilder(service, boxes, every, up), Jobs: service, Boxes: asServices(boxes), Say: say}
 	if desk := newDesk(file, service, up, every, say); desk != nil {
 		sup.Desk = runDesk(desk)
 	}
@@ -145,7 +151,7 @@ func checkDaemons(dir, file, project string, out io.Writer) int {
 		return 1
 	}
 	build := func(ctx context.Context, host daemon.Host, e daemon.Entry) (daemon.Wiring, error) {
-		return projectBuilder(jobService(host.Service), 30*time.Second, nil)(ctx, host, e)
+		return projectBuilder(jobService(host.Service), boxJobs(host), 30*time.Second, nil)(ctx, host, e)
 	}
 	return daemon.Checker{Build: build, Out: out, Notes: func(files []daemon.File) []string { return append(releaseNotes(files), hostHeldNotes()...) }, Only: project, Siblings: siblings, Desk: deskCheck}.Check(context.Background(), files)
 }
@@ -164,10 +170,11 @@ func jobService(s daemon.Service) daemon.JobService {
 	return daemon.JobRunner{Binary: s.Runner, Config: s.Config, Credentials: s.Credentials}
 }
 
-// projectBuilder makes a project's loop from its entry and its own factory.toml. Nothing is created: the clone and
+// projectBuilder makes a project's loop from its entry and its own factory.toml; service is the job service beside the
+// daemon, and boxes are those of the product boxes. Nothing is created: the clone and
 // the folders are the host's. What is built from the copy's facts and settings is built again, with no restart, when
 // the loop's next pass finds the copy at another commit (see projectWiring).
-func projectBuilder(service daemon.JobService, every time.Duration, up *selfupdate.Updater) daemon.Builder {
+func projectBuilder(service daemon.JobService, boxes map[string]*daemon.BoxJobs, every time.Duration, up *selfupdate.Updater) daemon.Builder {
 	return func(_ context.Context, host daemon.Host, e daemon.Entry) (daemon.Wiring, error) {
 		facts, settings, err := loadProject(e.Checkout)
 		if err != nil {
@@ -178,7 +185,8 @@ func projectBuilder(service daemon.JobService, every time.Duration, up *selfupda
 		}
 		gh, pusher := as(githubapp.StatusWrite), as(githubapp.ContentsWrite)
 		w := &projectWiring{e: e, host: host, gh: gh, pusher: pusher, review: &daemon.CardReview{Commits: gh.CommitMessages}}
-		w.loop = daemon.New(daemon.Project{Repo: e.Repo, Dir: e.Dir, Kind: e.JobKind, Facts: facts, Settings: settings, Interval: every, Reload: w.reload}, gh, pusher, service)
+		w.loop = daemon.New(daemon.Project{Repo: e.Repo, Dir: e.Dir, Kind: e.JobKind, Facts: facts, Settings: settings, Interval: every, Reload: w.reload,
+			Box: remoteBox(host, e, boxes, gh)}, gh, pusher, service)
 		loop := w.loop
 		if up != nil {
 			loop.Hooks.Update, loop.Hooks.Holding, loop.Hooks.Guard = up.Update, up.Holding, up.Guard

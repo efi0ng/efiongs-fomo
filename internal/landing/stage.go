@@ -96,24 +96,27 @@ func NewStages(now func() time.Time, emit func(StageState) bool) StageFunc {
 // cannot be replaced: a note of progress never stops a run. The record is replaced whole by a rename of a file of its
 // own, so a reader sees the old record or the new one, never half.
 func NewStageWriter(path string, now func() time.Time) StageFunc {
-	return NewStages(now, func(s StageState) bool {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return false
-		}
-		var record map[string]json.RawMessage
-		if json.Unmarshal(data, &record) != nil || record == nil {
-			return false
-		}
-		delete(record, "progress")
-		record["stage"], _ = json.Marshal(s.Stage)
-		record["stage_started"], _ = json.Marshal(s.Started)
-		if s.Percent >= 0 {
-			record["progress"] = json.RawMessage(strconv.Itoa(s.Percent))
-		}
-		out, err := json.Marshal(record)
-		return err == nil && replaceFile(path, out) == nil
-	})
+	return NewStages(now, func(s StageState) bool { return WriteStage(path, s) })
+}
+
+// WriteStage puts one stage in the record in path, as NewStageWriter's words say, and says whether it did.
+func WriteStage(path string, s StageState) bool {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	var record map[string]json.RawMessage
+	if json.Unmarshal(data, &record) != nil || record == nil {
+		return false
+	}
+	delete(record, "progress")
+	record["stage"], _ = json.Marshal(s.Stage)
+	record["stage_started"], _ = json.Marshal(s.Started)
+	if s.Percent >= 0 {
+		record["progress"] = json.RawMessage(strconv.Itoa(s.Percent))
+	}
+	out, err := json.Marshal(record)
+	return err == nil && replaceFile(path, out) == nil
 }
 
 // stageLine starts the line by which the pod command hands a stage to the job that runs it, where the job publishes the

@@ -47,6 +47,8 @@ type Supervisor struct {
 	Host  Host
 	Build Builder
 	Jobs  JobService
+	// Boxes are the job services of the projects whose test runs on a product box, by the box's name.
+	Boxes map[string]JobService
 	Say   func(string)
 	// Desk is the review desk's own life, beside the projects' loops: it calls ready(true) once it is made ready, or
 	// ready(false) and returns when it cannot run, then passes until stopping says the daemon was asked to stop (it
@@ -206,17 +208,29 @@ func (s *Supervisor) pause(ctx context.Context, d time.Duration) bool {
 	return !s.stopping() && ctx.Err() == nil
 }
 
-// Idle says the job service runs no test of any project of this daemon: a stopped or failing project counts as idle
-// once none of its jobs runs.
+// Idle says no job service of this daemon's projects runs a test of one of them: a stopped or failing project counts as
+// idle once none of its jobs runs. Each service is asked once, and one that cannot be asked, a product box's too, is an
+// error: nothing says it is idle.
 func (s *Supervisor) Idle(ctx context.Context) (bool, error) {
-	running, err := s.Jobs.Running(ctx)
-	if err != nil {
-		return false, err
-	}
-	for _, j := range running {
-		for _, e := range s.Host.Projects {
-			if j.Kind == e.JobKind {
-				return false, nil
+	asked := map[string]bool{}
+	for _, on := range s.Host.Projects {
+		if asked[on.Box] {
+			continue
+		}
+		asked[on.Box] = true
+		service := s.Jobs
+		if on.Box != "" {
+			service = s.Boxes[on.Box]
+		}
+		running, err := service.Running(ctx)
+		if err != nil {
+			return false, err
+		}
+		for _, j := range running {
+			for _, e := range s.Host.Projects {
+				if j.Kind == e.JobKind {
+					return false, nil
+				}
 			}
 		}
 	}

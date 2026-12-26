@@ -653,6 +653,7 @@ dir = "/srv/factory/daemon"
   log_prefix = "."
   client_id = "id-1"
   key_file = "/srv/factory/github-app.pem"
+  box = "example-product"
 
   [[project.schedule]]
     name = "map-caretaker"
@@ -669,6 +670,7 @@ dir = "/srv/factory/daemon"
   log_prefix = "other"
   client_id = "id-1"
   key_file = "/srv/factory/github-app.pem"
+  box = "example-other"
 
 --
 run path= owner= group= mode=0 argv=["chown" "-R" "factory:factory" "/srv/factory" "/etc/pod-pool"]
@@ -1464,6 +1466,7 @@ dir = "/srv/factory/daemon"
   log_prefix = "."
   client_id = "id-1"
   key_file = "/srv/factory/github-app.pem"
+  box = "example-product"
 
   [[project.schedule]]
     name = "map-caretaker"
@@ -1480,6 +1483,7 @@ dir = "/srv/factory/daemon"
   log_prefix = "other"
   client_id = "id-1"
   key_file = "/srv/factory/github-app.pem"
+  box = "example-other"
 
 ==
 file /etc/pod-pool/pod-pool.toml root:root 640

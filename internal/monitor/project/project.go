@@ -37,6 +37,8 @@ type Box struct {
 	MemoryUnit string // the systemd unit whose journal holds the box's memory readings
 	// CistoreConfig is the project's log store key names, a path in the project; the store's records (sweeps, pods) are read through it.
 	CistoreConfig string
+	// Queues are a central Droplet's, one for each product (Central); a box with them has no LandedNote.
+	Queues []Queue
 }
 
 // Facts are what a project's checkout says. Empty where the project says nothing.

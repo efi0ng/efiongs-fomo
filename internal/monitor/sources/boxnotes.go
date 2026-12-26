@@ -1,0 +1,34 @@
+package sources
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
+	"github.com/efi0ng/efiongs-fomo/internal/monitor/landingstage"
+)
+
+// noted says whether a central Droplet's daemon holds a landing test: one ssh call reads each product's note, a line
+// each, after its number. A note is there while the daemon holds the test, one it waits for the product's box to run
+// too. It gives the first one's record (nil when it cannot be read: a note that is there is never idle) and its project.
+func (b Box) noted(ip string) (running bool, record landingstage.Record, project string, known bool) {
+	var reads []string
+	for i, q := range b.Facts.Queues {
+		reads = append(reads, fmt.Sprintf("printf '%d '; cat %s 2>/dev/null; echo", i, remote.Quote(q.Note)))
+	}
+	code, out := b.ssh(ip, strings.Join(reads, "; "))
+	if code != 0 {
+		return false, nil, "", false
+	}
+	for _, line := range strings.Split(out, "\n") {
+		number, note, _ := strings.Cut(line, " ")
+		i, err := strconv.Atoi(number)
+		if err != nil || i < 0 || i >= len(b.Facts.Queues) || strings.TrimSpace(note) == "" {
+			continue
+		}
+		record, _ = landingstage.Decode([]byte(note))
+		return true, record, b.Facts.Queues[i].Project, true
+	}
+	return false, nil, "", true
+}

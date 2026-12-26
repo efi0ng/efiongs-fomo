@@ -13,14 +13,14 @@ import (
 // daemon reads and a clone the daemon works in, and nothing in either runs. As root the set-up reads none of them.
 
 // centralEntries are the daemon's [[project]] tables: one for each product of the box file, with its own folders, job
-// kind and place in the log store, and its caretaker's schedule where it has one.
+// kind and place in the log store, the product box its test runs on, and its caretaker's schedule where it has one.
 func (l layout) centralEntries(clientID string, settings map[string]string) []daemon.Entry {
 	var entries []daemon.Entry
 	for _, p := range l.Central.Products {
 		f := l.ProductFolders(p)
 		entry := daemon.Entry{
 			Repo: p.Repo, Checkout: f.Copy, Dir: f.Queue, Work: f.Work, JobKind: cibox.TestKind(p), LogPrefix: p.LogPrefix,
-			ClientID: clientID, KeyFile: l.appKey(),
+			ClientID: clientID, KeyFile: l.appKey(), Box: p.Box,
 		}
 		if days, _ := cibox.Period(settings, cibox.CaretakerSetting); p.Caretaker != nil && days > 0 {
 			entry.Schedule = []daemon.Schedule{{Name: cibox.CaretakerSweep, Kind: cibox.CaretakerKind(p), Days: days, Task: daemon.TaskAudit}}

@@ -24,13 +24,15 @@ import (
 
 // newUpdater is the daemon's self-update, one for the whole daemon: the update replaces the program every project
 // runs under, so it is not a project's. Nil when the daemon's file has no [update] table.
-func newUpdater(file daemon.File, service daemon.JobService, say func(string)) *selfupdate.Updater {
+func newUpdater(file daemon.File, running interface {
+	Running(ctx context.Context) ([]daemon.Job, error)
+}, say func(string)) *selfupdate.Updater {
 	u := file.Host.Update
 	if u == nil {
 		return nil
 	}
 	up := &selfupdate.Updater{
-		Dir: file.Host.Dir, Daemon: file.Path, Program: u.Program, Setup: u.Setup, Release: u.Release, Jobs: service,
+		Dir: file.Host.Dir, Daemon: file.Path, Program: u.Program, Setup: u.Setup, Release: u.Release, Jobs: running,
 		Git: landing.ExecGit, Exec: execIn, Fill: fillCache(u.Tools), Newest: factoryNewest, Now: time.Now, Say: say, Limits: selfupdate.DefaultLimits,
 	}
 	for _, e := range file.Host.Projects {

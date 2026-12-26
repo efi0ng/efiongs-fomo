@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
@@ -24,6 +26,8 @@ type Project struct {
 type Deps struct {
 	Projects []Project
 	Droplet  string // the CI box's name; "" reads no Droplet
+	// Central is the central Droplet of this computer's box file (project.Central), nil on a computer with none.
+	Central  *project.Box
 	Limits   Limits
 	Secrets  Secrets
 	HTTP     *http.Client
@@ -52,6 +56,9 @@ func Sources(d Deps) []Scheduled {
 			box = b
 		}
 	}
+	if c := d.Central; c != nil && c.Name == d.Droplet {
+		box = centralOf(*c, d.Projects)
+	}
 	pods := PodNamesOf(facts)
 	all = append(all, Scheduled{Source: ActivitySource(d.Logs, d.Alive, d.Now), Pace: ActivityPace})
 	if box != nil {
@@ -74,6 +81,20 @@ func Sources(d Deps) []Scheduled {
 	}
 	return append(all, Scheduled{Source: PoolSource(d.Pool), Every: poolEvery}, Scheduled{Source: ReportsSource(d.Pool), Every: reportsEvery},
 		Scheduled{Source: AccountSource(d.Pool, d.Accounts, d.State, d.Now), Every: reportsEvery})
+}
+
+// centralOf is the central Droplet with each queue's listed project named.
+func centralOf(central project.Box, listed []Project) *project.Box {
+	queues := slices.Clone(central.Queues)
+	for i := range queues {
+		for _, p := range listed {
+			if strings.EqualFold(p.Repository, queues[i].Repository) {
+				queues[i].Project = p.Name
+			}
+		}
+	}
+	central.Queues = queues
+	return &central
 }
 
 // projectSources are the readings of one project's repository and of its log store. A project's failure is its own: each source is its own

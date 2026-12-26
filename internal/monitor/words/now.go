@@ -82,8 +82,8 @@ func spendBar(r Reading[sources.SpendToday]) SpendBar {
 }
 
 // mergingPR is the pull request the runner is merging, when it says which: its number and the plan of its branch (the number
-// alone when the open pull requests cannot be read or do not list it). The runner serves the box's project: that project's pull
-// request of the number is the one, else any listed project's.
+// alone when the open pull requests cannot be read or do not list it). The pull request of the number is that of the project a central
+// Droplet's note names, else of the box's project (the runner serves it), else any listed project's.
 func mergingPR(in Inputs) (number int, plan string, named bool) {
 	if in.DropletMerge.OK() && in.DropletMerge.V.PullRequest != nil {
 		number = *in.DropletMerge.V.PullRequest
@@ -94,10 +94,13 @@ func mergingPR(in Inputs) (number int, plan string, named bool) {
 	if !in.Pulls.OK() {
 		return number, "", false
 	}
-	found := ""
+	found, likely := "", in.DropletMerge.V.Project
+	if likely == "" {
+		likely = in.BoxProject
+	}
 	for _, q := range in.Pulls.V {
 		for _, pr := range q.Pulls {
-			if pr.Number == number && pr.Base.Ref == q.Target && (found == "" || q.Project == in.BoxProject) {
+			if pr.Number == number && pr.Base.Ref == q.Target && (found == "" || q.Project == likely) {
 				found, plan = q.Project, planOf(pr.Pull)
 			}
 		}
