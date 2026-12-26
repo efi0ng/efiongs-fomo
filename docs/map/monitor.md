@@ -46,8 +46,10 @@ The settings file `monitor.toml` and the state folder (`state/monitor` in the Fa
 * A repository that cannot be read puts "can't tell" in the Pull requests note and leaves the others' rows shown, with no count.
 * Go back checks the kept program's sha256 against its release's manifest in that run before it swaps, and refuses otherwise.
 * No Remove button for a machine whose removal runs.
-* A central Droplet's Start goes on to the product boxes after it prints `cibox.ProductBoxesLine` ([ci-box](ci-box.md)). From that line the Droplet has no starting phase and Stop is the usual one.
+* A central Droplet's Start goes on to the product boxes after it prints `cibox.ProductBoxesLine` ([ci-box](ci-box.md)). From that line the Droplet has no starting phase and Stop is the usual one. A forced stop offered before the line and pressed after it ends and forces nothing while that Start runs; once the whole Start has ended it still forces.
 * Down and silent warnings for product boxes are off while the central Droplet is down, unread or starting, or any Start of it runs. Silent stays off 3 minutes after a Start that reached them.
+* With a box file, a box's figures and memory warnings need the newest ask answered by a `serve` that has listened for 3 minutes; otherwise they read `can't tell` though the graph stays.
+* A powered-off product box reads down and its cost stays in the header. One with no readable price keeps its state and health, and the header says it can't tell all of the cost.
 * `box-memory.jsonl` holds the Droplet's readings only. With a box file, a Monitor closed for over an hour leaves a gap in it.
 * Matching today's window by design: Stop while the Droplet starts still runs the forced stop when the start could not be ended, and says so; the Pods count counts every row, a pod only the pool lists included.
 * Update and Go back say a line when the desktop entry could not be repointed at the running release; they do not pass it over.
