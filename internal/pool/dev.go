@@ -21,6 +21,14 @@ type Sort struct {
 	Terms *LandingTerms
 }
 
+// Wanted is what a rental of the sort looks for, as a "none on offer" says it.
+func (s Sort) Wanted() string {
+	if s.CPU {
+		return "CPU flavour"
+	}
+	return "card"
+}
+
 // prefixOf is the name prefix of the pods of that sort.
 func (c Config) prefixOf(s Sort) string {
 	if s.Dev {

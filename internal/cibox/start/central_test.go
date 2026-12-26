@@ -10,6 +10,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/boxtest"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/start"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
 	"github.com/efi0ng/efiongs-fomo/internal/tsauth"
 )
 
@@ -150,4 +151,15 @@ func caretakerBox(t *testing.T) *cibox.Box {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// A box file refuses `stop --name` for a project's old box, so a central start that finds one says the command that
+// ends it.
+func TestARefusedCentralStartSaysHowToStopAProjectsOldBox(t *testing.T) {
+	w := centralWorld(t)
+	w.liveLogin, w.extraPeers = otherIP, []tailnet.Peer{peerAt("example-ci", otherIP)}
+	want := "stop that one first (ci-box stop --config <its project's factory.toml> --name example-ci)"
+	if err := w.run(w.deps(), start.Options{}); err != start.ErrRefused || !strings.Contains(w.said(), want) {
+		t.Errorf("%v, %s", err, w.said())
+	}
 }

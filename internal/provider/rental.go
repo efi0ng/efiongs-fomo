@@ -78,7 +78,7 @@ func (r *Rental) Rent(ctx context.Context, name string, s pool.Sort) (pool.Machi
 		return cmpFloat(a.Price, b.Price)
 	})
 	if len(usable) == 0 {
-		return pool.Machine{}, fmt.Errorf("%w: no allowed card is on offer at or under the price cap", pool.ErrNoStock)
+		return pool.Machine{}, fmt.Errorf("%w: no allowed %s is on offer at or under the price cap", pool.ErrNoStock, s.Wanted())
 	}
 	var last error
 	next := usable[:min(tries, len(usable))]

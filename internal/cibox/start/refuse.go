@@ -117,7 +117,10 @@ func (r *run) loginsRefusal(ctx context.Context) (string, error) {
 				return "", nil
 			}
 			stop := "ci-box stop"
-			if named != r.d.Box.Droplet.Name {
+			switch {
+			case r.d.Box.Central != nil && r.d.Box.Trial.Refusal(named) != "": // a project's box, which a box file's commands do not know
+				stop += " --config <its project's factory.toml> --name " + named
+			case named != r.d.Box.Droplet.Name:
 				stop += " --name " + named
 			}
 			return fmt.Sprintf("this PC's pool logins are for the box %s (%s), which is still on the tailnet; starting another box would replace them: stop that one first (%s)", named, host, stop), nil

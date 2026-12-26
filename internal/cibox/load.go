@@ -135,6 +135,9 @@ func (s Settings) validate() error {
 	if err := nonEmpty(reflect.ValueOf(s), nil); err != nil {
 		return err
 	}
+	if len(s.Secrets.PodOAuth) != 2 { // the log store's settings on the box name both
+		return errors.New("secrets.pod_oauth names two settings: the client's id and its secret")
+	}
 	if !hostName.MatchString(s.Droplet.Name) {
 		return fmt.Errorf("droplet.name %q is not a host name (lower-case letters, digits and -)", s.Droplet.Name)
 	}

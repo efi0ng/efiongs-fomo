@@ -127,8 +127,11 @@ func (h *Host) Run(argv []string) (int, string) {
 	return 0, ""
 }
 
-// exists is whether a file, or a folder some file is in, is there.
+// exists is whether a file, or a folder some file is in, is there; "" is nothing, as to a real shell.
 func (h *Host) exists(path string) bool {
+	if path == "" {
+		return false
+	}
 	for name := range h.Files {
 		if name == path || strings.HasPrefix(name, path+"/") {
 			return true

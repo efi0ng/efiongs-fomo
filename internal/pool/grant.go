@@ -382,13 +382,13 @@ func (p *Pool) rent(name string, s Sort) {
 }
 
 // failRentalLocked answers the request the rental was for: the landing request that named the pod, else the oldest of
-// the sort. The reply names the provider whose pod failed, so a landing's holder can count it; with no stock (no card was
-// on offer, nothing was rented) it names none. A landing whose request is gone (its round ended) leaves the answer for the
+// the sort. The reply names the provider whose pod failed, so a landing's holder can count it; with no stock (no card or
+// CPU flavour was on offer, nothing was rented) it names none. A landing whose request is gone (its round ended) leaves the answer for the
 // same pull request's next request.
 func (p *Pool) failRentalLocked(s Sort, pd *pod, failed Provider, noStock bool) {
 	o := noPod("no provider could rent a pod%s", p.downNoteLocked())
 	if noStock {
-		o = noPod("no allowed card is on offer%s", p.downNoteLocked())
+		o = noPod("no allowed %s is on offer%s", s.Wanted(), p.downNoteLocked())
 	}
 	if failed != nil {
 		o.reply.Provider = failed.Name()

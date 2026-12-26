@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// ErrNoStock is what a provider's Rent wraps when no pod was made because no allowed card is on offer: nothing was rented
+// ErrNoStock is what a provider's Rent wraps when no pod was made because no allowed card or CPU flavour is on offer: nothing was rented
 // and nothing was paid, so the pool does not count it as a failed rental.
 var ErrNoStock = errors.New("no stock")
 

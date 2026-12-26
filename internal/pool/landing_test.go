@@ -295,6 +295,16 @@ func TestNoStockNamesNoProviderAndAFailedPodNamesItsOwn(t *testing.T) {
 	}
 }
 
+// Claim: a CPU pod that is out of stock is said as one, not as a card.
+func TestNoStockOfACPUPodNamesAFlavour(t *testing.T) {
+	r := newRig(t, cpuLandingConfig())
+	noStock := fmt.Errorf("%w: nothing", pool.ErrNoStock)
+	r.fake.RentErr, r.other.RentErr = noStock, noStock
+	if got := r.pool.Request(r.ctx, cpuLandingIn("PR-1")); !got.NoPod || !strings.Contains(got.Error, "no allowed CPU flavour is on offer") {
+		t.Errorf("no stock: %+v", got)
+	}
+}
+
 // Claim: the places kept for landings are not taken off reviews and dev pods twice: with a landing pod holding the
 // reserved place the other places are theirs.
 func TestAHeldLandingPodIsThePlaceKeptForLandings(t *testing.T) {
