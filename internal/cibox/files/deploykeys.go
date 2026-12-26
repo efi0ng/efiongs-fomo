@@ -13,7 +13,8 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
 )
 
-// pushDeployKeys sends the central Droplet at ip each product's deploy key, and each product box that is up its own.
+// pushDeployKeys sends the central Droplet at ip each repository's deploy key (its products', then the review desk's own), and
+// each product box that is up its own.
 // Every key is read before one is sent.
 func (r *run) pushDeployKeys(ctx context.Context, ip string) error {
 	box := r.d.Box

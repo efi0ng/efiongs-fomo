@@ -84,12 +84,16 @@ type BoxReview struct {
 	Repos []BoxReviewRepo `toml:"repo"`
 }
 
-// BoxReviewRepo is one repository whose reviews the desk answers.
+// BoxReviewRepo is one repository whose reviews the desk answers. The App reads it; its review pod clones it over https
+// when its settings say so, else with a read-only deploy key.
 type BoxReviewRepo struct {
 	Name         string `toml:"name"`
 	Config       string `toml:"config"`
 	Template     string `toml:"template"`
 	TemplateFrom string `toml:"template_from" optional:"true"`
+	// DeployKey is this computer's copy of the repository's key, a path below the user's home: left out for a public
+	// repository, and refused for a product's, which is read with the product's.
+	DeployKey string `toml:"deploy_key" optional:"true"`
 }
 
 // The tables and keys of a product's settings file that a central Droplet takes from the Factory.
@@ -233,7 +237,10 @@ func (f *BoxFile) validateProducts() error {
 func dots(segment string) bool { return segment == "." || segment == ".." }
 
 func (f *BoxFile) validateReview() error {
-	seen := map[string]bool{}
+	seen, products, deployKeys := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, p := range f.Products {
+		products[strings.ToLower(p.Repo)], deployKeys[path.Clean(p.DeployKey)] = true, true
+	}
 	for _, r := range f.Review.Repos {
 		switch {
 		case !ownerName.MatchString(r.Name):
@@ -244,8 +251,18 @@ func (f *BoxFile) validateReview() error {
 			return fmt.Errorf("review.repo.template_from %q is not owner/name", r.TemplateFrom)
 		case !filepath.IsLocal(filepath.FromSlash(r.Config)) || !filepath.IsLocal(filepath.FromSlash(r.Template)):
 			return fmt.Errorf("review.repo %q: config and template are paths inside a repository", r.Name)
+		case r.DeployKey == "":
+		case products[strings.ToLower(r.Name)]:
+			return fmt.Errorf("review.repo %q is a product's repository: it is read with the product's deploy_key, so it names none", r.Name)
+		case !filepath.IsLocal(filepath.FromSlash(r.DeployKey)):
+			return fmt.Errorf("review.repo.deploy_key %q must be a path inside the user's home", r.DeployKey)
+		case deployKeys[path.Clean(r.DeployKey)]:
+			return fmt.Errorf("review.repo.deploy_key %q is another repository's: GitHub lets a deploy key into one repository only", r.DeployKey)
 		}
 		seen[strings.ToLower(r.Name)] = true
+		if r.DeployKey != "" {
+			deployKeys[path.Clean(r.DeployKey)] = true
+		}
 	}
 	return nil
 }

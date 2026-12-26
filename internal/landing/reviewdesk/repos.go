@@ -11,7 +11,8 @@ func Repos(r *daemon.Reviews) []Repo {
 	var repos []Repo
 	for _, each := range r.Repos {
 		client := &githubapp.Client{ClientID: each.ClientID, KeyFile: each.KeyFile, Repo: each.Name, Permissions: githubapp.ReadWrite, Limit: daemon.CallLimit}
-		repos = append(repos, Repo{Name: each.Name, Config: each.Config, Template: each.Template, TemplateFrom: each.TemplateFrom, GitHub: client})
+		repos = append(repos, Repo{Name: each.Name, Config: each.Config, Template: each.Template, TemplateFrom: each.TemplateFrom, GitHub: client,
+			DeployKeyFile: each.DeployKeyFile, SSHCommand: each.SSHCommand})
 	}
 	return repos
 }

@@ -27,6 +27,23 @@ func TestAnsweringIsReadFromTheSettingsWithMarksFilled(t *testing.T) {
 	}
 }
 
+// A mark nothing fills is refused by name, so no running file holds one; a comment's does not count.
+func TestAMarkNothingFillsIsRefusedByName(t *testing.T) {
+	text := "# the sessions are @DEV_BOT@\n[github]\nmarker = \"m-review\"\nlogins = [\"@DEV_BOT@\", \"svc[bot]\"]\n"
+	_, err := ReadAnswering(text, map[string]string{"LANDING_BOT": "svc[bot]"}, "svc[bot]", "landing_bot = \"svc[bot]\"\n")
+	if err == nil || !strings.Contains(err.Error(), "@DEV_BOT@") {
+		t.Errorf("an unfilled mark: %v", err)
+	}
+	a, err := ReadAnswering(text, nil, "svc[bot]", "dev_bot = \"sess[bot]\"\n")
+	if err != nil || len(a.Sessions) != 1 || a.Sessions[0] != "sess[bot]" {
+		t.Errorf("filled from the factory.toml: %+v, %v", a, err)
+	}
+	a, err = ReadAnswering(text, map[string]string{"DEV_BOT": "daemons[bot]"}, "svc[bot]", "dev_bot = \"sess[bot]\"\n")
+	if err != nil || a.Sessions[0] != "daemons[bot]" {
+		t.Errorf("the daemon's own mark wins: %+v, %v", a, err)
+	}
+}
+
 // Decision 17: a run that did not run gives the Python's words: a fixed opening of the tool's reason, never the text after it.
 func TestTheHeadlineOfARunThatDidNotRunGivesAFixedOpeningOrPointsToTheRecord(t *testing.T) {
 	for reason, want := range map[string]string{

@@ -28,6 +28,10 @@ type ReviewRepo struct {
 	TemplateFrom string `toml:"template_from"` // optional: the repository that holds the template, when not this one
 	ClientID     string `toml:"client_id"`     // the App's client id
 	KeyFile      string `toml:"key_file"`      // the path of the App's private key
+	// Optional, both or neither: the repository's own read-only deploy key, which the review's pod clones it with, and git's
+	// ssh command with that key, for the review job's checkout.
+	DeployKeyFile string `toml:"deploy_key_file,omitempty"`
+	SSHCommand    string `toml:"ssh_command,omitempty"`
 }
 
 var markRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
@@ -70,6 +74,8 @@ func checkReviews(r *Reviews) error {
 			return fmt.Errorf("%s: template_from is owner/name", where)
 		case seen[strings.ToLower(repo.Name)]:
 			return fmt.Errorf("%s: the repository is listed twice", where)
+		case (repo.DeployKeyFile == "") != (repo.SSHCommand == ""):
+			return fmt.Errorf("%s: deploy_key_file and ssh_command come together", where)
 		}
 		seen[strings.ToLower(repo.Name)] = true
 	}

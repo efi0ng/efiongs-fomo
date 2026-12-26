@@ -48,6 +48,9 @@ func (j *Job) review(ctx context.Context, it item, p prepared, secrets *secretSe
 	say(fmt.Sprintf("review answer: %s request %d: the review of wip/%s at %.7s starts; its output is in %s", it.where(), it.req.ID, it.req.Plan, it.req.Head, f.log))
 	args := append([]string{"--config", p.config, "--factory-file", p.factory, "--plan", it.req.Plan, "--branch", "wip/" + it.req.Plan, "--head", it.req.Head, "--prompt", p.review,
 		"--triage-prompt", p.triage, "--result", f.result, "--heartbeat", f.heartbeat, "--asked-by", "daemon", "--asked-for", fmt.Sprintf("%s#%d", it.repo.Name, it.pr.Number)}, j.Pass...)
+	if it.repo.DeployKeyFile != "" { // the last one given counts: this repository's, not one handed to all of them
+		args = append(args, "--deploy-key-file", it.repo.DeployKeyFile)
+	}
 	out := &lineWriter{out: sink, secrets: secrets}
 	code := j.Review(ctx, p.checkout, args, out)
 	_ = out.Flush()

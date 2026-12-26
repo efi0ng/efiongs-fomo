@@ -214,7 +214,11 @@ func (l layout) jobCommand(job cibox.Job, target string) []string {
 	kind := job.Kind
 	switch kind {
 	case cibox.JobReview:
-		return []string{l.Program(programReview), "answer", "--daemon-file", l.DaemonFile(), "--settings-from", l.Folders.App, "--pool-login", l.CredsDir(), "--deploy-key-file", l.Landing.DeployKey}
+		argv := []string{l.Program(programReview), "answer", "--daemon-file", l.DaemonFile(), "--settings-from", l.Folders.App, "--pool-login", l.CredsDir()}
+		if l.Central != nil { // each repository of the daemon's file names its own key, so no product's is handed to all of them
+			return argv
+		}
+		return append(argv, "--deploy-key-file", l.Landing.DeployKey)
 	case cibox.JobDownloads:
 		return []string{l.Program(programLanding), "scheduled-check", "downloads", "--dir", l.Folders.Home}
 	case cibox.JobMapCaretaker:

@@ -32,6 +32,9 @@ type reviewRepo struct {
 	Config       string `toml:"config"`
 	Template     string `toml:"template"`
 	TemplateFrom string `toml:"template_from" optional:"true"`
+	// A central Droplet's own, never a project's list's: the repository's deploy key on the box, and git's ssh command with it.
+	DeployKeyFile string `toml:"-" optional:"true"`
+	SSHCommand    string `toml:"-" optional:"true"`
 }
 
 // appKey is the GitHub App's key file, the daemon user's, which the daemon's file names.
@@ -129,12 +132,13 @@ func (l layout) daemonText(clientID string, settings map[string]string, repos []
 	if len(repos) > 0 {
 		reviews = &daemon.Reviews{Kind: l.JobOfKind(cibox.JobReview), Dir: l.Folders.Review, Progress: d.Progress, Marks: map[string]string{}}
 		for name, value := range map[string]string{"DEV_BOT": d.DevBot, "DEV_EMAIL": d.DevEmail, "LANDING_BOT": l.Landing.BotLogin} {
-			if value != "" { // a central Droplet has no session bot of its own: a mark for it stays unfilled, never filled with nothing
+			if value != "" { // a central Droplet has no session bot of its own: each repository's factory.toml fills that mark
 				reviews.Marks[name] = value
 			}
 		}
 		for _, repo := range repos {
-			reviews.Repos = append(reviews.Repos, daemon.ReviewRepo{Name: repo.Name, Config: repo.Config, Template: repo.Template, TemplateFrom: repo.TemplateFrom, ClientID: clientID, KeyFile: l.appKey()})
+			reviews.Repos = append(reviews.Repos, daemon.ReviewRepo{Name: repo.Name, Config: repo.Config, Template: repo.Template, TemplateFrom: repo.TemplateFrom,
+				ClientID: clientID, KeyFile: l.appKey(), DeployKeyFile: repo.DeployKeyFile, SSHCommand: repo.SSHCommand})
 		}
 	}
 	update := &daemon.Update{Program: l.startPath(), Setup: []string{"sudo", "-n", systemctl, "start", l.provisionUnitName()}, Tools: d.Tools}

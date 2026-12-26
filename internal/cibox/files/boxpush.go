@@ -8,7 +8,7 @@ import (
 
 // PushBox is `ci-box box push`: it sends this computer's box file to the central Droplet, only over the copy it just read.
 // A box with no copy is not a central Droplet and is given none: the file would change what its set-up does. To a live
-// one it first sends each product's deploy key, which the file may newly name, and each product box that is up its own.
+// one it first sends each repository's deploy key, which the file may newly name, and each product box that is up its own.
 func PushBox(ctx context.Context, d Deps, name string) error {
 	r := &run{d: d, name: name}
 	return r.finish(r.pushBox(ctx))

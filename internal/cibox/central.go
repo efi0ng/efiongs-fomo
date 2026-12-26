@@ -20,6 +20,10 @@ const (
 	CentralAppDir = centralHome + "/app"
 	// githubHostKey is GitHub's published ed25519 host key.
 	githubHostKey = "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+	// CentralProgressFile is what the review desk's `progress link` reads in place of a project's factory.toml, and
+	// CentralProgressToml its text: the log store's settings file beside it, and the folder the logs are under.
+	CentralProgressFile = "/etc/pod-pool/progress.toml"
+	CentralProgressToml = "# Written by ci-box for the review desk's `progress link`. Edit nothing.\n[progress]\nwrite = \"cistore.toml\"\nfolder = \"ci-logs\"\n"
 	// CentralFactoryToml is the factory.toml of the Factory's folder on the box, which `fomo-agents install` needs: it chooses nothing.
 	CentralFactoryToml = "# Written by ci-box: the Factory's own folder on a Factory box, where `fomo-agents install` places the Factory's release. Edit nothing.\n"
 )
@@ -60,7 +64,8 @@ func CentralBox(text, source, root string) (*Box, error) {
 		Pool:     Pool{Dir: "/etc/pod-pool", BrokerPort: 4222, PodTag: f.Droplet.PodTag},
 		Daemon: Daemon{
 			Name: "factory", LogPrefix: ".", ClientIDSecret: f.App.ClientIDSecret, Tools: []string{"cistore", "job-runner", "review"},
-			Progress: []string{path.Join(CentralAppDir, ".fomo-bin", "fomo"), "progress", "link"},
+			Progress: []string{path.Join(CentralAppDir, ".fomo-bin", "fomo"), "progress", "link",
+				"--config", CentralProgressFile, "--secrets-file", path.Join(centralHome, SecretsName)},
 		},
 		PC: PC{Folder: DefaultPCFolder},
 		Secrets: Secrets{

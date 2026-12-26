@@ -37,11 +37,15 @@ func (l layout) centralEntries(clientID string, settings map[string]string) []da
 	return entries
 }
 
-// centralReviewRepos are the box file's repositories for the review desk.
+// centralReviewRepos are the box file's repositories for the review desk, each with its own deploy key where it has one.
 func (l layout) centralReviewRepos() []reviewRepo {
 	var repos []reviewRepo
 	for _, r := range l.Central.Review.Repos {
-		repos = append(repos, reviewRepo{Name: r.Name, Config: r.Config, Template: r.Template, TemplateFrom: r.TemplateFrom})
+		repo := reviewRepo{Name: r.Name, Config: r.Config, Template: r.Template, TemplateFrom: r.TemplateFrom}
+		if k, ok := l.ReviewKey(r); ok {
+			repo.DeployKeyFile, repo.SSHCommand = k.Key, l.SSHCommandFor(k.Key)
+		}
+		repos = append(repos, repo)
 	}
 	return repos
 }

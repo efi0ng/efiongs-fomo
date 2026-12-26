@@ -14,11 +14,25 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/setup/settest"
 	"github.com/efi0ng/efiongs-fomo/internal/jobs"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
+	"github.com/efi0ng/efiongs-fomo/internal/progresslog"
 )
 
-// centralText is a box file with two products, the first with a map caretaker.
+// centralText is a box file with two products, the first with a map caretaker, and three repositories of the review
+// desk: a public one, a private one and a product's own.
 func centralText() string {
-	return strings.Replace(boxtest.CentralCaretakerText(), "[[review.repo]]", `[[product]]
+	text := strings.Replace(boxtest.CentralCaretakerText(), "[secrets]", `[[review.repo]]
+name = "acme/private"
+config = "review.toml"
+template = "docs/prompt.md"
+deploy_key = ".ssh/example-private-deploy"
+
+[[review.repo]]
+name = "acme/other"
+config = "review.toml"
+template = "docs/prompt.md"
+
+[secrets]`, 1)
+	return strings.Replace(text, "[[review.repo]]", `[[product]]
 repo = "acme/other"
 box = "example-other"
 tag = "tag:example-other"
@@ -106,9 +120,30 @@ func TestACentralSetUpRunsNothingOfAProductAndGivesItsGolden(t *testing.T) {
 	}
 	h := loaded.Host
 	if h.Update.Release != "/srv/factory/app" || len(h.Projects) != 2 || h.Projects[0].Checkout != "/srv/factory/products/acme/project/copy" ||
-		len(h.Projects[0].Schedule) != 1 || len(h.Projects[1].Schedule) != 0 || h.Projects[1].LogPrefix != "other" || len(h.Reviews.Repos) != 1 ||
+		len(h.Projects[0].Schedule) != 1 || len(h.Projects[1].Schedule) != 0 || h.Projects[1].LogPrefix != "other" ||
 		!maps.Equal(h.Projects[1].Periods, map[string]int{"SWEEP_SUITE_DAYS": 3, "SWEEP_SLOW_TESTS_DAYS": 0}) {
 		t.Errorf("the daemon file: %+v %+v %+v", h.Update, h.Projects, h.Reviews)
+	}
+	// The desk reads each repository with its own key, a public one with none, and no product's key is handed to all.
+	var keys []string
+	for _, r := range h.Reviews.Repos {
+		keys = append(keys, r.Name+" "+r.DeployKeyFile)
+		if (r.DeployKeyFile == "") != (r.SSHCommand == "") || (r.DeployKeyFile != "" && !strings.HasPrefix(r.SSHCommand, "ssh -i "+r.DeployKeyFile+" ")) {
+			t.Errorf("%s: ssh command %q for key %q", r.Name, r.SSHCommand, r.DeployKeyFile)
+		}
+	}
+	if want := []string{"acme/factory ", "acme/private /srv/factory/.ssh/repos/acme/private", "acme/other /srv/factory/.ssh/repos/acme/other"}; !slices.Equal(keys, want) {
+		t.Errorf("the review repositories and keys: %q", keys)
+	}
+	// The plan's progress log link comes from the box's own settings, not from a factory.toml of the Factory's folder.
+	progressFile := filepath.Join(t.TempDir(), "progress.toml")
+	if err := os.WriteFile(progressFile, []byte(w.host.Text(cibox.CentralProgressFile)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	progress, err := progresslog.LoadSettings(progressFile)
+	if err != nil || filepath.Base(progress.Write) != "cistore.toml" || progress.Folder != "ci-logs" ||
+		!slices.Equal(h.Reviews.Progress[1:], []string{"progress", "link", "--config", cibox.CentralProgressFile, "--secrets-file", "/srv/factory/secrets.env"}) {
+		t.Errorf("the progress command %q, its settings %+v, %v", h.Reviews.Progress, progress, err)
 	}
 	jobsFile := filepath.Join(t.TempDir(), "job-runner.toml")
 	if err := os.WriteFile(jobsFile, []byte(w.host.Text("/srv/factory/.config/efiongs-fomo-ci/job-runner.toml")), 0o600); err != nil {
@@ -120,6 +155,9 @@ func TestACentralSetUpRunsNothingOfAProductAndGivesItsGolden(t *testing.T) {
 	}
 	if _, ok := kinds.Kinds["map-caretaker-example-product"]; !ok || len(kinds.Kinds) != 2 {
 		t.Errorf("the job service's kinds: %v", kinds.Kinds)
+	}
+	if command := kinds.Kinds["review"].Command; slices.Contains(command, "--deploy-key-file") {
+		t.Errorf("the review job is handed one key for every repository: %v", command)
 	}
 
 	for _, command := range w.host.Commands() {
@@ -171,5 +209,27 @@ func TestACentralSetUpRunsNothingOfAProductAndGivesItsGolden(t *testing.T) {
 	}
 	if got != string(want) {
 		t.Fatalf("the set-up differs from the golden %s; first difference:\n%s", golden, firstDifference(string(want), got))
+	}
+}
+
+// The App's key is the daemon user's alone, and a box that has its daemon fails its set-up without it, naming it.
+func TestACentralSetUpWithoutTheAppKeyFailsAndNamesIt(t *testing.T) {
+	w := centralWorld(t, centralText())
+	set := func() error { return setup.Run(w.box, w.host, w.fetch, w.nats, setup.Options{Caddy: w.caddy}) }
+	if err := set(); err != nil {
+		t.Fatal(err)
+	}
+	w.started(t)
+	if err := set(); err != nil {
+		t.Fatal(err, w.host.Said())
+	}
+	for _, want := range []string{"chown factory:factory /srv/factory/github-app.pem", "chmod 0600 /srv/factory/github-app.pem"} {
+		if !slices.Contains(w.host.Commands(), want) {
+			t.Errorf("the set-up lacks %q", want)
+		}
+	}
+	delete(w.host.Files, "/srv/factory/github-app.pem")
+	if err := set(); err == nil || !strings.Contains(err.Error(), "App key /srv/factory/github-app.pem") {
+		t.Errorf("a missing App key: %v", err)
 	}
 }

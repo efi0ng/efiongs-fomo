@@ -44,10 +44,11 @@ periods table says otherwise (SWEEP_SUITE_DAYS, SWEEP_<NAME>_DAYS), and lists th
 cannot make is a refused one, tried again on a later day.
 
 A [reviews] table (kind, dir, progress, and a [[reviews.repo]] for each repository: name, config, template, optionally
-template_from, client_id and key_file) makes the daemon answer the reviews sessions ask for on those repositories' pull
+template_from, client_id, key_file, and the repository's own deploy_key_file with ssh_command) makes the daemon answer the reviews sessions ask for on those repositories' pull
 requests, one at a time, as the job service's kind; the repository's own review settings on its default branch name the
 marker and the logins, and list the App's own login. An optional [reviews.marks] table (NAME = "login") fills an @NAME@
-mark in those settings, for a bot the repository would rather not name in its file. The job of that kind runs
+mark in those settings, for a bot the repository would rather not name in its file; @DEV_BOT@ and @DEV_EMAIL@, where it
+gives none, come from the dev_bot and dev_bot_id of the repository's factory.toml. The job of that kind runs
 "review answer --daemon-file FILE"; its progress command is run with the plan's slug as its last argument and prints the
 progress log's link on its first line (nothing: the plan has no entries).
 

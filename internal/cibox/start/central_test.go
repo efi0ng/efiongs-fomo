@@ -120,6 +120,7 @@ func TestACentralLiveStartClonesNothingAndTakesNoBranch(t *testing.T) {
 	w.root, d.Box = w.box.Root, w.box
 	d.Home = w.home
 	w.values["CARETAKER_KEY_FILE"] = filepath.Join(w.home, "app.pem")
+	w.write(filepath.Join(w.home, ".ssh", "example-private-deploy"), "private repository's key\n")
 	if err := w.run(d, start.Options{}); err != nil {
 		t.Fatal(err, w.said())
 	}
@@ -130,6 +131,10 @@ func TestACentralLiveStartClonesNothingAndTakesNoBranch(t *testing.T) {
 	if key := "/srv/factory/github-app-caretaker-example-product.pem"; string(w.boxFiles[key]) != appKeyText || !strings.Contains(string(w.boxFiles["/srv/factory/secrets.env"]), "CARETAKER_KEY_FILE="+key+"\n") {
 		t.Errorf("the caretaker's key %q, the secrets file:\n%s", w.boxFiles[key], w.boxFiles["/srv/factory/secrets.env"])
 	}
+	// A private repository of the review desk's has its key sent like a product's.
+	if key := string(w.boxFiles["/srv/factory/.ssh/repos/acme/private"]); key != "private repository's key\n" {
+		t.Errorf("the review repository's key on the box: %q", key)
+	}
 	all := strings.Join(w.commands, "\n")
 	if strings.Contains(all, "git clone") || !strings.Contains(all, "systemctl start factory-daemon") || string(w.boxFiles["/srv/factory/.ssh/repos/acme/project"]) != deployText {
 		t.Errorf("the commands:\n%s", all)
@@ -139,7 +144,8 @@ func TestACentralLiveStartClonesNothingAndTakesNoBranch(t *testing.T) {
 // caretakerBox is the box of a box file whose product has a map caretaker.
 func caretakerBox(t *testing.T) *cibox.Box {
 	t.Helper()
-	b, err := cibox.CentralBox(boxtest.CentralCaretakerText(), "central.toml", t.TempDir())
+	private := "[[review.repo]]\nname = \"acme/private\"\nconfig = \"review.toml\"\ntemplate = \"docs/p.md\"\ndeploy_key = \".ssh/example-private-deploy\"\n\n[secrets]"
+	b, err := cibox.CentralBox(strings.Replace(boxtest.CentralCaretakerText(), "[secrets]", private, 1), "central.toml", t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

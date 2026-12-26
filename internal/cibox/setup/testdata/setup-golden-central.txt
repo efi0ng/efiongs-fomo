@@ -104,6 +104,13 @@ write path=/srv/factory/.gitconfig owner= group= mode=644 argv=[]
 	sshCommand = ssh -i /srv/factory/.ssh/repos/acme/project -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts
 
 --
+write path=/etc/pod-pool/progress.toml owner= group= mode=644 argv=[]
+# Written by ci-box for the review desk's `progress link`. Edit nothing.
+[progress]
+write = "cistore.toml"
+folder = "ci-logs"
+
+--
 write path=/srv/factory/secrets.env owner= group= mode=600 argv=[]
 
 --
@@ -169,6 +176,12 @@ run path= owner= group= mode=0 argv=["chmod" "0755" "/srv/factory/bin"]
 run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool"]
 
 --
+run path= owner= group= mode=0 argv=["chown" "factory:nats" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0750" "/etc/pod-pool"]
+
+--
 run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo/host.toml"]
 
 --
@@ -227,6 +240,9 @@ run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/p
 
 --
 run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/other"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/private"]
 
 --
 run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/known_hosts"]
@@ -632,7 +648,7 @@ dir = "/srv/factory/daemon"
 [reviews]
   kind = "review"
   dir = "/srv/factory/review"
-  progress = ["/srv/factory/app/.fomo-bin/fomo", "progress", "link"]
+  progress = ["/srv/factory/app/.fomo-bin/fomo", "progress", "link", "--config", "/etc/pod-pool/progress.toml", "--secrets-file", "/srv/factory/secrets.env"]
   [reviews.marks]
     LANDING_BOT = "example-bot[bot]"
 
@@ -643,6 +659,26 @@ dir = "/srv/factory/daemon"
     template_from = ""
     client_id = "id-1"
     key_file = "/srv/factory/github-app.pem"
+
+  [[reviews.repo]]
+    name = "acme/private"
+    config = "review.toml"
+    template = "docs/prompt.md"
+    template_from = ""
+    client_id = "id-1"
+    key_file = "/srv/factory/github-app.pem"
+    deploy_key_file = "/srv/factory/.ssh/repos/acme/private"
+    ssh_command = "ssh -i /srv/factory/.ssh/repos/acme/private -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts"
+
+  [[reviews.repo]]
+    name = "acme/other"
+    config = "review.toml"
+    template = "docs/prompt.md"
+    template_from = ""
+    client_id = "id-1"
+    key_file = "/srv/factory/github-app.pem"
+    deploy_key_file = "/srv/factory/.ssh/repos/acme/other"
+    ssh_command = "ssh -i /srv/factory/.ssh/repos/acme/other -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts"
 
 [[project]]
   repo = "acme/project"
@@ -808,6 +844,9 @@ run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/p
 run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/other"]
 
 --
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/private"]
+
+--
 run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/known_hosts"]
 
 --
@@ -937,7 +976,7 @@ url = "nats://100.64.0.9:4222"
 credentials_file = "/etc/pod-pool/jobs.json"
 
 [kinds.review]
-command = ["/usr/local/bin/review", "answer", "--daemon-file", "/etc/landing/daemons/factory.toml", "--settings-from", "/srv/factory/app", "--pool-login", "/srv/factory/.config/efiongs-fomo-ci", "--deploy-key-file", "/srv/factory/.ssh/repos/acme/project"]
+command = ["/usr/local/bin/review", "answer", "--daemon-file", "/etc/landing/daemons/factory.toml", "--settings-from", "/srv/factory/app", "--pool-login", "/srv/factory/.config/efiongs-fomo-ci"]
 dir = "/srv/factory/app"
 time_limit_seconds = 3600
 
@@ -1266,6 +1305,9 @@ run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/p
 run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/other"]
 
 --
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/private"]
+
+--
 run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/known_hosts"]
 
 --
@@ -1451,7 +1493,7 @@ dir = "/srv/factory/daemon"
 [reviews]
   kind = "review"
   dir = "/srv/factory/review"
-  progress = ["/srv/factory/app/.fomo-bin/fomo", "progress", "link"]
+  progress = ["/srv/factory/app/.fomo-bin/fomo", "progress", "link", "--config", "/etc/pod-pool/progress.toml", "--secrets-file", "/srv/factory/secrets.env"]
   [reviews.marks]
     LANDING_BOT = "example-bot[bot]"
 
@@ -1462,6 +1504,26 @@ dir = "/srv/factory/daemon"
     template_from = ""
     client_id = "id-1"
     key_file = "/srv/factory/github-app.pem"
+
+  [[reviews.repo]]
+    name = "acme/private"
+    config = "review.toml"
+    template = "docs/prompt.md"
+    template_from = ""
+    client_id = "id-1"
+    key_file = "/srv/factory/github-app.pem"
+    deploy_key_file = "/srv/factory/.ssh/repos/acme/private"
+    ssh_command = "ssh -i /srv/factory/.ssh/repos/acme/private -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts"
+
+  [[reviews.repo]]
+    name = "acme/other"
+    config = "review.toml"
+    template = "docs/prompt.md"
+    template_from = ""
+    client_id = "id-1"
+    key_file = "/srv/factory/github-app.pem"
+    deploy_key_file = "/srv/factory/.ssh/repos/acme/other"
+    ssh_command = "ssh -i /srv/factory/.ssh/repos/acme/other -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts"
 
 [[project]]
   repo = "acme/project"
@@ -1538,6 +1600,13 @@ registry_id = ""
 [landing]
 reserve = 1
 name_prefix = "factory-ci-"
+
+==
+file /etc/pod-pool/progress.toml root:root 644
+# Written by ci-box for the review desk's `progress link`. Edit nothing.
+[progress]
+write = "cistore.toml"
+folder = "ci-logs"
 
 ==
 file /etc/sudoers.d/efiongs-fomo-ci root:root 440
@@ -1714,7 +1783,7 @@ url = "nats://100.64.0.9:4222"
 credentials_file = "/etc/pod-pool/jobs.json"
 
 [kinds.review]
-command = ["/usr/local/bin/review", "answer", "--daemon-file", "/etc/landing/daemons/factory.toml", "--settings-from", "/srv/factory/app", "--pool-login", "/srv/factory/.config/efiongs-fomo-ci", "--deploy-key-file", "/srv/factory/.ssh/repos/acme/project"]
+command = ["/usr/local/bin/review", "answer", "--daemon-file", "/etc/landing/daemons/factory.toml", "--settings-from", "/srv/factory/app", "--pool-login", "/srv/factory/.config/efiongs-fomo-ci"]
 dir = "/srv/factory/app"
 time_limit_seconds = 3600
 
@@ -1903,6 +1972,13 @@ write path=/srv/factory/.gitconfig owner= group= mode=644 argv=[]
 	sshCommand = ssh -i /srv/factory/.ssh/repos/acme/project -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts
 
 --
+write path=/etc/pod-pool/progress.toml owner= group= mode=644 argv=[]
+# Written by ci-box for the review desk's `progress link`. Edit nothing.
+[progress]
+write = "cistore.toml"
+folder = "ci-logs"
+
+--
 write path=/srv/factory/secrets.env owner= group= mode=600 argv=[]
 
 --
@@ -1968,6 +2044,12 @@ run path= owner= group= mode=0 argv=["chmod" "0755" "/srv/factory/bin"]
 run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool"]
 
 --
+run path= owner= group= mode=0 argv=["chown" "factory:nats" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0750" "/etc/pod-pool"]
+
+--
 run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo/host.toml"]
 
 --
@@ -2026,6 +2108,9 @@ run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/p
 
 --
 run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/other"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/private"]
 
 --
 run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/known_hosts"]
@@ -2288,6 +2373,13 @@ run path= owner= group= mode=0 argv=["install" "-d" "-o" "pages" "-g" "pages" "-
 --
 file /etc/fstab root:root 644
 /swapfile none swap sw 0 0
+
+==
+file /etc/pod-pool/progress.toml root:root 644
+# Written by ci-box for the review desk's `progress link`. Edit nothing.
+[progress]
+write = "cistore.toml"
+folder = "ci-logs"
 
 ==
 file /etc/sudoers.d/efiongs-fomo-ci root:root 440

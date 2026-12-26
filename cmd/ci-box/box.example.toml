@@ -60,15 +60,21 @@ settings = "tools/box/product-box.toml" # in the product's repository
 # model_key_secret = "..."                     # in secrets.box; left out: the subscription only
 # pod_cap_setting = "..."                      # in settings.box, as model_cap_setting
 
-# One per repository whose reviews the desk answers.
+# One per repository whose reviews the desk answers; the App above is installed on each. The desk reads a repository's
+# review settings, templates and pull requests through the App. The review's pod clones it over https when its review
+# settings give an https repo_url (a public repository), else with a read-only deploy key: a product's repository has the
+# product's deploy_key, another names its own here.
 [[review.repo]]
 name = "example-owner/example-factory"
 config = "review.toml"
 template = "docs/review-prompt.md"
 # template_from = "example-owner/example-factory"
+# deploy_key = ".ssh/example-factory-deploy" # this computer's read-only deploy key of a private repository, below the home folder
 
 [secrets]
-box = ["APP_CLIENT_ID", "RUNPOD_API_KEY_FOR_POOL", "POD_OAUTH_ID", "POD_OAUTH_SECRET", "CI_STORE_ENDPOINT", "CI_STORE_BUCKET", "CI_STORE_WRITE_KEY_ID", "CI_STORE_WRITE_SECRET"]
+# The review desk reads each plan's issue with the Linear login, and a review whose settings have no subscription login
+# takes the model key they name (model_key_env): list both here.
+box = ["APP_CLIENT_ID", "RUNPOD_API_KEY_FOR_POOL", "POD_OAUTH_ID", "POD_OAUTH_SECRET", "CI_STORE_ENDPOINT", "CI_STORE_BUCKET", "CI_STORE_WRITE_KEY_ID", "CI_STORE_WRITE_SECRET", "LINEAR_CLIENT_ID", "LINEAR_CLIENT_SECRET"]
 required = ["APP_CLIENT_ID", "APP_KEY_FILE", "RUNPOD_API_KEY_FOR_POOL"]
 trial = ["RUNPOD_API_KEY_FOR_POOL", "POD_OAUTH_ID", "POD_OAUTH_SECRET"]
 trial_required = ["RUNPOD_API_KEY_FOR_POOL"]

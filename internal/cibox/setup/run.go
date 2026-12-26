@@ -171,6 +171,11 @@ func (r *run) apply(units []unitFile, changed []bool) error {
 	if err := r.putGitFiles(); err != nil {
 		return err
 	}
+	if r.box.Central != nil {
+		if _, err := writeIfChanged(h, cibox.CentralProgressFile, cibox.CentralProgressToml, 0o644); err != nil {
+			return err
+		}
+	}
 	store, err := r.takeStoreNames()
 	if err != nil {
 		return err
