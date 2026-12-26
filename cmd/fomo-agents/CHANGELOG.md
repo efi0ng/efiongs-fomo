@@ -1,5 +1,13 @@
 # fomo-agents changelog
 
+## 2.2.0
+
+`fomo-agents fm setup` and `fomo-agents fm claude|opencode [-- hints]` give the Floor manager (today the PM) a place of its own, `~/.config/efiongs-fomo/pm/`, and start it there from any folder with its skill invoked.
+
+* `fm setup` makes the place, writes its `factory.toml` (the Factory's range, the manager's skill as an optional skill, the Factory's orchestrator models) and places `.fomo/` and `.fomo-bin/fomo` there at the highest release in the range. It never writes `pm.toml`, `page.md`, `notes.md` or `.env`, and a second run with no new release changes no file. It ends by naming what is left for you: the `.env` with `FOMO_IDENTITY=<name>`, `pm.toml`, `settings` and the start line `<place>/.fomo-bin/fomo fomo-agents fm claude`.
+* `fm claude|opencode` refuses with "run fomo-agents fm setup" when the place has no `factory.toml`; otherwise it writes the place's `factory.toml`, places the newest release in the Factory's range at each start (never a newer major; with no network it starts on the `.fomo/` it has) and starts the harness in the place with the orchestrator model, the skill invoked with your hints, and `FOMO_IDENTITY` removed from its environment in any spelling, so the place's `.env` is the session's identity. A place whose `.env` sets no `FOMO_IDENTITY` starts with one warning line.
+* `settings` trusts the place in Claude Code on every run while it exists. `run` is unchanged and still refuses a folder that is not a git top level.
+
 ## 2.1.0
 
 A Factory host takes its package release from the Factory's range, not from a project. A host marks itself with a `host.toml` file beside `secrets` in the Factory's machine folder (the user's own, else `/etc/efiongs-fomo/host.toml` on Linux and macOS or `%ProgramData%\efiongs-fomo\host.toml` on Windows). `fomo-agents host set [--package VALUE] [--machine]` writes it and `host show` prints it; a value that is not a version or `^`, `~`, `>=` range is refused (exit 2) and nothing is written.
