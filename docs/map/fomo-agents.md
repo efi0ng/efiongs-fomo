@@ -67,6 +67,7 @@ The project's `factory.toml` (`[account]` is a product's hooks and extra folders
 * This repository is a project of its own: its `factory.toml` has an `[agents]` table, and its tracked `.claude/settings.json` and `opencode.json` deny the folders `settings` denies (the list is kept by hand, [factory folders](factory-folders.md)). Its clone needs `.fomo-bin/fomo` before the Monitor updates it: once the clone's `main` holds `[agents]`, an update of a clone without the launcher stops at "the Factory's package was not placed".
 * A package whose pin has no `fomo` is installed with a note and no launcher; a launcher download whose sha256 is not the pin's fails the install (exit 3) after `.fomo/` is placed.
 * On a tree with no `.git` (a trial's tar) `install` has no git top level to find: name the folder, `install DIR`; with none given it refuses.
+* The Floor manager's place is no git folder and `run` still refuses one, so a tab opened with no product folder never becomes a session with the place's identity; the place's `fm` is the only start there.
 * Exit codes: 0 done (with warnings), 2 a wrong command line, 3 a bad `factory.toml`, a requirement no release meets, a write failure or a harness that cannot start; `run` otherwise returns the harness's status.
 
 ## Avoid
@@ -75,6 +76,8 @@ The project's `factory.toml` (`[account]` is a product's hooks and extra folders
 * Placing a branch, `main` or a partial version: only a `vX.Y.Z` release is placed.
 
 ## Removed
+`efiongs-fomo-pm` in a product's `[agents] optional` (this repository's `factory.toml` no longer lists it): the Floor manager's skill is placed by `fm` into its place, and a product that still lists it places a copy no one starts from.
+
 The project's `[agents] package` as the pin of the daemon, a pod the daemon rents or a Factory account's tooling: the host file's range replaces it there. The PI harness: `run pi`, `model pi`, `[agents.pi]`, the placed `.fomo/pi/` and the model check's `pi --list-models` are gone (a placed `.fomo/` of an older layout is placed again), and `check-package` no longer requires a PI extension or `inheritSkills`. The home-folder mode (earlier releases) and `--user-settings`: only project mode is left. The package cache `fomo-agents` in the user's cache folder: it is now `agents` in the Factory's cache folder, fetched again once; the old one is left in place.
 
 ## Quality
