@@ -1,5 +1,9 @@
 # dev-pod changelog
 
+## 2.3.2
+
+The pinned account installs are Claude Code 2.1.358 and OpenCode 2.6.7 (were 2.1.337 and 2.4.5).
+
 ## 2.3.1
 
 `dev-pod target new-account` puts the new account's key in `keys\<user>` in the Factory's machine folder, which the deny rules cover, in place of `accounts\<user>\ssh_key`; the entry it prints names it as before. An account made earlier keeps working: its `key_file` names the old place. Move its `ssh_key` and `ssh_key.pub` to `keys\<user>` and `keys\<user>.pub` and change `key_file` to keep it under the deny rules.

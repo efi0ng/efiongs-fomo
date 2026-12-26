@@ -1,5 +1,9 @@
 # monitor changelog
 
+## 0.6.1
+
+Rebuilt with the Factory's updated model list and pinned tool versions (Claude Code 2.1.358, OpenCode 2.6.7); no change in behaviour.
+
 ## 0.6.0
 
 The Monitor follows the newest Factory release, not a project's package: it updates with no project that has an `[agents]` table, never moves to an older release by itself (the "Last update" row says when the newest one is older), and every part of the update runs even when another fails.

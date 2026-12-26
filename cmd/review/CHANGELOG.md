@@ -1,5 +1,9 @@
 # review changelog
 
+## 1.1.2
+
+The paid review installs and checks OpenCode 2.6.7 (was 2.4.5); its model stays `gpt-6.2-sol`.
+
 ## 1.1.1
 
 A `[landing]` table that still has `release_tags` is refused by name, like any unknown key.

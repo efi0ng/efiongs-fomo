@@ -1,5 +1,9 @@
 # ci-box changelog
 
+## 1.2.1
+
+Rebuilt with the Factory's updated model list and pinned tool versions (Claude Code 2.1.358, OpenCode 2.6.7); no change in behaviour.
+
 ## 1.2.0
 
 The links host read from the pages settings now also follows `PAGES_BASE` from the machine's settings. The box's pages set-up takes the pages repository from the release's pages file, else from the box setting a new optional `[pages] repository_setting` names (like `reader_setting`).
