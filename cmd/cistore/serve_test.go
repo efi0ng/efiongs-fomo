@@ -124,11 +124,22 @@ type env struct {
 	environ []string // serve's environment
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T, boxes ...string) *env { return newEnvOn(t, nil, boxes...) }
+
+// newEnvOn is newEnv on a broker config that edit, when given, has changed.
+func newEnvOn(t *testing.T, edit func(string) string, boxes ...string) *env {
 	dir := t.TempDir()
 	broker := filepath.Join(dir, "broker")
-	if err := brokerconf.Write(broker, pool.Broker{Listen: "127.0.0.1:-1", StoreDir: filepath.Join(dir, "js")}, nil); err != nil {
+	if err := brokerconf.Write(broker, pool.Broker{Listen: "127.0.0.1:-1", StoreDir: filepath.Join(dir, "js")}, nil, boxes...); err != nil {
 		t.Fatal(err)
+	}
+	if edit != nil {
+		file := filepath.Join(broker, brokerconf.ConfigFile)
+		text, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, file, edit(string(text)))
 	}
 	e := &env{t: t, dir: dir, broker: broker, s3: newFakeS3(t), ts: newFakeTailscale(t), clock: &testClock{}, errs: &syncBuffer{}}
 	e.srv = pooltest.Server(t, filepath.Join(broker, brokerconf.ConfigFile))

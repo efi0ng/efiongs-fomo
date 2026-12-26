@@ -4,7 +4,8 @@
 //	CI            the pool service and the job service, each on its own login; the only account with JetStream. Each login
 //	              reaches its own bucket and nothing of the other's
 //	AGENT         calls pods.request, pods.renew, pods.mine and pods.release, and models.login (the owner's ChatGPT login)
-//	MONITOR       calls pods.list and cistore.reports (serve's last report of each job); serves models.login to AGENT only
+//	MONITOR       calls pods.list and cistore.reports (serve's last report of each job and the boxes' health readings);
+//	              serves models.login to AGENT only
 //	OWNER         the owner's computers (one shared login): send a computer's list of what waits on the owner, read the
 //	              merged list, answer and collect answers, on the needs-you service's subjects and nothing else
 //	JOBCALLER     calls jobs.start, jobs.get, jobs.list and jobs.stop and nothing else. The agents and the monitor get no
@@ -12,7 +13,8 @@
 //	CISTORE_JOBS  cistore's: its `serve` login, the drivers' login and, through the auth callout, one short-lived user
 //	              per job token (see cmd/cistore). Every login above is an auth_user: it never goes through the callout.
 //	              A job token's holder also reaches needsyou.pod.<its id>.* (its own list and answers), never the owner's
-//	              subjects or another pod's.
+//	              subjects or another pod's. The driver login also sends the central Droplet's health reading to serve;
+//	              no other login here does.
 //
 // The CI account has three service logins, each reaching only its own bucket: pool, jobs and needsyou. Each product box
 // named to the config has an account of its own (box.go).
@@ -33,6 +35,7 @@ import (
 
 	"github.com/nats-io/nkeys"
 
+	"github.com/efi0ng/efiongs-fomo/internal/boxreading"
 	"github.com/efi0ng/efiongs-fomo/internal/jobs"
 	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
 	"github.com/efi0ng/efiongs-fomo/internal/needsyou"
@@ -236,13 +239,17 @@ func Text(b pool.Broker, l Logins) (string, error) {
 	fmt.Fprintf(&out, "  %s {\n    users = [{user: %q, password: %q}]\n    imports = [%s]\n  }\n", JobCallerAccount, l.Caller.User, l.Caller.Password, strings.Join(callerImports, ", "))
 	serve := fmt.Sprintf("{user: %q, password: %q, permissions: {publish: {allow: %s}, subscribe: {allow: %s}, allow_responses: true}}",
 		l.Serve.User, l.Serve.Password, list([]string{subjectWritten}),
-		list([]string{subjectCallout, subjectToken, subjectLookup, subjectReports, subjectReport, subjectProgress, "cistore.job.*.link", "cistore.job.*.written"}))
+		list([]string{subjectCallout, subjectToken, subjectLookup, subjectReports, subjectReport, subjectProgress, "cistore.job.*.link", "cistore.job.*.written",
+			boxreading.SubjectCentral, boxreading.SubjectProducts}))
 	driver := fmt.Sprintf("{user: %q, password: %q, permissions: {publish: {allow: %s}, subscribe: {allow: %s}}}",
-		l.Driver.User, l.Driver.Password, list([]string{subjectToken, subjectLookup}), list([]string{subjectWritten, "_INBOX.>"}))
+		l.Driver.User, l.Driver.Password, list([]string{subjectToken, subjectLookup, boxreading.SubjectCentral}), list([]string{subjectWritten, "_INBOX.>"}))
 	jobExports := []string{fmt.Sprintf("{service: %q, accounts: [\"MONITOR\"]}", subjectReports)}
 	if len(boxes) > 0 { // a product box's driver login is in its box's account
 		jobExports = append(jobExports, fmt.Sprintf("{service: %q, accounts: %s}", subjectToken, list(boxes)),
 			fmt.Sprintf("{service: %q, accounts: %s}", subjectLookup, list(boxes)), fmt.Sprintf("{stream: %q, accounts: %s}", subjectWritten, list(boxes)))
+	}
+	for _, b := range l.Boxes { // one subject a box, to its account alone: the subject then proves who sent the reading
+		jobExports = append(jobExports, fmt.Sprintf("{service: %q, accounts: [%q]}", boxreading.SubjectProduct(b.Box), b.account()))
 	}
 	fmt.Fprintf(&out, "  %s {\n    users = [%s, %s]\n    exports = [%s]\n    imports = [%s]\n  }\n", JobsAccount, serve, driver, strings.Join(jobExports, ", "), strings.Join(podImports, ", "))
 	for _, b := range l.Boxes {

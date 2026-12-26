@@ -93,7 +93,7 @@ func run(args []string, out, errs io.Writer) int {
 	case "dev-pod-settings":
 		err = devPodSettingsCommand(args[1:], out)
 	case "memory":
-		err = memoryCommand(args[1:], out, time.Now)
+		err = memoryCommand(args[1:], out, errs, time.Now, memorySender())
 	default:
 		err = usageError(fmt.Sprintf("unknown command %q", args[0]))
 	}

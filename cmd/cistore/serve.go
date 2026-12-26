@@ -20,6 +20,7 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nkeys"
 
+	"github.com/efi0ng/efiongs-fomo/internal/boxreading"
 	"github.com/efi0ng/efiongs-fomo/internal/jobtoken"
 	"github.com/efi0ng/efiongs-fomo/internal/s3"
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
@@ -59,6 +60,8 @@ type jobServer struct {
 	issued      map[string]issuedJob
 	events      map[string]recordedEvent   // the last written event relayed for each key (Decision 7); lost with a restart
 	reports     map[string]storedReport    // the last report of each job; lost with a restart
+	readings    map[string]boxReadings     // each box's last hour, by product box name ("" is the central Droplet); lost with a restart
+	listening   time.Time                  // since when the readings have been heard
 	usages      map[string]storedReport    // the last usage message of each job, apart from its last report
 	usageOn     bool                       // serve has a records folder to store a job's usage beside
 	usageNoted  bool                       // "no records folder" was logged
@@ -77,7 +80,7 @@ type issuedJob struct {
 func newJobServer(nc *nats.Conn, issuer nkeys.KeyPair, prefix string, kinds, reportKinds []string, tag string, priv ed25519.PrivateKey, bucket func() (bucketAPI, error), keys authKeyMaker) *jobServer {
 	s := &jobServer{nc: nc, prefix: strings.Trim(prefix, "/"), kinds: map[string]bool{}, reportKinds: map[string]bool{}, tag: tag, issuer: issuer,
 		pub: priv.Public().(ed25519.PublicKey), priv: priv, bucket: bucket, keys: keys, now: time.Now, logf: func(string, ...any) {},
-		issued: map[string]issuedJob{}, events: map[string]recordedEvent{}, reports: map[string]storedReport{},
+		issued: map[string]issuedJob{}, events: map[string]recordedEvent{}, reports: map[string]storedReport{}, readings: map[string]boxReadings{},
 		usages: map[string]storedReport{}, usageQueue: map[string]json.RawMessage{}, usageDone: map[string]time.Time{}}
 	for _, k := range kinds {
 		s.kinds[k] = true
@@ -104,9 +107,11 @@ func (s *jobServer) folderOf(kind, id string) (string, bool) {
 
 // start subscribes to everything serve answers.
 func (s *jobServer) start() error {
+	s.listening = s.now()
 	for subject, handler := range map[string]nats.MsgHandler{
 		subjectCallout: s.callout, subjectTokenRequest: s.tokenRequest, subjectJobLink: s.link, subjectJobWritten: s.written, subjectLookup: s.lookup,
 		subjectJobReport: s.report, subjectReports: s.listReports, subjectJobProgress: s.progress,
+		boxreading.SubjectCentral: s.reading, boxreading.SubjectProducts: s.reading,
 	} {
 		if _, err := s.nc.Subscribe(subject, handler); err != nil {
 			return err
