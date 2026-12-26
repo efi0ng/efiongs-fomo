@@ -660,6 +660,9 @@ dir = "/srv/factory/daemon"
     kind = "map-caretaker-example-product"
     days = 2
     task = "map-caretaker"
+  [project.periods]
+    SWEEP_SLOW_TESTS_DAYS = 0
+    SWEEP_SUITE_DAYS = 3
 
 [[project]]
   repo = "acme/other"
@@ -671,6 +674,9 @@ dir = "/srv/factory/daemon"
   client_id = "id-1"
   key_file = "/srv/factory/github-app.pem"
   box = "example-other"
+  [project.periods]
+    SWEEP_SLOW_TESTS_DAYS = 0
+    SWEEP_SUITE_DAYS = 3
 
 --
 run path= owner= group= mode=0 argv=["chown" "-R" "factory:factory" "/srv/factory" "/etc/pod-pool"]
@@ -1473,6 +1479,9 @@ dir = "/srv/factory/daemon"
     kind = "map-caretaker-example-product"
     days = 2
     task = "map-caretaker"
+  [project.periods]
+    SWEEP_SLOW_TESTS_DAYS = 0
+    SWEEP_SUITE_DAYS = 3
 
 [[project]]
   repo = "acme/other"
@@ -1484,6 +1493,9 @@ dir = "/srv/factory/daemon"
   client_id = "id-1"
   key_file = "/srv/factory/github-app.pem"
   box = "example-other"
+  [project.periods]
+    SWEEP_SLOW_TESTS_DAYS = 0
+    SWEEP_SUITE_DAYS = 3
 
 ==
 file /etc/pod-pool/pod-pool.toml root:root 640
@@ -1754,6 +1766,8 @@ APP_CLIENT_ID=id-1
 ==
 file /srv/factory/settings.env : 600
 SWEEP_CARETAKER_DAYS=2
+SWEEP_SUITE_DAYS=3
+SWEEP_SLOW_TESTS_DAYS=0
 
 ==
 file /srv/factory/settings.once.env root:root 600

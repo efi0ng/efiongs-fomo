@@ -50,4 +50,13 @@ func TestAProductBoxHasItsLinesAndTheCentralDropletListsIt(t *testing.T) {
 	r.deps.Cloud = byName{"example-factory": up("example-factory")}
 	r.deps.Tailnet = fakeTailnet{status: peers("another")}
 	check(t, r.run("example-factory"), []string{"example-factory" + upLine, "product box example-product (acme/project): down"})
+
+	// Up, its sweep lines are each product's: what the daemon noted it runs, with the records below the product's place.
+	r.deps.Tailnet = fakeTailnet{status: peers("example-factory")}
+	r.deps.Sweeps = fakeSweeps{"sweeps-of/full-suite": {{"result": "green", "started": "2026-12-06T03:00:00+00:00"}}}
+	central.Central.Products[0].LogPrefix = "sweeps-of"
+	r.box.answers = []answer{{"/srv/factory/products/acme/project/queue/schedules.json",
+		ok(`[{"Name":"full-suite","Days":2,"Task":"suite"},{"Name":"downloads","Days":0,"Task":"check:downloads"}]`)}}
+	got := r.run("example-factory")
+	check(t, got[2:4], []string{"full-suite (acme/project): last 2026-12-06 green, next due 2026-12-08 (when the target moves)", "downloads (acme/project): off"})
 }

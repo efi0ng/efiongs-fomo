@@ -92,7 +92,8 @@ func (b *productBox) enter(ctx context.Context, o options, commit string) (leave
 // environ is what the product's commands get.
 func (b *productBox) environ(environ []string, o options) []string {
 	files := append([]string{b.jobsFile, b.jobs.Broker.CredentialsFile, o.poolConfig, o.credentials, o.podKey, o.cistoreConfig}, o.secrets...)
-	return landing.WithoutLogins(environ, files...)
+	clone, _ := filepath.Abs(o.release)
+	return landing.WithoutLogins(environ, clone, files...)
 }
 
 // apply makes a job a product box's: no login for the product's commands, no App key (the request says what the parent

@@ -12,3 +12,5 @@ MINOR
 * A product box's job file runs its test, suite and scheduled checks as a product box's: the test takes the central daemon's request as arguments its `args_match` allows.
 
 A central Droplet's daemon file names each project's product box, so its pull request tests run there, and `ci-box stop` on a central Droplet sees a running test by the products' landing notes.
+
+On a central Droplet, `status` lists each product's schedules (its suite, checks and map caretaker) as the daemon noted them, with their records below the product's place in the log store. A check's period is the setting `SWEEP_<NAME>_DAYS`: list it in the box file's `[settings]` to set it.

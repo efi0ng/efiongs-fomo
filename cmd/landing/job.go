@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -16,7 +15,6 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
-	"github.com/efi0ng/efiongs-fomo/internal/landing/boxjob"
 	"github.com/efi0ng/efiongs-fomo/internal/lease"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 	"github.com/efi0ng/efiongs-fomo/internal/pool/client"
@@ -99,18 +97,21 @@ func parse(command string, args []string, errs io.Writer, getenv func(string) st
 // job is test, suite and run: the exit status is the document's (suite: 0 once its answer is written).
 func job(command string, args []string, out, errs io.Writer, getenv func(string) string) int {
 	var asked []string // a product box's request travels as arguments of its own
-	if command == "test" {
+	if command != "run" {
 		args, asked = splitRequest(args)
 	}
 	o, err := parse(command, args, errs, getenv)
-	if err == nil && command == "test" && (len(asked) > 0) != (o.boxJobs != "") {
+	if err == nil && command != "run" && (len(asked) > 0) != (o.boxJobs != "") {
 		err = fmt.Errorf("a request's arguments and --box-jobs come together")
 	}
 	if err != nil {
 		fmt.Fprintf(errs, "landing %s: %v\n", command, err)
 		return landing.ExitUsage
 	}
-	if command == "test" && o.boxJobs != "" {
+	if o.boxJobs != "" {
+		if command == "suite" {
+			return boxSuite(o, asked, out, errs)
+		}
 		return boxTest(o, asked, out, errs)
 	}
 	var req landing.Request
@@ -137,25 +138,8 @@ func job(command string, args []string, out, errs io.Writer, getenv func(string)
 	say := func(line string) { fmt.Fprintln(out, line) }
 	started := time.Now().UTC()
 
-	var box *productBox // the suite on a product box: its clone at the target's tip, held for the run
-	if o.boxJobs != "" {
-		if box, err = openProductBox(o); err != nil {
-			fmt.Fprintf(errs, "landing %s: %v\n", command, err)
-			return landing.ExitUsage
-		}
-		var leave func()
-		leave, err = box.enter(ctx, o, "")
-		defer leave()
-		if errors.Is(err, landing.ErrCloneBusy) {
-			fmt.Fprintf(errs, "landing %s: %v\n", command, err)
-			return boxjob.ExitWait
-		}
-	}
 	var doc landing.Document
-	var runner landing.Job
-	if err == nil {
-		runner, err = newJob(o, command, say, box)
-	}
+	runner, err := newJob(o, command, say, nil)
 	switch {
 	case err != nil:
 		doc = unstarted(o, command, req, started, err)

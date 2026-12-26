@@ -226,7 +226,8 @@ func (l layout) jobCommand(job cibox.Job, target string) []string {
 	if check, ok := daemon.CheckName(kind); ok {
 		argv := []string{l.Program(programLanding), "scheduled-check", check, "--dir", l.Folders.Home}
 		if l.Product != nil { // its job runs from the product's clone, at the target's tip, with no login in its environment
-			argv = append(argv, "--target", target, "--box-jobs", l.JobConfig())
+			argv = append(argv, "--target", target, "--box-jobs", l.JobConfig(), "--factory", l.Folders.App,
+				"--cistore", l.Program(programCistore), "--cistore-config", l.cistoreConfig(), "--cistore-secrets", l.SecretsFile())
 		}
 		return argv
 	}
@@ -252,8 +253,12 @@ func (l layout) jobConfigText(url, target string) string {
 		if j.Kind == cibox.JobMapCaretaker {
 			fmt.Fprintf(&b, "args_match = %s\n", strs([]string{mapcaretaker.RunIDPattern, mapcaretaker.CardPattern, mapcaretaker.DroppedPattern}))
 		}
-		if j.Kind == cibox.JobTest && l.Product != nil { // the central daemon's request
-			fmt.Fprintf(&b, "args_match = %s\n", strs(boxjob.ArgsMatch))
+		if l.Product != nil { // the central daemon's request
+			match := boxjob.ScheduledArgsMatch
+			if j.Kind == cibox.JobTest {
+				match = boxjob.ArgsMatch
+			}
+			fmt.Fprintf(&b, "args_match = %s\n", strs(match))
 		}
 	}
 	return b.String()

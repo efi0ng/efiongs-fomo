@@ -25,6 +25,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
 	"github.com/efi0ng/efiongs-fomo/internal/jobs"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/privatefile"
 )
 
@@ -201,7 +202,8 @@ func (r *run) set(ctx context.Context, o SetOptions) error {
 	switch {
 	case o.Once:
 		after = "the next landing reads it, then it is gone"
-	case box.SweepSetting(key): // a schedule's period goes into the daemon's file at set-up, which the daemon's update runs
+	// a schedule's period goes into the daemon's file at set-up, which the daemon's update runs
+	case box.SweepSetting(key) || box.Central != nil && daemon.IsPeriodSetting(key):
 		after = "the daemon uses the value after its next update"
 	default:
 		after = r.takeSettings(ctx, ip)

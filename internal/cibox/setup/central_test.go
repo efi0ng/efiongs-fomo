@@ -1,6 +1,7 @@
 package setup_test
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -55,7 +56,7 @@ func (w *world) started(t *testing.T) {
 	filled := strings.NewReplacer("@TAILNET_IP@", "100.64.0.9", "@CREDENTIALS_FILE@", "/etc/pod-pool/pool.json", "@AGENT_PUBLIC_KEY@", "ssh-ed25519 AAAAagent").Replace(template)
 	for path, text := range map[string]string{
 		"/etc/pod-pool/pod-pool.toml": filled, "/srv/factory/github-app.pem": "key\n", "/srv/factory/secrets.env": "APP_CLIENT_ID=id-1\n",
-		"/srv/factory/settings.env": "SWEEP_CARETAKER_DAYS=2\n",
+		"/srv/factory/settings.env": "SWEEP_CARETAKER_DAYS=2\nSWEEP_SUITE_DAYS=3\nSWEEP_SLOW_TESTS_DAYS=0\n",
 	} {
 		w.host.Files[path] = &settest.File{Data: []byte(text), Mode: 0o600}
 	}
@@ -105,7 +106,8 @@ func TestACentralSetUpRunsNothingOfAProductAndGivesItsGolden(t *testing.T) {
 	}
 	h := loaded.Host
 	if h.Update.Release != "/srv/factory/app" || len(h.Projects) != 2 || h.Projects[0].Checkout != "/srv/factory/products/acme/project/copy" ||
-		len(h.Projects[0].Schedule) != 1 || len(h.Projects[1].Schedule) != 0 || h.Projects[1].LogPrefix != "other" || len(h.Reviews.Repos) != 1 {
+		len(h.Projects[0].Schedule) != 1 || len(h.Projects[1].Schedule) != 0 || h.Projects[1].LogPrefix != "other" || len(h.Reviews.Repos) != 1 ||
+		!maps.Equal(h.Projects[1].Periods, map[string]int{"SWEEP_SUITE_DAYS": 3, "SWEEP_SLOW_TESTS_DAYS": 0}) {
 		t.Errorf("the daemon file: %+v %+v %+v", h.Update, h.Projects, h.Reviews)
 	}
 	jobsFile := filepath.Join(t.TempDir(), "job-runner.toml")

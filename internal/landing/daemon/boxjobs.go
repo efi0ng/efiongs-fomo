@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,15 +25,24 @@ type BoxJobs struct {
 	mu    sync.Mutex
 	nc    *nats.Conn
 	said  chan *nats.Msg
-	job   string // the job whose stage and end are kept
+	heard map[string]*heard // by job id: a test and a scheduled job may run there at once
+	order []string          // the ids of heard, oldest first
+}
+
+// heard is what one job said and was not yet read.
+type heard struct {
 	stage *boxjob.Stage
 	end   *boxjob.End
 }
 
 var _ JobService = (*BoxJobs)(nil)
 
-// boxSaid is how many of a box's messages wait to be read: more than a run has between two readings.
-const boxSaid = 256
+// boxSaid is how many of a box's messages wait to be read: more than a run has between two readings. heardJobs is how
+// many jobs' words are kept, more than a box runs at once; the job's record and the log store hold what is dropped.
+const (
+	boxSaid   = 256
+	heardJobs = 16
+)
 
 // conn is the connection, subscribed to the box's stages and ends. The caller holds mu.
 func (b *BoxJobs) conn() (*nats.Conn, error) {
@@ -62,23 +72,41 @@ func (b *BoxJobs) conn() (*nats.Conn, error) {
 func (b *BoxJobs) Heard(id string) (stage *boxjob.Stage, end *boxjob.End) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.job != id {
-		b.job, b.stage, b.end = id, nil, nil
-	}
 	for len(b.said) > 0 {
-		switch msg := <-b.said; msg.Subject {
-		case jobs.StageSubject(b.Box, id):
-			if s, err := boxjob.DecodeStage(msg.Data, id); err == nil {
-				b.stage = &s
+		msg := <-b.said
+		if job, ok := strings.CutPrefix(msg.Subject, jobs.StageSubject(b.Box, "")); ok {
+			if s, err := boxjob.DecodeStage(msg.Data, job); err == nil {
+				b.of(job).stage = &s
 			}
-		case jobs.EndSubject(b.Box, id):
-			if e, err := boxjob.DecodeEnd(msg.Data, id); err == nil {
-				b.end = &e
+		} else if job, ok := strings.CutPrefix(msg.Subject, jobs.EndSubject(b.Box, "")); ok {
+			if e, err := boxjob.DecodeEnd(msg.Data, job); err == nil {
+				b.of(job).end = &e
 			}
 		}
 	}
-	stage, b.stage = b.stage, nil
-	return stage, b.end
+	h := b.heard[id]
+	if h == nil {
+		return nil, nil
+	}
+	stage, h.stage = h.stage, nil
+	return stage, h.end
+}
+
+// of is what is kept of the job's words. The caller holds mu.
+func (b *BoxJobs) of(job string) *heard {
+	if h := b.heard[job]; h != nil {
+		return h
+	}
+	if b.heard == nil {
+		b.heard = map[string]*heard{}
+	}
+	if len(b.order) == heardJobs {
+		delete(b.heard, b.order[0])
+		b.order = b.order[1:]
+	}
+	h := &heard{}
+	b.heard[job], b.order = h, append(b.order, job)
+	return h
 }
 
 // Close ends the connection.

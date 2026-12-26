@@ -28,9 +28,10 @@ type Cloud interface {
 	Size(ctx context.Context, slug string) (cloud.Size, error)
 }
 
-// Sweeps reads a schedule's records, newest first; an error means the log store could not be read.
+// Sweeps reads a schedule's records, newest first, below a project's place in the log store ("." is its root); an error
+// means the log store could not be read.
 type Sweeps interface {
-	Records(ctx context.Context, name string) ([]schedule.Record, error)
+	Records(ctx context.Context, place, name string) ([]schedule.Record, error)
 }
 
 // Pool is this computer's login to the box's pool.
@@ -120,7 +121,11 @@ func (d Deps) boxLines(ctx context.Context, name string, live bool, say func(str
 	}
 	if live {
 		say("%s", ToolingLine(readTools(ctx, d, ip)))
-		d.sweepLines(ctx, ip, say)
+		if d.Box.Central != nil {
+			d.productSweepLines(ctx, ip, say)
+		} else {
+			d.sweepLines(ctx, ip, say)
+		}
 	}
 	for _, line := range d.cistoreLines(ctx, ip) {
 		say("%s", line)

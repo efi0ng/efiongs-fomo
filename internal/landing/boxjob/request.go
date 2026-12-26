@@ -1,6 +1,6 @@
-// Package boxjob is what the central daemon and the job on a product box say to each other about one pull request test:
-// the request, as the arguments of the start; the stage words and the end, as messages on the box's subjects; and where
-// the job's record is in the log store. Both sides import it, and neither reads the other's files.
+// Package boxjob is what the central daemon and a job on a product box say to each other: the request of a pull request
+// test or a scheduled job, as the arguments of the start; the stage words and the end, as messages on the box's subjects;
+// and where the job's record or answer is in the log store. Both sides import it, and neither reads the other's files.
 //
 // The daemon treats a box's messages and records as untrusted data: a product's code runs there as root.
 package boxjob

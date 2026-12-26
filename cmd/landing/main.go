@@ -76,9 +76,12 @@ options (each also from the environment variable named after it):
 on a product box (the set-up writes these; the central daemon's request travels as --request-NAME=VALUE arguments):
   --box-jobs F          the job service's file: the box's name and the login that publishes the stages and the end
   --factory DIR         the folder holding the box's Factory release
-  suite takes both too; scheduled-check takes --box-jobs and --target. Each holds the clone at the target's tip
-  test takes no landing.json there, reaches the log store with the run's job token and ends with 40, having run
-  nothing, when the request is of another release or the product's clone is busy at another commit
+  suite takes both too; scheduled-check takes --box-jobs, --target, --factory, --cistore, --cistore-config and
+  --cistore-secrets. Each holds the clone at the target's tip, takes the request as arguments, keeps its answer
+  in the job's folder of the log store and tells the central daemon it ended
+  test takes no landing.json there, reaches the log store with the run's job token
+  each ends with 40, having run nothing, when the request is of another release or the product's clone is busy at
+  another commit
 exit status: 0 counted, 1 stopped or not counted, 2 usage, 10-16 and 20 the pod's outcomes (landing --help)`
 
 func main() {

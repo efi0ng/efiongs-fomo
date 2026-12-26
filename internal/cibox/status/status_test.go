@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -63,8 +64,8 @@ func (b *fakeBox) Run(_ context.Context, _, command string, stdin []byte, _ time
 
 type fakeSweeps map[string][]schedule.Record
 
-func (f fakeSweeps) Records(_ context.Context, name string) ([]schedule.Record, error) {
-	r, ok := f[name]
+func (f fakeSweeps) Records(_ context.Context, place, name string) ([]schedule.Record, error) {
+	r, ok := f[path.Join(place, name)]
 	if !ok {
 		return nil, errors.New("the store cannot be read")
 	}

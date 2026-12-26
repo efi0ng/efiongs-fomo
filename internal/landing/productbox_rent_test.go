@@ -14,10 +14,16 @@ import (
 // the pod takes the release the request names and not the clone's, and the pod check's environment holds no login.
 func TestAProductBoxsPodStagesReachTheJobAndItsPodCheckGetsNoLogin(t *testing.T) {
 	r := newRent(t)
+	// A product box's secrets file is in the job user's home, which also holds the product's clone: HOME stays.
+	kept := WithoutLogins([]string{"HOME=/srv/factory", "A=/srv/factory/secrets.env", "B=/srv/factory/.config/ci/x"}, "/srv/factory/product",
+		"/srv/factory/secrets.env", "/srv/factory/.config/ci/jobs.json")
+	if !slices.Equal(kept, []string{"HOME=/srv/factory"}) {
+		t.Errorf("kept %q", kept)
+	}
 	t.Setenv("LANDING_CREDENTIALS", "/etc/pod-pool/agent.json")
 	dump := filepath.Join(t.TempDir(), "check.env")
 	r.env.Settings.PodCheck = []string{"sh", "-c", "env > " + dump}
-	r.env.Environ = WithoutLogins(append(os.Environ(), "BROKER_LOGIN=/etc/pod-pool/jobs.json"), "/etc/pod-pool/jobs.json")
+	r.env.Environ = WithoutLogins(append(os.Environ(), "BROKER_LOGIN=/etc/pod-pool/jobs.json"), "", "/etc/pod-pool/jobs.json")
 	if err := os.WriteFile(filepath.Join(r.env.Release, ".fomo", "placed.json"), []byte(`{"package":"v0.0.1"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}

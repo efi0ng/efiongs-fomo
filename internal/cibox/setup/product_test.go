@@ -92,7 +92,14 @@ func TestAProductBoxSetUpMakesItsJobsAndNoServiceOfTheCentralDroplets(t *testing
 	if line := strings.Join(config.Kinds["full-suite-example-product"].Command, " "); !strings.HasSuffix(line, onBox) {
 		t.Errorf("the suite's command %v", line)
 	}
-	if check := config.Kinds["check-downloads-example-product"].Command; strings.Join(check, " ") != "/usr/local/bin/landing scheduled-check downloads --dir /srv/factory --target main --box-jobs /srv/factory/.config/efiongs-fomo-ci/job-runner.toml" {
+	for _, name := range []string{"full-suite-example-product", "check-downloads-example-product"} {
+		if got := config.Kinds[name].ArgsMatch; !slices.Equal(got, boxjob.ScheduledArgsMatch) {
+			t.Errorf("%s takes %v, not the central daemon's request", name, got)
+		}
+	}
+	if check := config.Kinds["check-downloads-example-product"].Command; strings.Join(check, " ") != "/usr/local/bin/landing scheduled-check downloads --dir /srv/factory --target main"+
+		" --box-jobs /srv/factory/.config/efiongs-fomo-ci/job-runner.toml --factory /srv/factory/app --cistore /usr/local/bin/cistore"+
+		" --cistore-config /etc/pod-pool/cistore.toml --cistore-secrets /srv/factory/secrets.env" {
 		t.Errorf("the check's command %v", check)
 	}
 	for _, program := range []string{"nats-server", "pod-pool", "needs-you", "review", "map-caretaker"} {

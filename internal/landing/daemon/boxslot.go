@@ -180,12 +180,8 @@ func (l *Loop) collectBox(ctx context.Context, r landing.Request) error {
 		return l.writeNote(n)
 	case run.State != "ended" || run.ID != r.Job || run.Kind != l.Kind:
 		return l.finish(ctx, r, stopped(strings.TrimRight(fmt.Sprintf("The test job %s: %s", run.State, run.Error), ": "), r.Target, "stopped"))
-	case end != nil && end.Wait == boxjob.OtherRelease:
-		why = "it runs another Factory release"
-	case end != nil && end.Wait == boxjob.CloneBusy:
-		why = "another job holds its clone"
-	case run.ExitCode != nil && *run.ExitCode == boxjob.ExitWait:
-		why = "it could not run the job yet"
+	case waitWhy(run, end) != "":
+		why = waitWhy(run, end)
 	default:
 		result, err := l.boxResult(ctx, r, run, end)
 		if err != nil {
@@ -197,6 +193,19 @@ func (l *Loop) collectBox(ctx context.Context, r landing.Request) error {
 		return l.wait(r, why)
 	}
 	return l.retry(ctx, n, r)
+}
+
+// waitWhy is why a product box's ended job ran nothing and is waited for, "" when it ran.
+func waitWhy(run Job, end *boxjob.End) string {
+	switch {
+	case end != nil && end.Wait == boxjob.OtherRelease:
+		return "it runs another Factory release"
+	case end != nil && end.Wait == boxjob.CloneBusy:
+		return "another job holds its clone"
+	case run.ExitCode != nil && *run.ExitCode == boxjob.ExitWait:
+		return "it could not run the job yet"
+	}
+	return ""
 }
 
 // retry asks for the test again once its time has come, under a new job id: the service gives an id it knows its old

@@ -69,11 +69,8 @@ func CentralBox(text, source, root string) (*Box, error) {
 		},
 		Names: Names{Box: f.Names.Box, Settable: f.Names.Settable},
 		Trial: centralTrial,
-		// The jobs that run a product's code are its product box's: here are only those that run the Factory's.
-		Sweeps: []Sweep{
-			{Name: "full-suite", Setting: "SWEEP_SUITE_DAYS", Job: "full-suite", Task: "suite", Note: "when the target moves"},
-			{Name: CaretakerSweep, Setting: CaretakerSetting, Task: "map-caretaker"}, // its job is each product's own (CaretakerKind)
-		},
+		// The jobs that run a product's code are its product box's: here are only those that run the Factory's. No sweep
+		// is listed: the daemon takes each product's schedules from the box file and the product's own copy.
 		Jobs: []Job{{Name: "review", Kind: JobReview, TimeLimitSeconds: 3600}},
 		Pages: &Pages{
 			User: "pages", Home: "/var/lib/pages", Root: "/srv/pages", ConfigDir: "/etc/factory-pages", SocketDir: "/run/factory-pages",

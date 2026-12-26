@@ -17,6 +17,8 @@
 //   - A lost or refused run leaves the period free. A reason for not starting is recorded once, judged from the newest
 //     record and not from memory.
 //   - One run at a time for the project, and one start a pass.
+//   - A job that ran nothing (a product box that could not run it) is a refused run: it is tried again on a later day, its
+//     own day's claim standing.
 //   - While an update holds the projects nothing is claimed; the update's guard is taken only around the start, and no
 //     call to the log store is made under it.
 package schedule
@@ -56,6 +58,8 @@ type Scheduler struct {
 	Folder string // where the records are synced to
 	Store  Store
 	Jobs   daemon.JobService
+	// On are the job services of the schedules that do not run on Jobs, by schedule name: a product box's.
+	On map[string]daemon.JobService
 	// Hold says whether an update holds the projects; when it does not, release must be called once a start is made.
 	Hold func() (release func(), holding bool)
 	Now  func() time.Time
@@ -109,8 +113,10 @@ func (s *Scheduler) Tick(ctx context.Context) (string, error) {
 			add(s.guarded("sweep "+sw.Name+", reading its job", func() string { return s.settle(ctx, sw) }))
 		}
 	}
-	if len(s.running) > 0 {
-		return strings.Join(lines, "; "), nil
+	for _, sw := range s.Sweeps { // a run of a schedule the project no longer has holds nothing back
+		if _, going := s.running[sw.Name]; going {
+			return strings.Join(lines, "; "), nil
+		}
 	}
 	for _, sw := range s.Sweeps {
 		if !s.adopted[sw.Name] {
@@ -285,7 +291,7 @@ func (s *Scheduler) starts(ctx context.Context, sw daemon.Schedule, now time.Tim
 // judged from the schedule's newest record, so a restart does not say it again.
 func (s *Scheduler) ready(ctx context.Context, sw daemon.Schedule, now time.Time) bool {
 	reason := ""
-	if asked, ok := s.Jobs.(interface{ Unavailable() string }); ok {
+	if asked, ok := s.service(sw.Name).(interface{ Unavailable() string }); ok {
 		reason = asked.Unavailable()
 	}
 	if blocker, ok := s.Tasks[sw.Name].(Blocker); ok && reason == "" {
@@ -363,7 +369,7 @@ func (s *Scheduler) begin(ctx context.Context, sw daemon.Schedule, now time.Time
 	if starter, ok := s.Tasks[sw.Name].(Starter); ok {
 		args = starter.Arguments(now)
 	}
-	held, err := s.start(ctx, id, sw.Kind, args)
+	held, err := s.start(ctx, s.service(sw.Name), id, sw.Kind, args)
 	if held { // an update took the hold since the claim: this day's run is the cost
 		return refuse("an update holds the projects")
 	}
@@ -377,9 +383,17 @@ func (s *Scheduler) begin(ctx context.Context, sw daemon.Schedule, now time.Time
 	return fmt.Sprintf("%s: started job %s", sw.Name, id)
 }
 
+// service is the job service the schedule's runs are on.
+func (s *Scheduler) service(name string) daemon.JobService {
+	if on := s.On[name]; on != nil {
+		return on
+	}
+	return s.Jobs
+}
+
 // start asks the job service to start the job with the update's guard held, released on every way out: held is true when
 // an update holds the projects and nothing was asked.
-func (s *Scheduler) start(ctx context.Context, id, kind string, args []string) (held bool, err error) {
+func (s *Scheduler) start(ctx context.Context, service daemon.JobService, id, kind string, args []string) (held bool, err error) {
 	if s.Hold != nil {
 		release, holding := s.Hold()
 		if holding {
@@ -389,7 +403,7 @@ func (s *Scheduler) start(ctx context.Context, id, kind string, args []string) (
 			defer release()
 		}
 	}
-	_, err = Within(ctx, func(ctx context.Context) (daemon.Job, error) { return s.Jobs.Start(ctx, id, kind, args...) })
+	_, err = Within(ctx, func(ctx context.Context) (daemon.Job, error) { return service.Start(ctx, id, kind, args...) })
 	return false, err
 }
 
@@ -426,7 +440,7 @@ func (s *Scheduler) outcome(ctx context.Context, sw daemon.Schedule, rec Record)
 		return end, s.ended[sw.Name], true
 	}
 	id := rec.Str("job")
-	job, err := Within(ctx, func(ctx context.Context) (daemon.Job, error) { return s.Jobs.Get(ctx, id) })
+	job, err := Within(ctx, func(ctx context.Context) (daemon.Job, error) { return s.service(sw.Name).Get(ctx, id) })
 	switch err.(type) {
 	case nil:
 	case daemon.Unknown:
@@ -447,6 +461,8 @@ func (s *Scheduler) outcome(ctx context.Context, sw daemon.Schedule, rec Record)
 			why = " (" + job.Error + ")"
 		}
 		return Record{"result": resultFailed, "ref": job.ID, "job_state": job.State}, fmt.Sprintf("%s: job %s %s%s", sw.Name, job.ID, job.State, why), true
+	case job.Waited != "": // nothing ran: no task reads it, and a refused run leaves the period free for another day
+		return Record{"result": ResultRefused, "reason": job.Waited, "ref": job.ID}, fmt.Sprintf("%s: job %s ran nothing (%s); it is tried again another day", sw.Name, job.ID, job.Waited), true
 	case s.Tasks[sw.Name] != nil: // the task reads what the job left, whatever its exit status
 		end, line := s.finish(ctx, s.Tasks[sw.Name], sw, job)
 		return end, line, true

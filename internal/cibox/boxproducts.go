@@ -5,6 +5,8 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+
+	"github.com/efi0ng/efiongs-fomo/internal/landing/boxjob"
 )
 
 // BoxCaretaker is a product's map caretaker as a central Droplet needs it. What the audit does is the product's own
@@ -52,8 +54,8 @@ func (c *BoxCaretaker) validate(f *BoxFile) error {
 // A product's job kinds, as the central daemon and the product's box name them: each product's own, so no two share a
 // job id. CheckKind is the kind of the product's own scheduled check ([[daemon.check]]) of that name.
 func TestKind(p Product) string                { return "pr-test-" + p.Box }
-func SuiteKind(p Product) string               { return "full-suite-" + p.Box }
-func CheckKind(p Product, check string) string { return "check-" + check + "-" + p.Box }
+func SuiteKind(p Product) string               { return boxjob.SuiteKind(p.Box) }
+func CheckKind(p Product, check string) string { return boxjob.CheckKind(p.Box, check) }
 func CaretakerKind(p Product) string           { return "map-caretaker-" + p.Box }
 
 // ProductFolders are a product's folders on a central Droplet: the copy of its repository that is only read, its queue's

@@ -41,6 +41,8 @@ type Job struct {
 	Started  time.Time
 	Log      string   // the file the job's output goes to, on the service's box
 	Args     []string // the arguments the start added
+	// Waited is why an ended job ran nothing and is to be tried again: a product box that could not run it. "" otherwise.
+	Waited string
 }
 
 // JobService is the daemon's one seam to the job service: start, read and list jobs.

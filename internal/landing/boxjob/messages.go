@@ -36,7 +36,8 @@ type End struct {
 	Job   string `json:"job"`
 	RunID string `json:"run_id,omitempty"` // the id the record is kept under
 	Wait  string `json:"wait,omitempty"`   // OtherRelease or CloneBusy: nothing ran
-	// Result is the job's own result document, when the run never started or its record was not saved.
+	// Result is the job's own result document, when the run never started or its record was not saved; a scheduled
+	// job's answer, when it could not be kept.
 	Result json.RawMessage `json:"result,omitempty"`
 }
 

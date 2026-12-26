@@ -183,15 +183,17 @@ func (w *boxWorld) run(command string, more ...string) (int, string) {
 	return code, out.String() + errs.String()
 }
 
-// end is the next end message the central daemon hears.
-func (w *boxWorld) end() boxjob.End {
+// end is the next end message the central daemon hears, of the test's job.
+func (w *boxWorld) end() boxjob.End { return w.endOf(w.request.Job) }
+
+func (w *boxWorld) endOf(job string) boxjob.End {
 	w.t.Helper()
 	msg, err := w.ends.NextMsg(5 * time.Second)
 	if err != nil {
 		w.t.Fatal("no end was heard: ", err)
 	}
-	end, err := boxjob.DecodeEnd(msg.Data, w.request.Job)
-	if err != nil || msg.Subject != jobs.EndSubject(boxName, w.request.Job) {
+	end, err := boxjob.DecodeEnd(msg.Data, job)
+	if err != nil || msg.Subject != jobs.EndSubject(boxName, job) {
 		w.t.Fatalf("%s on %s: %v", msg.Data, msg.Subject, err)
 	}
 	return end
@@ -229,12 +231,33 @@ func TestATestOnAProductBoxAnswersTheCentralDaemonAndGivesItsProductNoLogin(t *t
 		t.Errorf("the job's folder holds %v", left)
 	}
 
-	if code, said := w.run("scheduled-check", "downloads"); code == 0 || !strings.Contains(said, "flag provided but not defined") {
-		t.Fatalf("the check takes the test's flags: %d %s", code, said)
-	}
-	var out, errs bytes.Buffer
-	if code := run([]string{"scheduled-check", "downloads", "--dir", w.jobDir, "--release", w.clone, "--target", "main", "--box-jobs", w.config}, &out, &errs, noEnv); code != 0 {
-		t.Fatalf("the check: %d %s", code, errs.String())
+	// The scheduled jobs answer the same way: the job.json they leave is kept in the job's own folder and the end is said.
+	logStore := w.flags[len(w.flags)-4:] // --cistore and --cistore-config
+	for job, command := range map[string][]string{
+		"full-suite-example-product-20261226": append([]string{"suite"}, w.flags...),
+		"check-downloads-example-product-20261226": append([]string{"scheduled-check", "downloads", "--dir", w.jobDir, "--release", w.clone,
+			"--target", "main", "--box-jobs", w.config, "--factory", w.factory}, logStore...),
+	} {
+		var out, errs bytes.Buffer
+		if code := run(append(command, boxjob.Scheduled{Job: job, Release: w.request.Release}.Args()...), &out, &errs, noEnv); code != 0 {
+			t.Fatalf("%s: %d %s%s", job, code, out.String(), errs.String())
+		}
+		left := filepath.Join(w.jobDir, "full-suite", "job.json")
+		if command[0] == "scheduled-check" {
+			left = filepath.Join(w.jobDir, "downloads", "job.json")
+		}
+		kept, err := os.ReadFile(filepath.Join(w.store, "ci-logs", "runs", job, "answer.json"))
+		if wrote, _ := os.ReadFile(left); err != nil || len(wrote) == 0 || !bytes.Equal(kept, wrote) {
+			t.Errorf("%s: the answer kept (%v):\n%s\nthe one left:\n%s", job, err, kept, wrote)
+		}
+		if end := w.endOf(job); end.Wait != "" || end.Result != nil {
+			t.Errorf("%s: %+v", job, end)
+		}
+		out.Reset()
+		code := run(append(command, boxjob.Scheduled{Job: job, Release: "v0.20261227.1"}.Args()...), &out, &errs, noEnv)
+		if end := w.endOf(job); code != boxjob.ExitWait || end.Wait != boxjob.OtherRelease {
+			t.Errorf("%s of another release: %d %+v", job, code, end)
+		}
 	}
 	for _, command := range []string{"scope", "prose_only", "before_pod", "check"} {
 		env, err := os.ReadFile(filepath.Join(w.dumps, command))

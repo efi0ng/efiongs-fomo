@@ -38,7 +38,10 @@ factory.toml's [daemon.suite] table and files one issue when it is red.
 A project with box = NAME (its product box) has its pull request test run by that box's job service, over the broker the
 job service's file names: the daemon sends the request as the start's arguments, writes the box's stage words into its own
 note and reads the job's record from the log store (it needs [logstore]). A box on another release, busy or not answering
-is waited for: no status is posted and no try is used.
+is waited for: no status is posted and no try is used. Such a project's scheduled full suite (with a [daemon.suite] table)
+and each [[daemon.check]] also run on its box; the daemon takes them from the project's copy, every day unless the project's
+periods table says otherwise (SWEEP_SUITE_DAYS, SWEEP_<NAME>_DAYS), and lists them in <dir>/schedules.json. A run the box
+cannot make is a refused one, tried again on a later day.
 
 A [reviews] table (kind, dir, progress, and a [[reviews.repo]] for each repository: name, config, template, optionally
 template_from, client_id and key_file) makes the daemon answer the reviews sessions ask for on those repositories' pull
@@ -193,13 +196,23 @@ func projectBuilder(service daemon.JobService, boxes map[string]*daemon.BoxJobs,
 		}
 		loop.Hooks.Prepare = w.review.Prepare
 		var schedules func(context.Context) []string
-		if len(e.Schedule) > 0 && host.LogStore != nil { // the daemon file's load refuses a schedule with no [logstore]
+		// The daemon file's load refuses a schedule or a box with no [logstore]. A box project's schedules are also read
+		// from its copy, which may gain one without a restart.
+		if (len(e.Schedule) > 0 || e.Box != "") && host.LogStore != nil {
 			store := landing.Cistore{Program: host.LogStore.Program, Config: host.LogStore.Config, Secrets: host.LogStore.Secrets, Run: landing.ExecRunner}
 			w.store = store
 			w.records = filepath.Join(e.Dir, daemon.SweepRecords)
-			w.sched = schedule.New(e.Schedule, e.LogPrefix, w.records, store, service)
+			w.sched = schedule.New(nil, e.LogPrefix, w.records, store, service)
 			w.sched.Hold, w.sched.Now, w.sched.Say = loop.Hold, func() time.Time { return loop.Now() }, func(line string) { loop.Say(line) }
 			loop.Hooks.Sweeps, schedules = w.sched.Tick, w.sched.Status
+			if e.Box != "" { // the note is written by a running daemon only: a daemon check writes nothing
+				loop.Hooks.Sweeps = func(ctx context.Context) (string, error) {
+					if err := noteSchedules(e.Dir, w.schedules); err != nil {
+						loop.Say("the schedules could not be noted: " + err.Error())
+					}
+					return w.sched.Tick(ctx)
+				}
+			}
 		}
 		notes, err := w.apply(facts, settings)
 		if err != nil {

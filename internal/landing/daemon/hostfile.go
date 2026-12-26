@@ -34,6 +34,9 @@ type Entry struct {
 	Box string `toml:"box,omitempty" optional:"true"`
 	// Schedule is the project's timed jobs; none means nothing runs. A project with one needs the daemon's [logstore].
 	Schedule []Schedule `toml:"schedule"`
+	// Periods are the periods, in days, of the schedules a product box's project takes from its own factory.toml, by
+	// setting name (productschedules.go). Only a project with a box has any.
+	Periods map[string]int `toml:"periods,omitempty"`
 }
 
 // TaskSuite is the task of the scheduled full suite.
@@ -201,9 +204,12 @@ func LoadFile(path string) (File, error) {
 	return File{Path: path, Name: strings.TrimSuffix(filepath.Base(path), ".toml"), Host: host}, nil
 }
 
-// checkBox refuses a box key that names no box, and a box with no log store to read its jobs' records from.
+// checkBox refuses a box key that names no box, a box with no log store to read its jobs' records from, and periods
+// without a box.
 func checkBox(entry Entry, raw map[string]any, haveStore bool) error {
 	switch _, named := raw["box"]; {
+	case !named && len(entry.Periods) > 0:
+		return fmt.Errorf("periods are a product box's: the project has no box")
 	case !named:
 		return nil
 	case !jobs.ValidBox(entry.Box):
