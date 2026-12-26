@@ -558,6 +558,9 @@ run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/usr/local/bin/land
 run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/usr/local/bin/review"]
 
 --
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/etc/pod-pool/pod-pool.toml"]
+
+--
 run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/github-app.pem"]
 
 --
@@ -1069,6 +1072,9 @@ run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/usr/local/bin/land
 
 --
 run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/usr/local/bin/review"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/etc/pod-pool/pod-pool.toml"]
 
 --
 run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/github-app.pem"]

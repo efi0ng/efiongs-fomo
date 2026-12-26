@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/agentproject"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/update"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
@@ -29,6 +30,8 @@ type box struct {
 	// jobs are the job service's answers, one for each question; the last repeats.
 	jobs      [][]daemon.Job
 	failSetUp bool
+	// failNote leaves a folder where the running release is noted, so the note cannot be written.
+	failNote bool
 }
 
 func newBox(t *testing.T) *box {
@@ -81,6 +84,15 @@ func (b *box) update() selfupdate.Record {
 				return 0, ""
 			}
 			b.ran = append(b.ran, strings.Join(argv, " ")+" on "+b.placed())
+			if b.failNote && b.placed() == newRelease {
+				note := filepath.Join(b.Folders.App, agentproject.RunningFile)
+				if err := os.RemoveAll(note); err != nil {
+					b.t.Fatal(err)
+				}
+				if err := os.Mkdir(note, 0o755); err != nil {
+					b.t.Fatal(err)
+				}
+			}
 			if b.failSetUp && b.placed() == newRelease {
 				return 1, "the product's script failed"
 			}
@@ -102,7 +114,7 @@ func (b *box) update() selfupdate.Record {
 
 // A product box takes a newer Factory release only while it runs no job, a job started during the install among them,
 // by its provisioning service; a release whose set-up fails is taken back, the old one set up again and the new one not
-// tried again.
+// tried again. A release whose running note cannot be written is taken back and set up again too.
 func TestAProductBoxUpdateWaitsForJobsAndPutsTheOldReleaseBack(t *testing.T) {
 	job := []daemon.Job{{ID: "pr-test-1", Kind: "pr-test-example-product", State: "running"}}
 	const setUp = "sudo -n /usr/bin/systemctl start factory-provision.service on "
@@ -134,5 +146,11 @@ func TestAProductBoxUpdateWaitsForJobsAndPutsTheOldReleaseBack(t *testing.T) {
 	failing.ran = nil
 	if failing.update(); len(failing.ran) != 0 {
 		t.Errorf("the refused release was tried again: %v", failing.ran)
+	}
+
+	unnoted := newBox(t)
+	unnoted.failNote = true
+	if unnoted.update(); !slices.Equal(unnoted.ran, []string{"install", setUp + newRelease, setUp + oldRelease}) || unnoted.placed() != oldRelease {
+		t.Errorf("a note that cannot be written: ran %v on %s", unnoted.ran, unnoted.placed())
 	}
 }

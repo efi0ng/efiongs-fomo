@@ -92,10 +92,14 @@ func Run(box *cibox.Box, h Host, fetch Fetcher, nats NatsPin, opt Options) error
 // putBack is the files a failed set-up puts back, with the owner and mode the box makes each with.
 func (r *run) putBack() []fallback {
 	ci := r.l.ci()
-	return []fallback{
+	files := []fallback{
 		{r.box.Users.Sudoers, "", 0o440}, {r.l.JobConfig(), ci, 0o600}, {r.box.DaemonFile(), "", 0o644},
 		{r.l.startPath(), ci, 0o755}, {r.box.Program(programLanding), "", 0o755}, {r.box.Program(programReview), "", 0o755},
 	}
+	if r.box.Central != nil { // rebuilt whole from the box file and this release: a failed one leaves the pool its old file
+		files = append(files, fallback{r.l.poolConfig(), ci, 0o640})
+	}
+	return files
 }
 
 // addUsers makes the broker's user, the daemon's and, where the box runs a project's scope, the scope step's, none of which can log in.

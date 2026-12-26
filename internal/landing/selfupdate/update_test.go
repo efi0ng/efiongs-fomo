@@ -309,6 +309,24 @@ func TestFailedPackageIsRememberedAndANewerIsTried(t *testing.T) {
 	}
 }
 
+// A daemon with a release folder of its own (a central Droplet) puts that folder back when the set-up fails: what runs
+// from it next is the release the daemon is on.
+func TestAFailedSetUpPutsTheDaemonsOwnReleaseFolderBack(t *testing.T) {
+	o := newOrigin(t)
+	c := o.clone(head(t, o.work))
+	r := newRig(t, c)
+	own := t.TempDir()
+	r.up.Release, r.placed[own] = own, "v1.0.0"
+	r.writePlaced(own)
+	r.began()
+	r.newest, r.placed[own] = "v2.0.0", "v2.0.0"
+	r.fail["setup"] = "the set-up broke"
+	r.later()
+	if r.update() || placedPackage(own) != "v1.0.0" {
+		t.Fatalf("after a failed set-up the folder holds %s; calls %v", placedPackage(own), r.calls)
+	}
+}
+
 // Check runs for each project that runs now, and only those: a failing one that does not run cannot refuse the update.
 func TestCheckRunsForRunningProjectsOnly(t *testing.T) {
 	o := newOrigin(t)

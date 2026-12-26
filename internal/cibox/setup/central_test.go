@@ -210,6 +210,19 @@ func TestACentralSetUpRunsNothingOfAProductAndGivesItsGolden(t *testing.T) {
 	if got != string(want) {
 		t.Fatalf("the set-up differs from the golden %s; first difference:\n%s", golden, firstDifference(string(want), got))
 	}
+
+	// A set-up that fails after it rebuilt the pool file leaves the pool the file it had.
+	w.box = centralWorld(t, strings.Replace(centralText(), "max_price_per_hour = 1.10", "max_price_per_hour = 1.70", 1)).box
+	before := w.host.Text("/etc/pod-pool/pod-pool.toml")
+	w.host.Answer = func(argv []string) (int, string, bool) {
+		if strings.Contains(strings.Join(argv, " "), "daemon check") {
+			return 1, "refused", true
+		}
+		return 0, "", false
+	}
+	if err := w.run(setup.Options{}); err == nil || w.host.Text("/etc/pod-pool/pod-pool.toml") != before {
+		t.Errorf("after a failed set-up (%v) the pool file is:\n%s", err, w.host.Text("/etc/pod-pool/pod-pool.toml"))
+	}
 }
 
 // The App's key is the daemon user's alone, and a box that has its daemon fails its set-up without it, naming it.

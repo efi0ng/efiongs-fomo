@@ -285,19 +285,29 @@ func (u *Updater) bring(ctx context.Context, rec Record) (outcome, string, strin
 		restoreTools(installed)
 		return transient, "a job runs, or the job service does not answer", placed
 	}
+	// takeBack is for a box with no program to keep it on its release: the old tooling is put back and set up again.
+	takeBack := func() {
+		restoreTools(installed)
+		if code, text := u.run(ctx, u.Limits.Setup, u.Dir, u.Setup...); code != 0 {
+			u.say("the set-up of the release that was there failed too (%d): %s", code, why(text))
+		}
+	}
 	if code, text := u.run(ctx, u.Limits.Setup, u.Dir, u.Setup...); code != 0 {
 		reason := "set-up failed (" + strconv.Itoa(code) + "): " + why(text)
-		if u.Program == "" {
+		switch {
+		case u.Program == "":
+			takeBack()
+		case u.Release != "": // the Factory's own folder, whose launcher runs what it holds: a project's copy keeps the candidate
 			restoreTools(installed)
-			if code, text := u.run(ctx, u.Limits.Setup, u.Dir, u.Setup...); code != 0 {
-				u.say("the set-up of the release that was there failed too (%d): %s", code, why(text))
-			}
 		}
 		return refused, reason, placed
 	}
 	// The pods the daemon rents take the release its note names, so the note is in place before the program is: a failed
 	// note leaves the daemon on its release, with the old note.
 	if err := u.noteRunning(placed); err != nil {
+		if u.Program == "" {
+			takeBack()
+		}
 		u.restoreNote(rec)
 		return transient, err.Error(), placed
 	}
