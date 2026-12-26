@@ -120,11 +120,12 @@ func (r *run) clone(ctx context.Context, ref, dir string) error {
 	return nil
 }
 
-// install is the box's tree, then its set-up, then (a live box) the files it lives on: over Tailscale SSH. A trial box has the tree of its ref sent
-// instead of cloned, so it has no deploy key and no git host, and is given only the pool's keys. A central Droplet gets its box file in place of a tree.
+// install is the box's tree, then its set-up, then (a live box, or a trial that serves) the files it lives on: over Tailscale SSH. A plain trial box
+// has the tree of its ref sent instead of cloned, so it has no deploy key and no git host, and is given only the pool's keys. A central Droplet gets its
+// box file in place of a tree.
 func (r *run) install(ctx context.Context, p plan) error {
 	box := r.d.Box
-	if r.trial {
+	if !r.keyed() {
 		var err error
 		if box.Central != nil {
 			err = r.putBoxFile(ctx)
@@ -167,10 +168,18 @@ func (r *run) install(ctx context.Context, p plan) error {
 	if err != nil {
 		return err
 	}
+	if p.program != nil {
+		if err := r.put(ctx, cibox.TrialProgram, p.program, 0o755); err != nil {
+			return err
+		}
+	}
+	if err := r.markServing(ctx); err != nil {
+		return err
+	}
 	if err := r.putHostFile(ctx); err != nil {
 		return err
 	}
-	if err := r.setUp(ctx, p, false); err != nil {
+	if err := r.setUp(ctx, p, r.trial); err != nil { // a serving trial keeps a trial's pool limits; its mark gives it the rest
 		return err
 	}
 	if err := r.putProofs(ctx, p); err != nil {

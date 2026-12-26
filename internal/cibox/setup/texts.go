@@ -192,7 +192,7 @@ func (l layout) units(target string, trial, daemon bool, program string) []unitF
 	return units
 }
 
-// bootUnits are the services and the memory timer enabled at boot. A trial box never lands, so its daemon is never enabled; nor is the
+// bootUnits are the services and the memory timer enabled at boot. A plain trial box never lands, so its daemon is never enabled; nor is the
 // daemon of a box that has no daemon unit yet.
 func (l layout) bootUnits(trial, daemonUnit bool) []string {
 	s := l.Services

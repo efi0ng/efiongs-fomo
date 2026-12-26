@@ -78,6 +78,8 @@ type run struct {
 	trial bool
 	// product is a product box, which has no daemon and no pool: what it may be busy with is its job service's jobs.
 	product bool
+	// serves is a trial that serves (`start --serve`): its daemon lands, so it is ended as the live box is.
+	serves bool
 	// requested is whether this run made the daemon's stop request, so only it takes it back.
 	requested bool
 }
@@ -85,7 +87,7 @@ type run struct {
 func (r *run) say(format string, a ...any) { fmt.Fprintf(r.d.Out, format+"\n", a...) }
 
 // Run stops the box. It acts only on the Droplet it saw first: a newer box of the same name is never its to destroy. A refusal is said and returns
-// ErrRefused; a trial box has no landing to ask about, and a product box, a trial's too, is asked about its jobs.
+// ErrRefused; a plain trial box has no landing to ask about, and a product box, a trial's too, is asked about its jobs.
 func Run(ctx context.Context, d Deps, o Options) error {
 	if o.Name == "" {
 		o.Name = d.Box.Droplet.Name
@@ -97,6 +99,7 @@ func Run(ctx context.Context, d Deps, o Options) error {
 			return ErrRefused
 		}
 	}
+	r.serves = r.trial && !r.product && cibox.Serves(d.Folder)
 	droplets, err := d.Cloud.Droplets(ctx, o.Name)
 	if err != nil {
 		return err
@@ -112,14 +115,14 @@ func Run(ctx context.Context, d Deps, o Options) error {
 		}
 	}
 	state := landingIdle
-	if seen != nil && (!r.trial || r.product) {
+	if seen != nil && (!r.trial || r.product || r.serves) {
 		state = landingUnknown
 		if peer != nil {
 			state = r.busy(ctx, peer.IP)
 		}
 	}
 	action := decide(seen != nil, state, o.Wait, o.Force)
-	daemon := !r.trial && !r.product // a box whose daemon can be asked to start no more
+	daemon := (!r.trial || r.serves) && !r.product // a box whose daemon can be asked to start no more
 	if peer != nil && !o.Force && daemon && (action == actDestroy || action == actWait) {
 		if err := r.stopFile(ctx, peer.IP, true); err != nil { // no new landing starts from here on
 			return err

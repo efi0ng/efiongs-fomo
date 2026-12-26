@@ -51,6 +51,8 @@ type Deps struct {
 	Ceiling func(ctx context.Context) (float64, error)
 	// Home is the user's home on this computer, below which the deploy keys `box push` sends are.
 	Home string
+	// Serving is that the trial named was started to serve, so it is pushed what the live box is.
+	Serving bool
 	// AppLogin is the login the GitHub App in the computer's secrets signs in as.
 	AppLogin func(ctx context.Context, clientID, keyFile string) (string, error)
 	Out      io.Writer
@@ -280,14 +282,14 @@ func (r *run) takeSettings(ctx context.Context, ip string) string {
 type PushOptions struct{ Name string }
 
 // Push rewrites the box's secrets file and the App's key file from this computer's files, then the pool's keys file when it differs; the App must be the
-// landing's. A trial box gets only its own secrets and the pool's keys, no key file.
+// landing's. A plain trial box gets only its own secrets and the pool's keys, no key file; one that serves is pushed as the live box is.
 func Push(ctx context.Context, d Deps, o PushOptions) error {
 	r := &run{d: d, name: o.Name}
 	return r.finish(r.push(ctx))
 }
 
 func (r *run) push(ctx context.Context) error {
-	if r.name != r.d.Box.Droplet.Name {
+	if r.name != r.d.Box.Droplet.Name && !r.d.Serving {
 		return r.pushTrial(ctx)
 	}
 	box, get := r.d.Box, r.d.Values.Get

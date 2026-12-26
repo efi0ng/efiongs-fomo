@@ -91,4 +91,6 @@ type Options struct {
 	Product string
 	// Central is the trial central Droplet a trial product box belongs to; a live product box's is the box file's.
 	Central string
+	// Serve makes a box file's trial serve: given the live box's keys, it lands and reviews as the live one does.
+	Serve bool
 }

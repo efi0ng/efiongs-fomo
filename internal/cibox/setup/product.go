@@ -35,6 +35,7 @@ func RunProduct(box *cibox.Box, h Host, fetch Fetcher, opt Options) error {
 		}
 	}
 	if opt.Trial {
+		r.serves = serving(h)
 		if code, _ := h.Run([]string{"test", "-x", cibox.TrialProgram}); code == 0 {
 			r.program = cibox.TrialProgram
 		}
@@ -84,7 +85,7 @@ func (r *run) applyProduct(units []unitFile, changed []bool) error {
 	if err := r.writeUnits(units, changed); err != nil {
 		return err
 	}
-	if err := sh(h, append([]string{"systemctl", "enable"}, r.l.productBootUnits(r.opt.Trial)...)...); err != nil {
+	if err := sh(h, append([]string{"systemctl", "enable"}, r.l.productBootUnits(!r.lands())...)...); err != nil {
 		return err
 	}
 	if r.unitChanged(units, changed, r.l.unit(box.Services.Jobs)) || jobsChanged {
@@ -93,7 +94,7 @@ func (r *run) applyProduct(units []unitFile, changed []bool) error {
 		}
 	}
 	r.startTimer(r.l.memoryTimerName(), "memory")
-	if !r.opt.Trial {
+	if r.lands() {
 		r.startTimer(r.l.updateTimerName(), "self-update")
 	}
 	return r.lockRoot()
@@ -111,7 +112,7 @@ func (l layout) productUnits(trial bool, program string) []unitFile {
 	}
 }
 
-// productBootUnits are enabled at boot. A trial box never updates itself.
+// productBootUnits are enabled at boot. A plain trial box never updates itself.
 func (l layout) productBootUnits(trial bool) []string {
 	boot := []string{l.Services.Jobs, l.memoryTimerName()}
 	if !trial {
@@ -140,8 +141,9 @@ func (l layout) updateTimer() string {
 
 // ProvisionProduct is what a product box's provisioning service runs, as root: the operating system's packages, the tip
 // of the branch the product's clone follows, the product's own provisioning script, then the set-up of the Factory's
-// release, which is already placed (a start and the self-update place it, so a release put back stays). A trial box's
-// clone is the tree its start sent. err is a step before the script, which changed no service.
+// release, which is already placed (a start and the self-update place it, so a release put back stays). A plain trial
+// box's clone is the tree its start sent; one that serves has a real clone and runs the script as a live box does. err
+// is a step before the script, which changed no service.
 func ProvisionProduct(h Host, trialProgram string, trial bool) (ok bool, err error) {
 	deadline := h.Now().Add(unitTimeout*time.Second - provisionMargin)
 	text, err := h.Read(cibox.ProductCopy)
@@ -156,8 +158,9 @@ func ProvisionProduct(h Host, trialProgram string, trial bool) (ok bool, err err
 		return false, err
 	}
 	l := layout{cibox.FactoryProductBox()}
+	plain := trial && !serving(h)
 	// Before the daemon's user exists the start has just made the clone, at the tip.
-	if code, _ := h.Run([]string{"id", l.ci()}); code == 0 && !trial {
+	if code, _ := h.Run([]string{"id", l.ci()}); code == 0 && !plain {
 		for _, args := range [][]string{{"fetch", "-q", "origin", note.Branch}, {"checkout", "-q", "-f", "--detach", "FETCH_HEAD"}} {
 			if code, out := h.RunWithin(l.asCI(append([]string{"git", "-C", cibox.ProductDir}, args...)...), gitLimit); code != 0 {
 				return false, fmt.Errorf("the product's clone was not brought to %s (%d): %s", note.Branch, code, oneLine(out, 300))
@@ -169,7 +172,7 @@ func ProvisionProduct(h Host, trialProgram string, trial bool) (ok bool, err err
 		return false, err
 	}
 	argv := []string{"env", "-C", cibox.ProductDir, "bash", path.Join(cibox.ProductDir, box.Services.ProvisionScript), "--target", box.Product.Target}
-	if trial {
+	if plain {
 		argv = append(argv, "--trial")
 	}
 	if ok, err := sayRun(h, argv, "the product's script", deadline); !ok || err != nil {

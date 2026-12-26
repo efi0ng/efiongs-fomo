@@ -1870,6 +1870,9 @@ file /usr/local/bin/review root:root 755
 review v1
 ==
 ### trial box
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/efiongs-fomo/serving-trial"]
+
+--
 run path= owner= group= mode=0 argv=["id" "nats"]
 
 --

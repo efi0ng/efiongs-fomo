@@ -56,6 +56,13 @@ func filesDeps(box *cibox.Box, out io.Writer) (files.Deps, error) {
 	}, nil
 }
 
+// serving is whether this computer started the box named name as a box file's trial that serves.
+func serving(box *cibox.Box, name string) bool {
+	home, _ := os.UserHomeDir()
+	where := cibox.Where{Root: box.Root, Environ: os.Environ(), Home: home, GOOS: runtime.GOOS}
+	return box.Central != nil && name != box.Droplet.Name && cibox.Serves(box.CredentialsFor(where, name))
+}
+
 // approvedCeiling is the spend setting's highest value as the project's owner-approved revision gives it: origin's landing
 // target ([plan] base), fetched first, never the working tree or a local commit: no change of the checkout can raise it.
 func approvedCeiling(ctx context.Context, box *cibox.Box, out io.Writer) (float64, error) {
@@ -132,6 +139,7 @@ func secretsCommand(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	deps.Serving = serving(box, *name)
 	ctx, stop := interrupt.Context()
 	defer stop()
 	return filesResult(files.Push(ctx, deps, files.PushOptions{Name: *name}))

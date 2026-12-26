@@ -1,6 +1,7 @@
 package status_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/boxtest"
@@ -27,4 +28,13 @@ func TestACentralTrialsStatusComesFromItsBoxFileAlone(t *testing.T) {
 		"broker: answers",
 		"pool: no login on this PC",
 	})
+
+	// A trial that serves shows what a live box does: what it lands, its tooling and its schedules.
+	r.deps.Serving = true
+	said := r.run("factory-trial-t1")
+	for _, want := range []string{"serves: its daemon lands acme/project and answers reviews for acme/factory", "tooling: ", "sweeps (acme/project): "} {
+		if !strings.Contains(strings.Join(said, "\n"), want) {
+			t.Errorf("a serving trial's status lacks %q:\n%s", want, strings.Join(said, "\n"))
+		}
+	}
 }

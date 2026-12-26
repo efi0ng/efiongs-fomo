@@ -29,7 +29,8 @@ How two kinds of box work together when a box file ([ci-box](ci-box.md)) names a
 * **Its `settings.env`** holds only what its jobs read, the names its `factory.toml`'s `[landing] spend_key` and `ready_key` give, where the box file lists them (and never a secret's): `start --product` sends this computer's values, `settings set --product P` changes one, under the product's own spend ceiling at its target's tip.
 * **A request** is the arguments of the job's start; the box sends stage words and the end as messages; the test's record (a scheduled job's answer) is in the run's own log-store folder, which the daemon reads with the bucket key and copies to the product's place (`internal/landing/boxjob`).
 * **Its settings file** (in the product's repository, named by the box file): `[services] provision_script`, and optional `[droplet]` `size`, `image`, `swap_gb` and `[limits]` `test_seconds`, `suite_seconds`, `check_seconds`; any other key is refused. From the product's `factory.toml` it takes `[landing]`, `[plan] base` and the check names.
-* **Provisioning** (at start and at each self-update): the product's script runs as root in the clone with `--target BRANCH` (`--trial` on a trial), then the Factory's set-up.
+* **Provisioning** (at start and at each self-update): the product's script runs as root in the clone with `--target BRANCH` (`--trial` on a plain trial), then the Factory's set-up.
+* **A trial product box** holds the clone's tree and no key, so it runs no job; with `--serve`, beside a serving trial central Droplet, it is a live one under a trial's name ([ci-box](ci-box.md)).
 
 ## Runs on
 Both boxes are Linux. `ci-box start --product P` makes a product box, after the central Droplet is up.
@@ -61,4 +62,4 @@ None known.
 ## Quality
 * **What matters most:** reliability first (a box that cannot run a job is waited for, never a failed pull request), then compatibility with a box of another release, maintainability, performance.
 * **Evidence a change needs:** the request, message and record tests of both sides against fakes and a real nats-server (`internal/landing/boxjob`, `internal/landing/daemon`, `cmd/landing`, `internal/brokerconf`), and both boxes' set-up tests.
-* **Only the owner checks:** a trial central Droplet with a trial product box.
+* **Only the owner checks:** a serving trial central Droplet with a serving trial product box.

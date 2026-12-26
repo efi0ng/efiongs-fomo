@@ -30,12 +30,25 @@ type run struct {
 	daemon string
 	// program is a central trial box's own set-up program, which its provisioning service then runs; "" is the release's.
 	program string
+	// serves is a trial with the serving mark.
+	serves bool
+}
+
+// lands is whether the box does a live box's work: the live box, or a trial that serves. Such a trial still keeps a
+// trial's pool settings and records no pod.
+func (r *run) lands() bool { return !r.opt.Trial || r.serves }
+
+// serving is whether the box has the mark of a trial that serves.
+func serving(h Host) bool {
+	code, _ := h.Run([]string{"test", "-e", cibox.ServingMark})
+	return code == 0
 }
 
 // Run brings the box to this release's state. It stops at the first step that cannot be done; from the first program
 // swapped on, a failure puts back the service files this run wrote and the files of the put-back list.
 func Run(box *cibox.Box, h Host, fetch Fetcher, nats NatsPin, opt Options) error {
 	r := &run{box: box, l: layout{box}, h: h, fetch: fetch, nats: nats, opt: opt}
+	r.serves = opt.Trial && box.Central != nil && serving(h)
 	started := h.Now()
 	if err := r.addUsers(); err != nil {
 		return err
@@ -206,7 +219,7 @@ func (r *run) apply(units []unitFile, changed []bool) error {
 	if err != nil {
 		return err
 	}
-	if r.daemon != "" && !r.opt.Trial { // the daemon's own check, with its file, the programs and the key as the service will find them: before its unit is written
+	if r.daemon != "" && r.lands() { // the daemon's own check, with its file, the programs and the key as the service will find them: before its unit is written
 		if err := r.checkDaemonFile(); err != nil {
 			return err
 		}
@@ -214,7 +227,7 @@ func (r *run) apply(units []unitFile, changed []bool) error {
 	if err := r.writeUnits(units, changed); err != nil {
 		return err
 	}
-	if err := sh(h, append([]string{"systemctl", "enable"}, r.l.bootUnits(r.opt.Trial, r.daemon != "")...)...); err != nil {
+	if err := sh(h, append([]string{"systemctl", "enable"}, r.l.bootUnits(!r.lands(), r.daemon != "")...)...); err != nil {
 		return err
 	}
 	s := r.box.Services

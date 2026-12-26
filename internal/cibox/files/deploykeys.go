@@ -14,9 +14,9 @@ import (
 )
 
 // pushDeployKeys sends the central Droplet at ip each repository's deploy key (its products', then the review desk's own), and
-// each product box that is up its own.
+// with products each product box that is up its own.
 // Every key is read before one is sent.
-func (r *run) pushDeployKeys(ctx context.Context, ip string) error {
+func (r *run) pushDeployKeys(ctx context.Context, ip string, products bool) error {
 	box := r.d.Box
 	keys := box.RepoKeys()
 	data := make([][]byte, len(keys))
@@ -39,6 +39,10 @@ func (r *run) pushDeployKeys(ctx context.Context, ip string) error {
 		}
 	}
 	r.say("deploy keys sent to %s: %d", r.name, len(keys))
+	if !products {
+		r.say("a trial product box gets its deploy key at its start: none is sent here")
+		return nil
+	}
 	st, err := r.d.Tailnet.Status(ctx)
 	if err != nil {
 		return failf("could not ask Tailscale about the product boxes")

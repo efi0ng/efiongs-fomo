@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/cloud"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/status"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
@@ -45,7 +46,17 @@ func Run(ctx context.Context, d Deps, o Options) error {
 		o.Size = d.Box.Droplet.Size
 	}
 	r := &run{d: d, o: o, trial: o.Name != d.Box.Droplet.Name}
+	if why := r.serveOptions(); why != "" {
+		return r.refused(why)
+	}
 	if d.Box.Central != nil {
+		why, err := r.servingRefusal(ctx, true)
+		if err != nil {
+			return err
+		}
+		if why != "" {
+			return r.refused(why)
+		}
 		central, why := centralOptions(d.Box, o)
 		if why != "" {
 			return r.refused(why)
@@ -66,6 +77,7 @@ func Run(ctx context.Context, d Deps, o Options) error {
 	if why != "" {
 		return r.refused(why)
 	}
+	r.sayServing()
 	return r.create(ctx, p)
 }
 
@@ -82,6 +94,11 @@ func (r *run) create(ctx context.Context, p plan) error {
 			names[i] = x.Name
 		}
 		return r.refused(fmt.Sprintf("A box already exists (%s); run `status`, or `stop` it first.", strings.Join(names, ", ")))
+	}
+	if r.trial && d.Box.Central != nil {
+		if err := cibox.MarkServing(d.Folder, o.Serve); err != nil {
+			return err
+		}
 	}
 	return r.build(ctx, p)
 }

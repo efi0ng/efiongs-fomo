@@ -26,8 +26,8 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/pages"
 )
 
-const usage = `usage: ci-box start [--region R] [--size S] [--ref REF] [--target BRANCH] [--name NAME [--program FILE]] [--box FILE | --config FILE]
-       ci-box start --product P [--name NAME --central NAME [--program FILE]] [--region R] [--size S] [--ref REF] [--box FILE]
+const usage = `usage: ci-box start [--region R] [--size S] [--ref REF] [--target BRANCH] [--name NAME [--program FILE] [--serve]] [--box FILE | --config FILE]
+       ci-box start --product P [--name NAME --central NAME [--program FILE] [--serve]] [--region R] [--size S] [--ref REF] [--box FILE]
        ci-box stop [--wait | --force] [--product P] [--name NAME] [--box FILE | --config FILE]
        ci-box status [--product P] [--name NAME] [--box FILE | --config FILE]
        ci-box set-up [--target BRANCH] [--trial] [--config FILE]
@@ -139,6 +139,10 @@ func statusCommand(args []string, out io.Writer) error {
 	}
 	creds := box.Credentials(where)
 	logins := box.CredentialsFor(where, *name)
+	serves := serving(box, *name)
+	if serves { // its log store, not the live box's, says what its schedules did
+		creds = logins
+	}
 	ctx, stop := interrupt.Context()
 	defer stop()
 	deps := status.Deps{
@@ -154,6 +158,7 @@ func statusCommand(args []string, out io.Writer) error {
 		LinksHost:   func() string { return linksHost(box.Root) },
 		Now:         time.Now,
 		Out:         out,
+		Serving:     serves,
 		CommandName: command,
 	}
 	return status.Run(ctx, deps, *name)

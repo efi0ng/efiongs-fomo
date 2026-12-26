@@ -199,7 +199,7 @@ func (n *fakeTailnet) Status(context.Context) (tailnet.Status, error) {
 	peers := map[string]tailnet.Peer{}
 	for _, d := range n.droplets {
 		ip := liveIP
-		if d.Name == trialName {
+		if strings.Contains(d.Name, "-trial-") {
 			ip = trialIP
 		}
 		peers[d.Name] = tailnet.Peer{HostName: d.Name, Online: true, TailscaleIPs: []string{ip}}
@@ -261,6 +261,8 @@ func (s *fakeSSH) Run(_ context.Context, ip, command string, _ []byte, _ time.Du
 		return remote.Result{Code: w.poolStopCode, Output: "Failed to stop example-pool.service"}, nil
 	case command == "systemctl stop example-cistore":
 		w.event("cistore-stop")
+	case strings.HasPrefix(command, "systemctl stop factory-"):
+		w.event("%s", command)
 	case command == "tailscale logout":
 		w.event("logout")
 	}

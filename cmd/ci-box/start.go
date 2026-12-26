@@ -41,9 +41,10 @@ func startCommand(args []string, out io.Writer) error {
 	program := flags.String("program", "", "a trial box's own set-up program, built for linux-amd64 (a trial only)")
 	product := flags.String("product", "", "start the box of this product of the box file (its box or repository)")
 	central := flags.String("central", "", "a trial product box's trial central Droplet")
+	serve := flags.Bool("serve", false, "a box file's trial that serves: given the live box's keys, it lands and reviews as the live one does")
 	source := sourceFlags(flags)
 	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
-		return usageError("start takes only --region, --size, --ref, --target, --name, --program, --product, --central, --box and --config")
+		return usageError("start takes only --region, --size, --ref, --target, --name, --program, --serve, --product, --central, --box and --config")
 	}
 	box, err := source.open()
 	if err != nil {
@@ -110,7 +111,7 @@ func startCommand(args []string, out io.Writer) error {
 		Now:       time.Now,
 		Out:       out,
 	}
-	err = start.Run(ctx, deps, start.Options{Region: *region, Size: *size, Ref: *ref, Target: *target, Name: *name, ProgramFile: *program, Product: *product, Central: *central})
+	err = start.Run(ctx, deps, start.Options{Region: *region, Size: *size, Ref: *ref, Target: *target, Name: *name, ProgramFile: *program, Product: *product, Central: *central, Serve: *serve})
 	if errors.Is(err, start.ErrRefused) {
 		return errReported
 	}

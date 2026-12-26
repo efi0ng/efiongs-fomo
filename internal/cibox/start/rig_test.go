@@ -101,6 +101,7 @@ type world struct {
 	inputs                      []string
 	failCommand                 map[string]remote.Result // a command holding the key fails as said
 	settingsThere               bool
+	centralServes               bool // the central Droplet a product box asks was started with --serve
 	oldPinnedPool               bool // no driver or owner login
 	appLogin                    string
 	originHead                  string // the default branch the fake origin reports; "" cannot be read
@@ -421,6 +422,8 @@ func (s *fakeSSH) Run(ctx context.Context, ip, command string, stdin []byte, _ t
 	case strings.HasPrefix(command, "REF="):
 		ref := strings.Trim(strings.TrimPrefix(strings.Fields(command)[0], "REF="), "'")
 		return remote.Result{Output: "noise\nbox cloned: abc1234 on " + ref + "\n"}, nil
+	case strings.HasPrefix(command, "test -e") && strings.Contains(command, cibox.ServingMark):
+		return remote.Result{Code: map[bool]int{true: 0, false: 1}[w.centralServes]}, nil
 	case strings.HasPrefix(command, "test -e") && strings.HasSuffix(command, "settings.env"):
 		return remote.Result{Code: map[bool]int{true: 0, false: 1}[w.settingsThere]}, nil
 	case strings.HasPrefix(command, "test -e"):

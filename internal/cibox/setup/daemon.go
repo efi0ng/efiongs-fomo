@@ -60,7 +60,7 @@ func (r *run) daemonFile() (string, error) {
 			return "", err
 		}
 	}
-	if r.opt.Trial {
+	if !r.lands() {
 		return wanted, nil
 	}
 	var missing []string

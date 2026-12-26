@@ -47,6 +47,9 @@ func (r *run) end(ctx context.Context, seen *cloud.Droplet, peer *tailnet.Box) e
 	endCtx, cancel := context.WithTimeout(ctx, endLimit)
 	if ip != "" {
 		r.stopJobs(endCtx, ip)
+		if r.serves { // no job or review of its own starts beside the sweep
+			r.stopService(endCtx, ip, d.Box.Services.Daemon, "the daemon", "")
+		}
 	}
 	if !r.product {
 		r.endPool(endCtx, ip)
@@ -70,6 +73,9 @@ func (r *run) end(ctx context.Context, seen *cloud.Droplet, peer *tailnet.Box) e
 	}
 	r.say("destroyed Droplet %d: up %s, cost %s", seen.ID, status.Words(status.Uptime(seen.CreatedAt, now)), cost)
 	r.sayLeft(del)
+	if r.serves && d.Box.Central != nil {
+		r.say("its trial product boxes are Droplets of their own: stop each with `ci-box stop --product P --name NAME`")
+	}
 	r.clearTrial()
 	return nil
 }

@@ -50,7 +50,17 @@ func runProduct(ctx context.Context, d Deps, o Options) error {
 	if why != "" {
 		return r.refused(why)
 	}
+	if why := r.serveOptions(); why != "" {
+		return r.refused(why)
+	}
 	box := d.Box.ProductBoxOf(product)
+	why, err = r.servingRefusal(ctx, false)
+	if err != nil {
+		return err
+	}
+	if why != "" {
+		return r.refused(why)
+	}
 	p, why, err := r.refuseProduct(ctx, box, central)
 	if err != nil {
 		return err
@@ -107,7 +117,7 @@ func (r *run) refuseProduct(ctx context.Context, box *cibox.Box, central string)
 	}
 	product := box.Product
 	source, err := r.d.Product(ctx, ProductQuery{Repo: product.Repo, URL: box.Droplet.Repo, KeyFile: keyFile, HostKey: box.Droplet.HostKey,
-		Ref: r.o.Ref, Settings: product.Settings, Tree: r.trial})
+		Ref: r.o.Ref, Settings: product.Settings, Tree: !r.keyed()})
 	if err != nil {
 		return p, fmt.Sprintf("%s could not be read with %s: %v", product.Repo, keyFile, err), nil
 	}
@@ -115,7 +125,13 @@ func (r *run) refuseProduct(ctx context.Context, box *cibox.Box, central string)
 		return p, err.Error(), nil
 	}
 	product.Branch, product.Broker = source.Ref, fmt.Sprintf("nats://%s:%d", peer.IP, box.Pool.BrokerPort)
-	var why string
+	why, err := r.centralServes(ctx, central, peer.IP)
+	if err != nil {
+		return p, "", err
+	}
+	if why != "" {
+		return p, why, nil
+	}
 	if p.logins, why = r.readLogins(ctx, box, central, peer.IP); why != "" {
 		return p, why, nil
 	}
@@ -124,13 +140,13 @@ func (r *run) refuseProduct(ctx context.Context, box *cibox.Box, central string)
 		r.o.Size = box.Droplet.Size
 	}
 	p.ref = source.Ref
-	if r.trial {
-		p.tree = source.Tree
-		if r.o.ProgramFile != "" {
-			if p.program, err = os.ReadFile(r.o.ProgramFile); err != nil {
-				return p, "the program file cannot be read", nil
-			}
+	if r.o.ProgramFile != "" {
+		if p.program, err = os.ReadFile(r.o.ProgramFile); err != nil {
+			return p, "the program file cannot be read", nil
 		}
+	}
+	if !r.keyed() {
+		p.tree = source.Tree
 		return p, "", nil
 	}
 	if p.settings, why = r.productSettings(); why != "" {
@@ -157,15 +173,15 @@ func (r *run) productSettings() (text, refusal string) {
 }
 
 // installProduct puts on a product box what it is made from, then has the Factory's release set it up: the deploy key,
-// what the box knows of itself, the product's clone and the box's logins. A trial box gets the clone's tree instead,
-// and no key.
+// what the box knows of itself, the product's clone and the box's logins. A plain trial box gets the clone's tree
+// instead, and no key.
 func (r *run) installProduct(ctx context.Context, p plan) error {
 	box := r.d.Box
 	note, err := box.Note()
 	if err != nil {
 		return err
 	}
-	if !r.trial {
+	if r.keyed() {
 		if err := r.putKeys(ctx, p); err != nil {
 			return err
 		}
@@ -173,13 +189,16 @@ func (r *run) installProduct(ctx context.Context, p plan) error {
 	if err := r.put(ctx, cibox.ProductCopy, []byte(note), 0o600); err != nil {
 		return err
 	}
-	if r.trial {
-		err = r.unpack(ctx, box.Product.Dir, p.tree)
-		if err == nil && p.program != nil {
-			err = r.put(ctx, cibox.TrialProgram, p.program, 0o755)
-		}
-	} else {
+	if r.keyed() {
 		err = r.clone(ctx, p.ref, box.Product.Dir)
+	} else {
+		err = r.unpack(ctx, box.Product.Dir, p.tree)
+	}
+	if err == nil && p.program != nil {
+		err = r.put(ctx, cibox.TrialProgram, p.program, 0o755)
+	}
+	if err == nil {
+		err = r.markServing(ctx)
 	}
 	if err != nil {
 		return err
@@ -198,7 +217,7 @@ func (r *run) installProduct(ctx context.Context, p plan) error {
 	if err := r.setUp(ctx, p, r.trial); err != nil {
 		return err
 	}
-	if !r.trial {
+	if r.keyed() {
 		if err := r.putProofs(ctx, p); err != nil {
 			return err
 		}

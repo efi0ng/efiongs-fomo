@@ -64,9 +64,9 @@ func (l layout) caretakerCommand(job string) []string {
 
 // ensureProducts makes each product's folders, its copy and the daemon's work clone, all as the daemon's user with the
 // product's own read-only deploy key. The daemon cannot run a project with no copy, so a copy that cannot be made fails the set-up; a
-// landing makes a missing work clone. A trial box has no deploy key and makes none.
+// landing makes a missing work clone. A plain trial box has no deploy key and makes none.
 func (r *run) ensureProducts() error {
-	if r.opt.Trial {
+	if !r.lands() {
 		return nil
 	}
 	// A product's tracked symlink could point at a file of the Factory's, which the daemon would then read as the

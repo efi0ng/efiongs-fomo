@@ -45,7 +45,7 @@ func (r *run) refuse(ctx context.Context) (p plan, refusal string, err error) {
 	}
 	var missing []string
 	required := box.Secrets.Required
-	if r.trial {
+	if !r.keyed() {
 		required = box.Secrets.TrialRequired
 	}
 	for _, key := range required {
@@ -54,7 +54,7 @@ func (r *run) refuse(ctx context.Context) (p plan, refusal string, err error) {
 		}
 	}
 	var keyFiles []string
-	if !r.trial {
+	if r.keyed() {
 		for _, k := range box.RepoKeys() {
 			keyFiles = append(keyFiles, r.keyFile(k))
 		}
@@ -70,7 +70,7 @@ func (r *run) refuse(ctx context.Context) (p plan, refusal string, err error) {
 	if len(missing) > 0 {
 		return p, "missing: " + strings.Join(missing, ", "), nil
 	}
-	if !r.trial {
+	if r.keyed() {
 		if why := r.appRefusal(ctx); why != "" {
 			return p, why, nil
 		}
@@ -151,12 +151,12 @@ func (r *run) readFiles(p plan) (plan, string, error) {
 		return p, box.PC.CistoreConfig + " cannot be read", nil
 	}
 	p.keys = cibox.LF(keys)
-	if r.trial {
-		if r.o.ProgramFile != "" {
-			if p.program, err = os.ReadFile(r.o.ProgramFile); err != nil {
-				return p, "the program file cannot be read", nil
-			}
+	if r.o.ProgramFile != "" {
+		if p.program, err = os.ReadFile(r.o.ProgramFile); err != nil {
+			return p, "the program file cannot be read", nil
 		}
+	}
+	if !r.keyed() {
 		return p, "", nil
 	}
 	var why string

@@ -40,6 +40,7 @@ func boxCommand(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	deps.Serving = serving(box, *name)
 	ctx, stop := interrupt.Context()
 	defer stop()
 	return filesResult(files.PushBox(ctx, deps, *name))

@@ -537,3 +537,33 @@ func TestSettingsSetOnACentralDropletAndItsProductBox(t *testing.T) {
 		}
 	}
 }
+
+// A serving trial is pushed what the live box is, its App's key and secrets and, with a box file push, the deploy keys;
+// no live product box is sent one.
+func TestAServingTrialIsPushedWhatTheLiveBoxIs(t *testing.T) {
+	const serving = "factory-trial-t1"
+	r := newRig(t)
+	r.cibox = boxtest.Central(t)
+	r.box.files = map[string]string{cibox.BoxCopy: "old\n", cibox.ProductCopy: boxNote}
+	r.vals["APP_KEY_FILE"], r.vals["RUNPOD_API_KEY_FOR_POOL"] = filepath.Join(r.home, "app.pem"), "sentinel-pool"
+	d := r.deps()
+	d.Home, d.Serving, d.Tailnet = r.home, true, onlineBox{[]string{serving, "example-product"}}
+	if err := os.MkdirAll(filepath.Join(r.home, ".ssh"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.home, filepath.FromSlash(cibox.DefaultDeployKeyFile)), []byte("sentinel-deploy\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Push(context.Background(), d, files.PushOptions{Name: serving}); err != nil {
+		t.Fatal(err, r.said())
+	}
+	if r.box.files[r.cibox.AppKey()] != "sentinel-app\n" || !strings.Contains(r.box.files[r.cibox.SecretsFile()], "APP_CLIENT_ID=id-1") {
+		t.Errorf("a serving trial's push: %v, said %s", r.box.files, r.said())
+	}
+	if err := files.PushBox(context.Background(), d, serving); err != nil {
+		t.Fatal(err, r.said())
+	}
+	if r.box.files[productKey] != "sentinel-deploy\n" || r.box.files["/srv/product/deploy"] != "" || r.box.files[cibox.BoxCopy] != boxtest.CentralText {
+		t.Errorf("a serving trial's box push: %v, said %s", r.box.files, r.said())
+	}
+}

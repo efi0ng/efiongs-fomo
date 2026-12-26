@@ -56,6 +56,8 @@ type Deps struct {
 	LinksHost func() string
 	Now       func() time.Time
 	Out       io.Writer
+	// Serving is that the trial asked about was started to serve: its daemon lands, so its lines are a live box's.
+	Serving bool
 	// CommandName is the command the lines name: `ci-box`.
 	CommandName string
 }
@@ -119,7 +121,10 @@ func (d Deps) boxLines(ctx context.Context, name string, live bool, say func(str
 		d.onProductBox(ctx, ip, say)
 		return nil
 	}
-	if live {
+	if d.Serving && d.Box.Central != nil {
+		say("%s", servesLine(d.Box.Central))
+	}
+	if live || d.Serving {
 		say("%s", ToolingLine(readTools(ctx, d, ip)))
 		if d.Box.Central != nil {
 			d.productSweepLines(ctx, ip, say)
@@ -139,6 +144,18 @@ func (d Deps) boxLines(ctx context.Context, name string, live bool, say func(str
 		say("%s", d.pagesLine(ctx, ip, peer.DNS))
 	}
 	return nil
+}
+
+// servesLine is what a serving trial's daemon does, to whom.
+func servesLine(f *cibox.BoxFile) string {
+	var lands, reviews []string
+	for _, p := range f.Products {
+		lands = append(lands, p.Repo)
+	}
+	for _, r := range f.Review.Repos {
+		reviews = append(reviews, r.Name)
+	}
+	return fmt.Sprintf("serves: its daemon lands %s and answers reviews for %s", strings.Join(lands, ", "), strings.Join(reviews, ", "))
 }
 
 // ask runs a command on the box; ok is false when ssh could not run it or it did not end with 0.
