@@ -367,6 +367,12 @@ func TestAWaitForAProductBoxUsesNoTryAndARestartStartsNoSecondJob(t *testing.T) 
 	b.box.end(second, boxjob.ExitWait, nil)
 	waits("its clone held, the end missed", "it could not run the job yet", 2)
 
+	b.gh.open[0].Base.Ref = "maintenance" // retargeted while it waited: its test was asked for against the old target
+	b.mustPass()
+	if got := b.box.started(); len(got) != 2 || b.exists("landing.json") {
+		t.Fatalf("a retargeted pull request was tested again: started %v\n%v", got, b.said)
+	}
+
 	b.box.down()
 	b.mustPass()
 	if got := b.box.started(); len(got) != 2 || len(b.gh.of(head7)) != 1 {

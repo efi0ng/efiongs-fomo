@@ -1,7 +1,9 @@
 package suite
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,9 +22,24 @@ type boxFake struct {
 
 func (b boxFake) Heard(id string) (*boxjob.Stage, *boxjob.End) { return nil, b.ends[id] }
 
+// lostOnce is a log store whose first write of the history's record is refused.
+type lostOnce struct {
+	daemon.Records
+	refused *bool
+}
+
+func (l lostOnce) Put(ctx context.Context, key, text string) error {
+	if !*l.refused {
+		*l.refused = true
+		return errors.New("the log store is away")
+	}
+	return l.Records.Put(ctx, key, text)
+}
+
 // A suite on a product box answers its task as one beside the daemon does, from the job's folder of the log store or from
 // the end when the box could not keep it: a red is filed, and the run's record is kept where the task reads it, though
-// the box wrote none there. An answer naming a run id that cannot name a record is none.
+// the box wrote none there: a copy the log store refuses is tried again before the run is settled. An answer naming a
+// run id that cannot name a record is none.
 func TestASuiteOnAProductBoxAnswersItsTask(t *testing.T) {
 	for name, c := range map[string]struct {
 		runID, outcome, word string
@@ -35,7 +52,8 @@ func TestASuiteOnAProductBoxAnswersItsTask(t *testing.T) {
 	} {
 		r := newRig(t)
 		box := boxFake{r.jobs, map[string]*boxjob.End{}}
-		r.sched.On = map[string]daemon.JobService{"suite": daemon.ScheduledJobs{Box: box, Records: r.store, LogPrefix: ".",
+		refused := name != "red, kept" // the other two write no refusal
+		r.sched.On = map[string]daemon.JobService{"suite": daemon.ScheduledJobs{Box: box, Records: lostOnce{r.store, &refused}, LogPrefix: ".",
 			Release: func() string { return "v1" }, Dir: r.dir, Folders: map[string]string{"suite-run": filepath.Base(r.task.Answer)},
 			Say: func(line string) { r.said = append(r.said, line) }}}
 		r.tick()
@@ -49,6 +67,12 @@ func TestASuiteOnAProductBoxAnswersItsTask(t *testing.T) {
 		}
 		r.jobs.end(id, 0)
 		line := r.tick()
+		if name == "red, kept" { // the copy was refused: the run is not settled until it is in the history
+			if got := r.sweepResults(); len(got) != 1 || got[0] != "running" {
+				t.Errorf("%s: settled without its record: %v", name, got)
+			}
+			line = r.tick()
+		}
 		if got := r.sweepResults(); len(got) != 1 || got[0] != c.word || len(r.tracker.created) != c.filed {
 			t.Errorf("%s: records %v, filed %v; said %q %v", name, got, r.tracker.created, line, r.said)
 		}

@@ -234,6 +234,9 @@ func TestATestOnAProductBoxAnswersTheCentralDaemonAndGivesItsProductNoLogin(t *t
 
 	// The scheduled jobs answer the same way: the job.json they leave is kept in the job's own folder and the end is said.
 	logStore := w.flags[len(w.flags)-4:] // --cistore and --cistore-config
+	// A check's folder is cleared when it starts, and its name is the product's: a folder of the box's own that has the
+	// same name is out of its reach.
+	gitfixture.Write(t, w.jobDir, "downloads/kept", "the box's own\n")
 	for job, command := range map[string][]string{
 		"full-suite-example-product-20261226": append([]string{"suite"}, w.flags...),
 		"check-downloads-example-product-20261226": append([]string{"scheduled-check", "downloads", "--dir", w.jobDir, "--release", w.clone,
@@ -245,7 +248,7 @@ func TestATestOnAProductBoxAnswersTheCentralDaemonAndGivesItsProductNoLogin(t *t
 		}
 		left := filepath.Join(w.jobDir, "full-suite", "job.json")
 		if command[0] == "scheduled-check" {
-			left = filepath.Join(w.jobDir, "downloads", "job.json")
+			left = filepath.Join(w.jobDir, "scheduled-checks", "downloads", "job.json")
 		}
 		kept, err := os.ReadFile(filepath.Join(w.store, "ci-logs", "runs", job, "answer.json"))
 		if wrote, _ := os.ReadFile(left); err != nil || len(wrote) == 0 || !bytes.Equal(kept, wrote) {
@@ -259,6 +262,9 @@ func TestATestOnAProductBoxAnswersTheCentralDaemonAndGivesItsProductNoLogin(t *t
 		if end := w.endOf(job); code != boxjob.ExitWait || end.Wait != boxjob.OtherRelease {
 			t.Errorf("%s of another release: %d %+v", job, code, end)
 		}
+	}
+	if _, err := os.Stat(filepath.Join(w.jobDir, "downloads", "kept")); err != nil {
+		t.Errorf("the check's run reached a folder of the box's own: %v", err)
 	}
 	for _, command := range []string{"scope", "prose_only", "before_pod", "check"} {
 		env, err := os.ReadFile(filepath.Join(w.dumps, command))

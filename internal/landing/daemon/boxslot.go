@@ -218,7 +218,7 @@ func (l *Loop) retry(ctx context.Context, n requestFile, r landing.Request) erro
 	if err != nil {
 		return err
 	}
-	if pr.State != "open" || pr.Head.SHA != r.Head {
+	if pr.State != "open" || pr.Head.SHA != r.Head || pr.Base.Ref != r.Target {
 		l.Say(fmt.Sprintf("PR #%d moved on while its test waited, so the wait ends", r.PR))
 		return l.clear(r)
 	}

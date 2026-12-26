@@ -16,12 +16,15 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule/check"
 )
 
+// boxCheckFolder holds the answers of a product box's checks, below --dir: each in a folder of the check's name.
+const boxCheckFolder = "scheduled-checks"
+
 // scheduledCheck is `landing scheduled-check NAME --dir D [--release R]`: the job of a project's own check. The command
 // is the one the installed release's factory.toml lists under that name ([[daemon.check]]), never one from the command
 // line; the answer is D/NAME/job.json. Exit 0 once the answer is written (a failed check is an answer), 2 for a wrong
 // command line or a name the release does not list, 1 when the answer could not be written. On a product box the central
-// daemon's request travels as --request-NAME=VALUE arguments, the answer goes to the log store too and the job ends with
-// 40 when it runs nothing (boxscheduled.go).
+// daemon's request travels as --request-NAME=VALUE arguments, the answer is D/scheduled-checks/NAME/job.json and goes to
+// the log store too, and the job ends with 40 when it runs nothing (boxscheduled.go).
 func scheduledCheck(args []string, errs io.Writer, run landing.Runner, now func() time.Time) int {
 	f := flag.NewFlagSet("landing scheduled-check", flag.ContinueOnError)
 	f.SetOutput(errs)
@@ -82,6 +85,10 @@ func scheduledCheck(args []string, errs io.Writer, run landing.Runner, now func(
 		}
 		environ = box.environ(environ, o)
 	}
+	answers := *dir
+	if box != nil { // --dir is the box's home: a check's folder is cleared, so a product's name must reach none of the Factory's
+		answers = filepath.Join(*dir, boxCheckFolder)
+	}
 	facts, err := queue.LoadDaemon(root)
 	if err != nil {
 		fmt.Fprintf(errs, "landing scheduled-check: %v\n", err)
@@ -91,12 +98,12 @@ func scheduledCheck(args []string, errs io.Writer, run landing.Runner, now func(
 		if c.Name != name {
 			continue
 		}
-		if err := check.Do(ctx, run, c, root, *dir, environ, now); err != nil {
+		if err := check.Do(ctx, run, c, root, answers, environ, now); err != nil {
 			fmt.Fprintf(errs, "landing scheduled-check: the answer could not be written: %v\n", err)
 			return 1
 		}
 		if box != nil {
-			box.answered(ctx, o, line, filepath.Join(*dir, c.Name, check.AnswerName))
+			box.answered(ctx, o, line, filepath.Join(answers, c.Name, check.AnswerName))
 		}
 		return 0
 	}

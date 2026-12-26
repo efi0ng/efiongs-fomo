@@ -66,10 +66,15 @@ func (s ScheduledJobs) Running(ctx context.Context) ([]Job, error) { return s.Bo
 // and no earlier job's is; a job that ran nothing says why in Waited.
 func (s ScheduledJobs) Get(ctx context.Context, id string) (Job, error) {
 	run, err := s.Box.Get(ctx, id)
-	if err != nil || run.State != jobs.StateEnded {
+	if err != nil {
 		return run, err
 	}
-	run.ID = id
+	if run.ID != id { // the box's word: another job's reply says nothing of this one, which is asked again
+		return Job{}, NoAnswer{fmt.Sprintf("the job service answered the ask for %s with the job %q", id, run.ID)}
+	}
+	if run.State != jobs.StateEnded {
+		return run, nil
+	}
 	_, end := s.Box.Heard(id) // after the answer: what the job said before it ended has arrived with it
 	if why := waitWhy(run, end); why != "" {
 		run.Waited = "the product box could not run it: " + why
@@ -105,8 +110,13 @@ func (s ScheduledJobs) fetch(ctx context.Context, id, folder string, end *boxjob
 	if err := os.RemoveAll(dir); err != nil {
 		return err
 	}
-	if boxjob.CheckResult(data) != nil || (folder == landing.SuiteFolder && !s.keepSuiteRecord(ctx, id, data)) {
+	if boxjob.CheckResult(data) != nil {
 		return nil
+	}
+	if folder == landing.SuiteFolder {
+		if readable, err := s.keepSuiteRecord(ctx, id, data); err != nil || !readable {
+			return err
+		}
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -115,25 +125,26 @@ func (s ScheduledJobs) fetch(ctx context.Context, id, folder string, end *boxjob
 }
 
 // keepSuiteRecord copies the record of a suite that ran to the project's own place in the log store, where the suite
-// task and the history read it: a box writes at the store's root only. False when the answer's run id cannot name a
-// record, which makes it no answer: it becomes part of a key.
-func (s ScheduledJobs) keepSuiteRecord(ctx context.Context, id string, data []byte) bool {
+// task and the history read it: a box writes at the store's root only. A copy that fails is the error, so the run is not
+// settled without it. readable is false when the answer's run id cannot name a record, which makes it no answer: it
+// becomes part of a key.
+func (s ScheduledJobs) keepSuiteRecord(ctx context.Context, id string, data []byte) (readable bool, err error) {
 	var answer struct {
 		Result *landing.Document `json:"result"`
 	}
 	if json.Unmarshal(data, &answer) != nil {
-		return false
+		return false, nil
 	}
 	if answer.Result == nil || answer.Result.RunID == nil {
-		return true
+		return true, nil
 	}
 	runID := *answer.Result.RunID
 	if !jobtoken.ValidID(runID) {
 		s.Say(fmt.Sprintf("the answer of %s names a run id that is no plain id, so it is not read", id))
-		return false
+		return false, nil
 	}
 	if err := s.Records.Put(ctx, landing.RecordKey(s.LogPrefix, runID, true), string(answer.Result.Indented())); err != nil {
-		s.Say(fmt.Sprintf("the record of %s could not be copied for the history: %v", id, err))
+		return false, fmt.Errorf("the record cannot be copied for the history: %w", err)
 	}
-	return true
+	return true, nil
 }

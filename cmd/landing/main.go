@@ -79,6 +79,7 @@ on a product box (the set-up writes these; the central daemon's request travels 
   suite takes both too; scheduled-check takes --box-jobs, --target, --factory, --cistore, --cistore-config and
   --cistore-secrets. Each holds the clone at the target's tip, takes the request as arguments, keeps its answer
   in the job's folder of the log store and tells the central daemon it ended
+  a check's answer there is DIR/scheduled-checks/NAME/job.json
   test takes no landing.json there, reaches the log store with the run's job token
   each ends with 40, having run nothing, when the request is of another release or the product's clone is busy at
   another commit
