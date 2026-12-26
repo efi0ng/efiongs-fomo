@@ -58,18 +58,13 @@ func (b *BoxJobs) conn() (*nats.Conn, error) {
 	return nc, nil
 }
 
-// keep makes id the job whose words are kept. The caller holds mu.
-func (b *BoxJobs) keep(id string) {
-	if b.job != id {
-		b.job, b.stage, b.end = id, nil, nil
-	}
-}
-
 // Heard is what the box has said of the job: its newest stage since the last call, and its end once it was heard.
 func (b *BoxJobs) Heard(id string) (stage *boxjob.Stage, end *boxjob.End) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.keep(id)
+	if b.job != id {
+		b.job, b.stage, b.end = id, nil, nil
+	}
 	for len(b.said) > 0 {
 		switch msg := <-b.said; msg.Subject {
 		case jobs.StageSubject(b.Box, id):
@@ -132,9 +127,6 @@ func (b *BoxJobs) one(ctx context.Context, verb, subject string, request any) (J
 }
 
 func (b *BoxJobs) Start(ctx context.Context, id, kind string, args ...string) (Job, error) {
-	b.mu.Lock()
-	b.keep(id)
-	b.mu.Unlock()
 	return b.one(ctx, "start", jobs.SubjectStart, jobs.StartIn{V: jobs.ProtocolVersion, ID: id, Kind: kind, Args: args})
 }
 
