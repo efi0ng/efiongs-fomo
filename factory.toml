@@ -49,16 +49,16 @@ package = "^5.0.0"
 harnesses = ["claude", "opencode"]
 
 [agents.claude]
-model = "claude-opus-5-5"
+model = "claude-opus-5-6"
 
 [agents.claude.models]
-efiongs-fomo-impact-scanner = "claude-sonnet-5-5"
-efiongs-fomo-map-steward = "claude-sonnet-5-5"
-efiongs-fomo-quality-checker = "claude-sonnet-5-5"
-efiongs-fomo-step-executor = "claude-sonnet-5-5"
-efiongs-fomo-plan-challenger = "claude-opus-5-5"
-efiongs-fomo-quality-engineer = "claude-opus-5-5"
-efiongs-fomo-step-remediator-high = "claude-opus-5-5"
+efiongs-fomo-impact-scanner = "claude-sonnet-5-6"
+efiongs-fomo-map-steward = "claude-sonnet-5-6"
+efiongs-fomo-quality-checker = "claude-sonnet-5-6"
+efiongs-fomo-step-executor = "claude-sonnet-5-6"
+efiongs-fomo-plan-challenger = "claude-opus-5-6"
+efiongs-fomo-quality-engineer = "claude-opus-5-6"
+efiongs-fomo-step-remediator-high = "claude-opus-5-6"
 efiongs-fomo-report-writer = "haiku"
 
 [agents.opencode]
@@ -69,9 +69,9 @@ efiongs-fomo-impact-scanner = "openai/gpt-6.2-sol"
 efiongs-fomo-map-steward = "openai/gpt-6.2-sol"
 efiongs-fomo-quality-checker = "openai/gpt-6.2-sol"
 efiongs-fomo-step-executor = "openai/gpt-6.2-sol"
-efiongs-fomo-plan-challenger = "openai/gpt-6-astra"
-efiongs-fomo-quality-engineer = "openai/gpt-6-astra"
-efiongs-fomo-step-remediator-high = "openai/gpt-6-astra"
+efiongs-fomo-plan-challenger = "openai/gpt-6.3-astra"
+efiongs-fomo-quality-engineer = "openai/gpt-6.3-astra"
+efiongs-fomo-step-remediator-high = "openai/gpt-6.3-astra"
 efiongs-fomo-report-writer = "openai/gpt-6-luna"
 explore = "openai/gpt-6-luna"
 general = "openai/gpt-6-luna"
