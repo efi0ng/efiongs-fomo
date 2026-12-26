@@ -16,6 +16,16 @@ const (
 	readingAhead = 2 * time.Minute // a box's clock further ahead than this is wrong
 )
 
+// readingsAMinute is what one box's messages are read up to in a minute of serve's clock; it sends about one. A variable
+// for the tests that send an hour at once.
+var readingsAMinute = 10
+
+// intake counts one box's messages in one minute.
+type intake struct {
+	minute int64
+	n      int
+}
+
 // boxReadings are one box's kept readings by the minute of their own time.
 type boxReadings map[int64]boxreading.Reading
 
@@ -31,6 +41,9 @@ type boxesReply struct {
 // publish, never from the message.
 func (s *jobServer) reading(msg *nats.Msg) {
 	box := boxreading.ProductOf(msg.Subject)
+	if !s.admit(box, msg.Subject) {
+		return
+	}
 	r, err := boxreading.Parse(msg.Data)
 	why := ""
 	if err != nil {
@@ -44,6 +57,24 @@ func (s *jobServer) reading(msg *nats.Msg) {
 		return
 	}
 	s.respond(msg, reply{OK: true})
+}
+
+// admit is whether the box's message is read. A product's code runs on its box and may send without end: past the limit
+// a message is neither read nor answered, and one line a minute says so.
+func (s *jobServer) admit(box, subject string) bool {
+	s.mu.Lock()
+	minute := s.now().Unix() / 60
+	in := s.intakes[box]
+	if in.minute != minute {
+		in = intake{minute: minute}
+	}
+	in.n++
+	s.intakes[box] = in
+	s.mu.Unlock()
+	if in.n == readingsAMinute+1 {
+		s.logf("over %d readings in a minute on %s: the rest of the minute's are not read", readingsAMinute, subject)
+	}
+	return in.n <= readingsAMinute
 }
 
 // keep stores r for the box ("" is the central Droplet), or says why not. The newest reading of a minute wins.

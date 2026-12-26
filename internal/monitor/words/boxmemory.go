@@ -44,9 +44,10 @@ func newestFresh(readings []sources.MemoryReading, now time.Time) (sources.Memor
 	return readings[len(readings)-1], true
 }
 
-// freshMemory is the Droplet's newest reading where it is up and the reading is not older than three minutes.
+// freshMemory is the Droplet's newest reading where it is up and the reading is not older than three minutes; with a box
+// file only while the boxes' readings can be told from.
 func freshMemory(in Inputs) (sources.MemoryReading, bool) {
-	if !in.BoxMemory.OK() || !in.Droplet.OK() || !in.Droplet.V.Up {
+	if !in.BoxMemory.OK() || !in.Droplet.OK() || !in.Droplet.V.Up || in.CentralBox != "" && !in.boxesTold() {
 		return sources.MemoryReading{}, false
 	}
 	return newestFresh(in.BoxMemory.V.Readings, in.Now)

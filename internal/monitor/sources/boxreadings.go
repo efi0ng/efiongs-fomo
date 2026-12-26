@@ -39,7 +39,8 @@ func NewBoxStore(products []string, state string, now func() time.Time) *BoxStor
 	return s
 }
 
-// take merges the boxes field of an answer into what is held. An answer with none (nil) adds nothing.
+// take merges the boxes field of an answer into what is held. An answer with none (nil) adds nothing, but the history
+// file is still written what it refused before.
 func (s *BoxStore) take(field json.RawMessage) BoxReadings {
 	var reply struct {
 		ListeningS *int64                       `json:"listening_s"`
@@ -47,6 +48,7 @@ func (s *BoxStore) take(field json.RawMessage) BoxReadings {
 		Products   map[string][]json.RawMessage `json:"products"`
 	}
 	if json.Unmarshal(field, &reply) != nil || reply.ListeningS == nil {
+		s.central.appendLines(nil)
 		return s.held()
 	}
 	now := s.now()

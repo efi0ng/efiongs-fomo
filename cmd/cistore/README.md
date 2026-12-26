@@ -146,7 +146,9 @@ values; lines end at CR, CRLF or LF only. A line outside the format is refused b
     `t`, `mem_total_mb`, `mem_available_mb`, `swap_total_mb`, `swap_free_mb`, `load1` and `cpus` present and in range), is
     over 60 minutes old or is over 2 minutes ahead of `serve`'s clock. `serve` keeps the parsed reading, not the text
     received: process and user names are cut to 32 characters with control characters and line breaks removed, three
-    processes at most. Each box has one reading a minute (the newest wins) for the last 60 minutes, in memory only. A
+    processes at most. Each box has one reading a minute (the newest wins) for the last 60 minutes, in memory only. Of
+    one box, 10 messages in a minute of `serve`'s clock are read; the rest of that minute's are dropped with no reply, and
+    one line says so. A
     broker configured before this refuses `serve` the two subjects: it says so and answers the rest.
   * `cistore.reports` (the monitor login only), `{"v":1}`: replies `{"ok":true,"reports":[{"job","kind","received_s","report"}],"boxes":{...}}`,
     `reports` the last report of each job received in the past 12 h, `received_s` seconds ago, `report` the object as sent

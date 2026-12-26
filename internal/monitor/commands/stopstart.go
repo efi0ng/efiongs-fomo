@@ -18,6 +18,7 @@ import (
 const (
 	exitUnreadable = 1 // the stop ended without the DigitalOcean counts, so it is not known that nothing is left
 	exitLeftBehind = 3 // the Droplet is stopped but DigitalOcean still holds something of the box
+	exitReady      = 4 // the Start had the Droplet ready before this Stop ran, so nothing was ended or stopped
 )
 
 var leftLine = regexp.MustCompile(`left in DigitalOcean: (\d+) Droplets, (\d+) firewalls`)
@@ -36,12 +37,11 @@ func leftBehind(line string) (n int, ok bool) {
 }
 
 // runningStarts are the wrappers of the Droplet's Start commands that still run, from the command logs (the newest few: a Start runs for
-// hours, so no age is too old).
-func runningStarts(logs string, alive func(int) bool) []int {
+// hours, so no age is too old). ready says one of them has said the Droplet is ready and it is on the product boxes.
+func runningStarts(logs string, alive func(int) bool) (pids []int, ready bool) {
 	files, _ := filepath.Glob(filepath.Join(logs, "[0-9]*.log"))
 	sort.Strings(files)
 	files = files[max(0, len(files)-keepLogs):]
-	var pids []int
 	for _, f := range files {
 		text, err := os.ReadFile(f)
 		if err != nil {
@@ -49,10 +49,10 @@ func runningStarts(logs string, alive func(int) bool) []int {
 		}
 		a, err := sources.ParseLog(string(text), alive, 0)
 		if err == nil && a.Action == "start:droplet" && a.Running && a.Pid != nil && *a.Pid != 0 {
-			pids = append(pids, *a.Pid)
+			pids, ready = append(pids, *a.Pid), ready || a.OnProducts
 		}
 	}
-	return pids
+	return pids, ready
 }
 
 // StopStart is what the Stop button runs while the Droplet is still being started: it ends the running Start and everything that Start
@@ -69,11 +69,17 @@ type StopStart struct {
 }
 
 // Run returns 0 when the box is stopped and nothing is left, the stop's own code when it failed, exitUnreadable when it did not say
-// what is left, exitLeftBehind when something is left in DigitalOcean.
+// what is left, exitLeftBehind when something is left in DigitalOcean, exitReady when the Droplet became ready first.
 func (s StopStart) Run() int {
 	say := func(line string) { fmt.Fprintln(s.Out, line) }
 	stuck := false
-	for _, pid := range runningStarts(s.Logs, s.Alive) {
+	// The button was offered while the Droplet was starting; a Droplet that is ready by now may be landing.
+	pids, ready := runningStarts(s.Logs, s.Alive)
+	if ready {
+		say("the Droplet is ready now, so nothing was stopped: press Stop again for the usual choices")
+		return exitReady
+	}
+	for _, pid := range pids {
 		say(fmt.Sprintf("ending the start (process %d and what it started)", pid))
 		if !s.End(pid) {
 			say(fmt.Sprintf("the start (process %d) could not be ended: check it by hand", pid))

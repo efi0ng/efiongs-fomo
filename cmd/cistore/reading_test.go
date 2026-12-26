@@ -100,9 +100,53 @@ func TestBothKindsOfBoxReachTheReportsAnswer(t *testing.T) {
 	}
 }
 
+// unlimited lets a box send an hour of readings at once.
+func unlimited(t *testing.T) {
+	old := readingsAMinute
+	readingsAMinute = 1 << 20
+	t.Cleanup(func() { readingsAMinute = old }) // runs after serve has stopped: it was registered first
+}
+
+// Claim: one box sending without end is read only so far in a minute of serve's clock, is logged once for that minute,
+// and takes nothing from another box.
+func TestOneBoxsMessagesAreReadOnlySoFarInAMinute(t *testing.T) {
+	e := newEnv(t, "box-a", "box-b")
+	at := e.clock.Now()
+	e.clock.advance(at.Truncate(time.Minute).Add(time.Minute).Sub(at)) // a whole minute of serve's clock is ahead
+	now := e.clock.Now().Unix()
+	nc, subject := e.boxLogin("box-a"), boxreading.SubjectProduct("box-a")
+	for i := range readingsAMinute {
+		if r := sendReading(t, nc, subject, aReading(now, 100)); !r.OK {
+			t.Fatalf("reading %d: %+v", i, r)
+		}
+	}
+	for _, data := range []string{aReading(now, 999), "not a reading", aReading(now, 999)} {
+		if msg, err := nc.Request(subject, []byte(data), 300*time.Millisecond); err == nil {
+			t.Errorf("past the limit %q was answered: %s", data, msg.Data)
+		}
+	}
+	for other, conn := range map[string]*nats.Conn{boxreading.SubjectCentral: e.driver, boxreading.SubjectProduct("box-b"): e.boxLogin("box-b")} {
+		if r := sendReading(t, conn, other, aReading(now, 100)); !r.OK {
+			t.Errorf("another box on %s: %+v", other, r)
+		}
+	}
+	if got, data := e.answer(); len(got.Boxes.Products["box-a"]) != 1 || got.Boxes.Products["box-a"][0].MemTotalMB != 100 {
+		t.Errorf("a reading past the limit was kept: %s", data)
+	}
+	said := e.errs.String()
+	if strings.Count(said, "readings in a minute on "+subject) != 1 || strings.Contains(said, "reading refused") {
+		t.Errorf("logged: %s", said)
+	}
+	e.clock.advance(time.Minute)
+	if r := sendReading(t, nc, subject, aReading(now, 100)); !r.OK {
+		t.Errorf("the next minute: %+v", r)
+	}
+}
+
 // Claim: a hostile reading is refused or bounded before it is kept (size, shape, figures, times, text, processes), what is
 // kept is the parsed reading alone, and one box holds one reading a minute of the last hour however many it sends.
 func TestAHostileReadingIsBoundedBeforeItIsKept(t *testing.T) {
+	unlimited(t)
 	e := newEnv(t, "box-a")
 	nc, subject := e.boxLogin("box-a"), boxreading.SubjectProduct("box-a")
 	now := time.Now().Unix()
@@ -176,6 +220,7 @@ func TestAHostileReadingIsBoundedBeforeItIsKept(t *testing.T) {
 // Claim: a full hour of the longest readings from the central Droplet and four product boxes fits in one answer beside
 // the pods' reports.
 func TestFullHoursOfSeveralBoxesFitBesideThePodsReports(t *testing.T) {
+	unlimited(t)
 	boxes := []string{"box-a", "box-b", "box-c", "box-d"}
 	e := newEnv(t, boxes...)
 	const pods = 20

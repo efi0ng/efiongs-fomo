@@ -34,17 +34,25 @@ func headline(in Inputs, red bool) Headline {
 		}
 	}
 	add(in.Droplet.OK(), in.Droplet.Pending, in.Droplet.V.Up, in.Droplet.V.CostPerHour)
+	// A product box that cannot be read, or is up with no price, leaves the figure short, and the label says so.
+	unpriced, short := false, false
 	for _, p := range in.Products {
 		add(p.Droplet.OK(), p.Droplet.Pending, p.Droplet.V.Up, p.Droplet.V.CostPerHour)
+		unpriced = unpriced || p.Droplet.OK() && p.Droplet.V.Up && p.Droplet.V.PriceUnknown
+		short = short || !p.Droplet.OK() && !p.Droplet.Pending
+	}
+	notAll := ""
+	if unpriced || short {
+		notAll = " · can't tell all of it"
 	}
 	for _, m := range []Reading[sources.Machines]{in.RunPod, in.VastAI} {
 		add(m.OK(), m.Pending, m.V.Up(), m.V.CostPerHour())
 	}
 	switch {
 	case red:
-		return Headline{Red, cost, "Costing money for nothing"}
-	case cost > 0:
-		return Headline{Amber, cost, "Running now"}
+		return Headline{Red, cost, "Costing money for nothing" + notAll}
+	case cost > 0 || unpriced:
+		return Headline{Amber, cost, "Running now" + notAll}
 	case pending:
 		return Headline{Grey, cost, "Checking…"}
 	case failed:

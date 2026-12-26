@@ -90,7 +90,7 @@ func TestACentralStartBringsEveryProductBoxBackAndAFailedOneKeepsTheCentralDropl
 		b := twoBoxes(t)
 		c.arrange(b)
 		err := b.w.run(b.d, start.Options{})
-		if len(c.want) == 0 && err != nil || len(c.want) != 0 && (err == nil || !strings.Contains(err.Error(), "the central Droplet is up, but")) {
+		if len(c.want) == 0 && err != nil || len(c.want) != 0 && (err == nil || !strings.Contains(err.Error(), "the central Droplet was started, but")) {
 			t.Fatalf("%s: %v\n%s", name, err, b.w.said())
 		}
 		for _, want := range c.want {

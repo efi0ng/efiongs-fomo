@@ -145,6 +145,7 @@ func TestTheActivityLineSaysWhereTheLastCommandStandsAndPointsAtItsLogWhenItFail
 		{cmd("stop:droplet", "Stop", false, exit(0), ""), "The Droplet is stopped", "done", "", ""},
 		{cmd("remove:runpod:a", "Remove machine", false, exit(0), ""), "The machine is removed", "done", "", ""},
 		{cmd("stop_start:droplet", "Stop", false, exit(3), ""), "Something was left in DigitalOcean", "failed", "see the log", "20261204-101500-123.log"},
+		{cmd("stop_start:droplet", "Stop", false, exit(4), ""), "The Droplet is ready, so nothing was stopped", "failed", "press Stop again", "20261204-101500-123.log"},
 		{cmd("some:thing", "Fix it", false, exit(0), ""), "Fix it: done", "done", "", ""},
 	} {
 		got := activityView(inputs(c.in))

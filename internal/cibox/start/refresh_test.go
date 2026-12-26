@@ -99,8 +99,8 @@ func lockedOut(t *testing.T, w *world, d start.Deps) *upBox {
 			}
 			b.jobURL = note.Broker
 			b.answering = b.current()
-		case command == "systemctl restart factory-jobs":
-			b.answering = b.current()
+		case command == "systemctl start factory-jobs": // leaves a running one as it is
+			b.answering = b.answering || b.current()
 		}
 		return nil
 	}
@@ -170,7 +170,7 @@ func TestAnUpProductBoxThatIsLockedOutIsGivenTheNewLoginsWithoutARebuild(t *test
 			after = append(after, command)
 		}
 	}
-	if !slices.Equal(after, []string{provisionIt, "systemctl restart factory-jobs", "systemctl start --no-block factory-update.service"}) {
+	if !slices.Equal(after, []string{provisionIt, "systemctl start factory-jobs", "systemctl start --no-block factory-update.service"}) {
 		t.Errorf("the box was told: %q", after)
 	}
 	if said := b.w.said(); !strings.Contains(said, "new logins and its job service answers") || !strings.Contains(said, "its timer runs it within the hour") {
@@ -231,25 +231,26 @@ func TestARefreshCutOffAnywhereDestroysNothingAndTheSameCommandFinishesIt(t *tes
 func TestAJobServiceThatMayBeWorkingIsNeverStopped(t *testing.T) {
 	for name, c := range map[string]struct {
 		silent      int // asks that get no answer first
-		unreachable bool
+		unreachable int // the exit code ssh ends with where it gets no result from the box
 		fails       string
 	}{
 		"answers":                {},
 		"answers the third time": {silent: 2},
-		"ssh cannot ask":         {unreachable: true, fails: "could not be reached over ssh"},
+		"ssh cannot ask":         {unreachable: 255, fails: "could not be reached over ssh"},
+		"ssh is killed":          {unreachable: -1, fails: "could not be reached over ssh"},
 	} {
 		b := upProductBox(t)
 		asked := 0
 		b.w.answers = func(string) bool { asked++; return asked > c.silent }
-		if c.unreachable {
-			b.w.failCommand["job-runner"] = remote.Result{Code: 255}
+		if c.unreachable != 0 {
+			b.w.failCommand["job-runner"] = remote.Result{Code: c.unreachable}
 		}
 		began := b.w.now
 		err := b.start()
 		if c.fails == "" && (err != nil || !strings.Contains(b.w.said(), "nothing was changed")) || c.fails != "" && (err == nil || !strings.Contains(err.Error(), c.fails)) {
 			t.Errorf("%s: %v, said %s", name, err, b.w.said())
 		}
-		if c.unreachable && b.w.now.Sub(began) < time.Minute {
+		if c.unreachable != 0 && b.w.now.Sub(began) < time.Minute {
 			t.Errorf("%s: asked for %s only", name, b.w.now.Sub(began))
 		}
 		all := strings.Join(b.w.commands, "\n")
@@ -360,7 +361,7 @@ func TestTheRefreshedFilesOpenTheBrokerMadeAnew(t *testing.T) {
 	}
 	model := b.w.onSSH
 	b.w.onSSH = func(ip, command string) error {
-		if command == "systemctl restart factory-jobs" {
+		if command == "systemctl start factory-jobs" {
 			serveJobs()
 		}
 		return model(ip, command)

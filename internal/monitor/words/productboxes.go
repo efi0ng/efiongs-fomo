@@ -21,8 +21,7 @@ type productBox struct {
 // source is what a product box's warnings are about, whose row takes their colour.
 func (p productBox) source() string { return "box:" + p.Name }
 
-// takeBoxes reads the box file's boxes. The central Droplet's readings are then the ones that came with the pods' reports:
-// an ask that failed adds nothing, and the words see the newest reading's age, as with the one-box Droplet's ssh reading.
+// takeBoxes reads the box file's boxes. The central Droplet's readings are then the ones that came with the pods' reports.
 func (in *Inputs) takeBoxes(known map[string]sources.Result) {
 	if in.CentralBox == "" {
 		return
@@ -39,6 +38,13 @@ func (in Inputs) boxReadings() sources.BoxReadings {
 		return in.Reports.V.Boxes
 	}
 	return in.ReportsKept.Boxes
+}
+
+// boxesTold is whether a figure can be told from the boxes' readings: the newest ask was answered, with them, by a cistore
+// that has listened long enough. Otherwise the ones held only draw the graph.
+func (in Inputs) boxesTold() bool {
+	boxes := in.boxReadings()
+	return in.Reports.OK() && boxes.Told && boxes.Listening >= memoryStale
 }
 
 // starting is whether a Start of the central Droplet runs, its product boxes' part too: a box may then be being built, or
@@ -74,7 +80,7 @@ func sentBy(in Inputs, p productBox) []sources.MemoryReading {
 
 // freshProduct is the product box's newest reading where it can be told and is not older than three minutes.
 func freshProduct(in Inputs, p productBox) (sources.MemoryReading, bool) {
-	if !p.Droplet.OK() || !p.Droplet.V.Up || !centralReady(in) {
+	if !p.Droplet.OK() || !p.Droplet.V.Running() || !centralReady(in) || !in.boxesTold() {
 		return sources.MemoryReading{}, false
 	}
 	return newestFresh(sentBy(in, p), in.Now)
@@ -84,7 +90,7 @@ func freshProduct(in Inputs, p productBox) (sources.MemoryReading, bool) {
 // listened that long: a box with no reading in that answer is silent however long ago its last one was.
 func silent(in Inputs, p productBox) bool {
 	boxes := in.boxReadings()
-	if !p.Droplet.OK() || !p.Droplet.V.Up || !centralReady(in) || in.starting() || in.justStarted() || !in.Reports.OK() || !boxes.Told || boxes.Listening < memoryStale {
+	if !p.Droplet.OK() || !p.Droplet.V.Running() || !centralReady(in) || in.starting() || in.justStarted() || !in.boxesTold() {
 		return false
 	}
 	sent := sentBy(in, p)
@@ -100,8 +106,12 @@ func productWarnings(in Inputs) []Warning {
 		add := func(title, detail string) {
 			found = append(found, Warning{Level: Amber, Title: title, Detail: detail, Source: p.source()})
 		}
-		if p.Droplet.OK() && !p.Droplet.V.Up && centralReady(in) && !in.starting() {
-			add(p.Name+" is down.", "Its landings wait. Start it with: ci-box start --product "+p.Name)
+		if p.Droplet.OK() && !p.Droplet.V.Running() && centralReady(in) && !in.starting() {
+			detail := "Its landings wait. Start it with: ci-box start --product " + p.Name
+			if p.Droplet.V.Off { // a start refuses a Droplet that is off
+				detail = "Its landings wait. Its Droplet is powered off: power it on in DigitalOcean, then run: ci-box start --product " + p.Name
+			}
+			add(p.Name+" is down.", detail)
 		}
 		if silent(in, p) {
 			add("No health reading from "+p.Name+".", "None came for over 3 minutes. Check it with: ci-box status --product "+p.Name)
@@ -116,7 +126,7 @@ func productWarnings(in Inputs) []Warning {
 	return found
 }
 
-// productRows are a row for each product box, up or down, with its memory while it is up.
+// productRows are a row for each product box, up or down, with its memory while it is up, or while none can report.
 func productRows(in Inputs, levels map[string]string) []Row {
 	var rows []Row
 	for _, p := range in.Products {
@@ -124,21 +134,36 @@ func productRows(in Inputs, levels map[string]string) []Row {
 		row := Row{Dot: "unknown", Name: "Droplet " + p.Name, Sub: unreadWords(d.Pending, d.Why)}
 		switch {
 		case !d.OK():
-		case !d.V.Up:
+		case !d.V.Running():
 			row.Dot, row.Sub = "down", "down"
+			if d.V.Off {
+				row.Sub, row.Figure = "down · powered off", costSoFar(d.V)
+			}
+			if !centralReady(in) {
+				row.Memory = productMemory(in, p)
+			}
 		default:
 			row.Dot, row.Sub = "up", d.V.Place+" · up "+DurationWords(d.V.UpSeconds)
 			if levels[p.source()] != "" {
 				row.Dot = "busy"
 			}
-			if d.V.CostSoFar != nil {
-				row.Figure = Money(*d.V.CostSoFar)
-			}
+			row.Figure = costSoFar(d.V)
 			row.Memory = productMemory(in, p)
 		}
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+// costSoFar is a product box's row figure.
+func costSoFar(d sources.Droplet) string {
+	switch {
+	case d.PriceUnknown:
+		return "cost: can't tell"
+	case d.CostSoFar != nil:
+		return Money(*d.CostSoFar)
+	}
+	return ""
 }
 
 // productMemory is nil until the reports have been asked for, unless no product box can report now.

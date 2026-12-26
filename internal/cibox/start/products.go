@@ -27,7 +27,7 @@ func (r *run) products(ctx context.Context) error {
 	if len(failed) == 0 {
 		return nil
 	}
-	return fmt.Errorf("the central Droplet is up, but not every product box is:\n%w", errors.Join(failed...))
+	return fmt.Errorf("the central Droplet was started, but not every product box was brought back:\n%w", errors.Join(failed...))
 }
 
 // product sees to one product box. Its error names the box and the command to run.

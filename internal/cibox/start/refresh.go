@@ -143,7 +143,8 @@ func (r *run) giveLogins(ctx context.Context, central string) error {
 	if err := r.setUpUnderService(ctx); err != nil {
 		return err
 	}
-	if _, err := r.run(ctx, "restart the job service", "systemctl restart "+box.Services.Jobs, nil, scriptLimit); err != nil {
+	// The set-up's unit has started it again, and it may hold a job by now: a start leaves a running service alone.
+	if _, err := r.run(ctx, "start the job service", "systemctl start "+box.Services.Jobs, nil, scriptLimit); err != nil {
 		r.showUnits(ctx, []string{box.Services.Jobs})
 		return err
 	}
@@ -159,10 +160,10 @@ func (r *run) giveLogins(ctx context.Context, central string) error {
 }
 
 // askJobs asks the product box's job service what it runs, with the box's own address and login, so an answer proves
-// both. reached is false when ssh did not get to the box, which says nothing of the job service.
+// both. reached is false when no result came from the box, which says nothing of the job service.
 func (r *run) askJobs(ctx context.Context) (answered, reached bool) {
 	res, err := r.d.SSH.Run(ctx, r.ip, status.JobsCommand(r.d.Box, "list"), nil, sshLimit)
-	if err != nil || res.Code == sshFailed {
+	if err != nil || res.Code < 0 || res.Code == sshFailed { // below 0: ssh itself was killed
 		return false, false
 	}
 	var reply jobs.Reply

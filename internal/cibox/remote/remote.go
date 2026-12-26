@@ -80,10 +80,10 @@ func (s SSH) Run(ctx context.Context, ip, command string, stdin []byte, limit ti
 	switch {
 	case err == nil:
 		return Result{Output: out.String()}, nil
+	case ctx.Err() != nil: // before the exit status: on Windows a killed ssh ends with 1, which reads as the box's answer
+		return Result{}, fmt.Errorf("ssh did not finish within %s", limit)
 	case errors.As(err, &exit):
 		return Result{Code: exit.ExitCode(), Output: out.String()}, nil
-	case ctx.Err() != nil:
-		return Result{}, fmt.Errorf("ssh did not finish within %s", limit)
 	}
 	return Result{}, errors.New("ssh could not be run")
 }

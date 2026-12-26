@@ -62,6 +62,7 @@ type jobServer struct {
 	reports     map[string]storedReport    // the last report of each job; lost with a restart
 	readings    map[string]boxReadings     // each box's last hour, by product box name ("" is the central Droplet); lost with a restart
 	listening   time.Time                  // since when the readings have been heard
+	intakes     map[string]intake          // each box's messages in the current minute
 	usages      map[string]storedReport    // the last usage message of each job, apart from its last report
 	usageOn     bool                       // serve has a records folder to store a job's usage beside
 	usageNoted  bool                       // "no records folder" was logged
@@ -80,7 +81,7 @@ type issuedJob struct {
 func newJobServer(nc *nats.Conn, issuer nkeys.KeyPair, prefix string, kinds, reportKinds []string, tag string, priv ed25519.PrivateKey, bucket func() (bucketAPI, error), keys authKeyMaker) *jobServer {
 	s := &jobServer{nc: nc, prefix: strings.Trim(prefix, "/"), kinds: map[string]bool{}, reportKinds: map[string]bool{}, tag: tag, issuer: issuer,
 		pub: priv.Public().(ed25519.PublicKey), priv: priv, bucket: bucket, keys: keys, now: time.Now, logf: func(string, ...any) {},
-		issued: map[string]issuedJob{}, events: map[string]recordedEvent{}, reports: map[string]storedReport{}, readings: map[string]boxReadings{},
+		issued: map[string]issuedJob{}, events: map[string]recordedEvent{}, reports: map[string]storedReport{}, readings: map[string]boxReadings{}, intakes: map[string]intake{},
 		usages: map[string]storedReport{}, usageQueue: map[string]json.RawMessage{}, usageDone: map[string]time.Time{}}
 	for _, k := range kinds {
 		s.kinds[k] = true

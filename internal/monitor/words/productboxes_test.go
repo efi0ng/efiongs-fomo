@@ -71,8 +71,15 @@ func TestAProductBoxsRowAndWarningsInEachState(t *testing.T) {
 	swapping := map[string][]sources.MemoryReading{box: {memoryAt(time.Minute, 412, 1100, 0.42)}}
 	listening := func(d time.Duration) sources.BoxReadings { b := answered(nil); b.Listening = d; return b }
 	noField := sources.BoxReadings{At: now}
+	// Readings held from earlier answers, when the newest ask cannot be told from: they draw the graph and no figure.
+	heldNoField := sources.BoxReadings{At: now, Products: swapping}
+	heldNewServe := answered(swapping)
+	heldNewServe.Listening = 3*time.Minute - time.Second
+	unanswered := sources.Result{Name: "reports", Label: "Pod reports", CantTell: true, Kept: sources.Reports{Boxes: answered(swapping)}}
 	up := boxUpSince(5 * time.Hour)
 	young := boxUpSince(59 * time.Minute)
+	off := up
+	off.Off = true
 	starting := ok("activity", "Last command", sources.Activity{Running: true, Action: startDropletID})
 	for _, c := range []struct {
 		name    string
@@ -96,13 +103,18 @@ func TestAProductBoxsRowAndWarningsInEachState(t *testing.T) {
 		{"serve listening 3 minutes", productDroplet(box, up), boxReport(listening(3 * time.Minute)), centralUp(), "busy", cantTell, []string{silentTitle}},
 		{"an answer without the box field", productDroplet(box, up), boxReport(noField), centralUp(), "up", cantTell, nil},
 		{"no broker login", productDroplet(box, up), failed("reports", "Pod reports", "no broker login on this PC"), centralUp(), "up", cantTell, nil},
+		{"a held reading, the ask failed", productDroplet(box, up), unanswered, centralUp(), "up", cantTell, nil},
+		{"a held reading, an answer without the box field", productDroplet(box, up), boxReport(heldNoField), centralUp(), "up", cantTell, nil},
+		{"a held reading, serve listening under 3 minutes", productDroplet(box, up), boxReport(heldNewServe), centralUp(), "up", cantTell, nil},
+		{"powered off", productDroplet(box, off), boxReport(answered(reading(time.Minute))), centralUp(), "down", "", []string{downTitle}},
+		{"being created", productDroplet(box, young), boxReport(answered(nil)), centralUp(), "up", cantTell, nil},
 		{"down", productDroplet(box, sources.Droplet{}), boxReport(answered(nil)), centralUp(), "down", "", []string{downTitle}},
 		{"DigitalOcean unreadable", failed(sources.SourceName(sources.ProductDropletKind, box), "Droplet "+box, "no key"), boxReport(answered(nil)), centralUp(),
 			"unknown", "", nil},
-		{"down, the central Droplet stopped", productDroplet(box, sources.Droplet{}), boxReport(noField), nil, "down", "", nil},
+		{"down, the central Droplet stopped", productDroplet(box, sources.Droplet{}), boxReport(noField), nil, "down", cantTell, nil},
 		{"silent, the central Droplet stopped", productDroplet(box, up), boxReport(answered(reading(time.Minute))), nil, "up", cantTell, nil},
 		{"silent, the central Droplet starting", productDroplet(box, up), boxReport(answered(nil)), append(centralUp(), starting), "up", cantTell, nil},
-		{"down, the central Droplet starting", productDroplet(box, sources.Droplet{}), boxReport(answered(nil)), append(centralUp(), starting), "down", "", nil},
+		{"down, the central Droplet starting", productDroplet(box, sources.Droplet{}), boxReport(answered(nil)), append(centralUp(), starting), "down", cantTell, nil},
 		{"silent, the central Droplet unreadable", productDroplet(box, up), boxReport(answered(nil)),
 			[]sources.Result{failed("droplet", "Droplet sample-ci", "no key")}, "up", cantTell, nil},
 	} {
@@ -116,8 +128,14 @@ func TestAProductBoxsRowAndWarningsInEachState(t *testing.T) {
 			t.Errorf("%s: dot %q memory %q warnings %q; want %q %q %q", c.name, row.Dot, memory, titles(v), c.dot, c.memory, c.titles)
 		}
 	}
+	centralHeld(t)
+	v := decideBoxes(withBoxFile(box), append(centralUp(), productDroplet(box, off), boxReport(answered(nil)))...)
+	if row := boxRow(t, v, box); row.Sub != "down · powered off" || row.Figure != "$0.210" ||
+		v.Warnings[0].Detail != "Its landings wait. Its Droplet is powered off: power it on in DigitalOcean, then run: ci-box start --product sample-acme" {
+		t.Errorf("powered off: %+v %+v", row, v.Warnings)
+	}
 	// The words of a row and of each warning, whole.
-	v := decideBoxes(withBoxFile(box), append(centralUp(), productDroplet(box, up), boxReport(answered(nil)))...)
+	v = decideBoxes(withBoxFile(box), append(centralUp(), productDroplet(box, up), boxReport(answered(nil)))...)
 	row := boxRow(t, v, box)
 	if row.Sub != "s-4vcpu-8gb · fra1 · up 5 h 00 min" || row.Figure != "$0.210" || v.Warnings[0].Level != Amber ||
 		v.Warnings[0].Detail != "None came for over 3 minutes. Check it with: ci-box status --product sample-acme" || len(v.Warnings[0].Actions) != 0 {
@@ -127,6 +145,27 @@ func TestAProductBoxsRowAndWarningsInEachState(t *testing.T) {
 	if row = boxRow(t, v, box); row.Sub != "down" || v.Warnings[0].Level != Amber ||
 		v.Warnings[0].Detail != "Its landings wait. Start it with: ci-box start --product sample-acme" {
 		t.Errorf("down: %+v %+v", row, v.Warnings)
+	}
+}
+
+// The central Droplet of a box file reads as its product boxes do: no figure and no warning from a reading held when the
+// newest ask cannot be told from.
+func centralHeld(t *testing.T) {
+	held := answered(nil)
+	held.Central = []sources.MemoryReading{memoryAt(time.Minute, 333, 1200, 0.3)}
+	newServe := held
+	newServe.Listening = 3*time.Minute - time.Second
+	noField := held
+	noField.Told = false
+	for name, reports := range map[string]sources.Result{
+		"the ask failed":                  {Name: "reports", Label: "Pod reports", CantTell: true, Kept: sources.Reports{Boxes: held}},
+		"an answer without the box field": boxReport(noField),
+		"serve listening under 3 minutes": boxReport(newServe),
+	} {
+		v := decideBoxes(withBoxFile(), append(centralUp(), reports)...)
+		if m := boxRow(t, v, "sample-ci").Memory; m == nil || m.Words != "Memory: can't tell" || m.Graph == nil || len(v.Warnings) != 0 {
+			t.Errorf("the central Droplet, %s: %+v %q", name, m, titles(v))
+		}
 	}
 }
 

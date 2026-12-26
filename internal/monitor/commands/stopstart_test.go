@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 )
 
 // stopLogs is a logs folder with a Start that runs (wrapper pid 4242), one that ended, and the Stop's own log, which runs.
@@ -79,5 +81,23 @@ func TestTheStopRunsTheLaunchersForceStopAndPassesOnWhatItSays(t *testing.T) {
 	if code != exitLeftBehind || !strings.Contains(out.String(), "destroyed Droplet 4001\n") || !strings.Contains(out.String(), "a warning on stderr\n") ||
 		!strings.Contains(out.String(), "left in DigitalOcean: 1 Droplets, 1 firewalls\n") {
 		t.Errorf("exit %d, output %q", code, out.String())
+	}
+}
+
+// A Stop offered while the Droplet started may run after the Start reached the product boxes. The Droplet may be landing
+// by then, so nothing is ended or forced.
+func TestAStopRunAfterTheDropletIsReadyEndsAndForcesNothing(t *testing.T) {
+	logs := stopLogs(t)
+	start := "# {\"action\": \"start:droplet\", \"title\": \"Start on the Droplet\"}\n# pid 4242\n" + cibox.ProductBoxesLine + "\nproduct box sample-acme\n"
+	if err := os.WriteFile(filepath.Join(logs, "20261204-101000-000.log"), []byte(start), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	code := StopStart{Logs: logs, Out: &out, Alive: func(pid int) bool { return pid == 4242 },
+		End:  func(int) bool { t.Error("the Start was ended"); return true },
+		Stop: func(func(string)) (int, error) { t.Error("the Droplet was force-stopped"); return 0, nil },
+	}.Run()
+	if code != exitReady || out.String() != "the Droplet is ready now, so nothing was stopped: press Stop again for the usual choices\n" {
+		t.Errorf("exit %d, said %q", code, out.String())
 	}
 }
