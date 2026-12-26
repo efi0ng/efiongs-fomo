@@ -62,3 +62,23 @@ func TestTheProgramsAreFetchedWithNoHome(t *testing.T) {
 		t.Errorf("the cache is %q", got)
 	}
 }
+
+// On a box that has its copy of a box file the set-up reads that alone: no factory.toml, the Factory's own users, and no --config.
+func TestTheSetUpReadsOnlyTheBoxsCopyOfItsBoxFile(t *testing.T) {
+	t.Chdir(t.TempDir())
+	host := settest.New()
+	host.Files[cibox.BoxCopy] = &settest.File{Data: []byte(boxtest.CentralText), Mode: 0o600}
+	deps := setUpDeps{Getenv: emptyEnv, Host: func(io.Writer) setup.Host { return host },
+		Fetcher: func(*cibox.Box, func(string) string) (setup.Fetcher, error) { return &settest.Fetch{}, nil }}
+
+	if err := setUpCommand([]string{"--config", "factory.toml"}, io.Discard, deps); err == nil || !strings.Contains(err.Error(), "give no --config") || len(host.Events) != 0 {
+		t.Errorf("with --config: %v after %d effects", err, len(host.Events))
+	}
+	var out bytes.Buffer
+	if err := setUpCommand(nil, &out, deps); !errors.Is(err, errReported) || !strings.HasPrefix(out.String(), "provision failed: the pinned landing could not be installed") {
+		t.Errorf("the set-up gave %v and said %q", err, out.String())
+	}
+	if made := strings.Join(host.Commands(), "\n"); !strings.Contains(made, "useradd --system --home-dir /srv/factory --shell /usr/sbin/nologin factory") {
+		t.Errorf("the set-up ran:\n%s", made)
+	}
+}

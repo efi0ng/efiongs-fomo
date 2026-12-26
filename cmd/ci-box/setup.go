@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -54,7 +55,8 @@ func setUpCommand(args []string, out io.Writer, d setUpDeps) error {
 	if d.Euid != 0 {
 		return errors.New("set-up is root's one-shot on the Droplet; it changes users, services and system files")
 	}
-	box, err := cibox.Load(*config, ".")
+	host := d.Host(out)
+	box, err := setUpBox(host, *config)
 	if err != nil {
 		return err
 	}
@@ -62,10 +64,25 @@ func setUpCommand(args []string, out io.Writer, d setUpDeps) error {
 	if err != nil {
 		return err
 	}
-	if err := setup.Run(box, d.Host(out), fetch, setup.DefaultNats, setup.Options{Target: *target, Trial: *trial, Caddy: setup.DefaultCaddy}); err != nil {
+	if err := setup.Run(box, host, fetch, setup.DefaultNats, setup.Options{Target: *target, Trial: *trial, Caddy: setup.DefaultCaddy}); err != nil {
 		fmt.Fprintf(out, "provision failed: %v\n", err)
 		return errReported
 	}
 	fmt.Fprintln(out, "provision ok")
 	return nil
+}
+
+// setUpBox is the box this machine is: a central Droplet's own copy of its box file when it has one, which is all the
+// set-up then reads, else the product's settings.
+func setUpBox(host setup.Host, config string) (*cibox.Box, error) {
+	text, err := host.Read(cibox.BoxCopy)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return cibox.Load(config, ".")
+	case err != nil:
+		return nil, fmt.Errorf("%s is there but cannot be read: %w", cibox.BoxCopy, err)
+	case config != "":
+		return nil, fmt.Errorf("this box has %s, which is all its set-up reads: give no --config", cibox.BoxCopy)
+	}
+	return cibox.CentralBox(string(text), cibox.BoxCopy, ".")
 }

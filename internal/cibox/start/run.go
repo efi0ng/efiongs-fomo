@@ -11,6 +11,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/cloud"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/status"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
+	"github.com/efi0ng/efiongs-fomo/internal/tsauth"
 )
 
 const (
@@ -37,7 +38,13 @@ func Run(ctx context.Context, d Deps, o Options) error {
 		o.Size = d.Box.Droplet.Size
 	}
 	r := &run{d: d, o: o, trial: o.Name != d.Box.Droplet.Name}
-	if o.Target == "" {
+	if d.Box.Central != nil {
+		central, why := centralOptions(d.Box, o)
+		if why != "" {
+			return r.refused(why)
+		}
+		o, r.o = central, central
+	} else if o.Target == "" {
 		branch, address, err := d.DefaultBranch(ctx)
 		if err != nil {
 			return r.refused("No --target given, and the default branch of " + address + " cannot be read: " + err.Error() + "; give --target.")
@@ -109,7 +116,7 @@ func (r *run) build(ctx context.Context, p plan) error {
 	if err != nil {
 		return err
 	}
-	tag, err := tok.OneTag()
+	tag, err := r.tag(tok)
 	if err != nil {
 		return err
 	}
@@ -128,11 +135,19 @@ func (r *run) build(ctx context.Context, p plan) error {
 		r.say("%s", status.PoolText(reply))
 	}
 	on := ""
-	if !r.trial {
+	if !r.trial && d.Box.Central == nil {
 		on = " on " + p.ref
 	}
 	r.say("box ready%s: ssh root@%s  (Droplet %d, $%s an hour)", on, peer.IP, droplet.ID, status.PriceText(size.PriceHourly))
 	return nil
+}
+
+// tag is the tailnet tag of the new box: a central Droplet's box file names it, a product's box takes the OAuth client's one.
+func (r *run) tag(tok tsauth.Token) (string, error) {
+	if c := r.d.Box.Central; c != nil {
+		return c.Droplet.Tag, nil
+	}
+	return tok.OneTag()
 }
 
 // failure is the error a failed start returns: an interrupt is said so, anything else is as it was.

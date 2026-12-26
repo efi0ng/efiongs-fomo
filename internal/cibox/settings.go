@@ -4,7 +4,8 @@
 // the box is a Linux path on any system (package path, never filepath).
 //
 // The file is named by the `[ci_box]` table of the project's factory.toml. What `[landing]` holds is read from there and
-// is never said twice.
+// is never said twice. A central Droplet has no such file: its box file (boxfile.go) and the Factory's values
+// (central.go) make the same Box.
 package cibox
 
 // Settings is the box's settings file. Every key is required unless it is tagged optional; an unknown or missing key is

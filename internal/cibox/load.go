@@ -18,12 +18,15 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/tomlstrict"
 )
 
-// Box is a project's facts for its Droplet: the settings file and the `[landing]` table beside it.
+// Box is a Droplet's facts: a product's settings file and the `[landing]` table beside it, or a central Droplet's box
+// file and the Factory's own values.
 type Box struct {
 	Settings
 	Landing landing.Settings
 	// Root is the project's folder, the one that holds the factory.toml.
 	Root string
+	// Central is the box file of a central Droplet; nil for a product's one box.
+	Central *BoxFile
 }
 
 // Load finds the project's factory.toml from dir upward (or takes file when given), reads the settings file its

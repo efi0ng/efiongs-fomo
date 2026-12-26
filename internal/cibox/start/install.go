@@ -66,25 +66,66 @@ func (r *run) putHostFile(ctx context.Context) error {
 	return r.put(ctx, r.d.Box.HostFile(), []byte(text), 0o644)
 }
 
-// setUp runs the project's own set-up script from the clone and says what the box said when it fails.
+// setUp runs the set-up (the project's own script from the clone, a central Droplet's the release's) and says what the box
+// said when it fails.
 func (r *run) setUp(ctx context.Context, trial bool) error {
-	res, err := r.run(ctx, "set-up", setUpCommand(r.d.Box, r.o.Target, trial), nil, provisionLimit)
+	command := ""
+	if r.d.Box.Central != nil {
+		command = centralSetUpCommand(r.d.Box, trial)
+	} else {
+		command = setUpCommand(r.d.Box, r.o.Target, trial)
+	}
+	res, err := r.run(ctx, "set-up", command, nil, provisionLimit)
 	if err != nil {
 		r.showTail(res.Output)
 	}
 	return err
 }
 
-// install is the box's tree, then its set-up, then (a live box) the files it lives on: over Tailscale SSH. A trial box has the tree of its ref sent
-// instead of cloned, so it has no deploy key and no git host, and is given only the pool's keys.
-func (r *run) install(ctx context.Context, p plan) error {
-	box, d := r.d.Box, r.d
-	if r.trial {
-		tree, err := d.Archive(ctx, p.ref)
-		if err != nil {
-			return fmt.Errorf("the tree of %s could not be archived", p.ref)
+// sendTree puts the tree of ref on a trial box.
+func (r *run) sendTree(ctx context.Context, ref string) error {
+	app := remote.Quote(r.d.Box.Folders.App)
+	tree, err := r.d.Archive(ctx, ref)
+	if err != nil {
+		return fmt.Errorf("the tree of %s could not be archived", ref)
+	}
+	_, err = r.run(ctx, "send the tree", "mkdir -p "+app+" && tar -x -C "+app, tree, archiveLimit)
+	return err
+}
+
+// clone clones the project onto a live box over the deploy key already there.
+func (r *run) clone(ctx context.Context, ref string) error {
+	res, err := r.d.SSH.Run(ctx, r.ip, cloneCommand(r.d.Box, ref), []byte(cloneScript), cloneLimit)
+	if err != nil {
+		return fmt.Errorf("box setup: %w", err)
+	}
+	line := "box setup printed no summary"
+	for _, l := range strings.Split(res.Output, "\n") {
+		if strings.HasPrefix(l, "box cloned") {
+			line = l
+			break
 		}
-		if _, err := r.run(ctx, "send the tree", "mkdir -p "+remote.Quote(box.Folders.App)+" && tar -x -C "+remote.Quote(box.Folders.App), tree, archiveLimit); err != nil {
+	}
+	r.say("%s", line)
+	if res.Code != 0 {
+		r.showTail(res.Output)
+		return fmt.Errorf("box setup failed (%d)", res.Code)
+	}
+	return nil
+}
+
+// install is the box's tree, then its set-up, then (a live box) the files it lives on: over Tailscale SSH. A trial box has the tree of its ref sent
+// instead of cloned, so it has no deploy key and no git host, and is given only the pool's keys. A central Droplet gets its box file in place of a tree.
+func (r *run) install(ctx context.Context, p plan) error {
+	box := r.d.Box
+	if r.trial {
+		var err error
+		if box.Central != nil {
+			err = r.putBoxFile(ctx)
+		} else {
+			err = r.sendTree(ctx, p.ref)
+		}
+		if err != nil {
 			return err
 		}
 		secrets, err := r.secrets(box.Secrets.Trial, false)
@@ -110,21 +151,14 @@ func (r *run) install(ctx context.Context, p plan) error {
 	if err := r.put(ctx, box.KnownHosts(), []byte(box.Droplet.HostKey+"\n"), 0o644); err != nil {
 		return err
 	}
-	res, err := d.SSH.Run(ctx, r.ip, cloneCommand(box, p.ref), []byte(cloneScript), cloneLimit)
+	var err error
+	if box.Central != nil {
+		err = r.putBoxFile(ctx)
+	} else {
+		err = r.clone(ctx, p.ref)
+	}
 	if err != nil {
-		return fmt.Errorf("box setup: %w", err)
-	}
-	line := "box setup printed no summary"
-	for _, l := range strings.Split(res.Output, "\n") {
-		if strings.HasPrefix(l, "box cloned") {
-			line = l
-			break
-		}
-	}
-	r.say("%s", line)
-	if res.Code != 0 {
-		r.showTail(res.Output)
-		return fmt.Errorf("box setup failed (%d)", res.Code)
+		return err
 	}
 	there, err := r.exists(ctx, box.SettingsFile()) // before the set-up makes an empty one
 	if err != nil {

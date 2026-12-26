@@ -11,7 +11,6 @@ import (
 	"io"
 	"math"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -163,6 +162,9 @@ func (r *run) set(ctx context.Context, o SetOptions) error {
 	key, value, ok := strings.Cut(o.Assignment, "=")
 	if !ok {
 		return failed("give the setting as KEY=VALUE")
+	}
+	if o.Once && box.Central != nil {
+		return failed("--once is for a landing's run, which a central box does not have; nothing was written")
 	}
 	if o.Once && !slices.Contains(box.Names.Once, key) {
 		return failf("%s cannot be set once: the test job takes only %s for one run; nothing was written", key, strings.Join(box.Names.Once, ", "))
@@ -357,11 +359,11 @@ func (r *run) keepPoolEnv(ctx context.Context, ip string, get func(string) strin
 	stillOld := func(err error) error {
 		return failf("%s; %s", strings.TrimSuffix(err.Error(), "; nothing was changed"), old)
 	}
-	template, err := os.ReadFile(filepath.Join(box.Root, filepath.FromSlash(box.Pool.Template)))
+	template, err := box.PoolTemplate()
 	if err != nil {
 		return failf("%s cannot be read here, so the pool's keys are not checked; %s", box.Pool.Template, old)
 	}
-	text, err := poolfile.Env(box, get, cibox.LF(string(template)))
+	text, err := poolfile.Env(box, get, cibox.LF(template))
 	if err != nil {
 		return failf("%v; %s", err, old)
 	}

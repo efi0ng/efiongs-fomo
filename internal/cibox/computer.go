@@ -81,7 +81,7 @@ func (s Settings) DeployKeyFile(w Where) string {
 // the local folder, then SECRETS_FILES), then the process environment; a missing file adds nothing.
 func (s Settings) Computer(w Where) (*Computer, error) {
 	src := secretfile.Source{Checkout: w.Root, Environ: w.Environ, Home: w.Home, GOOS: w.GOOS}
-	if local := LocalFolder(w); local != "" {
+	if local := LocalFolder(w); local != "" && s.PC.SettingsFile != "" { // a central box has no settings file of its own here
 		src.DefaultSettings = filepath.Join(local, filepath.FromSlash(s.PC.SettingsFile))
 	}
 	v, err := secretfile.Resolve(src)

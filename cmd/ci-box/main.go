@@ -1,5 +1,6 @@
-// ci-box builds, sets up, stops and checks a project's CI Droplet: the server that tests and lands its pull requests.
-// The project's facts are in the settings file its factory.toml's [ci_box] table names; this program names no project.
+// ci-box builds, sets up, stops and checks a CI Droplet: the server that tests and lands pull requests.
+// A product's facts are in the settings file its factory.toml's [ci_box] table names, a central Droplet's in its box file;
+// this program names no project.
 // Exit 0 done, 1 a refusal or a failure, 2 a bad command line.
 package main
 
@@ -25,13 +26,14 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/pages"
 )
 
-const usage = `usage: ci-box start [--region R] [--size S] [--ref REF] [--target BRANCH] [--name NAME [--program FILE]] [--config FILE]
-       ci-box stop [--wait | --force] [--name NAME] [--config FILE]
-       ci-box status [--name NAME] [--config FILE]
+const usage = `usage: ci-box start [--region R] [--size S] [--ref REF] [--target BRANCH] [--name NAME [--program FILE]] [--box FILE | --config FILE]
+       ci-box stop [--wait | --force] [--name NAME] [--box FILE | --config FILE]
+       ci-box status [--name NAME] [--box FILE | --config FILE]
        ci-box set-up [--target BRANCH] [--trial] [--config FILE]
-       ci-box settings set KEY=VALUE [--once] [--name NAME] [--config FILE]
-       ci-box secrets push [--name NAME] [--config FILE]
-       ci-box dev-pod-settings [--machine FILE] [--config FILE]
+       ci-box settings set KEY=VALUE [--once] [--name NAME] [--box FILE | --config FILE]
+       ci-box secrets push [--name NAME] [--box FILE | --config FILE]
+       ci-box box push [--name NAME] [--box FILE]
+       ci-box dev-pod-settings [--machine FILE] [--box FILE | --config FILE]
        ci-box memory
        ci-box --version`
 
@@ -79,6 +81,8 @@ func run(args []string, out, errs io.Writer) int {
 		err = settingsCommand(args[1:], out)
 	case "secrets":
 		err = secretsCommand(args[1:], out)
+	case "box":
+		err = boxCommand(args[1:], out)
 	case "dev-pod-settings":
 		err = devPodSettingsCommand(args[1:], out)
 	case "memory":
@@ -104,11 +108,11 @@ func statusCommand(args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("status", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	name := flags.String("name", "", "a trial box's own name (default: the project's Droplet)")
-	config := flags.String("config", "", "the project's factory.toml (default: the nearest above the working folder)")
+	source := sourceFlags(flags)
 	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
-		return usageError("status takes only --name and --config")
+		return usageError("status takes only --name, --box and --config")
 	}
-	box, err := cibox.Load(*config, ".")
+	box, err := source.open()
 	if err != nil {
 		return err
 	}
@@ -135,7 +139,7 @@ func statusCommand(args []string, out io.Writer) error {
 		Tailnet: tailnet.Local{},
 		SSH:     remote.SSH{},
 		Sweeps: live.Sweeps{Cache: filepath.Join(creds, "ci-logs"), Store: live.LazyStore{Build: func() (live.Syncer, error) {
-			return live.LogStore(box, computer)
+			return live.LogStore(box, computer, box.CistoreConfigFile(creds))
 		}}},
 		Pool:        live.PoolLogin{Folder: logins, File: cibox.PoolConfigName},
 		TCP:         live.TCP,

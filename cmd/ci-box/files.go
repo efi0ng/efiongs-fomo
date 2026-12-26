@@ -69,18 +69,18 @@ func approvedCeiling(ctx context.Context, box *cibox.Box, out io.Writer) (float6
 
 func settingsCommand(args []string, out io.Writer) error {
 	if len(args) == 0 || args[0] != "set" {
-		return usageError("settings takes `set KEY=VALUE [--once] [--name NAME] [--config FILE]`")
+		return usageError("settings takes `set KEY=VALUE [--once] [--name NAME] [--box FILE | --config FILE]`")
 	}
 	flags := flag.NewFlagSet("settings set", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	once := flags.Bool("once", false, "the next landing reads it and it is gone; the scheduled run never does")
 	name := flags.String("name", "", "a trial box's own name (default: the project's Droplet)")
-	config := flags.String("config", "", "the project's factory.toml (default: the nearest above the working folder)")
+	source := sourceFlags(flags)
 	words, err := positional(flags, args[1:])
 	if err != nil || len(words) != 1 {
-		return usageError("settings set takes KEY=VALUE, --once, --name and --config")
+		return usageError("settings set takes KEY=VALUE, --once, --name, --box and --config")
 	}
-	box, err := cibox.Load(*config, ".")
+	box, err := source.open()
 	if err != nil {
 		return err
 	}
@@ -98,16 +98,16 @@ func settingsCommand(args []string, out io.Writer) error {
 
 func secretsCommand(args []string, out io.Writer) error {
 	if len(args) == 0 || args[0] != "push" {
-		return usageError("secrets takes `push [--name NAME] [--config FILE]`")
+		return usageError("secrets takes `push [--name NAME] [--box FILE | --config FILE]`")
 	}
 	flags := flag.NewFlagSet("secrets push", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	name := flags.String("name", "", "a trial box's own name (default: the project's Droplet)")
-	config := flags.String("config", "", "the project's factory.toml (default: the nearest above the working folder)")
+	source := sourceFlags(flags)
 	if err := flags.Parse(args[1:]); err != nil || flags.NArg() > 0 {
-		return usageError("secrets push takes only --name and --config")
+		return usageError("secrets push takes only --name, --box and --config")
 	}
-	box, err := cibox.Load(*config, ".")
+	box, err := source.open()
 	if err != nil {
 		return err
 	}
@@ -135,11 +135,11 @@ func devPodSettingsCommand(args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("dev-pod-settings", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	machine := flags.String("machine", "", "the file to write (default: the Factory's own place under the user config folder)")
-	config := flags.String("config", "", "the project's factory.toml (default: the nearest above the working folder)")
+	source := sourceFlags(flags)
 	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
-		return usageError("dev-pod-settings takes only --machine and --config")
+		return usageError("dev-pod-settings takes only --machine, --box and --config")
 	}
-	box, err := cibox.Load(*config, ".")
+	box, err := source.open()
 	if err != nil {
 		return err
 	}

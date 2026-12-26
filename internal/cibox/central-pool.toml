@@ -1,0 +1,45 @@
+# A central Droplet's pool settings; a start fills the marks.
+prefix = "factory-review-"
+max_pods = 6
+lease_minutes = 15
+idle_minutes = 5
+backstop_minutes = 15
+
+[broker]
+listen = "@TAILNET_IP@:4222"
+store_dir = "/var/lib/nats/js"
+url = "nats://@TAILNET_IP@:4222"
+credentials_file = "@CREDENTIALS_FILE@"
+
+[rental]
+max_price_per_hour = 1.10
+cap_hours = 12
+image = "ubuntu:24.04"
+disk_gb = 40
+min_vcpus = 8
+min_ram_gb = 16
+min_cuda = "12.8"
+ssh_key_file = "/etc/pod-pool/ssh_key"
+public_keys = ["@AGENT_PUBLIC_KEY@"]
+
+[[rental.providers]]
+name = "runpod"
+key_env = "RUNPOD_API_KEY_FOR_POOL"
+cards = ["NVIDIA GeForce RTX 4090"]
+
+[cpu]
+max_price_per_hour = 0.20
+disk_gb = 40
+flavours = ["cpu5c", "cpu3c"]
+vcpus = 4
+ram_gb = 8
+
+[dev]
+name_prefix = "factory-dev-"
+keep_free = 2
+cap_hours = 12
+image = "ubuntu:24.04"
+
+[landing]
+reserve = 1
+name_prefix = "factory-ci-"

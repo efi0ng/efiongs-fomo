@@ -5,7 +5,6 @@ import (
 	"flag"
 	"io"
 	"os"
-	"path/filepath"
 	"runtime"
 	"time"
 
@@ -24,11 +23,11 @@ func stopCommand(args []string, out io.Writer) error {
 	wait := flags.Bool("wait", false, "when a landing is running, wait for it to finish")
 	force := flags.Bool("force", false, "destroy the box whatever it is doing")
 	name := flags.String("name", "", "a trial box's own name (default: the project's Droplet)")
-	config := flags.String("config", "", "the project's factory.toml (default: the nearest above the working folder)")
+	source := sourceFlags(flags)
 	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
-		return usageError("stop takes only --wait, --force, --name and --config")
+		return usageError("stop takes only --wait, --force, --name, --box and --config")
 	}
-	box, err := cibox.Load(*config, ".")
+	box, err := source.open()
 	if err != nil {
 		return err
 	}
@@ -56,14 +55,11 @@ func stopCommand(args []string, out io.Writer) error {
 			return live.PoolLogin{Folder: folder, File: cibox.PoolConfigName, Values: computer.Get,
 				Program: func() (string, error) { return live.Program(box.Root, "pod-pool") }}
 		},
-		Folder: box.CredentialsFor(where, *name),
-		Template: func() (string, error) {
-			data, err := os.ReadFile(filepath.Join(box.Root, filepath.FromSlash(box.Pool.Template)))
-			return string(data), err
-		},
-		Sleep: sleep,
-		Now:   time.Now,
-		Out:   out,
+		Folder:   box.CredentialsFor(where, *name),
+		Template: box.PoolTemplate,
+		Sleep:    sleep,
+		Now:      time.Now,
+		Out:      out,
 	}
 	err = stop.Run(ctx, deps, stop.Options{Name: *name, Wait: *wait, Force: *force})
 	if errors.Is(err, stop.ErrRefused) {

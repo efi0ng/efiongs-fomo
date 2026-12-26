@@ -191,6 +191,51 @@ min_free_cpus = 8
 max_slowdown = 2
 `
 
+// CentralText is a whole, valid box file of a central Droplet, with only its required keys.
+const CentralText = `[droplet]
+name = "example-factory"
+tag = "tag:example-factory"
+pod_tag = "tag:example-pod"
+
+[app]
+bot_login = "example-bot[bot]"
+bot_id = 1
+client_id_secret = "APP_CLIENT_ID"
+key_file_secret = "APP_KEY_FILE"
+
+[[product]]
+repo = "acme/project"
+box = "example-product"
+tag = "tag:example-product"
+settings = "tools/box/product.toml"
+
+[[review.repo]]
+name = "acme/factory"
+config = "review.toml"
+template = "docs/prompt.md"
+
+[secrets]
+box = ["APP_CLIENT_ID", "RUNPOD_API_KEY_FOR_POOL"]
+required = ["RUNPOD_API_KEY_FOR_POOL"]
+trial = ["RUNPOD_API_KEY_FOR_POOL"]
+trial_required = ["RUNPOD_API_KEY_FOR_POOL"]
+pod_oauth = ["POD_OAUTH_ID", "POD_OAUTH_SECRET"]
+
+[settings]
+box = ["PAGES_READER"]
+settable = ["PAGES_READER"]
+`
+
+// Central is the box of CentralText, its root an empty folder.
+func Central(t *testing.T) *cibox.Box {
+	t.Helper()
+	b, err := cibox.CentralBox(CentralText, "central.toml", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
 // Project is a project folder: its factory.toml (with [ci_box] and [landing]) and the settings file it names.
 func Project(t *testing.T) string { return ProjectWith(t, Text) }
 

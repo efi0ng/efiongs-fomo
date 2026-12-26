@@ -1,0 +1,129 @@
+package cibox_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/efi0ng/efiongs-fomo/internal/cibox"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/boxtest"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/poolfile"
+	"github.com/efi0ng/efiongs-fomo/internal/pool"
+)
+
+// A box file that names a Factory constant, a key nobody has, or lacks or misuses a required one is refused by that key's name; a product's settings file
+// still loads the keys a box file refuses.
+func TestABoxFileRefusesByNameAConstantAnUnknownAMissingOrAnUnsafeKey(t *testing.T) {
+	change := func(old, new string) string { return strings.Replace(boxtest.CentralText, old, new, 1) }
+	for name, c := range map[string]struct{ text, want string }{
+		"a constant table": {boxtest.CentralText + "[users]\ndaemon = \"ci\"\n", "users is a Factory constant"},
+		"a constant list":  {boxtest.CentralText + "[[job]]\nname = \"x\"\n", "job is a Factory constant"},
+		"a constant key":   {change("[droplet]", "[droplet]\nhost_key = \"k\""), "droplet.host_key is a Factory constant"},
+		"unknown":          {change("[droplet]", "[droplet]\ncolour = \"red\""), "unknown key droplet.colour"},
+		"missing":          {change("pod_tag = \"tag:example-pod\"\n", ""), "droplet.pod_tag is missing"},
+		"missing in list":  {change("box = \"example-product\"\n", ""), "product.box is empty"},
+		"no product":       {change("[[product]]\nrepo = \"acme/project\"\nbox = \"example-product\"\ntag = \"tag:example-product\"\nsettings = \"tools/box/product.toml\"\n", ""), "product is missing"},
+		"a shared tag":     {change("tag = \"tag:example-product\"", "tag = \"tag:example-factory\""), "product.tag"},
+		"the box's name":   {change("box = \"example-product\"", "box = \"example-factory\""), "product.box \"example-factory\" is already a box"},
+		"a trial's name":   {change("name = \"example-factory\"", "name = \"factory-trial-a\""), "droplet.name \"factory-trial-a\" is a trial's name"},
+		"app id not sent":  {change("client_id_secret = \"APP_CLIENT_ID\"", "client_id_secret = \"OTHER_ID\""), "app.client_id_secret \"OTHER_ID\" is not in secrets.box"},
+		"one pod secret":   {change("\"POD_OAUTH_ID\", ", ""), "secrets.pod_oauth"},
+	} {
+		if _, err := cibox.ParseBoxFile(c.text, "central.toml"); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: error %v, want one naming %q", name, err, c.want)
+		}
+	}
+	if s, err := cibox.Parse(boxtest.Text, "box.toml"); err != nil || s.Users.Daemon != "ci" || len(s.Jobs) == 0 {
+		t.Errorf("a product's settings file with those keys: %v", err)
+	}
+}
+
+// --box names the box file whatever this computer's ci-box file says; without it that file names it, --config names a product's settings instead, and with
+// no ci-box file the product's settings are read as before.
+func TestTheBoxFlagWinsOverTheMachineFile(t *testing.T) {
+	home := t.TempDir()
+	for _, name := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
+		t.Setenv(name, home)
+	}
+	project := boxtest.Project(t)
+	write := func(path, text string) string {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	open := func(given, config string) string {
+		t.Helper()
+		box, err := cibox.Open(given, config, project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return box.Droplet.Name
+	}
+	if got := open("", ""); got != "example-ci" {
+		t.Errorf("with no ci-box file: %s", got)
+	}
+	named := write(filepath.Join(home, "named.toml"), boxtest.CentralText)
+	other := write(filepath.Join(home, "other.toml"), strings.Replace(boxtest.CentralText, "name = \"example-factory\"", "name = \"example-other\"", 1))
+	machine, err := cibox.MachineFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(machine, "box_file = '"+named+"'\n")
+	if got := open("", ""); got != "example-factory" {
+		t.Errorf("the ci-box file's box: %s", got)
+	}
+	if got := open(other, ""); got != "example-other" {
+		t.Errorf("--box: %s", got)
+	}
+	if got := open("", filepath.Join(project, "factory.toml")); got != "example-ci" {
+		t.Errorf("--config: %s", got)
+	}
+}
+
+// The committed example box file loads with the Factory's values, and the pool settings a central start uses are a pool file the pool reads, a trial's too.
+func TestTheExampleBoxFileMakesABoxWithTheFactorysValues(t *testing.T) {
+	text, err := os.ReadFile("../../cmd/ci-box/box.example.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	box, err := cibox.CentralBox(string(text), "box.example.toml", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if box.Users.Daemon != "factory" || box.Landing.ScopeCommand != nil || box.Landing.BotEmail != "1+example-landing[bot]@users.noreply.github.com" ||
+		box.Droplet.Size != "s-1vcpu-1gb" || box.Droplet.SwapGB != 2 || box.Central.Products[0].Box != "example-product-box" {
+		t.Errorf("box %+v, landing %+v", box.Droplet, box.Landing)
+	}
+	template, err := box.PoolTemplate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	trial, err := poolfile.Trial(template, box.Trial, "factory-trial-t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, settings := range map[string]string{"live": template, "trial": trial} {
+		filled, err := poolfile.Fill(settings, []string{"TAILNET_IP", "CREDENTIALS_FILE", "AGENT_PUBLIC_KEY"},
+			map[string]string{"TAILNET_IP": "100.64.0.1", "CREDENTIALS_FILE": "/etc/pod-pool/pool.json", "AGENT_PUBLIC_KEY": "ssh-ed25519 AAAA agent"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(t.TempDir(), "pod-pool.toml")
+		if err := os.WriteFile(file, []byte(filled), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := pool.LoadConfig(file)
+		if err == nil {
+			err = c.Rental.Validate()
+		}
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

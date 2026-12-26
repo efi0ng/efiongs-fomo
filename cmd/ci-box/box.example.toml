@@ -1,0 +1,44 @@
+# An example central Droplet's box file, with made-up names. The real one is kept in a private repository; this computer
+# names it in <user config folder>/efiongs-fomo/ci-box.toml as `box_file = "/path/to/it"`, or a command takes --box.
+# Everything this file does not say is the Factory's own, and a Factory constant written here is refused.
+
+[droplet]
+name = "example-factory"
+# region = "ams3"            # left out: the region with the lowest round trip
+# size = "s-1vcpu-1gb"
+# image = "ubuntu-24-04-x64"
+# swap_gb = 2
+tag = "tag:example-factory"
+pod_tag = "tag:example-pod"
+
+# The GitHub App the central daemon lands and reviews with: its secrets are named, never written here.
+[app]
+bot_login = "example-landing[bot]"
+bot_id = 1
+client_id_secret = "APP_CLIENT_ID"
+key_file_secret = "APP_KEY_FILE"
+
+# One per product whose queue the central Droplet keeps.
+[[product]]
+repo = "example-owner/example-product"
+box = "example-product-box"
+tag = "tag:example-product-box"
+settings = "tools/box/product-box.toml" # in the product's repository
+
+# One per repository whose reviews the desk answers.
+[[review.repo]]
+name = "example-owner/example-factory"
+config = "review.toml"
+template = "docs/review-prompt.md"
+# template_from = "example-owner/example-factory"
+
+[secrets]
+box = ["APP_CLIENT_ID", "RUNPOD_API_KEY_FOR_POOL", "POD_OAUTH_ID", "POD_OAUTH_SECRET", "CI_STORE_ENDPOINT", "CI_STORE_BUCKET", "CI_STORE_WRITE_KEY_ID", "CI_STORE_WRITE_SECRET"]
+required = ["APP_CLIENT_ID", "APP_KEY_FILE", "RUNPOD_API_KEY_FOR_POOL"]
+trial = ["RUNPOD_API_KEY_FOR_POOL", "POD_OAUTH_ID", "POD_OAUTH_SECRET"]
+trial_required = ["RUNPOD_API_KEY_FOR_POOL"]
+pod_oauth = ["POD_OAUTH_ID", "POD_OAUTH_SECRET"]
+
+[settings]
+box = ["PAGES_READER", "PAGES_REPOSITORY", "SWEEP_SUITE_DAYS", "SWEEP_DOWNLOADS_DAYS"]
+settable = ["PAGES_READER", "PAGES_REPOSITORY", "SWEEP_SUITE_DAYS", "SWEEP_DOWNLOADS_DAYS"]

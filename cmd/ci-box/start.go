@@ -39,11 +39,11 @@ func startCommand(args []string, out io.Writer) error {
 	target := flags.String("target", "", "the branch its daemon lands on (default: the default branch origin reports)")
 	name := flags.String("name", "", "a trial box's own name: a pool and no landing daemon; never the live box")
 	program := flags.String("program", "", "a trial box's own set-up program, built for linux-amd64 (a trial only)")
-	config := flags.String("config", "", "the project's factory.toml (default: the nearest above the working folder)")
+	source := sourceFlags(flags)
 	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
-		return usageError("start takes only --region, --size, --ref, --target, --name, --program and --config")
+		return usageError("start takes only --region, --size, --ref, --target, --name, --program, --box and --config")
 	}
-	box, err := cibox.Load(*config, ".")
+	box, err := source.open()
 	if err != nil {
 		return err
 	}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
@@ -123,19 +122,22 @@ func (r *run) appRefusal(ctx context.Context) string {
 // names, the keys of a live box, and a trial's own program.
 func (r *run) readFiles(p plan) (plan, string, error) {
 	box := r.d.Box
-	text, err := readText(box.Root, box.Pool.Template)
+	text, err := box.PoolTemplate()
 	if err != nil {
-		return p, err.Error(), nil
+		return p, box.Pool.Template + " cannot be read", nil
 	}
+	text = cibox.LF(text)
 	if r.trial {
 		if text, err = poolfile.Trial(text, box.Trial, r.o.Name); err != nil {
 			return p, err.Error(), nil
 		}
 	}
 	p.pool = text
-	if p.keys, err = readText(box.Root, box.PC.CistoreConfig); err != nil {
-		return p, err.Error(), nil
+	keys, err := box.StoreKeys()
+	if err != nil {
+		return p, box.PC.CistoreConfig + " cannot be read", nil
 	}
+	p.keys = cibox.LF(keys)
 	if r.trial {
 		if r.o.ProgramFile != "" {
 			if p.program, err = os.ReadFile(r.o.ProgramFile); err != nil {
@@ -155,13 +157,3 @@ func (r *run) readFiles(p plan) (plan, string, error) {
 	p.appKey = cibox.LF(string(data))
 	return p, "", nil
 }
-
-func readText(root, rel string) (string, error) {
-	data, err := os.ReadFile(joinRoot(root, rel))
-	if err != nil {
-		return "", fmt.Errorf("%s cannot be read", rel)
-	}
-	return cibox.LF(string(data)), nil
-}
-
-func joinRoot(root, rel string) string { return filepath.Join(root, filepath.FromSlash(rel)) }
