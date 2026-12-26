@@ -201,8 +201,7 @@ type Record struct {
 	Scheduled  bool    `json:"scheduled"`
 
 	// A map caretaker's sweep record adds what its model cost, which is not in CostUSD (its pod's alone, but the whole of an older
-	// record that cannot be split). Audit is false for a run that rented no pod.
-	Audit    bool     `json:"-"`
+	// record that cannot be split).
 	ModelUSD *float64 `json:"-"` // nil: not known
 	Harness  string   `json:"-"`
 	Model    string   `json:"-"`

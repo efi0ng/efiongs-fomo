@@ -15,7 +15,6 @@ import (
 const (
 	scheduledScan = 30 // the newest of the scheduler's own records read
 	sweepsScan    = 30 // the newest sweep records read
-	auditScan     = 4  // the day's caretaker passes allowed: the scheduled one and 3 reruns
 )
 
 // CaretakerTask is the task the Factory writes in each of the map caretaker's sweep records and names its leases by; the project
@@ -74,10 +73,10 @@ type Sweeps struct {
 	Records []SweepRecord
 }
 
-// readSweeps reads the newest scan records under prefix (sweeps/ or sweeps/<name>/), newest first by run id (the UTC start), counting only
-// those keep accepts (nil: all), so records it refuses never use up the scan, and none whose run id is before since ("" for no limit),
-// which are not read. A folder that cannot be listed is an error; a record that
-// cannot be fetched or understood is left out, and unfetched says whether any could not be fetched.
+// readSweeps reads the newest scan records (0: no limit) under prefix (sweeps/ or sweeps/<name>/), newest first by run id (the UTC start),
+// counting only those keep accepts (nil: all), so records it refuses never use up the scan, and none whose run id is before since ("" for no
+// limit), which are not read. A folder that cannot be listed is an error; a record that cannot be fetched or understood is left out, and
+// unfetched says whether any could not be fetched.
 func readSweeps(store Store, prefix string, scan int, since string, keep func(SweepRecord) bool) (records []SweepRecord, unfetched bool, err error) {
 	read := ReadStore(store)
 	code, out := read("list", ciLogsPrefix+prefix)
@@ -139,20 +138,19 @@ func (r SweepRecord) AuditPod() bool {
 }
 
 // SpendRecords are the records the day's spend adds up from ci-logs: the scheduled full runs' job records and the map caretaker's sweep
-// records (as results.Records), nil when ci-logs cannot be read, so the kinds the comments give still count. A caretaker pass's cost here
-// leaves out its model's: (that is in the model spend); an older record with no model cost keeps its whole cost, which cannot
-// be split. The bool is whether both folders were listed and every record of today or the previous UTC day was fetched.
+// records (as results.Records) of the passes that rented a pod, so the record of a closed pull request or a refused pass is no second run.
+// A caretaker pass's cost here leaves out its model's: (that is in the model spend); an older record with no model cost keeps its whole
+// cost, which cannot be split. A folder that cannot be listed adds nothing and the other is still read; the records are nil when nothing
+// could be read, so the kinds the comments give still count. The bool is whether both folders were listed and every record of today or
+// the previous UTC day of now was fetched.
 //
-// It reads no sweep record that started before the previous UTC day (the day's spend is today's; a pass begun just before midnight still counts).
-func SpendRecords(store Store, now func() time.Time) func() ([]results.Record, bool) {
-	return func() ([]results.Record, bool) {
-		since := now().UTC().AddDate(0, 0, -1).Format("20060102")
+// It reads no sweep record that started before that previous day (the day's spend is today's; a pass begun just before midnight still counts).
+func SpendRecords(store Store) func(now time.Time) ([]results.Record, bool) {
+	return func(now time.Time) ([]results.Record, bool) {
+		since := now.UTC().AddDate(0, 0, -1).Format("20060102")
 		records, fetched := ScheduledRecords(store, since)
-		if records == nil {
-			return nil, false
-		}
-		// The caretaker's newest records, however many other sweeps came after them; an unreadable folder adds nothing.
-		swept, unfetched, err := readSweeps(store, "sweeps/", auditScan, since, SweepRecord.Caretaker)
+		// Every one since then, with no cap: a cap could stop the read before a record that cannot be fetched.
+		swept, unfetched, err := readSweeps(store, "sweeps/", 0, since, SweepRecord.AuditPod)
 		for _, r := range swept {
 			cost := 0.0
 			if r.CostUSD != nil {
@@ -162,7 +160,7 @@ func SpendRecords(store Store, now func() time.Time) func() ([]results.Record, b
 				}
 			}
 			records = append(records, results.Record{StartedUTC: r.Started, RunID: r.RunID, CostUSD: cost, Scheduled: true,
-				Audit: r.AuditPod(), ModelUSD: r.ModelUSD, Harness: r.Harness, Model: r.Model})
+				ModelUSD: r.ModelUSD, Harness: r.Harness, Model: r.Model})
 		}
 		return records, fetched && !unfetched && err == nil
 	}

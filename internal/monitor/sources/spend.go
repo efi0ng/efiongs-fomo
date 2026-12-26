@@ -25,8 +25,9 @@ type SpendToday struct {
 }
 
 // ReadSpend is the day's cost from the Apps' comments since midnight UTC and, when ci-logs can be read, the scheduled full runs' job
-// records, which no comment names. scheduled is nil for a project with no log store, and says whether it could fetch today's records.
-func ReadSpend(g *GitHub, now time.Time, scheduled func() ([]results.Record, bool)) (SpendToday, error) {
+// records, which no comment names. scheduled is nil for a project with no log store; it is given the same now, so that both mean one UTC
+// day, and says whether it could fetch that day's records.
+func ReadSpend(g *GitHub, now time.Time, scheduled func(time.Time) ([]results.Record, bool)) (SpendToday, error) {
 	c, err := g.api()
 	if err != nil {
 		return SpendToday{}, err
@@ -39,7 +40,7 @@ func ReadSpend(g *GitHub, now time.Time, scheduled func() ([]results.Record, boo
 	var records []results.Record
 	fetched := true
 	if scheduled != nil {
-		records, fetched = scheduled()
+		records, fetched = scheduled(now)
 	}
 	kinds, err := results.DaySpend(day, comments, records, g.Repo.Bots)
 	if err != nil {
@@ -49,7 +50,7 @@ func ReadSpend(g *GitHub, now time.Time, scheduled func() ([]results.Record, boo
 }
 
 // SpendSource asks every 5 minutes and when a merge run ends. The limits are the settings', which are read when the Monitor starts.
-func SpendSource(g *GitHub, now func() time.Time, scheduled func() ([]results.Record, bool), limits Limits) Source {
+func SpendSource(g *GitHub, now func() time.Time, scheduled func(time.Time) ([]results.Record, bool), limits Limits) Source {
 	return Named{N: SourceName("spend", g.Repo.Project), L: "Today's pod runs", Do: func() (any, error) {
 		spend, err := ReadSpend(g, now(), scheduled)
 		spend.Cap, spend.ModelCap = limits.Spend, limits.Model

@@ -3,4 +3,4 @@ The header's counts, now headed "Today", are Merges, Tests and Other, and the po
 
 Merges is every pull request merged today (UTC) into the target branch of a listed project, whoever merged it. A failed landing run no longer adds to it.
 
-A count that cannot be read shows "?" and the others stay shown. While Other is "?", the bar's figure starts with "~".
+A count that cannot be read shows "?" and the others stay shown. While Other is "?", the figure in the bar and in the over-cap warning starts with "~".

@@ -17,7 +17,7 @@ import (
 )
 
 // sampleFile is the model the page is drawn from in the headless-browser probe that looks at the page at 360 px: the test below checks the
-// Go code makes exactly it, so the page is never measured on a model Go would not send. It holds three-digit counts and a long
+// Go code makes exactly it, so the page is never measured on a model Go would not send. It holds three-digit Tests and Other counts and a long
 // "not Factory" figure, the widest words the header has.
 const sampleFile = "testdata/sample_model.json"
 

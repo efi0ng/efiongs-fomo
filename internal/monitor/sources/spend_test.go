@@ -14,7 +14,7 @@ func TestADaysSpendIsTheProjectsOwnCommentsByKindAndTheScheduledRunsAddToTheTota
 	expected := formats.Load(t)
 	day := expected.DaySpend.Day
 	at := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
-	scheduled := func() ([]results.Record, bool) {
+	scheduled := func(time.Time) ([]results.Record, bool) {
 		return []results.Record{{StartedUTC: "2026-12-04T03:00:00Z", CostUSD: 1.5, Scheduled: true}}, true
 	}
 	g, _ := githubFor(t, repoOf("app"), map[string]recorded{
@@ -34,9 +34,9 @@ func TestADaysSpendIsTheProjectsOwnCommentsByKindAndTheScheduledRunsAddToTheTota
 		t.Errorf("0.39 + 0.5 from the comments and 1.5 from the scheduled run: %+v", spend)
 	}
 	for name, row := range map[string]struct {
-		scheduled func() ([]results.Record, bool)
+		scheduled func(time.Time) ([]results.Record, bool)
 		unread    bool
-	}{"no log store": {nil, false}, "a log store that cannot be read": {func() ([]results.Record, bool) { return nil, false }, true}} {
+	}{"no log store": {nil, false}, "a log store that cannot be read": {func(time.Time) ([]results.Record, bool) { return nil, false }, true}} {
 		if got, err := ReadSpend(g, at, row.scheduled); err != nil || got.ScheduledUnread != row.unread {
 			t.Errorf("%s: %+v %v, want unread %v", name, got, err, row.unread)
 		}
