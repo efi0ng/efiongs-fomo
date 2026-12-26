@@ -73,6 +73,8 @@ func (r *run) refresh(ctx context.Context, central string) error {
 	}
 	peer, ok := st.Find(name)
 	switch {
+	case droplets[0].Status == "off":
+		return errors.New("its Droplet exists and is off, not running: power it on in DigitalOcean first")
 	case droplets[0].Status != "active":
 		return fmt.Errorf("its Droplet exists and is %s, not running", droplets[0].Status)
 	case !ok:

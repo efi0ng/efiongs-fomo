@@ -268,7 +268,7 @@ func TestAProductBoxThatExistsAndCannotBeRefreshedIsNamedAndNotBuilt(t *testing.
 		arrange func(*upBox)
 		want    string
 	}{
-		"off":            {func(b *upBox) { b.w.droplets[1].Status = "off" }, "its Droplet exists and is off, not running"},
+		"off":            {func(b *upBox) { b.w.droplets[1].Status = "off" }, "its Droplet exists and is off, not running: power it on in DigitalOcean first"},
 		"not on tailnet": {func(b *upBox) { b.w.peerAfter = 1000 }, "exists and is not on the tailnet"},
 		"never finished": {func(b *upBox) { b.w.failCommand["factory-jobs.service"] = remote.Result{Code: 1} },
 			"run `ci-box stop --product example-product` and then `ci-box start --product example-product`"},
