@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"reflect"
+	"slices"
 
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
@@ -18,6 +19,7 @@ type projectWiring struct {
 	loop       *daemon.Loop
 	review     *daemon.CardReview
 	sched      *schedule.Scheduler // nil where the project has no schedule
+	schedules  []daemon.Schedule   // a product box's project: its file's and its copy's, those that are off too
 	store      landing.Cistore
 	records    string
 	e          daemon.Entry
@@ -65,15 +67,18 @@ func (w *projectWiring) head() string {
 func (w *projectWiring) apply(facts queue.Facts, settings landing.Settings) (notes []string, err error) {
 	loop := w.loop
 	hooks, merger, audit := loop.Hooks, loop.Merger, w.review.Audit
+	var sweeps []daemon.Schedule
 	var tasks map[string]schedule.Task
+	var on map[string]daemon.JobService
 	if w.sched != nil {
-		tasks = w.sched.Tasks
+		sweeps, tasks, on = w.sched.Sweeps, w.sched.Tasks, w.sched.On
 	}
+	listed := w.schedules
 	defer func() {
 		if err != nil {
 			loop.Hooks, loop.Merger, w.review.Audit = hooks, merger, audit
 			if w.sched != nil {
-				w.sched.Tasks = tasks
+				w.sched.Sweeps, w.sched.Tasks, w.sched.On, w.schedules = sweeps, tasks, on, listed
 			}
 			return
 		}
@@ -84,12 +89,16 @@ func (w *projectWiring) apply(facts queue.Facts, settings landing.Settings) (not
 	}()
 	loop.Hooks.Audit, loop.Hooks.CannotLand, loop.Hooks.Release, loop.Hooks.ServeRequest, loop.Merger, w.review.Audit = nil, nil, nil, nil, nil, nil
 	if w.sched != nil {
-		found, err := scheduleTasks(w.e, facts, w.store, w.records, githubClients{read: w.gh, write: w.pusher}, func(line string) { loop.Say(line) })
+		w.schedules = boxSchedules(w.e, facts)
+		e := w.e
+		e.Schedule = slices.DeleteFunc(slices.Clone(w.schedules), func(s daemon.Schedule) bool { return s.Days == 0 && w.e.Box != "" })
+		say := func(line string) { loop.Say(line) }
+		found, err := scheduleTasks(w.host, e, facts, w.store, w.records, githubClients{read: w.gh, write: w.pusher}, say)
 		if err != nil {
 			return nil, err
 		}
-		w.sched.Tasks = found
-		if err := landAudits(loop, w.review, w.e, facts, found, w.gh, w.pusher); err != nil {
+		w.sched.Sweeps, w.sched.Tasks, w.sched.On = e.Schedule, found, onBox(e, loop.Box, say)
+		if err := landAudits(loop, w.review, e, facts, found, w.gh, w.pusher); err != nil {
 			return nil, err
 		}
 	}

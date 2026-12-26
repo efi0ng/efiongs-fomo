@@ -70,14 +70,14 @@ func TestACheckNamedLikeADaemonFolderOrNotListedIsRefused(t *testing.T) {
 	e := daemon.Entry{Dir: t.TempDir(), Checkout: t.TempDir()}
 	facts := queue.Facts{Checks: []queue.Check{{Name: landing.SuiteFolder, Command: []string{"p"}, Priority: "low"}, {Name: "watch", Command: []string{"p"}, Priority: "low"}}}
 	for _, name := range append(daemon.Reserved(), "missing") {
-		if _, err := checkTask(e, facts, name, func(string) {}); err == nil {
+		if _, err := checkTask(e.Checkout, e, facts, name, func(string) {}); err == nil {
 			t.Errorf("%s: the check was accepted", name)
 		}
 	}
 	if err := os.WriteFile(filepath.Join(e.Checkout, "factory.toml"), []byte(releaseTOML), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if task, err := checkTask(e, facts, "watch", func(string) {}); err != nil || task == nil {
+	if task, err := checkTask(e.Checkout, e, facts, "watch", func(string) {}); err != nil || task == nil {
 		t.Errorf("a sound check: %v", err)
 	}
 }

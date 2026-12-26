@@ -18,13 +18,22 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/tomlstrict"
 )
 
-// Box is a project's facts for its Droplet: the settings file and the `[landing]` table beside it.
+// Box is a Droplet's facts: a product's settings file and the `[landing]` table beside it, or a central Droplet's box
+// file and the Factory's own values.
 type Box struct {
 	Settings
 	Landing landing.Settings
 	// Root is the project's folder, the one that holds the factory.toml.
 	Root string
+	// Central is the box file of a central Droplet; nil for a product's one box and a product box.
+	Central *BoxFile
+	// Product is what a product box has besides its settings; nil for any other box.
+	Product *ProductBox
 }
+
+// FactorySetUp says the Factory's own release sets the box up, not a product's script from its clone: a central Droplet
+// and a product box.
+func (b *Box) FactorySetUp() bool { return b.Central != nil || b.Product != nil }
 
 // Load finds the project's factory.toml from dir upward (or takes file when given), reads the settings file its
 // `[ci_box]` table names and the `[landing]` table beside it. Anything unknown, missing or unusable is refused by name.
@@ -125,6 +134,9 @@ var hostName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 func (s Settings) validate() error {
 	if err := nonEmpty(reflect.ValueOf(s), nil); err != nil {
 		return err
+	}
+	if len(s.Secrets.PodOAuth) != 2 { // the log store's settings on the box name both
+		return errors.New("secrets.pod_oauth names two settings: the client's id and its secret")
 	}
 	if !hostName.MatchString(s.Droplet.Name) {
 		return fmt.Errorf("droplet.name %q is not a host name (lower-case letters, digits and -)", s.Droplet.Name)

@@ -7,7 +7,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
+	landingfile "github.com/efi0ng/efiongs-fomo/internal/landing"
 )
 
 type landing int
@@ -28,13 +30,26 @@ const notePresent = "LANDING-NOTE-PRESENT"
 // daemon's landing note, which also covers the release that follows the job. One ssh call; pgrep exits 1 for no process; anything but 0 and 1 (ssh
 // failed) is unknown.
 func (r *run) landingState(ctx context.Context, ip string) landing {
-	note := path.Join(r.d.Box.Folders.Home, "landing.json")
-	command := fmt.Sprintf("pgrep -af %s; code=$?; if [ -e %s ]; then echo %s; fi; exit $code", remote.Quote(jobProcess), remote.Quote(note), notePresent)
-	res, err := r.d.SSH.Run(ctx, ip, command, nil, sshLimit)
+	res, err := r.d.SSH.Run(ctx, ip, landingCommand(r.d.Box), nil, sshLimit)
 	if err != nil {
 		return landingUnknown
 	}
 	return readLanding(res.Code, res.Output)
+}
+
+// landingCommand asks pgrep and whether a landing note is there. A central Droplet's tests run on its products' boxes, which pgrep does not see, so
+// there each product's note says it; one that only waits for its product's box (the daemon's `retry_at`) runs nothing.
+func landingCommand(b *cibox.Box) string {
+	present := fmt.Sprintf("if [ -e %s ]; then echo %s; fi", remote.Quote(path.Join(b.Folders.Home, landingfile.RequestName)), notePresent)
+	if b.Central != nil {
+		var notes []string
+		for _, p := range b.Central.Products {
+			note := remote.Quote(path.Join(b.ProductFolders(p).Queue, landingfile.RequestName))
+			notes = append(notes, fmt.Sprintf(`if [ -e %s ] && ! grep -q '"retry_at"' %s; then echo %s; fi`, note, note, notePresent))
+		}
+		present = strings.Join(notes, "; ")
+	}
+	return fmt.Sprintf("pgrep -af %s; code=$?; %s; exit $code", remote.Quote(jobProcess), present)
 }
 
 // readLanding is the box's answer to the landing question: pgrep's exit code and what it and the note check printed.

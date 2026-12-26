@@ -4,6 +4,7 @@
 //
 //	grace_seconds = 60                       # stop and the time limit interrupt a job, then kill it after this long
 //	log_dir = "/var/lib/job-runner/logs"     # each job's output: <log_dir>/<id>.log
+//	box = "example-product"                  # on a product box only: its jobs.<box>. subjects and jobs-<box> bucket
 //
 //	[broker]
 //	url = "nats://100.64.0.1:4222"
@@ -170,6 +171,7 @@ func call(args []string, errs io.Writer, name, subject string, build func(*flag.
 		return result{}, err
 	}
 	defer nc.Close()
+	subject = jobs.SubjectOn(cfg.Box, subject)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(*timeout)*time.Second)
 	defer cancel()
 	data, _ := json.Marshal(request)

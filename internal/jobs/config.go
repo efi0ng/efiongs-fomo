@@ -19,6 +19,7 @@ var (
 type Config struct {
 	GraceSeconds int    `toml:"grace_seconds"` // after the interrupt, a job has this long before it is killed
 	LogDir       string `toml:"log_dir"`       // each job's output goes to <log_dir>/<id>.log
+	Box          string `toml:"box"`           // the product box the service is on, whose subjects and bucket it takes; "" is the central Droplet
 
 	Broker Broker          `toml:"broker"`
 	Kinds  map[string]Kind `toml:"kinds"`
@@ -63,6 +64,9 @@ func (c Config) Validate() error {
 	}
 	if c.LogDir == "" {
 		return errors.New("log_dir is needed")
+	}
+	if c.Box != "" && !ValidBox(c.Box) {
+		return fmt.Errorf("box %q is not a host name (lower-case letters, digits and -)", c.Box)
 	}
 	if len(c.Kinds) == 0 {
 		return errors.New("no [kinds.NAME] table")

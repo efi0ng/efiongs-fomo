@@ -8,7 +8,7 @@ import "time"
 // ProtocolVersion is the version every request carries and every reply names. A request of another version is refused.
 const ProtocolVersion = 1
 
-// The services, one subject each.
+// The services, one subject each on the central Droplet; SubjectOn gives a product box's.
 const (
 	SubjectStart = "jobs.start"
 	SubjectGet   = "jobs.get"
@@ -18,6 +18,10 @@ const (
 
 // Services are all the subjects the service answers.
 var Services = []string{SubjectStart, SubjectGet, SubjectList, SubjectStop}
+
+// ArgumentNotAllowed is in the refusal of a start whose argument the kind does not allow, which a caller of another
+// release than the service's may send.
+const ArgumentNotAllowed = "does not allow the argument"
 
 // Bucket is the key-value bucket the service owns.
 const Bucket = "jobs"

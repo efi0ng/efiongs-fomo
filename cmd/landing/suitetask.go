@@ -20,11 +20,12 @@ import (
 // whose settings are the project's [daemon.suite] and whose clone, settings and team are the project's own, the map caretaker
 // (task "map-caretaker", whose settings are [[daemon.caretaker]]), and a project's own check (task "check:NAME"), whose settings are
 // its [[daemon.check]].
-func scheduleTasks(e daemon.Entry, facts queue.Facts, store schedule.Store, folder string, clients githubClients, say func(string)) (map[string]schedule.Task, error) {
+func scheduleTasks(host daemon.Host, e daemon.Entry, facts queue.Facts, store schedule.Store, folder string, clients githubClients, say func(string)) (map[string]schedule.Task, error) {
 	tasks := map[string]schedule.Task{}
+	login := loginFolder(host, e)
 	for _, sc := range e.Schedule {
 		if name, ok := daemon.CheckName(sc.Task); ok {
-			task, err := checkTask(e, facts, name, say)
+			task, err := checkTask(login, e, facts, name, say)
 			if err != nil {
 				return nil, fmt.Errorf("schedule %s: %w", sc.Name, err)
 			}
@@ -32,7 +33,7 @@ func scheduleTasks(e daemon.Entry, facts queue.Facts, store schedule.Store, fold
 			continue
 		}
 		if sc.Task == daemon.TaskAudit {
-			task, err := auditTask(e, facts, sc, store, folder, clients, say)
+			task, err := auditTask(login, e, facts, sc, store, folder, clients, say)
 			if err != nil {
 				return nil, err
 			}
@@ -49,7 +50,7 @@ func scheduleTasks(e daemon.Entry, facts queue.Facts, store schedule.Store, fold
 		if err != nil {
 			return nil, fmt.Errorf("schedule %s: the suite task needs the project's [quality] table: %w", sc.Name, err)
 		}
-		tracker := linearTracker(e, settings.LinearTeam, facts.Suite.Labels, facts.Suite.Priority)
+		tracker := linearTracker(login, settings.LinearTeam, facts.Suite.Labels, facts.Suite.Priority)
 		task := suite.New(store, suite.GitSource{Work: e.Work, Target: facts.Target, Settings: settings}, tracker, e.LogPrefix, folder,
 			filepath.Join(e.Dir, landing.SuiteFolder))
 		task.Hour, task.Team, task.Target, task.Say = facts.Suite.Hour, settings.LinearTeam, facts.Target, say
@@ -58,11 +59,20 @@ func scheduleTasks(e daemon.Entry, facts queue.Facts, store schedule.Store, fold
 	return tasks, nil
 }
 
-// linearTracker files into the team with the Linear login of the daemon's environment; with none, every filing fails with
-// the reason and is tried again, so a login set up later files what waited.
-func linearTracker(e daemon.Entry, team string, labels []string, priority string) suite.Tracker {
+// loginFolder is the folder whose `.env` names the daemon's own logins: the Factory's release folder where the daemon's
+// file names one (a central Droplet, whose projects' copies are only data), else the project's copy.
+func loginFolder(host daemon.Host, e daemon.Entry) string {
+	if host.Update != nil && host.Update.Release != "" {
+		return host.Update.Release
+	}
+	return e.Checkout
+}
+
+// linearTracker files into the team with the Linear login of the daemon's environment and of the folder from; with none,
+// every filing fails with the reason and is tried again, so a login set up later files what waited.
+func linearTracker(from, team string, labels []string, priority string) suite.Tracker {
 	home, _ := os.UserHomeDir()
-	client, err := linear.ClientFromEnv(linear.NewEnv(os.Environ(), home, e.Checkout))
+	client, err := linear.ClientFromEnv(linear.NewEnv(os.Environ(), home, from))
 	if err != nil {
 		return suite.Unavailable{Err: err}
 	}
@@ -71,7 +81,7 @@ func linearTracker(e daemon.Entry, team string, labels []string, priority string
 
 // checkTask is the task of the check NAME of the project's factory.toml. A name the daemon's job folder already uses is
 // refused: the check would write over it.
-func checkTask(e daemon.Entry, facts queue.Facts, name string, say func(string)) (schedule.Task, error) {
+func checkTask(login string, e daemon.Entry, facts queue.Facts, name string, say func(string)) (schedule.Task, error) {
 	if slices.Contains(daemon.Reserved(), name) {
 		return nil, fmt.Errorf("the check %s is named like a folder the daemon already uses in %s", name, e.Dir)
 	}
@@ -84,7 +94,7 @@ func checkTask(e daemon.Entry, facts queue.Facts, name string, say func(string))
 		return nil, err
 	}
 	c := facts.Checks[i]
-	task := check.New(name, e.Dir, linearTracker(e, team, c.Labels, c.Priority))
+	task := check.New(name, e.Dir, linearTracker(login, team, c.Labels, c.Priority))
 	task.Say = say
 	return task, nil
 }

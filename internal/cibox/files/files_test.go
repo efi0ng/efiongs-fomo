@@ -64,6 +64,8 @@ type fakeBox struct {
 	readErr    error // a read of the pool's keys file that fails
 	// beforeWrite runs once, as the first write begins: another command's whole run, meanwhile.
 	beforeWrite func()
+	// beforeFile runs as each write of a path begins.
+	beforeFile func(path string)
 }
 
 var (
@@ -85,7 +87,12 @@ func (b *fakeBox) Run(_ context.Context, _, command string, stdin []byte, _ time
 		b.mu.Lock()
 	}
 	defer b.mu.Unlock()
+	if m := moveRe.FindStringSubmatch(command); m != nil && b.beforeFile != nil {
+		b.beforeFile(m[2])
+	}
 	switch {
+	case strings.HasPrefix(command, "mkdir -p "):
+		return remote.Result{}, nil
 	case strings.HasPrefix(command, "if [ -e "):
 		path := strings.Fields(command)[3]
 		if b.readErr != nil && path == "/etc/pod-pool/pool.env" {
@@ -494,5 +501,71 @@ func TestAPoolProbeThatSSHCouldNotFinishIsNotTakenForAStoppedPool(t *testing.T) 
 	}
 	if strings.Contains(r.said(), "is not running") || countOf(r.box.commands, "try-restart") != 1 || !strings.Contains(r.said(), "restarted to take them") {
 		t.Errorf("said %q, commands %q", r.said(), r.box.commands)
+	}
+}
+
+// A product box takes the settings its jobs read and the box file lists, under its own product's spend ceiling; a
+// central Droplet, which runs no product's job, takes none of them and says what reads the ones it does take.
+func TestSettingsSetOnACentralDropletAndItsProductBox(t *testing.T) {
+	central := boxtest.Central(t)
+	central.Names.Settable = append(central.Names.Settable, "SPEND_CAP")
+	product := central.ProductBoxOf(central.Central.Products[0])
+	if err := product.ReadProduct(boxtest.ProductFactoryToml, boxtest.ProductSettings); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		box        *cibox.Box
+		assignment string
+		once       bool
+		want       string
+		written    string
+	}{
+		{box: product, assignment: "SPEND_CAP=1.5", want: "on example-product; the job service restarted to take it", written: "SPEND_CAP=1.5\n"},
+		{box: product, assignment: "SPEND_CAP=3", want: "must be dollars from 0.10 to 2.00"},
+		{box: product, assignment: "PAGES_READER=me", want: "is not a setting of acme/project's product box"},
+		{box: product, assignment: "SPEND_CAP=1", once: true, want: "/srv/factory/settings.once.env on example-product; the next landing reads it, then it is gone"},
+		{box: central, assignment: "SPEND_CAP=1", once: true, want: "--once is for"},
+		{box: central, assignment: "SPEND_CAP=1", want: "nothing on the central Droplet reads SPEND_CAP"},
+		{box: central, assignment: "PAGES_READER=me", want: "the pages take it at the next set-up", written: "PAGES_READER=me\n"},
+	} {
+		r := newRig(t)
+		r.cibox, r.box.files = c.box, map[string]string{}
+		d := r.deps()
+		d.Tailnet = onlineBox{[]string{"example-factory", "example-product"}}
+		err := files.Set(context.Background(), d, files.SetOptions{Assignment: c.assignment, Once: c.once, Name: c.box.Droplet.Name})
+		refused := c.written == "" && !strings.HasSuffix(c.want, "then it is gone")
+		if (err != nil) != refused || !strings.Contains(r.said(), c.want) || r.box.files["/srv/factory/settings.env"] != c.written {
+			t.Errorf("%s on %s (once %v): %v, said %q, wrote %q", c.assignment, c.box.Droplet.Name, c.once, err, r.said(), r.box.files["/srv/factory/settings.env"])
+		}
+	}
+}
+
+// A serving trial is pushed what the live box is, its App's key and secrets and, with a box file push, the deploy keys;
+// no live product box is sent one.
+func TestAServingTrialIsPushedWhatTheLiveBoxIs(t *testing.T) {
+	const serving = "factory-trial-t1"
+	r := newRig(t)
+	r.cibox = boxtest.Central(t)
+	r.box.files = map[string]string{cibox.BoxCopy: "old\n", cibox.ProductCopy: boxNote}
+	r.vals["APP_KEY_FILE"], r.vals["RUNPOD_API_KEY_FOR_POOL"] = filepath.Join(r.home, "app.pem"), "sentinel-pool"
+	d := r.deps()
+	d.Home, d.Serving, d.Tailnet = r.home, true, onlineBox{[]string{serving, "example-product"}}
+	if err := os.MkdirAll(filepath.Join(r.home, ".ssh"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.home, filepath.FromSlash(cibox.DefaultDeployKeyFile)), []byte("sentinel-deploy\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Push(context.Background(), d, files.PushOptions{Name: serving}); err != nil {
+		t.Fatal(err, r.said())
+	}
+	if r.box.files[r.cibox.AppKey()] != "sentinel-app\n" || !strings.Contains(r.box.files[r.cibox.SecretsFile()], "APP_CLIENT_ID=id-1") {
+		t.Errorf("a serving trial's push: %v, said %s", r.box.files, r.said())
+	}
+	if err := files.PushBox(context.Background(), d, serving); err != nil {
+		t.Fatal(err, r.said())
+	}
+	if r.box.files[productKey] != "sentinel-deploy\n" || r.box.files["/srv/product/deploy"] != "" || r.box.files[cibox.BoxCopy] != boxtest.CentralText {
+		t.Errorf("a serving trial's box push: %v, said %s", r.box.files, r.said())
 	}
 }

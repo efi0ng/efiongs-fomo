@@ -2,7 +2,9 @@ package status
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"path"
 	"strings"
 	"time"
 
@@ -36,7 +38,7 @@ func (d Deps) sweepLines(ctx context.Context, ip string, say func(string, ...any
 		if note != "" && !contains(told, note) {
 			told = append(told, note)
 		}
-		out = append(out, d.sweepLine(ctx, sweep, days))
+		out = append(out, d.sweepLine(ctx, sweep, ".", sweep.Name, days))
 	}
 	for _, line := range append(told, out...) {
 		say("%s", line)
@@ -83,11 +85,36 @@ func (d Deps) runningPeriods(ctx context.Context, ip string) map[string]string {
 	return out
 }
 
-func (d Deps) sweepLine(ctx context.Context, sweep cibox.Sweep, days int) string {
+// productSweepLines are a central Droplet's: each product's schedules as the daemon noted them when it took them, with
+// their periods, and the records below the product's place in the log store.
+func (d Deps) productSweepLines(ctx context.Context, ip string, say func(string, ...any)) {
+	for _, p := range d.Box.Central.Products {
+		var schedules []daemon.Schedule
+		text, ok := d.ask(ctx, ip, ifExists(path.Join(d.Box.ProductFolders(p).Queue, daemon.SchedulesNote)), nil)
+		if !ok || json.Unmarshal([]byte(text), &schedules) != nil {
+			say("sweeps (%s): not known (the daemon's note of them cannot be read)", p.Repo)
+			continue
+		}
+		for _, s := range schedules {
+			sweep := cibox.Sweep{Name: s.Name + " (" + p.Repo + ")"}
+			if s.Task == daemon.TaskSuite {
+				sweep.Note = "when the target moves"
+			}
+			if setting := daemon.PeriodSetting(s.Task); setting != "" && s.Days == 0 {
+				say("%s: off (to run it, give %s its days: `%s settings set %s=N`)", sweep.Name, setting, d.CommandName, setting)
+				continue
+			}
+			say("%s", d.sweepLine(ctx, sweep, p.LogPrefix, s.Name, s.Days))
+		}
+	}
+}
+
+// sweepLine is the line of a schedule, named as sweep is, whose records are the folder name below place.
+func (d Deps) sweepLine(ctx context.Context, sweep cibox.Sweep, place, name string, days int) string {
 	if days == 0 {
 		return sweep.Name + ": off"
 	}
-	records, err := d.Sweeps.Records(ctx, sweep.Name)
+	records, err := d.Sweeps.Records(ctx, place, name)
 	if err != nil {
 		return sweep.Name + ": can't tell"
 	}

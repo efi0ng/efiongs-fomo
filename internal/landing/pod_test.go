@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -516,5 +517,36 @@ func TestAResultNeedsAKnownOutcomeAndTheTypesTheVerdictReads(t *testing.T) {
 	}
 	if ResultProblem([]byte("{")) == "" {
 		t.Error("broken JSON is a result")
+	}
+}
+
+// Claim: the pod asked for is the scope's: a CPU pod for "cpu", a card pod for "gpu" or no word, and a card pod with the
+// word said for any other; a card pod the pool gives for "cpu" is said.
+func TestTheScopesPodIsTheOneAskedForAndAnUnknownWordIsSaid(t *testing.T) {
+	const card = "Leasing a card pod from the pool (at most $1.46 an hour; $0.67 for the run)."
+	for _, c := range []struct {
+		word string
+		cpu  bool
+		said []string
+	}{
+		{"", false, []string{card}},
+		{PodGPU, false, []string{card}},
+		{PodCPU, true, []string{"Leasing a CPU pod from the pool (at most $1.46 an hour; $0.67 for the run)."}},
+		{"tpu", false, []string{`The scope's pod "tpu" is not gpu or cpu; renting a card pod.`, card}},
+	} {
+		r := newRent(t)
+		r.prep.Scope.Pod = c.word
+		r.pool.script = nil // no pod: only what is asked and said is read
+		_, _ = r.rent(context.Background())
+		asked := r.pool.asked()
+		if len(asked) == 0 || asked[0].CPU != c.cpu || !slices.Equal(r.lines[:len(c.said)], c.said) {
+			t.Errorf("%q: asked %+v, said %q", c.word, asked, r.said())
+		}
+	}
+
+	r := newRent(t) // the grant is a card pod
+	r.prep.Scope.Pod = PodCPU
+	if _, err := r.rent(context.Background()); err != nil || !strings.Contains(r.said(), "\nNo CPU pod: the pool rents none for this request; using a card pod.\n") {
+		t.Errorf("%v: said %q", err, r.said())
 	}
 }

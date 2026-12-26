@@ -35,6 +35,8 @@ const (
 	appKeyText = "sentinel-app-key\n"
 	deployText = "sentinel-deploy-key\n"
 	tsAuthKey  = "tskey-auth-sentinel"
+	// launcherSum stands for the pinned launcher's sha256.
+	launcherSum = "0123abc"
 	// originURL is the project checkout's origin, unlike the settings' ssh address the Droplet clones from.
 	originURL = "https://example.test/acme/project.git"
 )
@@ -99,6 +101,7 @@ type world struct {
 	inputs                      []string
 	failCommand                 map[string]remote.Result // a command holding the key fails as said
 	settingsThere               bool
+	centralServes               bool // the central Droplet a product box asks was started with --serve
 	oldPinnedPool               bool // no driver or owner login
 	appLogin                    string
 	originHead                  string // the default branch the fake origin reports; "" cannot be read
@@ -121,7 +124,7 @@ func newWorld(t *testing.T) *world {
 	w.liveDir, w.trialDir = filepath.Join(w.home, "creds"), filepath.Join(w.home, "creds", "trials", trialName)
 	w.write(filepath.Join(w.root, "tools/box/pod-pool.toml"), poolTemplate)
 	w.write(filepath.Join(w.root, "tools/cistore.toml"), "[keys]\nbucket = \"BUCKET_NAME\"\n")
-	w.write(filepath.Join(w.home, "deploy"), deployText)
+	w.write(w.deployKey(), deployText)
 	w.write(filepath.Join(w.home, "app.pem"), appKeyText)
 	w.values = map[string]string{"POOL_KEY": poolSecret, "LOG_KEY": logSecret, "APP_KEY_FILE": filepath.Join(w.home, "app.pem"), "APP_CLIENT_ID": "id-1", "OWNER": "owner-1"}
 	return w
@@ -170,7 +173,7 @@ func (w *world) deps() start.Deps {
 	return start.Deps{
 		Box: w.box, Values: valuesOf(w.values), Cloud: (*fakeCloud)(w), Tailscale: fakeTailscale{}, Tailnet: (*fakeTailnet)(w), SSH: (*fakeSSH)(w),
 		Pool:       func(folder string) status.Pool { return fakePool{w: w, folder: folder} },
-		LiveFolder: w.liveDir, Folder: w.liveDir, DeployKeyFile: filepath.Join(w.home, "deploy"),
+		LiveFolder: w.liveDir, Folder: w.liveDir, Home: w.home,
 		Archive: func(_ context.Context, ref string) ([]byte, error) {
 			w.record("Archive", ref)
 			return []byte("TAR:" + ref), nil
@@ -183,6 +186,7 @@ func (w *world) deps() start.Deps {
 		},
 		AppLogin:  func(context.Context, string, string) (string, error) { return w.appLogin, nil },
 		Preflight: func(context.Context) error { return nil },
+		Launcher:  func() (string, string, error) { return "https://example.test/fomo-linux-amd64", launcherSum, nil },
 		RoundTrip: func(_ context.Context, host string) (time.Duration, bool) {
 			d, ok := w.regionMs[strings.TrimSuffix(host, ".digitaloceanspaces.com")]
 			return d, ok
@@ -196,6 +200,11 @@ func (w *world) deps() start.Deps {
 		Now:   func() time.Time { return w.now },
 		Out:   &w.out,
 	}
+}
+
+// deployKey is this computer's copy of the box's deploy key.
+func (w *world) deployKey() string {
+	return filepath.Join(w.home, filepath.FromSlash(w.box.PC.DeployKeyFile))
 }
 
 // trial makes the world a trial box's: its own folder and name.
@@ -413,12 +422,16 @@ func (s *fakeSSH) Run(ctx context.Context, ip, command string, stdin []byte, _ t
 	case strings.HasPrefix(command, "REF="):
 		ref := strings.Trim(strings.TrimPrefix(strings.Fields(command)[0], "REF="), "'")
 		return remote.Result{Output: "noise\nbox cloned: abc1234 on " + ref + "\n"}, nil
+	case strings.HasPrefix(command, "test -e") && strings.Contains(command, cibox.ServingMark):
+		return remote.Result{Code: map[bool]int{true: 0, false: 1}[w.centralServes]}, nil
 	case strings.HasPrefix(command, "test -e") && strings.HasSuffix(command, "settings.env"):
 		return remote.Result{Code: map[bool]int{true: 0, false: 1}[w.settingsThere]}, nil
 	case strings.HasPrefix(command, "test -e"):
 		return remote.Result{Code: map[bool]int{true: 1, false: 0}[w.oldPinnedPool]}, nil
 	case strings.Contains(string(stdin), "ssh-keygen"):
 		return remote.Result{Output: "ssh-ed25519 AAAAagent pool-agent\n"}, nil
+	case strings.Contains(command, "job-runner") && strings.Contains(command, " list "):
+		return remote.Result{Output: `{"v":1,"ok":true,"jobs":[]}`}, nil
 	case strings.HasPrefix(command, "cat "):
 		return remote.Result{Output: "login of " + strings.TrimPrefix(command, "cat ")}, nil
 	}

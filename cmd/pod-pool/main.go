@@ -62,6 +62,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 
 	"github.com/efi0ng/efiongs-fomo/internal/brokerconf"
@@ -86,7 +87,7 @@ const usage = `usage: pod-pool serve --config F [--credentials F]
        pod-pool list --config F [--credentials F] [--json]
        pod-pool list --config F --provider
        pod-pool sweep --config F
-       pod-pool broker-config --config F --out DIR
+       pod-pool broker-config --config F --out DIR [--product-box NAME]...
        pod-pool lease --config F --plan P --branch B --for PR --cap D --key-file F --report F [settings] -- COMMAND...
          lease exits 0 done, 1 COMMAND failed, 2 wrong command line, 3 cap, 4 stopped, 5 no pod, 6 the lease itself failed
        pod-pool --version`
@@ -148,7 +149,11 @@ func flagsFor(name string, args []string, errs io.Writer, set func(*flag.FlagSet
 
 func brokerConfig(args []string, out, errs io.Writer) error {
 	var dir *string
-	_, config, err := flagsFor("broker-config", args, errs, func(f *flag.FlagSet) { dir = f.String("out", "", "folder for the config and the logins") })
+	var boxes []string
+	_, config, err := flagsFor("broker-config", args, errs, func(f *flag.FlagSet) {
+		dir = f.String("out", "", "folder for the config and the logins")
+		f.Func("product-box", "a product box to make logins for, repeatable", func(name string) error { boxes = append(boxes, name); return nil })
+	})
 	if err != nil {
 		return err
 	}
@@ -159,11 +164,14 @@ func brokerConfig(args []string, out, errs io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := brokerconf.Write(*dir, cfg.Broker, nil); err != nil {
+	if err := brokerconf.Write(*dir, cfg.Broker, nil, boxes...); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "wrote %s, the logins %s, %s, %s, %s, %s, %s (job-runner serve) and %s (job-runner start, get, list, stop), %s (needs-you serve), %s (the owner's computers) and %s in %s\n",
 		brokerconf.ConfigFile, brokerconf.PoolCred, brokerconf.AgentCred, brokerconf.MonitorCred, brokerconf.ServeCred, brokerconf.DriverCred,
 		brokerconf.JobsCred, brokerconf.CallerCred, brokerconf.NeedsYouCred, brokerconf.OwnerCred, brokerconf.IssuerSeedFile, *dir)
+	for _, box := range boxes {
+		fmt.Fprintf(out, "wrote the product box %s's logins in %s\n", box, filepath.Join(*dir, brokerconf.BoxDir, box))
+	}
 	return nil
 }

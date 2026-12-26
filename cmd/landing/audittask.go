@@ -21,7 +21,7 @@ import (
 
 // auditTask is the task of the project's map caretaker schedule: its settings are the project's [[daemon.caretaker]] and its map
 // audit settings file, read from the installed release.
-func auditTask(e daemon.Entry, facts queue.Facts, sc daemon.Schedule, store schedule.Store, folder string, clients githubClients, say func(string)) (*audit.Task, error) {
+func auditTask(login string, e daemon.Entry, facts queue.Facts, sc daemon.Schedule, store schedule.Store, folder string, clients githubClients, say func(string)) (*audit.Task, error) {
 	a := facts.Audit
 	if a == nil {
 		return nil, fmt.Errorf("schedule %s: the map-caretaker task needs a [[daemon.caretaker]] table in the project's factory.toml", sc.Name)
@@ -38,7 +38,7 @@ func auditTask(e daemon.Entry, facts queue.Facts, sc daemon.Schedule, store sche
 	forge := auditForge{Read: clients.read, Write: clients.write, Prefix: settings.BranchPrefix, Target: facts.Target, Author: a.Author, Owner: facts.Owner, Say: say,
 		Branches: daemon.LandedBranch{Pusher: clients.write, Work: e.Work}}
 	cards := auditCards{Work: e.Work, Target: facts.Target, Settings: file}
-	task := audit.New(sc.Name, sc.Days, store, e.LogPrefix, folder, filepath.Join(e.Dir, landing.AuditFolder), forge, cards, linearTracker(e, team, a.Labels, a.Priority))
+	task := audit.New(sc.Name, sc.Days, store, e.LogPrefix, folder, filepath.Join(e.Dir, landing.AuditFolder), forge, cards, linearTracker(login, team, a.Labels, a.Priority))
 	task.NoOKDays, task.Say = a.DaysWithoutOK, say
 	if task.NoOKDays == 0 {
 		task.NoOKDays = queue.DefaultDaysWithoutOK

@@ -1,0 +1,2592 @@
+### a fresh box, started, then updated
+run path= owner= group= mode=0 argv=["id" "nats"]
+
+--
+run path= owner= group= mode=0 argv=["useradd" "--system" "--home-dir" "/var/lib/nats" "--shell" "/usr/sbin/nologin" "nats"]
+
+--
+run path= owner= group= mode=0 argv=["id" "factory"]
+
+--
+run path= owner= group= mode=0 argv=["useradd" "--system" "--home-dir" "/srv/factory" "--shell" "/usr/sbin/nologin" "factory"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/github-app.pem"]
+
+--
+say path= owner= group= mode=0 argv=[]
+provision: the daemon waits for the next set-up: no APP_CLIENT_ID in /srv/factory/secrets.env and no App key /srv/factory/github-app.pem yet; the daemon's unit stays as it is
+--
+write path=/usr/local/bin/landing owner= group= mode=755 argv=[]
+landing v1
+--
+write path=/usr/local/bin/review owner= group= mode=755 argv=[]
+review v1
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "factory" "-g" "factory" "-m" "0755" "/srv/factory/daemon" "/srv/factory/review" "/srv/factory/bin"]
+
+--
+write path=/srv/factory/bin/landing owner=factory group=factory mode=755 argv=[]
+landing v1
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "nats" "-g" "nats" "-m" "0750" "/var/lib/nats"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "factory" "-g" "nats" "-m" "0750" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["swapon" "--show=NAME" "--noheadings"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%s" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-m" "0600" "/dev/null" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["fallocate" "-l" "2G" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["mkswap" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["swapon" "/swapfile"]
+
+--
+write path=/etc/fstab owner= group= mode=644 argv=[]
+/swapfile none swap sw 0 0
+
+--
+write path=/usr/local/bin/nats-server owner= group= mode=755 argv=[]
+nats-server program
+--
+write path=/usr/local/bin/pod-pool owner= group= mode=755 argv=[]
+pool v1
+--
+write path=/usr/local/bin/cistore owner= group= mode=755 argv=[]
+cistore v1
+--
+write path=/usr/local/bin/job-runner owner= group= mode=755 argv=[]
+jobs v1
+--
+write path=/usr/local/bin/needs-you owner= group= mode=755 argv=[]
+needs v1
+--
+write path=/usr/local/bin/map-caretaker owner= group= mode=755 argv=[]
+caretaker v1
+--
+write path=/usr/local/bin/map-check owner= group= mode=755 argv=[]
+check v1
+--
+write path=/etc/sudoers.d/efiongs-fomo-ci.staged owner= group= mode=440 argv=[]
+# Factory box: the one thing factory may do with another user's rights, and nothing else.
+factory ALL=(root) NOPASSWD: /usr/bin/systemctl start factory-provision.service
+
+--
+run path= owner= group= mode=0 argv=["visudo" "-c" "-f" "/etc/sudoers.d/efiongs-fomo-ci.staged"]
+
+--
+run path= owner= group= mode=0 argv=["mv" "-f" "/etc/sudoers.d/efiongs-fomo-ci.staged" "/etc/sudoers.d/efiongs-fomo-ci"]
+
+--
+write path=/srv/factory/.ssh/known_hosts owner= group= mode=644 argv=[]
+github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+
+--
+write path=/srv/factory/.gitconfig owner= group= mode=644 argv=[]
+[user]
+	name = example-bot[bot]
+	email = 1+example-bot[bot]@users.noreply.github.com
+[core]
+	sshCommand = ssh -i /srv/factory/.ssh/repos/acme/project -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts
+
+--
+write path=/etc/pod-pool/progress.toml owner= group= mode=644 argv=[]
+# Written by ci-box for the review desk's `progress link`. Edit nothing.
+[progress]
+write = "cistore.toml"
+folder = "ci-logs"
+
+--
+write path=/srv/factory/secrets.env owner= group= mode=600 argv=[]
+
+--
+write path=/srv/factory/settings.env owner= group= mode=600 argv=[]
+
+--
+write path=/srv/factory/settings.once.env owner= group= mode=600 argv=[]
+
+--
+write path=/srv/factory/.config/efiongs-fomo/host.toml owner=factory group=factory mode=644 argv=[]
+# Marks a Factory host: fomo-agents takes the package release from the Factory's range, whatever a project's
+# [agents] package says. A package line below holds this host to a version or range of its own.
+
+--
+run path= owner= group= mode=0 argv=["chown" "-R" "factory:factory" "/srv/factory" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0711" "/srv/factory"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.ssh"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0700" "/srv/factory/.ssh"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.config"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0700" "/srv/factory/.config"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/daemon"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/review"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/bin"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/bin"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0755" "/srv/factory/bin"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:nats" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0750" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo/host.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.config/efiongs-fomo/host.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0644" "/srv/factory/.config/efiongs-fomo/host.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/github-app.pem"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/github-app-caretaker-example-product.pem"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci/agent.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci/agent_ssh_key"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci/pod-pool.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/app/.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/secrets.env"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/secrets.env"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/factory/secrets.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/settings.env"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/settings.env"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/factory/settings.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/settings.once.env"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/settings.once.env"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/factory/settings.once.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/project"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/other"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/private"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/known_hosts"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.ssh/known_hosts"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0644" "/srv/factory/.ssh/known_hosts"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.gitconfig"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.gitconfig"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0644" "/srv/factory/.gitconfig"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/pool.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/ssh_key"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/pool.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/pod-pool.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/nats-server.conf"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/cistore.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/serve.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/driver.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/cistore-issuer.seed"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/jobs.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci/jobcaller.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci/job-runner.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/needsyou.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci/needs-you.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/bin/landing"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/bin/landing"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0755" "/srv/factory/bin/landing"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "factory" "-g" "factory" "-m" "0755" "/srv/factory/products" "/srv/factory/products/acme" "/srv/factory/products/acme/project" "/srv/factory/products/acme/project/queue"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-d" "/srv/factory/products/acme/project/copy/.git"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/repos/acme/project -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/project.git" "/srv/factory/products/acme/project/copy"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-d" "/srv/factory/products/acme/project/work/.git"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/repos/acme/project -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/project.git" "/srv/factory/products/acme/project/work"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "factory" "-g" "factory" "-m" "0755" "/srv/factory/products" "/srv/factory/products/acme" "/srv/factory/products/acme/other" "/srv/factory/products/acme/other/queue"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-d" "/srv/factory/products/acme/other/copy/.git"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/repos/acme/other -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/other.git" "/srv/factory/products/acme/other/copy"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-d" "/srv/factory/products/acme/other/work/.git"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/repos/acme/other -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/other.git" "/srv/factory/products/acme/other/work"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "/srv/factory/app/.fomo-bin/fomo" "cistore" "--version"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "/srv/factory/app/.fomo-bin/fomo" "job-runner" "--version"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "/srv/factory/app/.fomo-bin/fomo" "review" "--version"]
+
+--
+write path=/etc/systemd/system/factory-nats.service owner= group= mode=644 argv=[]
+[Unit]
+Description=Factory pod pool broker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=nats
+ExecStart=/usr/local/bin/nats-server -c /etc/pod-pool/nats-server.conf
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+
+--
+write path=/etc/systemd/system/factory-pool.service owner= group= mode=644 argv=[]
+[Unit]
+Description=Factory pod pool
+After=factory-nats.service
+Requires=factory-nats.service
+
+[Service]
+User=factory
+Group=factory
+EnvironmentFile=/etc/pod-pool/pool.env
+StateDirectory=pod-records
+StateDirectoryMode=0750
+Environment=POD_POOL_RECORDS=/var/lib/pod-records
+ExecStart=/usr/local/bin/pod-pool serve --config /etc/pod-pool/pod-pool.toml
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+--
+write path=/etc/systemd/system/factory-cistore.service owner= group= mode=644 argv=[]
+[Unit]
+Description=Factory cistore serve
+After=factory-nats.service
+Requires=factory-nats.service
+ConditionPathExists=/usr/local/bin/cistore
+ConditionPathExists=/etc/pod-pool/cistore.toml
+ConditionPathExists=/etc/pod-pool/serve.json
+ConditionPathExists=/etc/pod-pool/cistore-issuer.seed
+
+[Service]
+User=factory
+Group=factory
+StateDirectory=pod-records
+StateDirectoryMode=0750
+Environment=CISTORE_POD_RECORDS=/var/lib/pod-records
+Environment=CISTORE_POD_RECORDS_FOLDER=ci-logs/pods
+ExecStart=/usr/local/bin/cistore serve --config /etc/pod-pool/cistore.toml --secrets-file /srv/factory/secrets.env
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+--
+write path=/etc/systemd/system/factory-jobs.service owner= group= mode=644 argv=[]
+[Unit]
+Description=Factory job service
+After=factory-nats.service
+Requires=factory-nats.service
+ConditionPathExists=/usr/local/bin/job-runner
+ConditionPathExists=/srv/factory/.config/efiongs-fomo-ci/job-runner.toml
+ConditionPathExists=/etc/pod-pool/jobs.json
+
+[Service]
+User=factory
+Group=factory
+WorkingDirectory=/srv/factory/app
+EnvironmentFile=-/srv/factory/settings.env
+ExecStart=/usr/local/bin/job-runner serve --config /srv/factory/.config/efiongs-fomo-ci/job-runner.toml
+OOMScoreAdjust=1000
+TimeoutStopSec=150
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+--
+write path=/etc/systemd/system/factory-needs-you.service owner= group= mode=644 argv=[]
+[Unit]
+Description=Factory needs-you service
+After=factory-nats.service
+Requires=factory-nats.service
+ConditionPathExists=/usr/local/bin/needs-you
+ConditionPathExists=/srv/factory/.config/efiongs-fomo-ci/needs-you.toml
+ConditionPathExists=/etc/pod-pool/needsyou.json
+
+[Service]
+User=factory
+Group=factory
+ExecStart=/usr/local/bin/needs-you serve --config /srv/factory/.config/efiongs-fomo-ci/needs-you.toml
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+--
+write path=/etc/systemd/system/factory-provision.service owner= group= mode=644 argv=[]
+[Unit]
+Description=Factory box provisioning
+
+[Service]
+Type=oneshot
+TimeoutStartSec=1200
+WorkingDirectory=/srv/factory/app
+Environment=HOME=/root
+ExecStart=/srv/factory/app/.fomo-bin/fomo ci-box provision
+
+--
+write path=/etc/systemd/system/factory-memory.service owner= group= mode=644 argv=[]
+[Unit]
+Description=Factory box memory reading
+
+[Service]
+Type=oneshot
+User=factory
+Group=factory
+ExecStart=/srv/factory/app/.fomo-bin/fomo ci-box memory
+
+--
+write path=/etc/systemd/system/factory-memory.timer owner= group= mode=644 argv=[]
+[Unit]
+Description=Factory box memory reading, every 60 s
+
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=60
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "daemon-reload"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "enable" "factory-nats" "factory-pool" "factory-cistore" "factory-jobs" "factory-needs-you" "factory-memory.timer"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "factory-nats"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "factory-pool"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "factory-cistore"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "factory-jobs"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "factory-needs-you"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "factory-memory.timer"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "start" "factory-memory.timer"]
+
+--
+run path= owner= group= mode=0 argv=["passwd" "-S" "root"]
+
+--
+run path= owner= group= mode=0 argv=["id" "pages"]
+
+--
+run path= owner= group= mode=0 argv=["useradd" "--system" "--home-dir" "/var/lib/pages" "--shell" "/usr/sbin/nologin" "pages"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "pages" "-g" "pages" "-m" "0700" "/var/lib/pages"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "pages" "-g" "pages" "-m" "0700" "/var/lib/pages/.ssh"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "pages" "-g" "pages" "-m" "0750" "/srv/pages"]
+
+--
+run path= owner= group= mode=0 argv=["id" "nats"]
+
+--
+run path= owner= group= mode=0 argv=["id" "factory"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/etc/sudoers.d/efiongs-fomo-ci"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/srv/factory/bin/landing"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/usr/local/bin/landing"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/usr/local/bin/review"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/etc/pod-pool/pod-pool.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/github-app.pem"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/etc/systemd/system/factory-nats.service"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/etc/systemd/system/factory-pool.service"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/etc/systemd/system/factory-cistore.service"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/etc/systemd/system/factory-jobs.service"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/etc/systemd/system/factory-needs-you.service"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/etc/systemd/system/factory-provision.service"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/etc/systemd/system/factory-memory.service"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/etc/systemd/system/factory-memory.timer"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "factory" "-g" "factory" "-m" "0755" "/srv/factory/daemon" "/srv/factory/review" "/srv/factory/bin"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "nats" "-g" "nats" "-m" "0750" "/var/lib/nats"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "factory" "-g" "nats" "-m" "0750" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["swapon" "--show=NAME" "--noheadings"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%s" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-m" "0600" "/dev/null" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["fallocate" "-l" "2G" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["mkswap" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["swapon" "/swapfile"]
+
+--
+write path=/srv/factory/.config/efiongs-fomo-ci/needs-you.toml owner= group= mode=600 argv=[]
+out_of_reach_seconds = 180
+pod_list_hours = 12
+answer_hours = 12
+context_max_chars = 1000
+
+[broker]
+url = "nats://100.64.0.9:4222"
+credentials_file = "/etc/pod-pool/needsyou.json"
+
+--
+write path=/etc/landing/daemons/factory.toml owner= group= mode=644 argv=[]
+dir = "/srv/factory/daemon"
+
+[jobs]
+  runner = "/usr/local/bin/job-runner"
+  config = "/srv/factory/.config/efiongs-fomo-ci/job-runner.toml"
+  credentials = "/srv/factory/.config/efiongs-fomo-ci/jobcaller.json"
+
+[logstore]
+  program = "/usr/local/bin/cistore"
+  config = "/etc/pod-pool/cistore.toml"
+  secrets = ["/srv/factory/secrets.env"]
+
+[update]
+  program = "/srv/factory/bin/landing"
+  setup = ["sudo", "-n", "/usr/bin/systemctl", "start", "factory-provision.service"]
+  tools = ["cistore", "job-runner", "review"]
+  release = "/srv/factory/app"
+
+[reviews]
+  kind = "review"
+  dir = "/srv/factory/review"
+  progress = ["/srv/factory/app/.fomo-bin/fomo", "progress", "link", "--config", "/etc/pod-pool/progress.toml", "--secrets-file", "/srv/factory/secrets.env"]
+  [reviews.marks]
+    LANDING_BOT = "example-bot[bot]"
+
+  [[reviews.repo]]
+    name = "acme/factory"
+    config = "review.toml"
+    template = "docs/prompt.md"
+    template_from = ""
+    client_id = "id-1"
+    key_file = "/srv/factory/github-app.pem"
+
+  [[reviews.repo]]
+    name = "acme/private"
+    config = "review.toml"
+    template = "docs/prompt.md"
+    template_from = ""
+    client_id = "id-1"
+    key_file = "/srv/factory/github-app.pem"
+    deploy_key_file = "/srv/factory/.ssh/repos/acme/private"
+    ssh_command = "ssh -i /srv/factory/.ssh/repos/acme/private -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts"
+
+  [[reviews.repo]]
+    name = "acme/other"
+    config = "review.toml"
+    template = "docs/prompt.md"
+    template_from = ""
+    client_id = "id-1"
+    key_file = "/srv/factory/github-app.pem"
+    deploy_key_file = "/srv/factory/.ssh/repos/acme/other"
+    ssh_command = "ssh -i /srv/factory/.ssh/repos/acme/other -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts"
+
+[[project]]
+  repo = "acme/project"
+  checkout = "/srv/factory/products/acme/project/copy"
+  dir = "/srv/factory/products/acme/project/queue"
+  work = "/srv/factory/products/acme/project/work"
+  job_kind = "pr-test-example-product"
+  log_prefix = "."
+  client_id = "id-1"
+  key_file = "/srv/factory/github-app.pem"
+  box = "example-product"
+
+  [[project.schedule]]
+    name = "map-caretaker"
+    kind = "map-caretaker-example-product"
+    days = 2
+    task = "map-caretaker"
+  [project.periods]
+    SWEEP_SLOW_TESTS_DAYS = 0
+    SWEEP_SUITE_DAYS = 3
+
+[[project]]
+  repo = "acme/other"
+  checkout = "/srv/factory/products/acme/other/copy"
+  dir = "/srv/factory/products/acme/other/queue"
+  work = "/srv/factory/products/acme/other/work"
+  job_kind = "pr-test-example-other"
+  log_prefix = "other"
+  client_id = "id-1"
+  key_file = "/srv/factory/github-app.pem"
+  box = "example-other"
+  [project.periods]
+    SWEEP_SLOW_TESTS_DAYS = 0
+    SWEEP_SUITE_DAYS = 3
+
+--
+run path= owner= group= mode=0 argv=["chown" "-R" "factory:factory" "/srv/factory" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0711" "/srv/factory"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.ssh"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0700" "/srv/factory/.ssh"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.config"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0700" "/srv/factory/.config"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.config/efiongs-fomo-ci"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0700" "/srv/factory/.config/efiongs-fomo-ci"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/daemon"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/review"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/bin"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/bin"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0755" "/srv/factory/bin"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:nats" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0750" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo/host.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.config/efiongs-fomo/host.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0644" "/srv/factory/.config/efiongs-fomo/host.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/github-app.pem"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/github-app.pem"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/factory/github-app.pem"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/github-app-caretaker-example-product.pem"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci/agent.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci/agent_ssh_key"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci/pod-pool.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/app/.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/secrets.env"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/secrets.env"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/factory/secrets.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/settings.env"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/settings.env"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/factory/settings.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/settings.once.env"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/settings.once.env"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/factory/settings.once.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/project"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/other"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/private"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/known_hosts"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.ssh/known_hosts"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0644" "/srv/factory/.ssh/known_hosts"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.gitconfig"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.gitconfig"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0644" "/srv/factory/.gitconfig"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/pool.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/ssh_key"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/pool.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/pod-pool.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/etc/pod-pool/pod-pool.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0640" "/etc/pod-pool/pod-pool.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/nats-server.conf"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/cistore.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/serve.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/driver.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/cistore-issuer.seed"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/jobs.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci/jobcaller.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci/job-runner.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/needsyou.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci/needs-you.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.config/efiongs-fomo-ci/needs-you.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/factory/.config/efiongs-fomo-ci/needs-you.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/bin/landing"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/bin/landing"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0755" "/srv/factory/bin/landing"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "factory" "-g" "factory" "-m" "0755" "/srv/factory/products" "/srv/factory/products/acme" "/srv/factory/products/acme/project" "/srv/factory/products/acme/project/queue"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-d" "/srv/factory/products/acme/project/copy/.git"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/repos/acme/project -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/project.git" "/srv/factory/products/acme/project/copy"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-d" "/srv/factory/products/acme/project/work/.git"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/repos/acme/project -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/project.git" "/srv/factory/products/acme/project/work"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "factory" "-g" "factory" "-m" "0755" "/srv/factory/products" "/srv/factory/products/acme" "/srv/factory/products/acme/other" "/srv/factory/products/acme/other/queue"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-d" "/srv/factory/products/acme/other/copy/.git"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/repos/acme/other -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/other.git" "/srv/factory/products/acme/other/copy"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-d" "/srv/factory/products/acme/other/work/.git"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/repos/acme/other -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/other.git" "/srv/factory/products/acme/other/work"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "/srv/factory/app/.fomo-bin/fomo" "cistore" "--version"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "/srv/factory/app/.fomo-bin/fomo" "job-runner" "--version"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "/srv/factory/app/.fomo-bin/fomo" "review" "--version"]
+
+--
+write path=/srv/factory/.config/efiongs-fomo-ci/job-runner.toml owner= group= mode=600 argv=[]
+grace_seconds = 120
+log_dir = "/srv/factory/job-logs"
+
+[broker]
+url = "nats://100.64.0.9:4222"
+credentials_file = "/etc/pod-pool/jobs.json"
+
+[kinds.review]
+command = ["/usr/local/bin/review", "answer", "--daemon-file", "/etc/landing/daemons/factory.toml", "--settings-from", "/srv/factory/app", "--pool-login", "/srv/factory/.config/efiongs-fomo-ci"]
+dir = "/srv/factory/app"
+time_limit_seconds = 3600
+
+[kinds.map-caretaker-example-product]
+command = ["/usr/local/bin/map-caretaker", "run", "--dir", "/srv/factory/products/acme/project/queue", "--project", "/srv/factory/products/acme/project/copy", "--repo", "git@github.com:acme/project.git", "--session", "tools/audit/session.toml", "--secrets", "/srv/factory/secrets.env", "--client-id-secret", "CARETAKER_CLIENT_ID", "--key-file-secret", "CARETAKER_KEY_FILE", "--review", "/usr/local/bin/review", "--pool-login", "/srv/factory/.config/efiongs-fomo-ci", "--deploy-key-file", "/srv/factory/.ssh/repos/acme/project", "--release-from", "/srv/factory/app", "--pod-cap-env", "CARETAKER_POD_CAP"]
+dir = "/srv/factory/app"
+time_limit_seconds = 14400
+args_match = ["\\d{8}-\\d{6}", "[A-Za-z0-9][A-Za-z0-9._-]*\\.md", "\\d+"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.config/efiongs-fomo-ci/job-runner.toml"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "/srv/factory/bin/landing" "daemon" "check" "--file" "/etc/landing/daemons/factory.toml" "--project" "acme/project"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "/srv/factory/bin/landing" "daemon" "check" "--file" "/etc/landing/daemons/factory.toml" "--project" "acme/other"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "/srv/factory/bin/landing" "daemon" "check" "--file" "/etc/landing/daemons/factory.toml"]
+
+--
+write path=/etc/systemd/system/factory-daemon.service owner= group= mode=644 argv=[]
+[Unit]
+Description=Factory landing daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=factory
+Group=factory
+WorkingDirectory=/srv/factory
+ExecStart=/srv/factory/bin/landing daemon run --file /etc/landing/daemons/factory.toml
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "daemon-reload"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "enable" "factory-nats" "factory-pool" "factory-cistore" "factory-jobs" "factory-needs-you" "factory-memory.timer" "factory-daemon"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "factory-needs-you"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "start" "factory-memory.timer"]
+
+--
+run path= owner= group= mode=0 argv=["passwd" "-S" "root"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "factory-jobs"]
+
+--
+run path= owner= group= mode=0 argv=["id" "pages"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "pages" "-g" "pages" "-m" "0700" "/var/lib/pages"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "pages" "-g" "pages" "-m" "0700" "/var/lib/pages/.ssh"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "pages" "-g" "pages" "-m" "0750" "/srv/pages"]
+
+--
+run path= owner= group= mode=0 argv=["id" "nats"]
+
+--
+run path= owner= group= mode=0 argv=["id" "factory"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/etc/sudoers.d/efiongs-fomo-ci"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/srv/factory/.config/efiongs-fomo-ci/job-runner.toml"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/etc/landing/daemons/factory.toml"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/srv/factory/bin/landing"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/usr/local/bin/landing"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/usr/local/bin/review"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/etc/pod-pool/pod-pool.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/github-app.pem"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/etc/systemd/system/factory-daemon.service"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/etc/systemd/system/factory-nats.service"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/etc/systemd/system/factory-pool.service"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/etc/systemd/system/factory-cistore.service"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/etc/systemd/system/factory-jobs.service"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/etc/systemd/system/factory-needs-you.service"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/etc/systemd/system/factory-provision.service"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/etc/systemd/system/factory-memory.service"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%U:%G %a" "/etc/systemd/system/factory-memory.timer"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "factory" "-g" "factory" "-m" "0755" "/srv/factory/daemon" "/srv/factory/review" "/srv/factory/bin"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "nats" "-g" "nats" "-m" "0750" "/var/lib/nats"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "factory" "-g" "nats" "-m" "0750" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["swapon" "--show=NAME" "--noheadings"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%s" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-m" "0600" "/dev/null" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["fallocate" "-l" "2G" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["mkswap" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["swapon" "/swapfile"]
+
+--
+write path=/etc/pod-pool/pod-pool.toml owner= group= mode=640 argv=[]
+prefix = "factory-review-"
+max_pods = 6
+lease_minutes = 15
+idle_minutes = 5
+backstop_minutes = 15
+
+[broker]
+listen = "100.64.0.9:4222"
+store_dir = "/var/lib/nats/js"
+url = "nats://100.64.0.9:4222"
+credentials_file = "/etc/pod-pool/pool.json"
+
+[rental]
+max_price_per_hour = 1.5
+cap_hours = 12
+image = "registry.example/test:1"
+disk_gb = 40
+min_vcpus = 8
+min_ram_gb = 16
+min_cuda = "12.8"
+ssh_key_file = "/etc/pod-pool/ssh_key"
+public_keys = ["ssh-ed25519 AAAAagent"]
+
+[[rental.providers]]
+name = "runpod"
+key_env = "RUNPOD_API_KEY_FOR_POOL"
+cards = ["Example Card"]
+launch_mode = ""
+
+[dev]
+name_prefix = "factory-dev-"
+keep_free = 2
+cap_hours = 12
+image = "registry.example/dev:1"
+registry_id = ""
+
+[landing]
+reserve = 1
+name_prefix = "factory-ci-"
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/etc/pod-pool/pod-pool.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "-R" "factory:factory" "/srv/factory" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0711" "/srv/factory"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.ssh"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0700" "/srv/factory/.ssh"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.config"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0700" "/srv/factory/.config"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.config/efiongs-fomo-ci"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0700" "/srv/factory/.config/efiongs-fomo-ci"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/daemon"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/review"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/bin"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/bin"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0755" "/srv/factory/bin"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:nats" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0750" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo/host.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.config/efiongs-fomo/host.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0644" "/srv/factory/.config/efiongs-fomo/host.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/github-app.pem"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/github-app.pem"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/factory/github-app.pem"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/github-app-caretaker-example-product.pem"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci/agent.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci/agent_ssh_key"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci/pod-pool.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/app/.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/secrets.env"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/secrets.env"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/factory/secrets.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/settings.env"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/settings.env"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/factory/settings.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/settings.once.env"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/settings.once.env"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/factory/settings.once.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/project"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/other"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/private"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/known_hosts"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.ssh/known_hosts"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0644" "/srv/factory/.ssh/known_hosts"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.gitconfig"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.gitconfig"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0644" "/srv/factory/.gitconfig"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/pool.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/ssh_key"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/pool.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/pod-pool.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/etc/pod-pool/pod-pool.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0640" "/etc/pod-pool/pod-pool.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/nats-server.conf"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/cistore.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/serve.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/driver.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/cistore-issuer.seed"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/jobs.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci/jobcaller.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci/job-runner.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.config/efiongs-fomo-ci/job-runner.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/factory/.config/efiongs-fomo-ci/job-runner.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/needsyou.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci/needs-you.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.config/efiongs-fomo-ci/needs-you.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/factory/.config/efiongs-fomo-ci/needs-you.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/bin/landing"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/bin/landing"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0755" "/srv/factory/bin/landing"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "factory" "-g" "factory" "-m" "0755" "/srv/factory/products" "/srv/factory/products/acme" "/srv/factory/products/acme/project" "/srv/factory/products/acme/project/queue"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-d" "/srv/factory/products/acme/project/copy/.git"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/repos/acme/project -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/project.git" "/srv/factory/products/acme/project/copy"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-d" "/srv/factory/products/acme/project/work/.git"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/repos/acme/project -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/project.git" "/srv/factory/products/acme/project/work"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "factory" "-g" "factory" "-m" "0755" "/srv/factory/products" "/srv/factory/products/acme" "/srv/factory/products/acme/other" "/srv/factory/products/acme/other/queue"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-d" "/srv/factory/products/acme/other/copy/.git"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/repos/acme/other -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/other.git" "/srv/factory/products/acme/other/copy"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-d" "/srv/factory/products/acme/other/work/.git"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/repos/acme/other -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/other.git" "/srv/factory/products/acme/other/work"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "/srv/factory/app/.fomo-bin/fomo" "cistore" "--version"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "/srv/factory/app/.fomo-bin/fomo" "job-runner" "--version"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "/srv/factory/app/.fomo-bin/fomo" "review" "--version"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "/srv/factory/bin/landing" "daemon" "check" "--file" "/etc/landing/daemons/factory.toml" "--project" "acme/project"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "/srv/factory/bin/landing" "daemon" "check" "--file" "/etc/landing/daemons/factory.toml" "--project" "acme/other"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "/srv/factory/bin/landing" "daemon" "check" "--file" "/etc/landing/daemons/factory.toml"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "enable" "factory-nats" "factory-pool" "factory-cistore" "factory-jobs" "factory-needs-you" "factory-memory.timer" "factory-daemon"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "factory-pool"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "start" "factory-memory.timer"]
+
+--
+run path= owner= group= mode=0 argv=["passwd" "-S" "root"]
+
+--
+run path= owner= group= mode=0 argv=["id" "pages"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "pages" "-g" "pages" "-m" "0700" "/var/lib/pages"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "pages" "-g" "pages" "-m" "0700" "/var/lib/pages/.ssh"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "pages" "-g" "pages" "-m" "0750" "/srv/pages"]
+
+--
+file /etc/fstab root:root 644
+/swapfile none swap sw 0 0
+
+==
+file /etc/landing/daemons/factory.toml root:root 644
+dir = "/srv/factory/daemon"
+
+[jobs]
+  runner = "/usr/local/bin/job-runner"
+  config = "/srv/factory/.config/efiongs-fomo-ci/job-runner.toml"
+  credentials = "/srv/factory/.config/efiongs-fomo-ci/jobcaller.json"
+
+[logstore]
+  program = "/usr/local/bin/cistore"
+  config = "/etc/pod-pool/cistore.toml"
+  secrets = ["/srv/factory/secrets.env"]
+
+[update]
+  program = "/srv/factory/bin/landing"
+  setup = ["sudo", "-n", "/usr/bin/systemctl", "start", "factory-provision.service"]
+  tools = ["cistore", "job-runner", "review"]
+  release = "/srv/factory/app"
+
+[reviews]
+  kind = "review"
+  dir = "/srv/factory/review"
+  progress = ["/srv/factory/app/.fomo-bin/fomo", "progress", "link", "--config", "/etc/pod-pool/progress.toml", "--secrets-file", "/srv/factory/secrets.env"]
+  [reviews.marks]
+    LANDING_BOT = "example-bot[bot]"
+
+  [[reviews.repo]]
+    name = "acme/factory"
+    config = "review.toml"
+    template = "docs/prompt.md"
+    template_from = ""
+    client_id = "id-1"
+    key_file = "/srv/factory/github-app.pem"
+
+  [[reviews.repo]]
+    name = "acme/private"
+    config = "review.toml"
+    template = "docs/prompt.md"
+    template_from = ""
+    client_id = "id-1"
+    key_file = "/srv/factory/github-app.pem"
+    deploy_key_file = "/srv/factory/.ssh/repos/acme/private"
+    ssh_command = "ssh -i /srv/factory/.ssh/repos/acme/private -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts"
+
+  [[reviews.repo]]
+    name = "acme/other"
+    config = "review.toml"
+    template = "docs/prompt.md"
+    template_from = ""
+    client_id = "id-1"
+    key_file = "/srv/factory/github-app.pem"
+    deploy_key_file = "/srv/factory/.ssh/repos/acme/other"
+    ssh_command = "ssh -i /srv/factory/.ssh/repos/acme/other -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts"
+
+[[project]]
+  repo = "acme/project"
+  checkout = "/srv/factory/products/acme/project/copy"
+  dir = "/srv/factory/products/acme/project/queue"
+  work = "/srv/factory/products/acme/project/work"
+  job_kind = "pr-test-example-product"
+  log_prefix = "."
+  client_id = "id-1"
+  key_file = "/srv/factory/github-app.pem"
+  box = "example-product"
+
+  [[project.schedule]]
+    name = "map-caretaker"
+    kind = "map-caretaker-example-product"
+    days = 2
+    task = "map-caretaker"
+  [project.periods]
+    SWEEP_SLOW_TESTS_DAYS = 0
+    SWEEP_SUITE_DAYS = 3
+
+[[project]]
+  repo = "acme/other"
+  checkout = "/srv/factory/products/acme/other/copy"
+  dir = "/srv/factory/products/acme/other/queue"
+  work = "/srv/factory/products/acme/other/work"
+  job_kind = "pr-test-example-other"
+  log_prefix = "other"
+  client_id = "id-1"
+  key_file = "/srv/factory/github-app.pem"
+  box = "example-other"
+  [project.periods]
+    SWEEP_SLOW_TESTS_DAYS = 0
+    SWEEP_SUITE_DAYS = 3
+
+==
+file /etc/pod-pool/pod-pool.toml root:root 640
+prefix = "factory-review-"
+max_pods = 6
+lease_minutes = 15
+idle_minutes = 5
+backstop_minutes = 15
+
+[broker]
+listen = "100.64.0.9:4222"
+store_dir = "/var/lib/nats/js"
+url = "nats://100.64.0.9:4222"
+credentials_file = "/etc/pod-pool/pool.json"
+
+[rental]
+max_price_per_hour = 1.5
+cap_hours = 12
+image = "registry.example/test:1"
+disk_gb = 40
+min_vcpus = 8
+min_ram_gb = 16
+min_cuda = "12.8"
+ssh_key_file = "/etc/pod-pool/ssh_key"
+public_keys = ["ssh-ed25519 AAAAagent"]
+
+[[rental.providers]]
+name = "runpod"
+key_env = "RUNPOD_API_KEY_FOR_POOL"
+cards = ["Example Card"]
+launch_mode = ""
+
+[dev]
+name_prefix = "factory-dev-"
+keep_free = 2
+cap_hours = 12
+image = "registry.example/dev:1"
+registry_id = ""
+
+[landing]
+reserve = 1
+name_prefix = "factory-ci-"
+
+==
+file /etc/pod-pool/progress.toml root:root 644
+# Written by ci-box for the review desk's `progress link`. Edit nothing.
+[progress]
+write = "cistore.toml"
+folder = "ci-logs"
+
+==
+file /etc/sudoers.d/efiongs-fomo-ci root:root 440
+# Factory box: the one thing factory may do with another user's rights, and nothing else.
+factory ALL=(root) NOPASSWD: /usr/bin/systemctl start factory-provision.service
+
+==
+file /etc/systemd/system/factory-cistore.service root:root 644
+[Unit]
+Description=Factory cistore serve
+After=factory-nats.service
+Requires=factory-nats.service
+ConditionPathExists=/usr/local/bin/cistore
+ConditionPathExists=/etc/pod-pool/cistore.toml
+ConditionPathExists=/etc/pod-pool/serve.json
+ConditionPathExists=/etc/pod-pool/cistore-issuer.seed
+
+[Service]
+User=factory
+Group=factory
+StateDirectory=pod-records
+StateDirectoryMode=0750
+Environment=CISTORE_POD_RECORDS=/var/lib/pod-records
+Environment=CISTORE_POD_RECORDS_FOLDER=ci-logs/pods
+ExecStart=/usr/local/bin/cistore serve --config /etc/pod-pool/cistore.toml --secrets-file /srv/factory/secrets.env
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+==
+file /etc/systemd/system/factory-daemon.service root:root 644
+[Unit]
+Description=Factory landing daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=factory
+Group=factory
+WorkingDirectory=/srv/factory
+ExecStart=/srv/factory/bin/landing daemon run --file /etc/landing/daemons/factory.toml
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
+
+==
+file /etc/systemd/system/factory-jobs.service root:root 644
+[Unit]
+Description=Factory job service
+After=factory-nats.service
+Requires=factory-nats.service
+ConditionPathExists=/usr/local/bin/job-runner
+ConditionPathExists=/srv/factory/.config/efiongs-fomo-ci/job-runner.toml
+ConditionPathExists=/etc/pod-pool/jobs.json
+
+[Service]
+User=factory
+Group=factory
+WorkingDirectory=/srv/factory/app
+EnvironmentFile=-/srv/factory/settings.env
+ExecStart=/usr/local/bin/job-runner serve --config /srv/factory/.config/efiongs-fomo-ci/job-runner.toml
+OOMScoreAdjust=1000
+TimeoutStopSec=150
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+==
+file /etc/systemd/system/factory-memory.service root:root 644
+[Unit]
+Description=Factory box memory reading
+
+[Service]
+Type=oneshot
+User=factory
+Group=factory
+ExecStart=/srv/factory/app/.fomo-bin/fomo ci-box memory
+
+==
+file /etc/systemd/system/factory-memory.timer root:root 644
+[Unit]
+Description=Factory box memory reading, every 60 s
+
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=60
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
+
+==
+file /etc/systemd/system/factory-nats.service root:root 644
+[Unit]
+Description=Factory pod pool broker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=nats
+ExecStart=/usr/local/bin/nats-server -c /etc/pod-pool/nats-server.conf
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+
+==
+file /etc/systemd/system/factory-needs-you.service root:root 644
+[Unit]
+Description=Factory needs-you service
+After=factory-nats.service
+Requires=factory-nats.service
+ConditionPathExists=/usr/local/bin/needs-you
+ConditionPathExists=/srv/factory/.config/efiongs-fomo-ci/needs-you.toml
+ConditionPathExists=/etc/pod-pool/needsyou.json
+
+[Service]
+User=factory
+Group=factory
+ExecStart=/usr/local/bin/needs-you serve --config /srv/factory/.config/efiongs-fomo-ci/needs-you.toml
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+==
+file /etc/systemd/system/factory-pool.service root:root 644
+[Unit]
+Description=Factory pod pool
+After=factory-nats.service
+Requires=factory-nats.service
+
+[Service]
+User=factory
+Group=factory
+EnvironmentFile=/etc/pod-pool/pool.env
+StateDirectory=pod-records
+StateDirectoryMode=0750
+Environment=POD_POOL_RECORDS=/var/lib/pod-records
+ExecStart=/usr/local/bin/pod-pool serve --config /etc/pod-pool/pod-pool.toml
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+==
+file /etc/systemd/system/factory-provision.service root:root 644
+[Unit]
+Description=Factory box provisioning
+
+[Service]
+Type=oneshot
+TimeoutStartSec=1200
+WorkingDirectory=/srv/factory/app
+Environment=HOME=/root
+ExecStart=/srv/factory/app/.fomo-bin/fomo ci-box provision
+
+==
+file /srv/factory/.config/efiongs-fomo-ci/job-runner.toml root:root 600
+grace_seconds = 120
+log_dir = "/srv/factory/job-logs"
+
+[broker]
+url = "nats://100.64.0.9:4222"
+credentials_file = "/etc/pod-pool/jobs.json"
+
+[kinds.review]
+command = ["/usr/local/bin/review", "answer", "--daemon-file", "/etc/landing/daemons/factory.toml", "--settings-from", "/srv/factory/app", "--pool-login", "/srv/factory/.config/efiongs-fomo-ci"]
+dir = "/srv/factory/app"
+time_limit_seconds = 3600
+
+[kinds.map-caretaker-example-product]
+command = ["/usr/local/bin/map-caretaker", "run", "--dir", "/srv/factory/products/acme/project/queue", "--project", "/srv/factory/products/acme/project/copy", "--repo", "git@github.com:acme/project.git", "--session", "tools/audit/session.toml", "--secrets", "/srv/factory/secrets.env", "--client-id-secret", "CARETAKER_CLIENT_ID", "--key-file-secret", "CARETAKER_KEY_FILE", "--review", "/usr/local/bin/review", "--pool-login", "/srv/factory/.config/efiongs-fomo-ci", "--deploy-key-file", "/srv/factory/.ssh/repos/acme/project", "--release-from", "/srv/factory/app", "--pod-cap-env", "CARETAKER_POD_CAP"]
+dir = "/srv/factory/app"
+time_limit_seconds = 14400
+args_match = ["\\d{8}-\\d{6}", "[A-Za-z0-9][A-Za-z0-9._-]*\\.md", "\\d+"]
+
+==
+file /srv/factory/.config/efiongs-fomo-ci/needs-you.toml root:root 600
+out_of_reach_seconds = 180
+pod_list_hours = 12
+answer_hours = 12
+context_max_chars = 1000
+
+[broker]
+url = "nats://100.64.0.9:4222"
+credentials_file = "/etc/pod-pool/needsyou.json"
+
+==
+file /srv/factory/.config/efiongs-fomo/host.toml factory:factory 644
+# Marks a Factory host: fomo-agents takes the package release from the Factory's range, whatever a project's
+# [agents] package says. A package line below holds this host to a version or range of its own.
+
+==
+file /srv/factory/.gitconfig root:root 644
+[user]
+	name = example-bot[bot]
+	email = 1+example-bot[bot]@users.noreply.github.com
+[core]
+	sshCommand = ssh -i /srv/factory/.ssh/repos/acme/project -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts
+
+==
+file /srv/factory/.ssh/known_hosts root:root 644
+github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+
+==
+file /srv/factory/bin/landing factory:factory 755
+landing v1
+==
+file /srv/factory/github-app.pem : 600
+key
+
+==
+file /srv/factory/secrets.env : 600
+APP_CLIENT_ID=id-1
+
+==
+file /srv/factory/settings.env : 600
+SWEEP_MAP_CARETAKER_DAYS=2
+SWEEP_SUITE_DAYS=3
+SWEEP_SLOW_TESTS_DAYS=0
+
+==
+file /srv/factory/settings.once.env root:root 600
+
+==
+file /usr/local/bin/cistore root:root 755
+cistore v1
+==
+file /usr/local/bin/job-runner root:root 755
+jobs v1
+==
+file /usr/local/bin/landing root:root 755
+landing v1
+==
+file /usr/local/bin/map-caretaker root:root 755
+caretaker v1
+==
+file /usr/local/bin/map-check root:root 755
+check v1
+==
+file /usr/local/bin/nats-server root:root 755
+nats-server program
+==
+file /usr/local/bin/needs-you root:root 755
+needs v1
+==
+file /usr/local/bin/pod-pool root:root 755
+pool v1
+==
+file /usr/local/bin/review root:root 755
+review v1
+==
+### trial box
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/efiongs-fomo/serving-trial"]
+
+--
+run path= owner= group= mode=0 argv=["id" "nats"]
+
+--
+run path= owner= group= mode=0 argv=["useradd" "--system" "--home-dir" "/var/lib/nats" "--shell" "/usr/sbin/nologin" "nats"]
+
+--
+run path= owner= group= mode=0 argv=["id" "factory"]
+
+--
+run path= owner= group= mode=0 argv=["useradd" "--system" "--home-dir" "/srv/factory" "--shell" "/usr/sbin/nologin" "factory"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-x" "/root/ci-box-trial"]
+
+--
+write path=/usr/local/bin/landing owner= group= mode=755 argv=[]
+landing v1
+--
+write path=/usr/local/bin/review owner= group= mode=755 argv=[]
+review v1
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "factory" "-g" "factory" "-m" "0755" "/srv/factory/daemon" "/srv/factory/review" "/srv/factory/bin"]
+
+--
+write path=/srv/factory/bin/landing owner=factory group=factory mode=755 argv=[]
+landing v1
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "nats" "-g" "nats" "-m" "0750" "/var/lib/nats"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "factory" "-g" "nats" "-m" "0750" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["swapon" "--show=NAME" "--noheadings"]
+
+--
+run path= owner= group= mode=0 argv=["stat" "-c" "%s" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-m" "0600" "/dev/null" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["fallocate" "-l" "2G" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["mkswap" "/swapfile"]
+
+--
+run path= owner= group= mode=0 argv=["swapon" "/swapfile"]
+
+--
+write path=/etc/fstab owner= group= mode=644 argv=[]
+/swapfile none swap sw 0 0
+
+--
+write path=/usr/local/bin/nats-server owner= group= mode=755 argv=[]
+nats-server program
+--
+write path=/usr/local/bin/pod-pool owner= group= mode=755 argv=[]
+pool v1
+--
+write path=/usr/local/bin/cistore owner= group= mode=755 argv=[]
+cistore v1
+--
+write path=/usr/local/bin/job-runner owner= group= mode=755 argv=[]
+jobs v1
+--
+write path=/usr/local/bin/needs-you owner= group= mode=755 argv=[]
+needs v1
+--
+write path=/usr/local/bin/map-caretaker owner= group= mode=755 argv=[]
+caretaker v1
+--
+write path=/usr/local/bin/map-check owner= group= mode=755 argv=[]
+check v1
+--
+write path=/etc/sudoers.d/efiongs-fomo-ci.staged owner= group= mode=440 argv=[]
+# Factory box: the one thing factory may do with another user's rights, and nothing else.
+factory ALL=(root) NOPASSWD: /usr/bin/systemctl start factory-provision.service
+
+--
+run path= owner= group= mode=0 argv=["visudo" "-c" "-f" "/etc/sudoers.d/efiongs-fomo-ci.staged"]
+
+--
+run path= owner= group= mode=0 argv=["mv" "-f" "/etc/sudoers.d/efiongs-fomo-ci.staged" "/etc/sudoers.d/efiongs-fomo-ci"]
+
+--
+write path=/srv/factory/.ssh/known_hosts owner= group= mode=644 argv=[]
+github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+
+--
+write path=/srv/factory/.gitconfig owner= group= mode=644 argv=[]
+[user]
+	name = example-bot[bot]
+	email = 1+example-bot[bot]@users.noreply.github.com
+[core]
+	sshCommand = ssh -i /srv/factory/.ssh/repos/acme/project -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts
+
+--
+write path=/etc/pod-pool/progress.toml owner= group= mode=644 argv=[]
+# Written by ci-box for the review desk's `progress link`. Edit nothing.
+[progress]
+write = "cistore.toml"
+folder = "ci-logs"
+
+--
+write path=/srv/factory/secrets.env owner= group= mode=600 argv=[]
+
+--
+write path=/srv/factory/settings.env owner= group= mode=600 argv=[]
+
+--
+write path=/srv/factory/settings.once.env owner= group= mode=600 argv=[]
+
+--
+write path=/srv/factory/.config/efiongs-fomo/host.toml owner=factory group=factory mode=644 argv=[]
+# Marks a Factory host: fomo-agents takes the package release from the Factory's range, whatever a project's
+# [agents] package says. A package line below holds this host to a version or range of its own.
+
+--
+run path= owner= group= mode=0 argv=["chown" "-R" "factory:factory" "/srv/factory" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0711" "/srv/factory"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.ssh"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0700" "/srv/factory/.ssh"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.config"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0700" "/srv/factory/.config"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/daemon"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/review"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/bin"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/bin"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0755" "/srv/factory/bin"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:nats" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0750" "/etc/pod-pool"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo/host.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.config/efiongs-fomo/host.toml"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0644" "/srv/factory/.config/efiongs-fomo/host.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/github-app.pem"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/github-app-caretaker-example-product.pem"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci/agent.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci/agent_ssh_key"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci/pod-pool.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/app/.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/secrets.env"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/secrets.env"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/factory/secrets.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/settings.env"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/settings.env"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/factory/settings.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/settings.once.env"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/settings.once.env"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/factory/settings.once.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/project"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/other"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/private"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/known_hosts"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.ssh/known_hosts"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0644" "/srv/factory/.ssh/known_hosts"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.gitconfig"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/.gitconfig"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0644" "/srv/factory/.gitconfig"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/pool.env"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/ssh_key"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/pool.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/pod-pool.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/nats-server.conf"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/cistore.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/serve.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/driver.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/cistore-issuer.seed"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/jobs.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci/jobcaller.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci/job-runner.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/etc/pod-pool/needsyou.json"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.config/efiongs-fomo-ci/needs-you.toml"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/bin/landing"]
+
+--
+run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/bin/landing"]
+
+--
+run path= owner= group= mode=0 argv=["chmod" "0755" "/srv/factory/bin/landing"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "/srv/factory/app/.fomo-bin/fomo" "cistore" "--version"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "/srv/factory/app/.fomo-bin/fomo" "job-runner" "--version"]
+
+--
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "/srv/factory/app/.fomo-bin/fomo" "review" "--version"]
+
+--
+write path=/etc/systemd/system/factory-nats.service owner= group= mode=644 argv=[]
+[Unit]
+Description=Factory pod pool broker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=nats
+ExecStart=/usr/local/bin/nats-server -c /etc/pod-pool/nats-server.conf
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+
+--
+write path=/etc/systemd/system/factory-pool.service owner= group= mode=644 argv=[]
+[Unit]
+Description=Factory pod pool
+After=factory-nats.service
+Requires=factory-nats.service
+
+[Service]
+User=factory
+Group=factory
+EnvironmentFile=/etc/pod-pool/pool.env
+ExecStart=/usr/local/bin/pod-pool serve --config /etc/pod-pool/pod-pool.toml
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+--
+write path=/etc/systemd/system/factory-cistore.service owner= group= mode=644 argv=[]
+[Unit]
+Description=Factory cistore serve
+After=factory-nats.service
+Requires=factory-nats.service
+ConditionPathExists=/usr/local/bin/cistore
+ConditionPathExists=/etc/pod-pool/cistore.toml
+ConditionPathExists=/etc/pod-pool/serve.json
+ConditionPathExists=/etc/pod-pool/cistore-issuer.seed
+
+[Service]
+User=factory
+Group=factory
+ExecStart=/usr/local/bin/cistore serve --config /etc/pod-pool/cistore.toml --secrets-file /srv/factory/secrets.env
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+--
+write path=/etc/systemd/system/factory-jobs.service owner= group= mode=644 argv=[]
+[Unit]
+Description=Factory job service
+After=factory-nats.service
+Requires=factory-nats.service
+ConditionPathExists=/usr/local/bin/job-runner
+ConditionPathExists=/srv/factory/.config/efiongs-fomo-ci/job-runner.toml
+ConditionPathExists=/etc/pod-pool/jobs.json
+
+[Service]
+User=factory
+Group=factory
+WorkingDirectory=/srv/factory/app
+EnvironmentFile=-/srv/factory/settings.env
+ExecStart=/usr/local/bin/job-runner serve --config /srv/factory/.config/efiongs-fomo-ci/job-runner.toml
+OOMScoreAdjust=1000
+TimeoutStopSec=150
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+--
+write path=/etc/systemd/system/factory-needs-you.service owner= group= mode=644 argv=[]
+[Unit]
+Description=Factory needs-you service
+After=factory-nats.service
+Requires=factory-nats.service
+ConditionPathExists=/usr/local/bin/needs-you
+ConditionPathExists=/srv/factory/.config/efiongs-fomo-ci/needs-you.toml
+ConditionPathExists=/etc/pod-pool/needsyou.json
+
+[Service]
+User=factory
+Group=factory
+ExecStart=/usr/local/bin/needs-you serve --config /srv/factory/.config/efiongs-fomo-ci/needs-you.toml
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+--
+write path=/etc/systemd/system/factory-provision.service owner= group= mode=644 argv=[]
+[Unit]
+Description=Factory box provisioning
+
+[Service]
+Type=oneshot
+TimeoutStartSec=1200
+WorkingDirectory=/srv/factory/app
+Environment=HOME=/root
+ExecStart=/root/ci-box-trial provision --trial
+
+--
+write path=/etc/systemd/system/factory-memory.service owner= group= mode=644 argv=[]
+[Unit]
+Description=Factory box memory reading
+
+[Service]
+Type=oneshot
+User=factory
+Group=factory
+ExecStart=/srv/factory/app/.fomo-bin/fomo ci-box memory
+
+--
+write path=/etc/systemd/system/factory-memory.timer owner= group= mode=644 argv=[]
+[Unit]
+Description=Factory box memory reading, every 60 s
+
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=60
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "daemon-reload"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "enable" "factory-nats" "factory-pool" "factory-cistore" "factory-jobs" "factory-needs-you" "factory-memory.timer"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "factory-nats"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "factory-pool"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "factory-cistore"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "factory-jobs"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "factory-needs-you"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "try-restart" "--no-block" "factory-memory.timer"]
+
+--
+run path= owner= group= mode=0 argv=["systemctl" "start" "factory-memory.timer"]
+
+--
+run path= owner= group= mode=0 argv=["passwd" "-S" "root"]
+
+--
+run path= owner= group= mode=0 argv=["id" "pages"]
+
+--
+run path= owner= group= mode=0 argv=["useradd" "--system" "--home-dir" "/var/lib/pages" "--shell" "/usr/sbin/nologin" "pages"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "pages" "-g" "pages" "-m" "0700" "/var/lib/pages"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "pages" "-g" "pages" "-m" "0700" "/var/lib/pages/.ssh"]
+
+--
+run path= owner= group= mode=0 argv=["install" "-d" "-o" "pages" "-g" "pages" "-m" "0750" "/srv/pages"]
+
+--
+file /etc/fstab root:root 644
+/swapfile none swap sw 0 0
+
+==
+file /etc/pod-pool/progress.toml root:root 644
+# Written by ci-box for the review desk's `progress link`. Edit nothing.
+[progress]
+write = "cistore.toml"
+folder = "ci-logs"
+
+==
+file /etc/sudoers.d/efiongs-fomo-ci root:root 440
+# Factory box: the one thing factory may do with another user's rights, and nothing else.
+factory ALL=(root) NOPASSWD: /usr/bin/systemctl start factory-provision.service
+
+==
+file /etc/systemd/system/factory-cistore.service root:root 644
+[Unit]
+Description=Factory cistore serve
+After=factory-nats.service
+Requires=factory-nats.service
+ConditionPathExists=/usr/local/bin/cistore
+ConditionPathExists=/etc/pod-pool/cistore.toml
+ConditionPathExists=/etc/pod-pool/serve.json
+ConditionPathExists=/etc/pod-pool/cistore-issuer.seed
+
+[Service]
+User=factory
+Group=factory
+ExecStart=/usr/local/bin/cistore serve --config /etc/pod-pool/cistore.toml --secrets-file /srv/factory/secrets.env
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+==
+file /etc/systemd/system/factory-jobs.service root:root 644
+[Unit]
+Description=Factory job service
+After=factory-nats.service
+Requires=factory-nats.service
+ConditionPathExists=/usr/local/bin/job-runner
+ConditionPathExists=/srv/factory/.config/efiongs-fomo-ci/job-runner.toml
+ConditionPathExists=/etc/pod-pool/jobs.json
+
+[Service]
+User=factory
+Group=factory
+WorkingDirectory=/srv/factory/app
+EnvironmentFile=-/srv/factory/settings.env
+ExecStart=/usr/local/bin/job-runner serve --config /srv/factory/.config/efiongs-fomo-ci/job-runner.toml
+OOMScoreAdjust=1000
+TimeoutStopSec=150
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+==
+file /etc/systemd/system/factory-memory.service root:root 644
+[Unit]
+Description=Factory box memory reading
+
+[Service]
+Type=oneshot
+User=factory
+Group=factory
+ExecStart=/srv/factory/app/.fomo-bin/fomo ci-box memory
+
+==
+file /etc/systemd/system/factory-memory.timer root:root 644
+[Unit]
+Description=Factory box memory reading, every 60 s
+
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=60
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
+
+==
+file /etc/systemd/system/factory-nats.service root:root 644
+[Unit]
+Description=Factory pod pool broker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=nats
+ExecStart=/usr/local/bin/nats-server -c /etc/pod-pool/nats-server.conf
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+
+==
+file /etc/systemd/system/factory-needs-you.service root:root 644
+[Unit]
+Description=Factory needs-you service
+After=factory-nats.service
+Requires=factory-nats.service
+ConditionPathExists=/usr/local/bin/needs-you
+ConditionPathExists=/srv/factory/.config/efiongs-fomo-ci/needs-you.toml
+ConditionPathExists=/etc/pod-pool/needsyou.json
+
+[Service]
+User=factory
+Group=factory
+ExecStart=/usr/local/bin/needs-you serve --config /srv/factory/.config/efiongs-fomo-ci/needs-you.toml
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+==
+file /etc/systemd/system/factory-pool.service root:root 644
+[Unit]
+Description=Factory pod pool
+After=factory-nats.service
+Requires=factory-nats.service
+
+[Service]
+User=factory
+Group=factory
+EnvironmentFile=/etc/pod-pool/pool.env
+ExecStart=/usr/local/bin/pod-pool serve --config /etc/pod-pool/pod-pool.toml
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+==
+file /etc/systemd/system/factory-provision.service root:root 644
+[Unit]
+Description=Factory box provisioning
+
+[Service]
+Type=oneshot
+TimeoutStartSec=1200
+WorkingDirectory=/srv/factory/app
+Environment=HOME=/root
+ExecStart=/root/ci-box-trial provision --trial
+
+==
+file /root/ci-box-trial : 755
+a trial's program
+==
+file /srv/factory/.config/efiongs-fomo/host.toml factory:factory 644
+# Marks a Factory host: fomo-agents takes the package release from the Factory's range, whatever a project's
+# [agents] package says. A package line below holds this host to a version or range of its own.
+
+==
+file /srv/factory/.gitconfig root:root 644
+[user]
+	name = example-bot[bot]
+	email = 1+example-bot[bot]@users.noreply.github.com
+[core]
+	sshCommand = ssh -i /srv/factory/.ssh/repos/acme/project -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts
+
+==
+file /srv/factory/.ssh/known_hosts root:root 644
+github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+
+==
+file /srv/factory/bin/landing factory:factory 755
+landing v1
+==
+file /srv/factory/secrets.env root:root 600
+
+==
+file /srv/factory/settings.env root:root 600
+
+==
+file /srv/factory/settings.once.env root:root 600
+
+==
+file /usr/local/bin/cistore root:root 755
+cistore v1
+==
+file /usr/local/bin/job-runner root:root 755
+jobs v1
+==
+file /usr/local/bin/landing root:root 755
+landing v1
+==
+file /usr/local/bin/map-caretaker root:root 755
+caretaker v1
+==
+file /usr/local/bin/map-check root:root 755
+check v1
+==
+file /usr/local/bin/nats-server root:root 755
+nats-server program
+==
+file /usr/local/bin/needs-you root:root 755
+needs v1
+==
+file /usr/local/bin/pod-pool root:root 755
+pool v1
+==
+file /usr/local/bin/review root:root 755
+review v1
+==

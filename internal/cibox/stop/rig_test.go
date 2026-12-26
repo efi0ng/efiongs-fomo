@@ -61,6 +61,7 @@ type world struct {
 	jobsEndAfter  int // job list polls before the jobs are gone
 	jobsPolls     int
 	jobsDeaf      bool
+	jobsOff       bool // a product box's job service is not running
 	sshDown       bool
 	poolStopCode  int
 	sweepErr      error
@@ -198,7 +199,7 @@ func (n *fakeTailnet) Status(context.Context) (tailnet.Status, error) {
 	peers := map[string]tailnet.Peer{}
 	for _, d := range n.droplets {
 		ip := liveIP
-		if d.Name == trialName {
+		if strings.Contains(d.Name, "-trial-") {
 			ip = trialIP
 		}
 		peers[d.Name] = tailnet.Peer{HostName: d.Name, Online: true, TailscaleIPs: []string{ip}}
@@ -214,6 +215,11 @@ func (s *fakeSSH) Run(_ context.Context, ip, command string, _ []byte, _ time.Du
 		return remote.Result{}, errors.New("ssh did not finish")
 	}
 	switch {
+	case command == "systemctl is-active factory-jobs":
+		if w.jobsOff {
+			return remote.Result{Code: 3, Output: "inactive\n"}, nil
+		}
+		return remote.Result{Output: "active\n"}, nil
 	case strings.HasPrefix(command, "pgrep"):
 		w.event("landing-asked %s", ip)
 		state := w.landings[0]
@@ -255,6 +261,8 @@ func (s *fakeSSH) Run(_ context.Context, ip, command string, _ []byte, _ time.Du
 		return remote.Result{Code: w.poolStopCode, Output: "Failed to stop example-pool.service"}, nil
 	case command == "systemctl stop example-cistore":
 		w.event("cistore-stop")
+	case strings.HasPrefix(command, "systemctl stop factory-"):
+		w.event("%s", command)
 	case command == "tailscale logout":
 		w.event("logout")
 	}

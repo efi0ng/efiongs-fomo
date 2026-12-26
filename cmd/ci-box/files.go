@@ -48,12 +48,19 @@ func filesDeps(box *cibox.Box, out io.Writer) (files.Deps, error) {
 		return files.Deps{}, err
 	}
 	return files.Deps{
-		Box: box, Values: computer, Tailnet: tailnet.Local{}, SSH: remote.SSH{}, Out: out,
+		Box: box, Values: computer, Tailnet: tailnet.Local{}, SSH: remote.SSH{}, Out: out, Home: home,
 		Ceiling: func(ctx context.Context) (float64, error) { return approvedCeiling(ctx, box, out) },
 		AppLogin: func(ctx context.Context, id, keyFile string) (string, error) {
 			return (&githubapp.Client{ClientID: id, KeyFile: keyFile}).BotLogin(ctx)
 		},
 	}, nil
+}
+
+// serving is whether this computer started the box named name as a box file's trial that serves.
+func serving(box *cibox.Box, name string) bool {
+	home, _ := os.UserHomeDir()
+	where := cibox.Where{Root: box.Root, Environ: os.Environ(), Home: home, GOOS: runtime.GOOS}
+	return box.Central != nil && name != box.Droplet.Name && cibox.Serves(box.CredentialsFor(where, name))
 }
 
 // approvedCeiling is the spend setting's highest value as the project's owner-approved revision gives it: origin's landing
@@ -69,23 +76,21 @@ func approvedCeiling(ctx context.Context, box *cibox.Box, out io.Writer) (float6
 
 func settingsCommand(args []string, out io.Writer) error {
 	if len(args) == 0 || args[0] != "set" {
-		return usageError("settings takes `set KEY=VALUE [--once] [--name NAME] [--config FILE]`")
+		return usageError("settings takes `set KEY=VALUE [--once] [--product P] [--name NAME] [--box FILE | --config FILE]`")
 	}
 	flags := flag.NewFlagSet("settings set", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	once := flags.Bool("once", false, "the next landing reads it and it is gone; the scheduled run never does")
 	name := flags.String("name", "", "a trial box's own name (default: the project's Droplet)")
-	config := flags.String("config", "", "the project's factory.toml (default: the nearest above the working folder)")
+	product := flags.String("product", "", "the box of this product of the box file (its box or repository)")
+	source := sourceFlags(flags)
 	words, err := positional(flags, args[1:])
 	if err != nil || len(words) != 1 {
-		return usageError("settings set takes KEY=VALUE, --once, --name and --config")
+		return usageError("settings set takes KEY=VALUE, --once, --product, --name, --box and --config")
 	}
-	box, err := cibox.Load(*config, ".")
+	box, err := source.open()
 	if err != nil {
 		return err
-	}
-	if *name == "" {
-		*name = box.Droplet.Name
 	}
 	deps, err := filesDeps(box, out)
 	if err != nil {
@@ -93,21 +98,37 @@ func settingsCommand(args []string, out io.Writer) error {
 	}
 	ctx, stop := interrupt.Context()
 	defer stop()
+	if *product != "" {
+		p, err := box.ProductNamed(*product)
+		if err != nil {
+			return err
+		}
+		home, _ := os.UserHomeDir()
+		productBox, err := productBoxAtTarget(ctx, box, p, home)
+		if err != nil {
+			return err
+		}
+		deps.Box, box = productBox, productBox
+		deps.Ceiling = func(context.Context) (float64, error) { return productBox.Landing.SpendCeiling, nil }
+	}
+	if *name == "" {
+		*name = box.Droplet.Name
+	}
 	return filesResult(files.Set(ctx, deps, files.SetOptions{Assignment: words[0], Once: *once, Name: *name}))
 }
 
 func secretsCommand(args []string, out io.Writer) error {
 	if len(args) == 0 || args[0] != "push" {
-		return usageError("secrets takes `push [--name NAME] [--config FILE]`")
+		return usageError("secrets takes `push [--name NAME] [--box FILE | --config FILE]`")
 	}
 	flags := flag.NewFlagSet("secrets push", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	name := flags.String("name", "", "a trial box's own name (default: the project's Droplet)")
-	config := flags.String("config", "", "the project's factory.toml (default: the nearest above the working folder)")
+	source := sourceFlags(flags)
 	if err := flags.Parse(args[1:]); err != nil || flags.NArg() > 0 {
-		return usageError("secrets push takes only --name and --config")
+		return usageError("secrets push takes only --name, --box and --config")
 	}
-	box, err := cibox.Load(*config, ".")
+	box, err := source.open()
 	if err != nil {
 		return err
 	}
@@ -118,6 +139,7 @@ func secretsCommand(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	deps.Serving = serving(box, *name)
 	ctx, stop := interrupt.Context()
 	defer stop()
 	return filesResult(files.Push(ctx, deps, files.PushOptions{Name: *name}))
@@ -135,11 +157,11 @@ func devPodSettingsCommand(args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("dev-pod-settings", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	machine := flags.String("machine", "", "the file to write (default: the Factory's own place under the user config folder)")
-	config := flags.String("config", "", "the project's factory.toml (default: the nearest above the working folder)")
+	source := sourceFlags(flags)
 	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
-		return usageError("dev-pod-settings takes only --machine and --config")
+		return usageError("dev-pod-settings takes only --machine, --box and --config")
 	}
-	box, err := cibox.Load(*config, ".")
+	box, err := source.open()
 	if err != nil {
 		return err
 	}

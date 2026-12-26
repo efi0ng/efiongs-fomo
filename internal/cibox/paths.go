@@ -31,6 +31,10 @@ const (
 	AppKeyEntry = "app_key"
 )
 
+// TrialProgram is where a trial start puts its own set-up program on a box: root's. A product's script, and a central
+// Droplet's provisioning, run it when it is there.
+const TrialProgram = "/root/ci-box-trial"
+
 // What a settings file that leaves out `[pc] folder`, `[users] sudoers` or `[pc] deploy_key_file` gets: the Factory's own names, never a project's.
 const (
 	DefaultPCFolder      = "efiongs-fomo-ci"
@@ -99,9 +103,12 @@ func (s Settings) PoolEnvFile() string { return path.Join(s.Pool.Dir, "pool.env"
 func (s Settings) SSHDir() string     { return path.Join(s.Folders.Home, ".ssh") }
 func (s Settings) KnownHosts() string { return path.Join(s.SSHDir(), "known_hosts") }
 
-// SSHCommand is a clone's core.sshCommand: the deploy key and the pinned host key.
-func (b *Box) SSHCommand() string {
-	return "ssh -i " + b.Landing.DeployKey + " -o IdentitiesOnly=yes -o UserKnownHostsFile=" + b.KnownHosts()
+// SSHCommand is a clone's core.sshCommand: the box's deploy key and the pinned host key.
+func (b *Box) SSHCommand() string { return b.SSHCommandFor(b.Landing.DeployKey) }
+
+// SSHCommandFor is SSHCommand with the key file key, one repository's own.
+func (b *Box) SSHCommandFor(key string) string {
+	return "ssh -i " + key + " -o IdentitiesOnly=yes -o UserKnownHostsFile=" + b.KnownHosts()
 }
 
 // EnvFile is the project clone's .env, which names the box's two files.

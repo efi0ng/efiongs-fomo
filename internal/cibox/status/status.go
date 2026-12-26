@@ -28,9 +28,10 @@ type Cloud interface {
 	Size(ctx context.Context, slug string) (cloud.Size, error)
 }
 
-// Sweeps reads a schedule's records, newest first; an error means the log store could not be read.
+// Sweeps reads a schedule's records, newest first, below a project's place in the log store ("." is its root); an error
+// means the log store could not be read.
 type Sweeps interface {
-	Records(ctx context.Context, name string) ([]schedule.Record, error)
+	Records(ctx context.Context, place, name string) ([]schedule.Record, error)
 }
 
 // Pool is this computer's login to the box's pool.
@@ -55,6 +56,8 @@ type Deps struct {
 	LinksHost func() string
 	Now       func() time.Time
 	Out       io.Writer
+	// Serving is that the trial asked about was started to serve: its daemon lands, so its lines are a live box's.
+	Serving bool
 	// CommandName is the command the lines name: `ci-box`.
 	CommandName string
 }
@@ -63,25 +66,48 @@ type lines struct{ out io.Writer }
 
 func (l lines) say(format string, a ...any) { fmt.Fprintf(l.out, format+"\n", a...) }
 
-// Run prints the status of the box named name, in today's lines and today's order. An error is DigitalOcean's, or the
+// Run prints the status of the box named name, in today's lines and today's order; a live central Droplet's product
+// boxes follow them. An error is DigitalOcean's, or the
 // tailnet's, not answering.
 func Run(ctx context.Context, d Deps, name string) error {
 	say := lines{d.Out}.say
 	live := name == d.Box.Droplet.Name
-	found, err := d.Cloud.Droplets(ctx, name)
+	up, err := d.dropletLine(ctx, name, name, say)
 	if err != nil {
 		return err
 	}
+	if up {
+		if err := d.boxLines(ctx, name, live, say); err != nil {
+			return err
+		}
+	}
+	if live && d.Box.Central != nil {
+		return d.productBoxLines(ctx, say)
+	}
+	return nil
+}
+
+// dropletLine says whether the Droplet tagged name is up, naming it label.
+func (d Deps) dropletLine(ctx context.Context, name, label string, say func(string, ...any)) (up bool, err error) {
+	found, err := d.Cloud.Droplets(ctx, name)
+	if err != nil {
+		return false, err
+	}
 	if len(found) == 0 {
-		say("%s: down", name)
-		return nil
+		say("%s: down", label)
+		return false, nil
 	}
 	droplet := found[0]
 	size, err := d.Cloud.Size(ctx, droplet.SizeSlug)
 	if err != nil {
-		return err
+		return false, err
 	}
-	say("%s", DropletLine(name, droplet, size.PriceHourly, d.Now()))
+	say("%s", DropletLine(label, droplet, size.PriceHourly, d.Now()))
+	return true, nil
+}
+
+// boxLines are what is on the box that is up, asked over the tailnet.
+func (d Deps) boxLines(ctx context.Context, name string, live bool, say func(string, ...any)) error {
 	tail, err := d.Tailnet.Status(ctx)
 	if err != nil {
 		return err
@@ -91,9 +117,20 @@ func Run(ctx context.Context, d Deps, name string) error {
 		return nil
 	}
 	ip := peer.IP
-	if live {
+	if d.Box.Product != nil {
+		d.onProductBox(ctx, ip, say)
+		return nil
+	}
+	if d.Serving && d.Box.Central != nil {
+		say("%s", servesLine(d.Box.Central))
+	}
+	if live || d.Serving {
 		say("%s", ToolingLine(readTools(ctx, d, ip)))
-		d.sweepLines(ctx, ip, say)
+		if d.Box.Central != nil {
+			d.productSweepLines(ctx, ip, say)
+		} else {
+			d.sweepLines(ctx, ip, say)
+		}
 	}
 	for _, line := range d.cistoreLines(ctx, ip) {
 		say("%s", line)
@@ -107,6 +144,18 @@ func Run(ctx context.Context, d Deps, name string) error {
 		say("%s", d.pagesLine(ctx, ip, peer.DNS))
 	}
 	return nil
+}
+
+// servesLine is what a serving trial's daemon does, to whom.
+func servesLine(f *cibox.BoxFile) string {
+	var lands, reviews []string
+	for _, p := range f.Products {
+		lands = append(lands, p.Repo)
+	}
+	for _, r := range f.Review.Repos {
+		reviews = append(reviews, r.Name)
+	}
+	return fmt.Sprintf("serves: its daemon lands %s and answers reviews for %s", strings.Join(lands, ", "), strings.Join(reviews, ", "))
 }
 
 // ask runs a command on the box; ok is false when ssh could not run it or it did not end with 0.

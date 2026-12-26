@@ -7,8 +7,8 @@ file, their values from its secrets files, read afresh at each use.
 ```
 cistore put KEY FILE [--if-absent]
 cistore put-dir PREFIX FOLDER [--no-overwrite]
-cistore get KEY [OUT] [--sha256 HEX]
-cistore list PREFIX
+cistore get KEY [OUT] [--sha256 HEX] [--token-file FILE]
+cistore list PREFIX [--token-file FILE]
 cistore sync PREFIX FOLDER [--only GLOBS]
 cistore presign put|get KEY --ttl DURATION [--sha256 HEX] [--md5 BASE64]
 cistore wait KEY --timeout SECONDS
@@ -77,6 +77,10 @@ values; lines end at CR, CRLF or LF only. A line outside the format is refused b
 * `get`: downloads to a temporary file beside OUT (stdout when OUT is omitted), checks the sha256 against `--sha256`,
   else against the hash the object stores, and only then moves it into place. A mismatch writes nothing and exits 1.
 * `list`: prints `KEY<TAB>SIZE`, following every page.
+* `get`, `list` and `put-dir` with `--token-file F` (the file `token` wrote) reach only the folder of that job's token, with
+  no config, no secrets file and no bucket key: each asks `serve` over the broker, on the job's own connection, for a signed
+  link (or the list), then uses it. `put-dir` uploads and announces each file as a job's session does, skips nothing as
+  unchanged and refuses `--no-overwrite`. This is how a product box, which holds no bucket key, reads and writes a run's logs.
 * `sync`: downloads the objects under PREFIX that are missing from FOLDER or differ (stored hash; the size when the object
   stores none). `--only` takes comma separated globs matched against the name under PREFIX and its last element.
 * `presign`: prints a URL for one GET or PUT, valid for `--ttl` (`15m`, at most `168h`); `--sha256` and `--md5` sign `x-amz-meta-sha256` and `Content-MD5` into it (a PUT on an Object Lock bucket needs the MD5). The URL is the output; errors
@@ -91,7 +95,8 @@ values; lines end at CR, CRLF or LF only. A line outside the format is refused b
   lost-connection result on `event` alone and then runs `get --sha256 <that hash>`; `stored` is a header that anyone
   holding the bucket key can rewrite, and also appears for an upload whose event is still on its way. With no `[broker]
   url` in the config, or when the broker cannot be reached at all, it polls with HEAD at most once every 10 s and
-  prints `stored SHA256`.
+  prints `stored SHA256`. A config with no `[keys]` table and a broker (a host with no bucket key) never looks at the
+  bucket: only an event ends the wait.
 
 * `serve`: the job broker, run beside the nats-server `pod-pool broker-config` configures, as the bucket's only holder of
   the key on that side. Its Ed25519 token-signing key rests in `token_key_file` (made with mode 0600 when missing), so a restart keeps every live
@@ -109,6 +114,8 @@ values; lines end at CR, CRLF or LF only. A line outside the format is refused b
     link for that one object with the headers `x-amz-meta-sha256: <sha256>` and `Content-MD5: <md5>` signed into it (whoever uses it
     must send those headers with those values, so the object is what the job declared), valid 15 minutes,
     only for a key under the job's folder made of `A-Za-z0-9 ._-+=,@~` and `/` (no empty, `.` or `..` part, no `%`).
+    With `"method":"get"` and a `key` it replies with a get link for that one object; with `"method":"list"` and the job's
+    folder or one inside it as `key`, `{"ok":true,"objects":[{"key","size"}]}` (at most 2000; more is refused).
   * `cistore.job.<id>.written`, `{"key","sha256","size"}`: re-published, for a key inside that job's own folder only, as
     `cistore.written.<key>` with the same body. In the subject `/` becomes `.` and every other byte but `A-Za-z0-9_-`
     becomes `%XX`, so a name can never add a token or a wildcard: `ci/runs/j1/result.json` is

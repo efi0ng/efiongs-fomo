@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/brokerconf"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
 )
@@ -105,8 +106,17 @@ cat agent_ssh_key.pub
 }
 
 // brokerScript makes the broker's config and every login, once: a second run would make new logins and stop every earlier one.
+// A central Droplet's makes each product box's too, and moves them out of the pool's folder, which the daemon's user owns,
+// to root's: a product box's start takes them from there.
 func brokerScript(box *cibox.Box) string {
-	return fmt.Sprintf("set -e\ncd %s\n%s broker-config --config %s --out %s\n", box.Pool.Dir, box.Program("pod-pool"), path.Join(box.Pool.Dir, cibox.PoolConfigName), box.Pool.Dir)
+	boxes, move := "", ""
+	if box.Central != nil {
+		for _, p := range box.Central.Products {
+			boxes += " --product-box " + remote.Quote(p.Box)
+		}
+		move = fmt.Sprintf("rm -rf %[2]s\nmkdir -p %[3]s\nmv %[1]s %[2]s\n", path.Join(box.Pool.Dir, brokerconf.BoxDir), cibox.ProductLogins, path.Dir(cibox.ProductLogins))
+	}
+	return fmt.Sprintf("set -e\ncd %s\n%s broker-config --config %s --out %s%s\n%s", box.Pool.Dir, box.Program("pod-pool"), path.Join(box.Pool.Dir, cibox.PoolConfigName), box.Pool.Dir, boxes, move)
 }
 
 // placeCaller hands the job service's caller login to the daemon user and removes the broker's copy.
@@ -142,8 +152,8 @@ echo "box cloned: $(git -C "$APP" rev-parse --short HEAD) on $REF"
 `
 
 // cloneCommand runs cloneScript, which is sent as input, with its facts as variables.
-func cloneCommand(box *cibox.Box, ref string) string {
-	return fmt.Sprintf("REF=%s REPO_URL=%s APP=%s SSH_COMMAND=%s bash -s", remote.Quote(ref), remote.Quote(box.Droplet.Repo), remote.Quote(box.Folders.App), remote.Quote(box.SSHCommand()))
+func cloneCommand(box *cibox.Box, ref, dir string) string {
+	return fmt.Sprintf("REF=%s REPO_URL=%s APP=%s SSH_COMMAND=%s bash -s", remote.Quote(ref), remote.Quote(box.Droplet.Repo), remote.Quote(dir), remote.Quote(box.SSHCommand()))
 }
 
 // setUpCommand is the one command that sets the box up from the clone: what a start runs and what the provisioning service executes.

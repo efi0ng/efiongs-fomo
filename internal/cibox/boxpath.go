@@ -1,0 +1,89 @@
+package cibox
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
+	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
+	"github.com/efi0ng/efiongs-fomo/internal/tomlstrict"
+)
+
+// BoxCopy is the box file on a central Droplet: root's alone, in the Factory's machine folder, out of the daemon user's reach.
+var BoxCopy = path.Join(path.Dir(machinedir.LinuxMachineHostFile()), "box.toml")
+
+// ProductLogins is the folder of a central Droplet that keeps each product box's logins, one folder each, beside the box
+// file and root's as it is: a product box's start reads its own over ssh.
+var ProductLogins = path.Join(path.Dir(machinedir.LinuxMachineHostFile()), "product-logins")
+
+// MachineFile is this computer's ci-box file, which names the box file: beside the dev pod's machine file.
+func MachineFile() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "efiongs-fomo", "ci-box.toml"), nil
+}
+
+// BoxFilePath is the box file a command takes: given, else the one the machine file names, unless config names a
+// product's factory.toml. "" is none: the product's own settings file.
+func BoxFilePath(given, config string) (string, error) {
+	if given != "" || config != "" {
+		return given, nil
+	}
+	machine, err := MachineFile()
+	if err != nil {
+		return "", nil // no config folder: this computer has no machine file
+	}
+	data, err := os.ReadFile(machine)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("%s cannot be read: %w", machine, err)
+	}
+	var doc struct {
+		BoxFile string `toml:"box_file"`
+	}
+	if err := tomlstrict.Decode(string(data), machine, &doc); err != nil {
+		return "", err
+	}
+	file := doc.BoxFile
+	if rest, ok := strings.CutPrefix(file, "~/"); ok {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("%s: box_file starts with ~ and there is no home folder", machine)
+		}
+		file = filepath.Join(home, rest)
+	}
+	if !filepath.IsAbs(file) {
+		return "", fmt.Errorf("%s: box_file %q must be an absolute path (or start with ~/)", machine, doc.BoxFile)
+	}
+	return file, nil
+}
+
+// Open is the box a command works on: from the box file BoxFilePath gives, else as Load reads a product's. A central
+// box's root is the checkout dir is in, whose pin names the Factory's programs and whose .env names this computer's files.
+func Open(given, config, dir string) (*Box, error) {
+	file, err := BoxFilePath(given, config)
+	if err != nil {
+		return nil, err
+	}
+	if file == "" {
+		return Load(config, dir)
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, fmt.Errorf("the box file %s cannot be read: %w", file, err)
+	}
+	root := dir
+	if factory, err := agentconf.Find("", dir); err == nil {
+		root = filepath.Dir(factory)
+	}
+	return CentralBox(string(data), file, root)
+}

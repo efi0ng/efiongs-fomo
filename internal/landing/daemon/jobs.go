@@ -39,7 +39,10 @@ type Job struct {
 	ExitCode *int   // only for ended; -1 when a signal ended it
 	Error    string // the reason for killed, stopped and unknown
 	Started  time.Time
-	Log      string // the file the job's output goes to, on the service's box
+	Log      string   // the file the job's output goes to, on the service's box
+	Args     []string // the arguments the start added
+	// Waited is why an ended job ran nothing and is to be tried again: a product box that could not run it. "" otherwise.
+	Waited string
 }
 
 // JobService is the daemon's one seam to the job service: start, read and list jobs.
@@ -99,6 +102,11 @@ func (r JobRunner) Running(ctx context.Context) ([]Job, error) {
 	if err != nil {
 		return nil, err
 	}
+	return runningOf(reply)
+}
+
+// runningOf is the running jobs of the service's reply to a list, however it was asked.
+func runningOf(reply jobs.Reply) ([]Job, error) {
 	if !reply.OK {
 		return nil, NoAnswer{orDefault(reply.Error, "the job service refused")}
 	}
@@ -126,7 +134,7 @@ func jobOf(j jobs.Job) (Job, error) {
 	if !jobStates[j.State] {
 		return Job{}, fmt.Errorf("job state %q is not one the service has", j.State)
 	}
-	return Job{ID: j.ID, Kind: j.Kind, State: j.State, ExitCode: j.ExitCode, Error: j.Error, Started: j.Started, Log: j.Log}, nil
+	return Job{ID: j.ID, Kind: j.Kind, State: j.State, ExitCode: j.ExitCode, Error: j.Error, Started: j.Started, Log: j.Log, Args: j.Args}, nil
 }
 
 func (r JobRunner) job(ctx context.Context, verb string, words ...string) (Job, error) {
@@ -134,6 +142,11 @@ func (r JobRunner) job(ctx context.Context, verb string, words ...string) (Job, 
 	if err != nil {
 		return Job{}, err
 	}
+	return replyJob(verb, reply)
+}
+
+// replyJob is the job of the service's reply to a start or a get, or which of the three kinds of no it is.
+func replyJob(verb string, reply jobs.Reply) (Job, error) {
 	if reply.OK && reply.Job != nil {
 		job, err := jobOf(*reply.Job)
 		if err != nil {

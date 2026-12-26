@@ -54,8 +54,10 @@ type Deps struct {
 	Pool func(folder string) status.Pool
 	// LiveFolder is the live box's credentials folder; Folder is the credentials folder of the box being started (the live one's, or the trial's own).
 	LiveFolder, Folder string
-	// DeployKeyFile is this computer's copy of the deploy key a live box is given.
-	DeployKeyFile string
+	// Home is the user's home on this computer, below which the deploy keys a live box is given are.
+	Home string
+	// Product reads what a product box is made from out of the product's repository, with its deploy key.
+	Product func(ctx context.Context, q ProductQuery) (ProductSource, error)
 	// Archive is the tar of ref's tree in the project (a trial box's code), with no git host and no deploy key.
 	Archive func(ctx context.Context, ref string) ([]byte, error)
 	// DefaultBranch is the branch the project checkout's origin reports as its default (HEAD), for a start given no --target, and origin's address (said
@@ -65,6 +67,8 @@ type Deps struct {
 	AppLogin func(ctx context.Context, clientID, keyFile string) (string, error)
 	// Preflight proves the programs the box will fetch can be had before anything is created.
 	Preflight func(ctx context.Context) error
+	// Launcher is where this computer's pin says the box's `fomo` is, and its sha256: a central Droplet's fresh box fetches it.
+	Launcher func() (url, sha256 string, err error)
 	// RoundTrip is the time to open a connection to host, ok false when it cannot be reached.
 	RoundTrip func(ctx context.Context, host string) (time.Duration, bool)
 	// TCP says whether something answers on ip:port.
@@ -83,4 +87,10 @@ type Options struct {
 	Name string
 	// ProgramFile is a locally built set-up program, for a trial box only.
 	ProgramFile string
+	// Product names the product (its box or repository) whose box is started; "" is the central Droplet or the one box.
+	Product string
+	// Central is the trial central Droplet a trial product box belongs to; a live product box's is the box file's.
+	Central string
+	// Serve makes a box file's trial serve: given the live box's keys, it lands and reviews as the live one does.
+	Serve bool
 }

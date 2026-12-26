@@ -28,12 +28,27 @@ type run struct {
 	opt   Options
 	// daemon is the daemon's file for this box, "" when the box waits for the next set-up.
 	daemon string
+	// program is a central trial box's own set-up program, which its provisioning service then runs; "" is the release's.
+	program string
+	// serves is a trial with the serving mark.
+	serves bool
+}
+
+// lands is whether the box does a live box's work: the live box, or a trial that serves. Such a trial still keeps a
+// trial's pool settings and records no pod.
+func (r *run) lands() bool { return !r.opt.Trial || r.serves }
+
+// serving is whether the box has the mark of a trial that serves.
+func serving(h Host) bool {
+	code, _ := h.Run([]string{"test", "-e", cibox.ServingMark})
+	return code == 0
 }
 
 // Run brings the box to this release's state. It stops at the first step that cannot be done; from the first program
 // swapped on, a failure puts back the service files this run wrote and the files of the put-back list.
 func Run(box *cibox.Box, h Host, fetch Fetcher, nats NatsPin, opt Options) error {
 	r := &run{box: box, l: layout{box}, h: h, fetch: fetch, nats: nats, opt: opt}
+	r.serves = opt.Trial && box.Central != nil && serving(h)
 	started := h.Now()
 	if err := r.addUsers(); err != nil {
 		return err
@@ -51,7 +66,12 @@ func Run(box *cibox.Box, h Host, fetch Fetcher, nats NatsPin, opt Options) error
 	if r.daemon, err = r.daemonFile(); err != nil { // before anything changes
 		return err
 	}
-	units := r.l.units(opt.Target, opt.Trial, r.daemon != "")
+	if box.Central != nil && opt.Trial { // the release may not provision yet what the trial's own program does
+		if code, _ := h.Run([]string{"test", "-x", cibox.TrialProgram}); code == 0 {
+			r.program = cibox.TrialProgram
+		}
+	}
+	units := r.l.units(opt.Target, opt.Trial, r.daemon != "", r.program)
 	before := make([]*saved, len(units))
 	for i, u := range units {
 		var err error
@@ -72,15 +92,26 @@ func Run(box *cibox.Box, h Host, fetch Fetcher, nats NatsPin, opt Options) error
 // putBack is the files a failed set-up puts back, with the owner and mode the box makes each with.
 func (r *run) putBack() []fallback {
 	ci := r.l.ci()
-	return []fallback{
+	files := []fallback{
 		{r.box.Users.Sudoers, "", 0o440}, {r.l.JobConfig(), ci, 0o600}, {r.box.DaemonFile(), "", 0o644},
 		{r.l.startPath(), ci, 0o755}, {r.box.Program(programLanding), "", 0o755}, {r.box.Program(programReview), "", 0o755},
 	}
+	if r.box.Central != nil { // rebuilt whole from the box file and this release: a failed one leaves the pool its old file
+		files = append(files, fallback{r.l.poolConfig(), ci, 0o640})
+	}
+	return files
 }
 
-// addUsers makes the broker's user, the daemon's and the scope step's, none of which can log in.
+// addUsers makes the broker's user, the daemon's and, where the box runs a project's scope, the scope step's, none of which can log in.
 func (r *run) addUsers() error {
-	for _, u := range [][2]string{{r.box.Users.Broker, r.box.Users.BrokerHome}, {r.l.ci(), r.box.Folders.Home}, {r.l.scope(), r.box.Users.ScopeHome}} {
+	users := [][2]string{{r.box.Users.Broker, r.box.Users.BrokerHome}, {r.l.ci(), r.box.Folders.Home}}
+	if r.l.scope() != "" {
+		users = append(users, [2]string{r.l.scope(), r.box.Users.ScopeHome})
+	}
+	for _, u := range users {
+		if u[0] == "" { // a product box has no broker
+			continue
+		}
 		if code, _ := r.h.Run([]string{"id", u[0]}); code != 0 {
 			if err := sh(r.h, "useradd", "--system", "--home-dir", u[1], "--shell", "/usr/sbin/nologin", u[0]); err != nil {
 				return err
@@ -120,7 +151,11 @@ func (r *run) apply(units []unitFile, changed []bool) error {
 	if err != nil {
 		return err
 	}
-	limits, err := r.updatePoolLimits(poolPinned)
+	pool := r.updatePoolLimits
+	if r.box.Central != nil {
+		pool = r.refreshPool
+	}
+	limits, err := pool(poolPinned)
 	if err != nil {
 		return err
 	}
@@ -153,6 +188,11 @@ func (r *run) apply(units []unitFile, changed []bool) error {
 	if err := r.putGitFiles(); err != nil {
 		return err
 	}
+	if r.box.Central != nil {
+		if _, err := writeIfChanged(h, cibox.CentralProgressFile, cibox.CentralProgressToml, 0o644); err != nil {
+			return err
+		}
+	}
 	store, err := r.takeStoreNames()
 	if err != nil {
 		return err
@@ -171,28 +211,27 @@ func (r *run) apply(units []unitFile, changed []bool) error {
 	if err := r.own(); err != nil {
 		return err
 	}
-	r.ensureWorkClone()
+	if r.box.Central != nil {
+		if err := r.ensureProducts(); err != nil {
+			return err
+		}
+	} else {
+		r.ensureWorkClone()
+	}
 	r.warmToolCache()
 	jobsConfig, err := r.putJobConfig() // before the daemon's check and its unit: the check reads the config the daemon will run with
 	if err != nil {
 		return err
 	}
-	if r.daemon != "" && !r.opt.Trial { // the daemon's own check, with its file, the programs and the key as the service will find them: before its unit is written
+	if r.daemon != "" && r.lands() { // the daemon's own check, with its file, the programs and the key as the service will find them: before its unit is written
 		if err := r.checkDaemonFile(); err != nil {
 			return err
 		}
 	}
-	for i, u := range units {
-		if changed[i], err = writeIfChanged(h, u.path, u.text, 0o644); err != nil {
-			return err
-		}
+	if err := r.writeUnits(units, changed); err != nil {
+		return err
 	}
-	if anyTrue(changed) {
-		if err := sh(h, "systemctl", "daemon-reload"); err != nil {
-			return err
-		}
-	}
-	if err := sh(h, append([]string{"systemctl", "enable"}, r.l.bootUnits(r.opt.Trial, r.daemon != "")...)...); err != nil {
+	if err := sh(h, append([]string{"systemctl", "enable"}, r.l.bootUnits(!r.lands(), r.daemon != "")...)...); err != nil {
 		return err
 	}
 	s := r.box.Services
@@ -212,11 +251,9 @@ func (r *run) apply(units []unitFile, changed []bool) error {
 			return err
 		}
 	}
-	r.startMemoryTimer()
-	if _, out := h.Run([]string{"passwd", "-S", "root"}); !(len(strings.Fields(out)) > 1 && strings.Fields(out)[1] == "L") {
-		if err := sh(h, "passwd", "-l", "root"); err != nil {
-			return err
-		}
+	r.startTimer(r.l.memoryTimerName(), "memory")
+	if err := r.lockRoot(); err != nil {
+		return err
 	}
 	if jobsConfig { // a refusal fails the set-up: the old job process would run on under a config it was not given
 		return sh(h, "systemctl", "try-restart", "--no-block", s.Jobs)
@@ -224,11 +261,33 @@ func (r *run) apply(units []unitFile, changed []bool) error {
 	return nil
 }
 
-// startMemoryTimer starts the timer: enabling alone waits for a reboot. It is evidence only, never a landing's need, so a timer that does not start is said and
-// the next run tries again.
-func (r *run) startMemoryTimer() {
-	if code, out := r.h.Run([]string{"systemctl", "start", r.l.memoryTimerName()}); code != 0 {
-		r.h.Say(fmt.Sprintf("provision: the memory timer did not start (%d: %s); the next run tries again", code, oneLine(out, 200)))
+// writeUnits writes each service file that differs, marking it, and has systemd read them.
+func (r *run) writeUnits(units []unitFile, changed []bool) error {
+	for i, u := range units {
+		var err error
+		if changed[i], err = writeIfChanged(r.h, u.path, u.text, 0o644); err != nil {
+			return err
+		}
+	}
+	if anyTrue(changed) {
+		return sh(r.h, "systemctl", "daemon-reload")
+	}
+	return nil
+}
+
+// lockRoot locks root's password, when it is not locked.
+func (r *run) lockRoot() error {
+	if _, out := r.h.Run([]string{"passwd", "-S", "root"}); !(len(strings.Fields(out)) > 1 && strings.Fields(out)[1] == "L") {
+		return sh(r.h, "passwd", "-l", "root")
+	}
+	return nil
+}
+
+// startTimer starts a timer: enabling alone waits for a reboot. No landing needs it at once, so a timer that does not
+// start is said and the next run tries again.
+func (r *run) startTimer(name, what string) {
+	if code, out := r.h.Run([]string{"systemctl", "start", name}); code != 0 {
+		r.h.Say(fmt.Sprintf("provision: the %s timer did not start (%d: %s); the next run tries again", what, code, oneLine(out, 200)))
 	}
 }
 
@@ -301,9 +360,11 @@ func (r *run) installSudoers() error {
 
 // putGitFiles writes GitHub's published host key and the git settings of the daemon's user and the scope step's, where each of them reads them.
 func (r *run) putGitFiles() error {
-	for _, f := range []struct{ path, text string }{
-		{r.l.knownHosts(), r.box.Droplet.HostKey + "\n"}, {r.l.gitConfig(), r.l.gitConfigText()}, {r.l.scopeGitConfig(), scopeGitConfigText()},
-	} {
+	files := []struct{ path, text string }{{r.l.knownHosts(), r.box.Droplet.HostKey + "\n"}, {r.l.gitConfig(), r.l.gitConfigText()}}
+	if r.l.scope() != "" {
+		files = append(files, struct{ path, text string }{r.l.scopeGitConfig(), scopeGitConfigText()})
+	}
+	for _, f := range files {
 		if _, err := writeIfChanged(r.h, f.path, f.text, 0o644); err != nil {
 			return err
 		}
@@ -358,11 +419,15 @@ func (r *run) own() error {
 	if err := sh(h, "chown", "-R", ci+":"+ci, r.box.Folders.Home, r.box.Pool.Dir); err != nil {
 		return err
 	}
-	scope := r.l.scope()
-	if err := sh(h, "install", "-d", "-o", scope, "-g", scope, "-m", "0700", r.box.Users.ScopeHome); err != nil {
-		return err
+	if scope := r.l.scope(); scope != "" {
+		if err := sh(h, "install", "-d", "-o", scope, "-g", scope, "-m", "0700", r.box.Users.ScopeHome); err != nil {
+			return err
+		}
 	}
 	for _, o := range append(r.l.folders(), r.l.files()...) {
+		if o.path == "" { // a folder this kind of box has none of
+			continue
+		}
 		if code, _ := h.Run([]string{"test", "-e", o.path}); code != 0 {
 			continue
 		}

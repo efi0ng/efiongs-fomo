@@ -9,7 +9,7 @@ import (
 // event is one progress line: what the renting is doing now.
 type event struct {
 	At           time.Time `json:"at"`
-	Event        string    `json:"event"` // waiting, running, dropped, failed_start
+	Event        string    `json:"event"` // waiting, running, dropped, failed_start, card_pod
 	Cards        []string  `json:"cards,omitempty"`
 	Provider     string    `json:"provider,omitempty"`
 	Card         string    `json:"card,omitempty"`

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -313,6 +314,55 @@ func TestSecretsAndTheProgressLinkAreRemovedFromWhatIsSaidPostedAndKept(t *testi
 	}
 }
 
+// A daemon of several repositories names each one's own deploy key: its review and its checkout are read with it, not with
+// one handed to all of them, and it is scrubbed like any key. A key that cannot be read stops before the lease.
+func TestARepositorysOwnDeployKeyGoesToItsReviewAndItsCheckout(t *testing.T) {
+	w := one(t)
+	own := filepath.Join(t.TempDir(), "own-key")
+	must(t, os.WriteFile(own, []byte("OWN-KEY-LINE-0123456789\n"), 0o600))
+	w.job.Repos[0].DeployKeyFile, w.job.Repos[0].SSHCommand = own, "ssh -i "+own
+	w.job.Pass = []string{"--deploy-key-file", "/srv/a-products-key"}
+	var git []string
+	w.job.Git = func(_ context.Context, _ string, args ...string) (int, string) {
+		git = append(git, strings.Join(args, " "))
+		return 0, ""
+	}
+	w.output = "the pod got OWN-KEY-LINE-0123456789\n"
+	w.do()
+	if len(w.reviews) != 1 || w.reviews[0].args["--deploy-key-file"] != own {
+		t.Fatalf("the review was given %v (%v)", w.reviews, w.said)
+	}
+	if !slices.Contains(git, "config core.sshCommand ssh -i "+own) {
+		t.Errorf("the checkout's git: %v", git)
+	}
+	if strings.Contains(w.kept(), "OWN-KEY-LINE-0123456789") {
+		t.Error("the repository's key is in what was said, posted or kept")
+	}
+
+	w = one(t)
+	w.job.Repos[0].DeployKeyFile, w.job.Repos[0].SSHCommand = filepath.Join(t.TempDir(), "none"), "ssh -i none"
+	w.do()
+	if len(w.reviews) != 0 || !slices.Equal(w.hub().answers(), []string{reasonCheckout}) {
+		t.Errorf("with no key: ran %v, answers %q", w.reviews, w.hub().answers())
+	}
+}
+
+// A central Droplet has no session bot of its own: the repository's factory.toml on its default branch fills that mark.
+func TestTheSessionBotsMarkIsFilledFromTheRepositorysFactoryFile(t *testing.T) {
+	w := one(t)
+	h := w.hub()
+	h.files["review.toml"] = strings.Replace(settingsText("0.5"), "@DEV@", "@DEV_BOT@", 1) + "[git.note]\nemail = \"@DEV_EMAIL@\"\n"
+	h.files["factory.toml"] = "dev_bot = \"" + session + "\"\ndev_bot_id = 7\n"
+	w.job.Marks = nil
+	w.do()
+	if len(w.reviews) != 1 {
+		t.Fatalf("ran %d times: %v", len(w.reviews), w.said)
+	}
+	if got := w.seen[w.reviews[0].args["--config"]]; strings.Contains(got, "@DEV") || !strings.Contains(got, "7+"+session+"@users.noreply.github.com") {
+		t.Errorf("the config given to review run:\n%s", got)
+	}
+}
+
 // Claim 9: a progress log that cannot be read becomes one sentence, and the review runs.
 func TestAProgressLogThatCannotBeReadIsOneSentenceAndTheReviewRuns(t *testing.T) {
 	for name, set := range map[string]func(*world){
@@ -414,21 +464,21 @@ func TestACachedCheckoutOfAnotherOriginIsMadeAgain(t *testing.T) {
 		calls = append(calls, args[0])
 		return 0, origin + "\n"
 	}}
-	folder, err := j.checkout(t.Context(), "acme/widgets", origin)
+	folder, err := j.originFolder(t.Context(), "acme/widgets", origin)
 	if err != nil || len(calls) != 2 { // made: init, remote add
 		t.Fatalf("first: %q %v %v", folder, err, calls)
 	}
 	must(t, os.MkdirAll(filepath.Join(folder, ".git"), 0o755))
 	must(t, os.WriteFile(filepath.Join(folder, "stale"), nil, 0o644))
 	calls = nil
-	if _, err := j.checkout(t.Context(), "acme/widgets", origin); err != nil || len(calls) != 1 || calls[0] != "remote" {
+	if _, err := j.originFolder(t.Context(), "acme/widgets", origin); err != nil || len(calls) != 1 || calls[0] != "remote" {
 		t.Fatalf("the same origin is reused: %v %v", err, calls)
 	}
 	if _, err := os.Stat(filepath.Join(folder, "stale")); err != nil {
 		t.Errorf("the reused checkout was cleared: %v", err)
 	}
 	calls = nil
-	if _, err := j.checkout(t.Context(), "acme/widgets", "https://example.test/other/widgets.git"); err != nil || len(calls) != 3 || calls[1] != "init" {
+	if _, err := j.originFolder(t.Context(), "acme/widgets", "https://example.test/other/widgets.git"); err != nil || len(calls) != 3 || calls[1] != "init" {
 		t.Fatalf("another origin is made again: %v %v", err, calls)
 	}
 	if _, err := os.Stat(filepath.Join(folder, "stale")); err == nil {

@@ -23,7 +23,11 @@ func (e Env) Reading() (string, error) {
 	if e.Settings.ReadingCommand != "" {
 		return e.Settings.ReadingCommand, nil
 	}
-	pin, err := launcher.LoadPin(filepath.Join(e.Release, launcher.PinFile))
+	folder := e.Factory
+	if folder == "" {
+		folder = e.Release
+	}
+	pin, err := launcher.LoadPin(filepath.Join(folder, launcher.PinFile))
 	if err != nil {
 		return "", fmt.Errorf("the release pins no pod-check: %v", err)
 	}

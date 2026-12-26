@@ -55,6 +55,9 @@ type Repo struct {
 	Template     string // the file with its prompt templates (the review job reads it)
 	TemplateFrom string // the repository that holds the template, when not this one
 	GitHub       GitHub
+	// DeployKeyFile and SSHCommand are the repository's own deploy key, for the review job; "" for a daemon with one key
+	// for all, and for a public repository.
+	DeployKeyFile, SSHCommand string
 }
 
 // Desk is the review desk. Make it with New and set what a daemon or a test needs after.

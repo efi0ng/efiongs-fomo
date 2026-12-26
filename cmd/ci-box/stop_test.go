@@ -10,7 +10,7 @@ import (
 func TestStopTakesOnlyItsFlags(t *testing.T) {
 	var out, errs bytes.Buffer
 	code := run([]string{"stop", "--wait", "now"}, &out, &errs)
-	if code != exitUsage || !strings.Contains(errs.String(), "stop takes only --wait, --force, --name and --config") || out.Len() != 0 {
+	if code != exitUsage || !strings.Contains(errs.String(), "stop takes only --wait, --force, --product, --name, --box and --config") || out.Len() != 0 {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, out.String(), errs.String())
 	}
 }

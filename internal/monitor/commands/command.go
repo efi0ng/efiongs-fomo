@@ -132,6 +132,9 @@ func (r Resolver) owner(id string) (project string, err error) {
 		return r.BoxProject, nil
 	case (kind == "drop" || kind == "drop_force") && words.ValidPodName(rest):
 		if name, ours := r.Names.Of(rest); ours {
+			if name.Project == "" { // the central pool's: dropped as the Droplet's buttons run, from the box project's checkout
+				return r.BoxProject, nil
+			}
 			return name.Project, nil
 		}
 		return "", fmt.Errorf("%q is not a pod of a listed project", rest)

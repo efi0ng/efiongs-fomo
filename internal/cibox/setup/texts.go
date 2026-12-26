@@ -10,6 +10,8 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/brokerconf"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/boxjob"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/mapcaretaker"
 )
 
@@ -50,11 +52,16 @@ func strs(list []string) string {
 	return "[" + strings.Join(q, ", ") + "]"
 }
 
-// sudoers is the one drop-in: the daemon user starts the root provisioning service (that exact command) and runs the
-// scope command [landing] names as its scope user (the job appends the base and the merge commit, which the * takes).
+// sudoers is the one drop-in: the daemon user starts the root provisioning service (that exact command) and, on a box
+// that runs a project's scope, runs the scope command [landing] names as its scope user (the job appends the base and the
+// merge commit, which the * takes).
 func (l layout) sudoers() string {
-	return fmt.Sprintf("# %s box: the two things %s may do with another user's rights, and nothing else.\n%s ALL=(root) NOPASSWD: %s\n%s ALL=(%s) NOPASSWD: %s *\n",
-		l.Droplet.Label, l.ci(), l.ci(), quoted(systemctl, "start", l.provisionUnitName()), l.ci(), l.scope(), quoted(l.Landing.ScopeCommand...))
+	what, scope := "the one thing", ""
+	if l.scope() != "" {
+		what, scope = "the two things", fmt.Sprintf("%s ALL=(%s) NOPASSWD: %s *\n", l.ci(), l.scope(), quoted(l.Landing.ScopeCommand...))
+	}
+	return fmt.Sprintf("# %s box: %s %s may do with another user's rights, and nothing else.\n%s ALL=(root) NOPASSWD: %s\n%s",
+		l.Droplet.Label, what, l.ci(), l.ci(), quoted(systemctl, "start", l.provisionUnitName()), scope)
 }
 
 // sshCommand is a clone's core.sshCommand: the deploy key and the pinned host key.
@@ -93,7 +100,12 @@ func (l layout) brokerUnit() string {
 		"\nExecStart=" + l.Program("nats-server") + " -c " + l.pool(brokerconf.ConfigFile) + "\nRestart=on-failure\nRestartSec=5\n\n[Install]\nWantedBy=multi-user.target\n"
 }
 
+// after is what a unit that speaks to the broker waits for: the box's own broker, or on a product box, whose broker is
+// another box's, the network.
 func (l layout) after() string {
+	if l.Services.Broker == "" {
+		return "After=network-online.target\nWants=network-online.target\n"
+	}
 	return "After=" + l.Services.Broker + ".service\nRequires=" + l.Services.Broker + ".service\n"
 }
 
@@ -123,7 +135,7 @@ func (l layout) cistoreUnit(trial bool) string {
 func (l layout) jobsUnit() string {
 	return "[Unit]\n" + l.nameLine("job service") + l.after() +
 		l.conditions(l.Program(programJobs), l.JobConfig(), l.pool(brokerconf.JobsCred)) +
-		"\n[Service]\nUser=" + l.ci() + "\nGroup=" + l.ci() + "\nWorkingDirectory=" + l.Folders.App + "\nEnvironmentFile=-" + l.SettingsFile() +
+		"\n[Service]\nUser=" + l.ci() + "\nGroup=" + l.ci() + "\nWorkingDirectory=" + l.jobDir() + "\nEnvironmentFile=-" + l.SettingsFile() +
 		"\nExecStart=" + l.Program(programJobs) + " serve --config " + l.JobConfig() + fmt.Sprintf("\nOOMScoreAdjust=%d\nTimeoutStopSec=%d\n", jobOOMScore, jobStopSeconds) +
 		"Restart=on-failure\nRestartSec=10\n\n[Install]\nWantedBy=multi-user.target\n"
 }
@@ -135,15 +147,28 @@ func (l layout) needsYouUnit() string {
 		"\nRestart=on-failure\nRestartSec=10\n\n[Install]\nWantedBy=multi-user.target\n"
 }
 
-// provisionUnit runs the project's set-up script as root; the daemon user's sudo starts it. It sets HOME itself: a
-// service gives none, and the Factory's launcher the script runs refuses to start without one.
-func (l layout) provisionUnit(target string, trial bool) string {
+// provisionUnit runs the project's set-up script as root, or a central Droplet's or product box's `ci-box provision`
+// from the Factory's release; the daemon user's sudo starts it. A product box's stops the job service for the run, so no
+// job starts under a set-up, and starts it again whatever the run made of it. It sets HOME itself: a service gives none, and the Factory's launcher it
+// runs refuses to start without one. program, when given, provisions in the release's place.
+func (l layout) provisionUnit(target string, trial bool, program string) string {
 	argv := []string{"bash", path.Join(l.Folders.App, l.Services.ProvisionScript), "--target", target}
+	around := [2]string{}
+	if l.Product != nil {
+		jobs := l.Services.Jobs + ".service"
+		around = [2]string{"ExecStartPre=-" + quoted(systemctl, "stop", jobs) + "\n", "ExecStopPost=-" + quoted(systemctl, "start", "--no-block", jobs) + "\n"}
+	}
+	if l.FactorySetUp() { // no target: each product's copy names its own
+		argv = []string{l.launcherPath(), "ci-box", "provision"}
+		if program != "" {
+			argv = []string{program, "provision"}
+		}
+	}
 	if trial {
 		argv = append(argv, "--trial")
 	}
-	return "[Unit]\n" + l.nameLine("box provisioning") + fmt.Sprintf("\n[Service]\nType=oneshot\nTimeoutStartSec=%d\nWorkingDirectory=%s\nEnvironment=HOME=%s\nExecStart=%s\n",
-		unitTimeout, l.Folders.App, rootHome, quoted(argv...))
+	return "[Unit]\n" + l.nameLine("box provisioning") + fmt.Sprintf("\n[Service]\nType=oneshot\nTimeoutStartSec=%d\nWorkingDirectory=%s\nEnvironment=HOME=%s\n%sExecStart=%s\n%s",
+		unitTimeout, l.Folders.App, rootHome, around[0], quoted(argv...), around[1])
 }
 
 // rootHome is the HOME the provisioning service gives its launcher.
@@ -154,11 +179,11 @@ type unitFile struct{ path, text string }
 
 // units are the files of every service the set-up writes, in the order it writes them.
 // The daemon's service is left out while its file waits: the service the box has stays.
-func (l layout) units(target string, trial, daemon bool) []unitFile {
+func (l layout) units(target string, trial, daemon bool, program string) []unitFile {
 	s := l.Services
 	units := []unitFile{
 		{l.unit(s.Broker), l.brokerUnit()}, {l.unit(s.Pool), l.poolUnit(trial)}, {l.unit(s.Cistore), l.cistoreUnit(trial)},
-		{l.unit(s.Jobs), l.jobsUnit()}, {l.unit(s.NeedsYou), l.needsYouUnit()}, {l.unit(s.Provision), l.provisionUnit(target, trial)},
+		{l.unit(s.Jobs), l.jobsUnit()}, {l.unit(s.NeedsYou), l.needsYouUnit()}, {l.unit(s.Provision), l.provisionUnit(target, trial, program)},
 		{l.unit(s.Memory), l.memoryUnit()}, {l.memoryTimerPath(), l.memoryTimer()},
 	}
 	if daemon {
@@ -167,7 +192,7 @@ func (l layout) units(target string, trial, daemon bool) []unitFile {
 	return units
 }
 
-// bootUnits are the services and the memory timer enabled at boot. A trial box never lands, so its daemon is never enabled; nor is the
+// bootUnits are the services and the memory timer enabled at boot. A plain trial box never lands, so its daemon is never enabled; nor is the
 // daemon of a box that has no daemon unit yet.
 func (l layout) bootUnits(trial, daemonUnit bool) []string {
 	s := l.Services
@@ -184,28 +209,60 @@ func (l layout) needsYouConfigText(url string) string {
 		str(url), str(l.pool(brokerconf.NeedsYouCred)))
 }
 
-// jobCommand is what the job service runs for a kind: the Factory's own commands, with paths and names only.
-func (l layout) jobCommand(kind, target string) []string {
+// jobCommand is what the job service runs for a job: the Factory's own commands, with paths and names only.
+func (l layout) jobCommand(job cibox.Job, target string) []string {
+	kind := job.Kind
 	switch kind {
 	case cibox.JobReview:
-		return []string{l.Program(programReview), "answer", "--daemon-file", l.DaemonFile(), "--settings-from", l.Folders.App, "--pool-login", l.CredsDir(), "--deploy-key-file", l.Landing.DeployKey}
+		argv := []string{l.Program(programReview), "answer", "--daemon-file", l.DaemonFile(), "--settings-from", l.Folders.App, "--pool-login", l.CredsDir()}
+		if l.Central != nil { // each repository of the daemon's file names its own key, so no product's is handed to all of them
+			return argv
+		}
+		return append(argv, "--deploy-key-file", l.Landing.DeployKey)
 	case cibox.JobDownloads:
 		return []string{l.Program(programLanding), "scheduled-check", "downloads", "--dir", l.Folders.Home}
 	case cibox.JobMapCaretaker:
+		if l.Central != nil {
+			return l.caretakerCommand(job.Name)
+		}
 		return l.mapCaretakerCommand(target)
 	}
-	return []string{l.Program(programLanding), kind, "--dir", l.Folders.Home, "--target", target, "--pool-config", l.cred(cibox.PoolConfigName), "--pod-key", l.cred(cibox.AgentKeyName),
+	if check, ok := daemon.CheckName(kind); ok {
+		argv := []string{l.Program(programLanding), "scheduled-check", check, "--dir", l.Folders.Home}
+		if l.Product != nil { // its job runs from the product's clone, at the target's tip, with no login in its environment
+			argv = append(argv, "--target", target, "--box-jobs", l.JobConfig(), "--factory", l.Folders.App,
+				"--cistore", l.Program(programCistore), "--cistore-config", l.cistoreConfig(), "--cistore-secrets", l.SecretsFile())
+		}
+		return argv
+	}
+	argv := []string{l.Program(programLanding), kind, "--dir", l.Folders.Home, "--target", target, "--pool-config", l.cred(cibox.PoolConfigName), "--pod-key", l.cred(cibox.AgentKeyName),
 		"--cistore", l.Program(programCistore), "--cistore-config", l.cistoreConfig(), "--cistore-secrets", l.SecretsFile()}
+	if l.Product != nil {
+		argv = append(argv, "--box-jobs", l.JobConfig(), "--factory", l.Folders.App)
+	}
+	return argv
 }
 
-// jobConfigText is the job service's file: one kind for each of the project's jobs, run in the release's tree.
+// jobConfigText is the job service's file: one kind for each of the project's jobs, run in the release's tree (a
+// product box's in the product's clone).
 func (l layout) jobConfigText(url, target string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "grace_seconds = %d\nlog_dir = %s\n\n[broker]\nurl = %s\ncredentials_file = %s\n", jobGraceSeconds, str(l.Folders.JobLogs), str(url), str(l.pool(brokerconf.JobsCred)))
+	box := ""
+	if l.Product != nil { // its job service takes the box's own subjects and bucket
+		box = "box = " + str(l.Product.Box) + "\n"
+	}
+	fmt.Fprintf(&b, "grace_seconds = %d\nlog_dir = %s\n%s\n[broker]\nurl = %s\ncredentials_file = %s\n", jobGraceSeconds, str(l.Folders.JobLogs), box, str(url), str(l.pool(brokerconf.JobsCred)))
 	for _, j := range l.Jobs {
-		fmt.Fprintf(&b, "\n[kinds.%s]\ncommand = %s\ndir = %s\ntime_limit_seconds = %d\n", j.Name, strs(l.jobCommand(j.Kind, target)), str(l.Folders.App), j.TimeLimitSeconds)
+		fmt.Fprintf(&b, "\n[kinds.%s]\ncommand = %s\ndir = %s\ntime_limit_seconds = %d\n", j.Name, strs(l.jobCommand(j, target)), str(l.jobDir()), j.TimeLimitSeconds)
 		if j.Kind == cibox.JobMapCaretaker {
 			fmt.Fprintf(&b, "args_match = %s\n", strs([]string{mapcaretaker.RunIDPattern, mapcaretaker.CardPattern, mapcaretaker.DroppedPattern}))
+		}
+		if l.Product != nil { // the central daemon's request
+			match := boxjob.ScheduledArgsMatch
+			if j.Kind == cibox.JobTest {
+				match = boxjob.ArgsMatch
+			}
+			fmt.Fprintf(&b, "args_match = %s\n", strs(match))
 		}
 	}
 	return b.String()
@@ -235,9 +292,14 @@ func (l layout) mapCaretakerCommand(target string) []string {
 	argv := []string{l.Program(programMapCaretaker), "run", "--dir", l.Folders.Home, "--target", target, "--repo", l.Droplet.Repo, "--settings", m.Settings, "--session", m.Session,
 		"--secrets", l.SecretsFile(), "--client-id-secret", m.ClientIDSecret, "--key-file-secret", l.Secrets.CaretakerKeyFile,
 		"--review", l.Program(programReview), "--pool-login", l.CredsDir(), "--deploy-key-file", l.Landing.DeployKey, "--release-from", l.Folders.App}
-	for _, optional := range [][2]string{{"--model-key-secret", m.ModelKeySecret}, {"--pod-cap-env", m.PodCapSetting}, {"--model-cap-env", m.ModelCapSetting}} {
-		if optional[1] != "" {
-			argv = append(argv, optional[0], optional[1])
+	return withOptional(argv, [][2]string{{"--model-key-secret", m.ModelKeySecret}, {"--pod-cap-env", m.PodCapSetting}, {"--model-cap-env", m.ModelCapSetting}})
+}
+
+// withOptional is argv with each flag whose value is given.
+func withOptional(argv []string, flags [][2]string) []string {
+	for _, f := range flags {
+		if f[1] != "" {
+			argv = append(argv, f[0], f[1])
 		}
 	}
 	return argv

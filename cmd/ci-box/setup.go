@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -54,7 +55,8 @@ func setUpCommand(args []string, out io.Writer, d setUpDeps) error {
 	if d.Euid != 0 {
 		return errors.New("set-up is root's one-shot on the Droplet; it changes users, services and system files")
 	}
-	box, err := cibox.Load(*config, ".")
+	host := d.Host(out)
+	box, err := setUpBox(host, *config)
 	if err != nil {
 		return err
 	}
@@ -62,10 +64,52 @@ func setUpCommand(args []string, out io.Writer, d setUpDeps) error {
 	if err != nil {
 		return err
 	}
-	if err := setup.Run(box, d.Host(out), fetch, setup.DefaultNats, setup.Options{Target: *target, Trial: *trial, Caddy: setup.DefaultCaddy}); err != nil {
+	opt := setup.Options{Target: *target, Trial: *trial, Caddy: setup.DefaultCaddy}
+	if box.Product != nil {
+		err = setup.RunProduct(box, host, fetch, opt)
+	} else {
+		err = setup.Run(box, host, fetch, setup.DefaultNats, opt)
+	}
+	if err != nil {
 		fmt.Fprintf(out, "provision failed: %v\n", err)
 		return errReported
 	}
 	fmt.Fprintln(out, "provision ok")
 	return nil
+}
+
+// setUpBox is the box this machine is: a product box by what its start wrote and its product's clone, a central
+// Droplet's own copy of its box file, which is all its set-up then reads, else the product's settings.
+func setUpBox(host setup.Host, config string) (*cibox.Box, error) {
+	product, err := isProductBox(host)
+	switch {
+	case err != nil:
+		return nil, err
+	case product && config != "":
+		return nil, fmt.Errorf("this box has %s, which says what it is set up from: give no --config", cibox.ProductCopy)
+	case product:
+		return cibox.OpenProductBox(host.Read)
+	}
+	text, err := host.Read(cibox.BoxCopy)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return cibox.Load(config, ".")
+	case err != nil:
+		return nil, fmt.Errorf("%s is there but cannot be read: %w", cibox.BoxCopy, err)
+	case config != "":
+		return nil, fmt.Errorf("this box has %s, which is all its set-up reads: give no --config", cibox.BoxCopy)
+	}
+	return cibox.CentralBox(string(text), cibox.BoxCopy, cibox.CentralAppDir)
+}
+
+// isProductBox is whether this machine has a product box's ProductCopy.
+func isProductBox(host setup.Host) (bool, error) {
+	_, err := host.Read(cibox.ProductCopy)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("%s is there but cannot be read: %w", cibox.ProductCopy, err)
+	}
+	return true, nil
 }

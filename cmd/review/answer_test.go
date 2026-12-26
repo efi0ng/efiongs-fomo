@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,6 +30,50 @@ func TestAnswerNeedsADaemonFileWithAReviewsTable(t *testing.T) {
 		if code := runMain(args, &out, &errs); code != run.ExitUsage {
 			t.Errorf("%s: status %d (%s)", name, code, strings.TrimSpace(errs.String()))
 		}
+	}
+}
+
+// On a central Droplet the settings folder is the Factory's own: its .env names the box's secrets file, which holds the
+// model key and the Linear login, and no key is handed to every review, so no product's key or .env is read.
+func TestACentralDropletsReviewJobTakesItsOwnSecretsAndNoProductsKey(t *testing.T) {
+	home, release := t.TempDir(), t.TempDir()
+	secrets := filepath.Join(home, "secrets.env")
+	daemonFile := filepath.Join(home, "factory.toml")
+	for path, text := range map[string]string{
+		secrets:                        "LINEAR_API_KEY=lin-central\nMODEL_KEY_X=model-central\n",
+		filepath.Join(release, ".env"): "SECRETS_FILES=" + secrets + "\n",
+		daemonFile: fmt.Sprintf("dir = %q\n[jobs]\nrunner = \"/bin/r\"\nconfig = \"/etc/r.toml\"\ncredentials = \"/etc/c.json\"\n[logstore]\nprogram = \"/bin/cistore\"\nconfig = \"/etc/s.toml\"\n"+
+			"[reviews]\nkind = \"review\"\ndir = %q\nprogress = [\"/bin/progress\", \"link\"]\n[[reviews.repo]]\nname = \"acme/private\"\nconfig = \"review.toml\"\ntemplate = \"docs/p.md\"\n"+
+			"client_id = \"Iv1.x\"\nkey_file = \"/etc/k.pem\"\ndeploy_key_file = \"/srv/keys/private\"\nssh_command = \"ssh -i /srv/keys/private\"\n"+
+			"[[project]]\nrepo = \"acme/widgets\"\ncheckout = \"/srv/c\"\ndir = \"/srv/j\"\nwork = \"/srv/w\"\njob_kind = \"w-test\"\nlog_prefix = \"w\"\nclient_id = \"Iv1.x\"\nkey_file = \"/etc/k.pem\"\n", home, home),
+	} {
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, value := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": home, "XDG_CACHE_HOME": home, "LINEAR_API_URL": "",
+		"LINEAR_API_KEY": "", "LINEAR_CLIENT_ID": "", "LINEAR_CLIENT_SECRET": "", "SECRETS_FILES": "", "SETTINGS_FILE": "", "FOMO_IDENTITY": "", "MODEL_KEY_X": ""} {
+		t.Setenv(name, value)
+	}
+	var out, errs bytes.Buffer
+	job, err := answerJob([]string{"--daemon-file", daemonFile, "--settings-from", release, "--pool-login", home}, &out, &errs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := job.Plans(); err != nil {
+		t.Errorf("the Linear login of the box's secrets file: %v", err)
+	}
+	if keys := job.Keys("MODEL_KEY_X", "DEPLOY_KEY_X"); !slices.Contains(keys, "model-central") {
+		t.Errorf("the keys %d do not hold the box's model key", len(keys))
+	}
+	if slices.Contains(job.Pass, "--deploy-key-file") || job.Repos[0].DeployKeyFile != "/srv/keys/private" || job.Repos[0].SSHCommand == "" {
+		t.Errorf("handed to every review %v; the repository %q %q", job.Pass, job.Repos[0].DeployKeyFile, job.Repos[0].SSHCommand)
+	}
+	if err := os.WriteFile(secrets, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := job.Plans(); err == nil {
+		t.Error("a Linear login was found that the box's secrets file does not hold")
 	}
 }
 

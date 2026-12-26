@@ -21,9 +21,7 @@ const (
 	archiveLimit   = 5 * time.Minute
 	provisionLimit = 25 * time.Minute
 	putLimit       = 15 * time.Minute
-	// trialProgram is where a trial's own set-up program is put: root's. The project's script runs it when it is there.
-	trialProgram = "/root/ci-box-trial"
-	tailChars    = 800
+	tailChars      = 800
 )
 
 // put writes content at p on the box, whole and atomically, its folder made first: root's until the set-up gives it to its user.
@@ -66,51 +64,44 @@ func (r *run) putHostFile(ctx context.Context) error {
 	return r.put(ctx, r.d.Box.HostFile(), []byte(text), 0o644)
 }
 
-// setUp runs the project's own set-up script from the clone and says what the box said when it fails.
-func (r *run) setUp(ctx context.Context, trial bool) error {
-	res, err := r.run(ctx, "set-up", setUpCommand(r.d.Box, r.o.Target, trial), nil, provisionLimit)
+// setUp runs the set-up (the project's own script from the clone, a central Droplet's provisioning) and says what the box
+// said when it fails.
+func (r *run) setUp(ctx context.Context, p plan, trial bool) error {
+	command, stdin := "", []byte(nil)
+	if r.d.Box.FactorySetUp() {
+		if err := r.put(ctx, path.Join(r.d.Box.Folders.App, "factory.toml"), []byte(cibox.CentralFactoryToml), 0o644); err != nil {
+			return err
+		}
+		command, stdin = "bash -s", []byte(centralSetUp(r.d.Box, trial, p.launcherURL, p.launcherSHA))
+	} else {
+		command = setUpCommand(r.d.Box, r.o.Target, trial)
+	}
+	res, err := r.run(ctx, "set-up", command, stdin, provisionLimit)
 	if err != nil {
 		r.showTail(res.Output)
 	}
 	return err
 }
 
-// install is the box's tree, then its set-up, then (a live box) the files it lives on: over Tailscale SSH. A trial box has the tree of its ref sent
-// instead of cloned, so it has no deploy key and no git host, and is given only the pool's keys.
-func (r *run) install(ctx context.Context, p plan) error {
-	box, d := r.d.Box, r.d
-	if r.trial {
-		tree, err := d.Archive(ctx, p.ref)
-		if err != nil {
-			return fmt.Errorf("the tree of %s could not be archived", p.ref)
-		}
-		if _, err := r.run(ctx, "send the tree", "mkdir -p "+remote.Quote(box.Folders.App)+" && tar -x -C "+remote.Quote(box.Folders.App), tree, archiveLimit); err != nil {
-			return err
-		}
-		secrets, err := r.secrets(box.Secrets.Trial, false)
-		if err != nil {
-			return err
-		}
-		if err := r.put(ctx, box.SecretsFile(), []byte(secrets), 0o600); err != nil {
-			return err
-		}
-		if p.program != nil {
-			if err := r.put(ctx, trialProgram, p.program, 0o755); err != nil {
-				return err
-			}
-		}
-		if err := r.putHostFile(ctx); err != nil {
-			return err
-		}
-		return r.setUp(ctx, true)
+// sendTree puts the tree of ref on a trial box.
+func (r *run) sendTree(ctx context.Context, ref string) error {
+	tree, err := r.d.Archive(ctx, ref)
+	if err != nil {
+		return fmt.Errorf("the tree of %s could not be archived", ref)
 	}
-	if err := r.put(ctx, box.Landing.DeployKey, []byte(p.deployKey), 0o600); err != nil {
-		return err
-	}
-	if err := r.put(ctx, box.KnownHosts(), []byte(box.Droplet.HostKey+"\n"), 0o644); err != nil {
-		return err
-	}
-	res, err := d.SSH.Run(ctx, r.ip, cloneCommand(box, p.ref), []byte(cloneScript), cloneLimit)
+	return r.unpack(ctx, r.d.Box.Folders.App, tree)
+}
+
+// unpack puts the files of a tar in dir on the box.
+func (r *run) unpack(ctx context.Context, dir string, tree []byte) error {
+	app := remote.Quote(dir)
+	_, err := r.run(ctx, "send the tree", "mkdir -p "+app+" && tar -x -C "+app, tree, archiveLimit)
+	return err
+}
+
+// clone clones the project into dir on a live box over the deploy key already there.
+func (r *run) clone(ctx context.Context, ref, dir string) error {
+	res, err := r.d.SSH.Run(ctx, r.ip, cloneCommand(r.d.Box, ref, dir), []byte(cloneScript), cloneLimit)
 	if err != nil {
 		return fmt.Errorf("box setup: %w", err)
 	}
@@ -126,21 +117,97 @@ func (r *run) install(ctx context.Context, p plan) error {
 		r.showTail(res.Output)
 		return fmt.Errorf("box setup failed (%d)", res.Code)
 	}
+	return nil
+}
+
+// install is the box's tree, then its set-up, then (a live box, or a trial that serves) the files it lives on: over Tailscale SSH. A plain trial box
+// has the tree of its ref sent instead of cloned, so it has no deploy key and no git host, and is given only the pool's keys. A central Droplet gets its
+// box file in place of a tree.
+func (r *run) install(ctx context.Context, p plan) error {
+	box := r.d.Box
+	if !r.keyed() {
+		var err error
+		if box.Central != nil {
+			err = r.putBoxFile(ctx)
+		} else {
+			err = r.sendTree(ctx, p.ref)
+		}
+		if err != nil {
+			return err
+		}
+		secrets, err := r.secrets(box.Secrets.Trial, false)
+		if err != nil {
+			return err
+		}
+		if err := r.put(ctx, box.SecretsFile(), []byte(secrets), 0o600); err != nil {
+			return err
+		}
+		if p.program != nil {
+			if err := r.put(ctx, cibox.TrialProgram, p.program, 0o755); err != nil {
+				return err
+			}
+		}
+		if err := r.putHostFile(ctx); err != nil {
+			return err
+		}
+		return r.setUp(ctx, p, true)
+	}
+	err := r.putKeys(ctx, p)
+	if err != nil {
+		return err
+	}
+	if box.Central != nil {
+		err = r.putBoxFile(ctx)
+	} else {
+		err = r.clone(ctx, p.ref, box.Folders.App)
+	}
+	if err != nil {
+		return err
+	}
 	there, err := r.exists(ctx, box.SettingsFile()) // before the set-up makes an empty one
 	if err != nil {
+		return err
+	}
+	if p.program != nil {
+		if err := r.put(ctx, cibox.TrialProgram, p.program, 0o755); err != nil {
+			return err
+		}
+	}
+	if err := r.markServing(ctx); err != nil {
 		return err
 	}
 	if err := r.putHostFile(ctx); err != nil {
 		return err
 	}
-	if err := r.setUp(ctx, false); err != nil {
+	if err := r.setUp(ctx, p, r.trial); err != nil { // a serving trial keeps a trial's pool limits; its mark gives it the rest
 		return err
 	}
-	sum := sha256.Sum256([]byte(p.deployKey))
-	if err := r.put(ctx, box.Landing.DeployKeyProof, []byte(hex.EncodeToString(sum[:])+"\n"), 0o644); err != nil {
+	if err := r.putProofs(ctx, p); err != nil {
 		return err
 	}
 	return r.putLiveFiles(ctx, p, there)
+}
+
+// putKeys puts each repository's deploy key at its place, and the pinned host key.
+func (r *run) putKeys(ctx context.Context, p plan) error {
+	box := r.d.Box
+	for i, k := range box.RepoKeys() {
+		if err := r.put(ctx, k.Key, []byte(p.deployKeys[i]), 0o600); err != nil {
+			return err
+		}
+	}
+	return r.put(ctx, box.KnownHosts(), []byte(box.Droplet.HostKey+"\n"), 0o644)
+}
+
+// putProofs says on the box which deploy keys this start put there.
+func (r *run) putProofs(ctx context.Context, p plan) error {
+	for i, k := range r.d.Box.RepoKeys() {
+		sum := sha256.Sum256([]byte(p.deployKeys[i]))
+		if err := r.put(ctx, k.Proof, []byte(hex.EncodeToString(sum[:])+"\n"), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // exists is whether the box has the file (an empty one is the owner's choice).
@@ -187,8 +254,10 @@ func (r *run) putLiveFiles(ctx context.Context, p plan, settingsThere bool) erro
 	if err := r.put(ctx, box.AppKey(), []byte(p.appKey), 0o600); err != nil {
 		return err
 	}
-	if err := r.putOptionalKey(ctx, box.Secrets.CaretakerKeyFile, box.CaretakerKey(), "the map caretaker will not run", false); err != nil {
-		return err
+	for _, k := range box.CaretakerKeys() {
+		if err := r.putOptionalKey(ctx, k.Setting, k.OnBox, "the map caretaker will not run", false); err != nil {
+			return err
+		}
 	}
 	if box.Pages != nil {
 		if err := r.putOptionalKey(ctx, box.Pages.KeyFileSecret, box.Pages.Key(), "the pages will not run", true); err != nil {

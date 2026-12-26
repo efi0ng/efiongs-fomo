@@ -22,18 +22,8 @@ func (e Env) IsStaticOnly(ctx context.Context, work, head, base string) bool {
 	if err != nil {
 		return false
 	}
-	prior := ""
-	for _, row := range rows { // newest first: only the landing bot's newest answer counts
-		if row.Context == StatusContext && row.Creator == e.Settings.BotLogin {
-			if row.State == "success" {
-				if tested, ok := PassedBase(row.Description); ok {
-					prior = tested
-				}
-			}
-			break
-		}
-	}
-	if prior == "" || prior == base {
+	prior, ok := TestedBase(rows, e.Settings.BotLogin)
+	if !ok || prior == base {
 		return false
 	}
 	if code, _ := e.git(ctx, work, "merge-base", "--is-ancestor", prior, base); code != 0 {

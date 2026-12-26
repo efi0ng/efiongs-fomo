@@ -4,8 +4,11 @@
 // the box is a Linux path on any system (package path, never filepath).
 //
 // The file is named by the `[ci_box]` table of the project's factory.toml. What `[landing]` holds is read from there and
-// is never said twice.
+// is never said twice. A central Droplet has no such file: its box file (boxfile.go) and the Factory's values
+// (central.go) make the same Box.
 package cibox
+
+import "github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 
 // Settings is the box's settings file. Every key is required unless it is tagged optional; an unknown or missing key is
 // refused by name before anything is created. A path on the box is absolute.
@@ -207,6 +210,8 @@ const (
 	JobReview       = "review"          // `review answer`
 	JobDownloads    = "downloads-check" // `landing scheduled-check downloads`
 	JobMapCaretaker = "map-caretaker"   // `map-caretaker run`
+	// JobCheck starts the kind of a product box's own scheduled check, `landing scheduled-check NAME`: no settings file may name it.
+	JobCheck = daemon.TaskCheck
 )
 
 // Job is one kind the job service starts: its name, which Factory command it runs, and its time limit.

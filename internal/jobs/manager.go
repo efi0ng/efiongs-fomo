@@ -47,7 +47,7 @@ func (l *liveJob) requestStop() { l.once.Do(func() { close(l.stop) }) }
 // Open makes the bucket, closes the records of jobs whose process is gone and keeps watching any that is still there.
 // ctx ends the manager's jobs; Wait returns once they have.
 func Open(ctx context.Context, o Options) (*Manager, error) {
-	st, err := openStore(ctx, o.JS)
+	st, err := openStore(ctx, o.JS, BucketOf(o.Config.Box))
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +165,7 @@ func (m *Manager) Start(ctx context.Context, in StartIn) Reply {
 		return refuse(fmt.Sprintf("no job kind %q", in.Kind))
 	}
 	if arg, ok := kind.allows(in.Args); !ok {
-		return refuse(fmt.Sprintf("the kind %q does not allow the argument %q", in.Kind, arg))
+		return refuse(fmt.Sprintf("the kind %q %s %q", in.Kind, ArgumentNotAllowed, arg))
 	}
 	job, lj, cmd, err := m.spawn(in, kind)
 	if err != nil {

@@ -34,11 +34,19 @@ const progressLimit = 2 * time.Minute
 // a notRun: a reason fit for the pull request.
 func (j *Job) prepare(ctx context.Context, it item, secrets *secretSet, say func(string)) (prepared, error) {
 	repo := it.repo
+	if repo.DeployKeyFile != "" {
+		key, err := os.ReadFile(repo.DeployKeyFile)
+		if err != nil {
+			return prepared{}, notRun{public: reasonCheckout, log: fmt.Sprintf("the repository's deploy key cannot be read: %v", err)}
+		}
+		secrets.add(string(key))
+	}
 	raw, err := repo.GitHub.DefaultBranchFile(ctx, repo.Config)
 	if err != nil {
 		return prepared{}, notRun{public: reasonSettings, log: err.Error()}
 	}
-	config := prmarker.FillMarks(raw, j.Marks)
+	factory, _ := repo.GitHub.DefaultBranchFile(ctx, "factory.toml") // none: the settings give their own logins
+	config := prmarker.FillMarks(raw, prmarker.SessionMarks(j.Marks, factory))
 	var settings struct {
 		ModelKeyEnv  string `toml:"model_key_env"`
 		DeployKeyEnv string `toml:"deploy_key_env"`
@@ -53,7 +61,6 @@ func (j *Job) prepare(ctx context.Context, it item, secrets *secretSet, say func
 	if _, err := toml.Decode(config, &settings); err != nil {
 		return prepared{}, notRun{public: reasonSettings, log: "the review settings are not TOML"}
 	}
-	factory, _ := repo.GitHub.DefaultBranchFile(ctx, "factory.toml") // none: the settings give their own logins
 	if again, err := prmarker.ReadAnswering(config, nil, it.set.Service, factory); err != nil || again.Name != it.set.Name {
 		return prepared{}, notRun{public: reasonSettings, log: "the review settings changed while the request waited"}
 	}
@@ -87,7 +94,7 @@ func (j *Job) prepare(ctx context.Context, it item, secrets *secretSet, say func
 			return prepared{}, err
 		}
 	}
-	p.checkout, err = j.checkout(ctx, repo.Name, settings.Git.RepoURL)
+	p.checkout, err = j.checkout(ctx, repo, settings.Git.RepoURL)
 	return p, err
 }
 
@@ -139,8 +146,21 @@ func (j *Job) progressText(ctx context.Context, plan string, secrets *secretSet,
 var links = regexp.MustCompile(`https?://[^\s"')]+`)
 
 // checkout is the folder `review run` runs in: a git folder of the job's own whose origin is the repository, so the run can
-// check the head before it leases a pod. The pod clones from the config's own URL.
-func (j *Job) checkout(ctx context.Context, name, repoURL string) (string, error) {
+// check the head before it leases a pod. The pod clones from the config's own URL. A repository with its own deploy key
+// is read with it, not with the key of the daemon user's git settings.
+func (j *Job) checkout(ctx context.Context, repo *reviewdesk.Repo, repoURL string) (string, error) {
+	folder, err := j.originFolder(ctx, repo.Name, repoURL)
+	if err != nil || repo.SSHCommand == "" {
+		return folder, err
+	}
+	if code, out := j.Git(ctx, folder, "config", "core.sshCommand", repo.SSHCommand); code != 0 {
+		return "", notRun{public: reasonCheckout, log: "git config core.sshCommand failed: " + out}
+	}
+	return folder, nil
+}
+
+// originFolder is the job's git folder of the repository name, its origin repoURL (else the repository on github.com).
+func (j *Job) originFolder(ctx context.Context, name, repoURL string) (string, error) {
 	folder := filepath.Join(j.folder(), "checkouts", strings.ReplaceAll(name, "/", "_"))
 	if repoURL == "" {
 		repoURL = "https://github.com/" + name + ".git"

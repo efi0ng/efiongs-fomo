@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -36,11 +35,11 @@ func (d Deps) keyNames() (names []string, ok bool) {
 			Secret   string `toml:"secret"`
 		} `toml:"keys"`
 	}
-	data, err := os.ReadFile(d.Box.CistoreConfigPath())
+	data, err := d.Box.StoreKeys()
 	if err != nil {
 		return nil, false
 	}
-	if _, err := toml.Decode(string(data), &keys); err != nil {
+	if _, err := toml.Decode(data, &keys); err != nil {
 		return nil, false
 	}
 	for _, n := range []string{keys.Keys.Endpoint, keys.Keys.Bucket, keys.Keys.KeyID, keys.Keys.Secret} {

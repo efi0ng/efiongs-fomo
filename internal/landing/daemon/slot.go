@@ -19,7 +19,8 @@ import (
 
 // The slot is one pull request test, kept across passes and restarts by what already exists: the request file
 // landing.json, the pending status that names its base and try, and the job service's record. The order of a start is
-// the request file, then the pending status, then the job, so a restart finds the test wherever it stopped.
+// the request file, then the pending status, then the job, so a restart finds the test wherever it stopped. A test on a
+// product box is the same slot (boxslot.go).
 
 var (
 	sha40   = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -32,6 +33,12 @@ type requestFile struct {
 	landing.Request
 	Kind    string `json:"kind"`
 	Started string `json:"started"`
+	// A product box's test that runs nowhere yet: how often it has waited, when it is asked again ("" while its job is
+	// in flight), and the stage words, which the box's jobs write over.
+	Waits        int    `json:"waits,omitempty"`
+	RetryAt      string `json:"retry_at,omitempty"`
+	Stage        string `json:"stage,omitempty"`
+	StageStarted string `json:"stage_started,omitempty"`
 }
 
 const poolKind = "pod"
@@ -84,9 +91,15 @@ func (l *Loop) request(c queue.Candidate, base string, try int) (landing.Request
 		PR: c.PR.Number, Plan: plan, Target: l.Facts.Target, AcceptFlaky: !c.LabelAt.IsZero()}, nil
 }
 
-// mark writes the request whole, by a rename of a file of its own: a reader sees the old file or the new, never half.
+// mark notes a new request.
 func (l *Loop) mark(r landing.Request) error {
-	data, err := json.Marshal(requestFile{Request: r, Kind: poolKind, Started: isoformat(l.Now())})
+	return l.writeNote(requestFile{Request: r, Kind: poolKind, Started: isoformat(l.Now())})
+}
+
+// writeNote writes the request file whole, by a rename of a file of its own: a reader sees the old file or the new, never
+// half.
+func (l *Loop) writeNote(n requestFile) error {
+	data, err := json.Marshal(n)
 	if err != nil {
 		return err
 	}
@@ -111,7 +124,7 @@ func (l *Loop) resultPath(r landing.Request) string { return r.ResultPath(l.Dir)
 
 // start asks for one test of the candidate against base: false when the box cannot test at all.
 func (l *Loop) start(ctx context.Context, c queue.Candidate, base string) (bool, error) {
-	if _, err := landing.VerifiedKey(l.Settings); err != nil {
+	if _, err := landing.VerifiedKey(l.Settings); err != nil && l.Box == nil { // a product box holds its own key and checks it
 		l.Say(WaitingForKey)
 		return false, nil
 	}
@@ -127,6 +140,9 @@ func (l *Loop) start(ctx context.Context, c queue.Candidate, base string) (bool,
 	}
 	if err := l.gh.PostStatus(ctx, r.Head, landing.StatusContext, "pending", pendingText(r), l.commitURL(base)); err != nil {
 		return false, err
+	}
+	if l.Box != nil {
+		return true, l.ask(ctx, r)
 	}
 	_, err = l.Jobs.Start(ctx, r.Job, l.Kind)
 	var refused Refused
@@ -183,6 +199,9 @@ func (l *Loop) collect(ctx context.Context) (bool, error) {
 			return true, errors.New("the newest pending status does not match the PR test request")
 		}
 		return true, l.clear(r)
+	}
+	if l.Box != nil {
+		return true, l.collectBox(ctx, r)
 	}
 	result, ok, err := l.readJob(ctx, r)
 	if err != nil || !ok {

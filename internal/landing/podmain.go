@@ -47,12 +47,14 @@ func PodMain(ctx context.Context, args []string, getenv func(string) string, std
 	client.Timeout = 2 * time.Minute
 	pod := podssh.Pod{Client: client, Target: podssh.Target{Address: getenv("POD_ADDRESS"), Port: port, User: getenv("POD_USER")}, HostKey: getenv("POD_HOST_KEY")}
 	stage := NoStage
-	if spec.StageFile != "" {
+	switch {
+	case spec.StageLines:
+		stage = stageLines(stdout)
+	case spec.StageFile != "":
 		stage = NewStageWriter(spec.StageFile, time.Now)
 	}
-	d := PodDeps{Sleep: Sleep, Stage: stage,
-		Store: Cistore{Program: spec.Cistore.Program, Config: spec.Cistore.Config, Secrets: spec.Cistore.Secrets, Run: ExecRunner},
-		Say:   func(line string) { fmt.Fprintln(stdout, line) }}
+	d := PodDeps{Sleep: Sleep, Stage: stage, Store: spec.Cistore.Store(),
+		Say: func(line string) { fmt.Fprintln(stdout, line) }}
 	if err := d.RunPod(ctx, spec, pod, getenv("POD_PROVIDER"), getenv("POD_CARD")); err != nil {
 		return fail("%v", err)
 	}

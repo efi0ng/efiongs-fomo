@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -107,17 +108,18 @@ type Sweeps struct {
 	Cache string
 }
 
-// Records are the schedule's newest records, newest first. The cache is brought up to date first, and a store that
-// cannot be read is an error: an old copy must not say a schedule has not run.
-func (s Sweeps) Records(ctx context.Context, name string) ([]schedule.Record, error) {
-	folder := filepath.Join(s.Cache, "sweeps", name)
+// Records are the schedule's newest records below a project's place in the log store, newest first. The cache is brought
+// up to date first, and a store that cannot be read is an error: an old copy must not say a schedule has not run.
+func (s Sweeps) Records(ctx context.Context, place, name string) ([]schedule.Record, error) {
+	cache := filepath.Join(s.Cache, filepath.FromSlash(place))
+	folder := filepath.Join(cache, "sweeps", name)
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return nil, err
 	}
-	if err := s.Store.Sync(ctx, "sweeps/"+name, folder, "*.json"); err != nil {
+	if err := s.Store.Sync(ctx, path.Join(place, "sweeps", name), folder, "*.json"); err != nil {
 		return nil, err
 	}
-	return schedule.ReadRecords(s.Cache, name, 30), nil
+	return schedule.ReadRecords(cache, name, 30), nil
 }
 
 // Program is where a pinned program of the Factory's suite is on this computer: fetched into the cache and checked
@@ -138,13 +140,13 @@ func Program(root, tool string) (string, error) {
 	return launcher.Default().Ensure(pin, tool, cache, key)
 }
 
-// LogStore is the log store as this computer reads it: the pinned cistore with the project's key names and the computer's secrets files.
-func LogStore(box *cibox.Box, c *cibox.Computer) (landing.Cistore, error) {
+// LogStore is the log store as this computer reads it: the pinned cistore with config, its settings file, and the computer's secrets files.
+func LogStore(box *cibox.Box, c *cibox.Computer, config string) (landing.Cistore, error) {
 	program, err := Program(box.Root, "cistore")
 	if err != nil {
 		return landing.Cistore{}, err
 	}
-	return landing.Cistore{Program: program, Config: box.CistoreConfigPath(), Secrets: c.SecretsFiles(), Run: landing.ExecRunner}, nil
+	return landing.Cistore{Program: program, Config: config, Secrets: c.SecretsFiles(), Run: landing.ExecRunner}, nil
 }
 
 // LazyStore is a Syncer that is built when first used, so a command that never reads the log store never fetches its program.

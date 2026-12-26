@@ -29,6 +29,8 @@ const usage = `usage: cistore <command> [args] [--config FILE] [--secrets-file F
   put-dir PREFIX FOLDER [--no-overwrite]  upload a folder's regular files (links are skipped), skipping what is stored unchanged
   get KEY [OUT] [--sha256 HEX]            download to OUT (stdout when omitted); refuses content with another hash
   list PREFIX                             print key and size of every object under PREFIX
+                                          (get, list and put-dir with --token-file F reach only the folder of that job's
+                                          token, through serve's signed links, with no bucket key and no config)
   sync PREFIX FOLDER [--only GLOBS]       download what is missing or changed (GLOBS: comma separated, matched against the name under PREFIX)
   presign put|get KEY --ttl DURATION [--sha256 HEX] [--md5 BASE64]  print a URL that allows that one call (DURATION such as 15m, at most 168h); the headers given are signed into it
   wait KEY --timeout SECONDS              wait for KEY: prints "event SHA" or "stored SHA" (the bucket's own hash)

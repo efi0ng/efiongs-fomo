@@ -76,6 +76,10 @@ type run struct {
 	d     Deps
 	o     Options
 	trial bool
+	// product is a product box, which has no daemon and no pool: what it may be busy with is its job service's jobs.
+	product bool
+	// serves is a trial that serves (`start --serve`): its daemon lands, so it is ended as the live box is.
+	serves bool
 	// requested is whether this run made the daemon's stop request, so only it takes it back.
 	requested bool
 }
@@ -83,18 +87,19 @@ type run struct {
 func (r *run) say(format string, a ...any) { fmt.Fprintf(r.d.Out, format+"\n", a...) }
 
 // Run stops the box. It acts only on the Droplet it saw first: a newer box of the same name is never its to destroy. A refusal is said and returns
-// ErrRefused; a trial box has no landing to ask about.
+// ErrRefused; a plain trial box has no landing to ask about, and a product box, a trial's too, is asked about its jobs.
 func Run(ctx context.Context, d Deps, o Options) error {
 	if o.Name == "" {
 		o.Name = d.Box.Droplet.Name
 	}
-	r := &run{d: d, o: o, trial: o.Name != d.Box.Droplet.Name}
+	r := &run{d: d, o: o, trial: o.Name != d.Box.Droplet.Name, product: d.Box.Product != nil}
 	if r.trial {
 		if why := d.Box.Trial.Refusal(o.Name); why != "" {
 			r.say("%s", why)
 			return ErrRefused
 		}
 	}
+	r.serves = r.trial && !r.product && cibox.Serves(d.Folder)
 	droplets, err := d.Cloud.Droplets(ctx, o.Name)
 	if err != nil {
 		return err
@@ -110,30 +115,31 @@ func Run(ctx context.Context, d Deps, o Options) error {
 		}
 	}
 	state := landingIdle
-	if seen != nil && !r.trial {
+	if seen != nil && (!r.trial || r.product || r.serves) {
 		state = landingUnknown
 		if peer != nil {
-			state = r.landingState(ctx, peer.IP)
+			state = r.busy(ctx, peer.IP)
 		}
 	}
 	action := decide(seen != nil, state, o.Wait, o.Force)
-	if peer != nil && !o.Force && !r.trial && (action == actDestroy || action == actWait) {
+	daemon := (!r.trial || r.serves) && !r.product // a box whose daemon can be asked to start no more
+	if peer != nil && !o.Force && daemon && (action == actDestroy || action == actWait) {
 		if err := r.stopFile(ctx, peer.IP, true); err != nil { // no new landing starts from here on
 			return err
 		}
 		if action == actDestroy {
-			if again := r.landingState(ctx, peer.IP); again != landingIdle { // one started since we asked, or this reading failed
+			if again := r.busy(ctx, peer.IP); again != landingIdle { // one started since we asked, or this reading failed
 				action, state = decide(true, again, o.Wait, false), again
 			}
 		}
 	}
 	if action == actRefuse {
-		if peer != nil && !o.Force {
+		if peer != nil && !o.Force && !r.product {
 			if err := r.stopFile(ctx, peer.IP, false); err != nil {
 				r.say("%v", err)
 			}
 		}
-		r.say("%s", refusal(state))
+		r.say("%s", r.refusal(state))
 		return ErrRefused
 	}
 	if action == actWait {
@@ -167,17 +173,25 @@ func decide(boxExists bool, landing landing, wait, force bool) action {
 	return actRefuse
 }
 
-func refusal(l landing) string {
+func (r *run) refusal(l landing) string {
 	if l == landingRunning {
-		return "A landing is running on the box. Use --wait to let it finish, or --force to destroy the box now."
+		return "A " + r.work() + " is running on the box. Use --wait to let it finish, or --force to destroy the box now."
 	}
-	return "The box could not be asked whether a landing is running. Use --force to destroy it anyway."
+	return "The box could not be asked whether a " + r.work() + " is running. Use --force to destroy it anyway."
 }
 
-// waitForLanding waits for the box's running landing to finish. done is true when the stop is over (the box went away meanwhile, or the wait ran out
+// work is what a box may be busy with.
+func (r *run) work() string {
+	if r.product {
+		return "job"
+	}
+	return "landing"
+}
+
+// waitForLanding waits for the box's running landing, or a product box's jobs, to finish. done is true when the stop is over (the box went away meanwhile, or the wait ran out
 // and nothing was destroyed); err is the error the stop ends with.
 func (r *run) waitForLanding(ctx context.Context, seen *cloud.Droplet, peer *tailnet.Box) (done bool, err error) {
-	r.say("a landing is running; waiting for it to finish")
+	r.say("a %s is running; waiting for it to finish", r.work())
 	deadline := r.d.Now().Add(waitLimit)
 	for {
 		found, err := r.d.Cloud.Droplets(ctx, r.o.Name)
@@ -188,11 +202,11 @@ func (r *run) waitForLanding(ctx context.Context, seen *cloud.Droplet, peer *tai
 			r.say("Droplet %d is already gone; nothing to stop", seen.ID)
 			return true, nil
 		}
-		if r.landingState(ctx, peer.IP) == landingIdle {
+		if r.busy(ctx, peer.IP) == landingIdle {
 			return false, nil
 		}
 		if r.d.Now().After(deadline) {
-			r.say("the landing finishing did not happen within %d minutes; nothing was destroyed", int(waitLimit/time.Minute))
+			r.say("the %s finishing did not happen within %d minutes; nothing was destroyed", r.work(), int(waitLimit/time.Minute))
 			return true, ErrRefused
 		}
 		if err := r.d.Sleep(ctx, 15*time.Second); err != nil {

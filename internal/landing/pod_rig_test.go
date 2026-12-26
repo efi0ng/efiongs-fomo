@@ -308,6 +308,7 @@ type fakePool struct {
 	clock     *vclock
 	mu        sync.Mutex
 	script    []pool.Reply
+	requests  []pool.RequestIn
 	releases  []pool.LeaseIn
 	onRelease func()
 	refuse    error // what a release is answered with
@@ -316,6 +317,7 @@ type fakePool struct {
 func (p *fakePool) Request(_ context.Context, in pool.RequestIn) (pool.Reply, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.requests = append(p.requests, in)
 	if len(p.script) == 0 {
 		return pool.Reply{V: 1, NoPod: true, Error: "no pod within 60 s"}, nil
 	}
@@ -341,6 +343,12 @@ func (p *fakePool) Release(_ context.Context, in pool.LeaseIn) (pool.Reply, erro
 		return pool.Reply{}, p.refuse
 	}
 	return pool.Reply{V: 1, OK: true, State: "released", Cost: &pool.Cost{Total: 0.25}}, nil
+}
+
+func (p *fakePool) asked() []pool.RequestIn {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]pool.RequestIn(nil), p.requests...)
 }
 
 func (p *fakePool) released() []pool.LeaseIn {

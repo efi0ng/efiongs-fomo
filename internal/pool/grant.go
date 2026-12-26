@@ -45,6 +45,8 @@ func (p *Pool) Enqueue(in RequestIn) *Ticket {
 	if in.Kind == KindLanding {
 		w.sort.Landing = true
 		w.sort.Terms = &LandingTerms{MaxPricePerHour: in.MaxPricePerHour, Cards: in.Cards, ExcludeProviders: in.ExcludeProviders}
+		// Where the pool can rent this request no CPU pod, it gets a card pod; the grant says which it is.
+		w.sort.CPU = in.CPU && p.rentsCPU(w.sort)
 	}
 	t := &Ticket{p, w}
 	switch {
@@ -54,8 +56,8 @@ func (p *Pool) Enqueue(in RequestIn) *Ticket {
 		w.done <- outcome{reply: refuse("a request needs a plan, a branch and a wait_s above 0")}
 	case in.Kind != "" && in.Kind != KindDev && in.Kind != KindLanding:
 		w.done <- outcome{reply: refuse("kind is %q, %q or left out", KindDev, KindLanding)}
-	case w.sort.Landing && (in.CPU || !validTerms(*w.sort.Terms) || normalOrigin(in.Origin).For == ""):
-		w.done <- outcome{reply: refuse("a landing request needs origin.for, a price that is not negative, and no cpu")}
+	case w.sort.Landing && (!validTerms(*w.sort.Terms) || normalOrigin(in.Origin).For == ""):
+		w.done <- outcome{reply: refuse("a landing request needs origin.for and a price that is not negative")}
 	case w.sort.Dev && p.cfg.Dev == nil:
 		w.done <- outcome{reply: refuse("this pool rents no dev pods")}
 	case w.sort.CPU && p.cfg.CPU == nil:
@@ -380,13 +382,13 @@ func (p *Pool) rent(name string, s Sort) {
 }
 
 // failRentalLocked answers the request the rental was for: the landing request that named the pod, else the oldest of
-// the sort. The reply names the provider whose pod failed, so a landing's holder can count it; with no stock (no card was
-// on offer, nothing was rented) it names none. A landing whose request is gone (its round ended) leaves the answer for the
+// the sort. The reply names the provider whose pod failed, so a landing's holder can count it; with no stock (no card or
+// CPU flavour was on offer, nothing was rented) it names none. A landing whose request is gone (its round ended) leaves the answer for the
 // same pull request's next request.
 func (p *Pool) failRentalLocked(s Sort, pd *pod, failed Provider, noStock bool) {
 	o := noPod("no provider could rent a pod%s", p.downNoteLocked())
 	if noStock {
-		o = noPod("no allowed card is on offer%s", p.downNoteLocked())
+		o = noPod("no allowed %s is on offer%s", s.Wanted(), p.downNoteLocked())
 	}
 	if failed != nil {
 		o.reply.Provider = failed.Name()

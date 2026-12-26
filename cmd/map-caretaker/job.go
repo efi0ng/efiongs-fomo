@@ -18,7 +18,7 @@ import (
 
 var droppedRe = regexp.MustCompile(`\A` + mapcaretaker.DroppedPattern + `\z`)
 
-const runUsage = `       map-caretaker run --dir DIR --target BRANCH --repo URL --settings FILE --session FILE --secrets FILE --client-id-secret NAME --key-file-secret NAME
+const runUsage = `       map-caretaker run --dir DIR (--target BRANCH --settings FILE | --project DIR) --repo URL --session FILE --secrets FILE --client-id-secret NAME --key-file-secret NAME
                      [--model-key-secret NAME] [--pod-cap-env NAME] [--model-cap-env NAME] --review PROGRAM --pool-login DIR [--deploy-key-file FILE] [--release-from DIR]
                      [--program NAME] [--trial] RUN_ID CARD [DROPPED_PR]`
 
@@ -30,6 +30,7 @@ func runJob(argv []string, out, errs io.Writer) int {
 	var o job.Options
 	flags.StringVar(&o.Dir, "dir", "", "the daemon's folder: the answer is left in its map-caretaker folder")
 	flags.StringVar(&o.Target, "target", "", "the branch audited")
+	flags.StringVar(&o.Project, "project", "", "a copy of the repository whose factory.toml names the branch audited and the settings file, in place of --target and --settings")
 	flags.StringVar(&o.Repo, "repo", "", "where the box clones the project from")
 	flags.StringVar(&o.Settings, "settings", "", "the map caretaker settings file, a path in the repository at the target's head")
 	flags.StringVar(&o.Session, "session", "", "the review session settings, a path in the repository at the target's head")
@@ -61,12 +62,16 @@ func runJob(argv []string, out, errs io.Writer) int {
 		}
 		o.Dropped = n
 	}
-	for _, f := range []struct{ name, v string }{{"--dir", o.Dir}, {"--target", o.Target}, {"--repo", o.Repo}, {"--settings", o.Settings}, {"--session", o.Session},
+	for _, f := range []struct{ name, v string }{{"--dir", o.Dir}, {"--target", o.Target + o.Project}, {"--repo", o.Repo}, {"--settings", o.Settings + o.Project}, {"--session", o.Session},
 		{"--secrets", o.SecretsFile}, {"--client-id-secret", o.Names.ClientID}, {"--key-file-secret", o.Names.KeyFile}, {"--review", o.Review}, {"--pool-login", o.PoolLogin}} {
 		if f.v == "" {
 			fmt.Fprintf(errs, "map-caretaker run needs %s\n", f.name)
 			return 2
 		}
+	}
+	if o.Project != "" && (o.Target != "" || o.Settings != "") {
+		fmt.Fprintln(errs, "map-caretaker run takes --project or --target and --settings, not both")
+		return 2
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

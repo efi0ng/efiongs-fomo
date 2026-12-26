@@ -117,13 +117,19 @@ func (s *jobServer) start() error {
 
 // reply is the answer to a token request, a link request or a written event.
 type reply struct {
-	OK        bool   `json:"ok"`
-	Error     string `json:"error,omitempty"`
-	Token     string `json:"token,omitempty"`
-	TSAuthKey string `json:"ts_auth_key,omitempty"`
-	URL       string `json:"url,omitempty"`
-	SHA256    string `json:"sha256,omitempty"` // a lookup: the event's hash
-	Size      int64  `json:"size,omitempty"`
+	OK        bool     `json:"ok"`
+	Error     string   `json:"error,omitempty"`
+	Token     string   `json:"token,omitempty"`
+	TSAuthKey string   `json:"ts_auth_key,omitempty"`
+	URL       string   `json:"url,omitempty"`
+	SHA256    string   `json:"sha256,omitempty"` // a lookup: the event's hash
+	Size      int64    `json:"size,omitempty"`
+	Objects   []listed `json:"objects,omitempty"` // a list
+}
+
+type listed struct {
+	Key  string `json:"key"`
+	Size int64  `json:"size"`
 }
 
 func refusal(format string, args ...any) reply { return reply{Error: fmt.Sprintf(format, args...)} }
@@ -220,38 +226,91 @@ func (s *jobServer) jobOf(subject string) (id string, j issuedJob, why string) {
 	return parts[2], j, ""
 }
 
+// The link subject's other methods: a job reads and lists its own folder as it writes to it. "" asks for a put link.
+const (
+	linkGet  = "get"
+	linkList = "list"
+)
+
 type keyRequest struct {
-	Key    string `json:"key"`
+	Method string `json:"method,omitempty"` // a link request: linkGet, linkList, or "" for a put
+	Key    string `json:"key"`              // ... of a list: the folder, the job's own or one inside it
 	SHA256 string `json:"sha256,omitempty"` // a link request: the hash of the file, signed into the link
 	MD5    string `json:"md5,omitempty"`    // ... and its base64 MD5, signed in as Content-MD5 (Object Lock needs it)
 }
 
-// link signs a put link for one object inside the job's folder.
+// link signs a link to put or get one object inside the job's folder, or lists the folder or one inside it.
 func (s *jobServer) link(msg *nats.Msg) {
 	id, j, why := s.jobOf(msg.Subject)
 	var req keyRequest
+	var r reply
 	switch {
 	case why != "":
 	case json.Unmarshal(msg.Data, &req) != nil:
 		why = "the request is not JSON"
+	case req.Method == linkList:
+		r, why = s.listFolder(j.folder, req.Key)
 	default:
-		if why = validKey(j.folder, req.Key); why == "" && !validSHA256(req.SHA256) {
-			why = "the request needs the file's sha256"
-		} else if why == "" && !validMD5(req.MD5) {
-			why = "the request needs the file's base64 md5"
+		r, why = s.sign(j.folder, req)
+	}
+	if why != "" {
+		s.logf("link refused for job %q: %s", id, why)
+		r = refusal("%s", why)
+	}
+	s.respond(msg, r)
+}
+
+// sign is the link req asks for, or why there is none.
+func (s *jobServer) sign(folder string, req keyRequest) (reply, string) {
+	method, signed := "GET", map[string]string(nil)
+	switch why := validKey(folder, req.Key); {
+	case why != "":
+		return reply{}, why
+	case req.Method == linkGet:
+	case req.Method != "":
+		return reply{}, "not a method of a link"
+	case !validSHA256(req.SHA256):
+		return reply{}, "the request needs the file's sha256"
+	case !validMD5(req.MD5):
+		return reply{}, "the request needs the file's base64 md5"
+	default:
+		method, signed = "PUT", map[string]string{"x-amz-meta-sha256": req.SHA256, "content-md5": req.MD5}
+	}
+	bucket, err := s.bucket()
+	if err != nil {
+		return reply{}, "the bucket is not reachable"
+	}
+	return reply{OK: true, URL: bucket.Presign(method, req.Key, linkLife, signed)}, ""
+}
+
+// maxListed keeps a list's reply within a message of the broker.
+const maxListed = 2000
+
+func (s *jobServer) listFolder(folder, asked string) (reply, string) {
+	prefix := strings.TrimSuffix(asked, "/") + "/"
+	if prefix != folder {
+		if why := validKey(folder, strings.TrimSuffix(prefix, "/")); why != "" {
+			return reply{}, why
 		}
 	}
-	if why == "" {
-		bucket, err := s.bucket()
-		if err != nil {
-			why = "the bucket is not reachable"
-		} else {
-			s.respond(msg, reply{OK: true, URL: bucket.Presign("PUT", req.Key, linkLife, map[string]string{"x-amz-meta-sha256": req.SHA256, "content-md5": req.MD5})})
-			return
-		}
+	bucket, err := s.bucket()
+	if err != nil {
+		return reply{}, "the bucket is not reachable"
 	}
-	s.logf("link refused for job %q: %s", id, why)
-	s.respond(msg, refusal("%s", why))
+	ctx, cancel := context.WithTimeout(context.Background(), callLimit)
+	defer cancel()
+	objects, err := bucket.List(ctx, prefix)
+	if err != nil {
+		return reply{}, "the folder cannot be listed"
+	}
+	if len(objects) > maxListed {
+		return reply{}, "the folder holds too many objects to list"
+	}
+	r := reply{OK: true}
+	for _, o := range objects {
+		r.Objects = append(r.Objects, listed{Key: o.Key, Size: o.Size})
+	}
+	return r, ""
 }
 
 type writtenEvent struct {

@@ -11,7 +11,6 @@ import (
 	"io"
 	"math"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -26,6 +25,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
 	"github.com/efi0ng/efiongs-fomo/internal/jobs"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/privatefile"
 )
 
@@ -49,6 +49,10 @@ type Deps struct {
 	SSH     remote.Runner
 	// Ceiling is the spend setting's highest value, read from the owner-approved revision of the project; an error when none can be read.
 	Ceiling func(ctx context.Context) (float64, error)
+	// Home is the user's home on this computer, below which the deploy keys `box push` sends are.
+	Home string
+	// Serving is that the trial named was started to serve, so it is pushed what the live box is.
+	Serving bool
 	// AppLogin is the login the GitHub App in the computer's secrets signs in as.
 	AppLogin func(ctx context.Context, clientID, keyFile string) (string, error)
 	Out      io.Writer
@@ -164,6 +168,9 @@ func (r *run) set(ctx context.Context, o SetOptions) error {
 	if !ok {
 		return failed("give the setting as KEY=VALUE")
 	}
+	if o.Once && box.Central != nil {
+		return failed("--once is for a box's next test, and the central Droplet runs none: give --product; nothing was written")
+	}
 	if o.Once && !slices.Contains(box.Names.Once, key) {
 		return failf("%s cannot be set once: the test job takes only %s for one run; nothing was written", key, strings.Join(box.Names.Once, ", "))
 	}
@@ -197,20 +204,16 @@ func (r *run) set(ctx context.Context, o SetOptions) error {
 	switch {
 	case o.Once:
 		after = "the next landing reads it, then it is gone"
-	case box.SweepSetting(key): // a schedule's period goes into the daemon's file at set-up, which the daemon's update runs
+	// a schedule's period goes into the daemon's file at set-up, which the daemon's update runs
+	case box.SweepSetting(key) || box.Central != nil && daemon.IsPeriodSetting(key):
 		after = "the daemon uses the value after its next update"
+	case box.Central != nil && box.PagesSetting(key):
+		after = "the pages take it at the next set-up"
 	default:
 		after = r.takeSettings(ctx, ip)
 	}
 	r.say("%s set in %s on %s; %s", key, path, r.name, after)
 	return nil
-}
-
-// secretNames are the names the project lists as secrets.
-func secretNames(b *cibox.Box) []string {
-	s := b.Secrets
-	names := slices.Concat(s.Box, s.Required, s.Trial, s.TrialRequired, s.Bucket, s.PodOAuth, []string{s.AppKeyFile, s.CaretakerKeyFile})
-	return slices.DeleteFunc(names, func(n string) bool { return n == "" })
 }
 
 // dollars is a plain decimal number: no sign, no exponent.
@@ -221,8 +224,12 @@ var dollars = regexp.MustCompile(`^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$`)
 func (r *run) refusal(ctx context.Context, key, value string) error {
 	box := r.d.Box
 	switch {
-	case slices.Contains(secretNames(box), key):
+	case slices.Contains(box.SecretNames(), key):
 		return failf("%s is a secret: `ci-box secrets push` sends the secrets, `settings set` never does", key)
+	case !slices.Contains(box.Names.Settable, key) && box.Product != nil:
+		return failf("%s is not a setting of %s's product box: it takes what its factory.toml's [landing] spend_key and ready_key name and the box file's settings.settable lists; nothing was written", key, box.Product.Repo)
+	case box.Central != nil && !box.CentralReads(key):
+		return failf("nothing on the central Droplet reads %s: a setting of a product's jobs goes to its box (`ci-box settings set --product P`); nothing was written", key)
 	case !slices.Contains(box.Names.Settable, key):
 		return failf("%s is not a setting `ci-box settings set` takes; nothing was written", key)
 	case key == box.Landing.SpendKey:
@@ -275,14 +282,14 @@ func (r *run) takeSettings(ctx context.Context, ip string) string {
 type PushOptions struct{ Name string }
 
 // Push rewrites the box's secrets file and the App's key file from this computer's files, then the pool's keys file when it differs; the App must be the
-// landing's. A trial box gets only its own secrets and the pool's keys, no key file.
+// landing's. A plain trial box gets only its own secrets and the pool's keys, no key file; one that serves is pushed as the live box is.
 func Push(ctx context.Context, d Deps, o PushOptions) error {
 	r := &run{d: d, name: o.Name}
 	return r.finish(r.push(ctx))
 }
 
 func (r *run) push(ctx context.Context) error {
-	if r.name != r.d.Box.Droplet.Name {
+	if r.name != r.d.Box.Droplet.Name && !r.d.Serving {
 		return r.pushTrial(ctx)
 	}
 	box, get := r.d.Box, r.d.Values.Get
@@ -316,10 +323,13 @@ func (r *run) push(ctx context.Context) error {
 	if err := r.write(ctx, ip, box.AppKey(), owner, []byte(cibox.LF(string(appKey))), nil); err != nil { // first: the secrets name it
 		return err
 	}
-	if k := box.Secrets.CaretakerKeyFile; k != "" && get(k) != "" {
-		if data, err := os.ReadFile(get(k)); err != nil {
-			r.say("%s names %s, which is missing: not sent; the map caretaker will not run", k, get(k))
-		} else if err := r.write(ctx, ip, box.CaretakerKey(), owner, []byte(cibox.LF(string(data))), nil); err != nil {
+	for _, k := range box.CaretakerKeys() {
+		if get(k.Setting) == "" {
+			continue
+		}
+		if data, err := os.ReadFile(get(k.Setting)); err != nil {
+			r.say("%s names %s, which is missing: not sent; the map caretaker will not run", k.Setting, get(k.Setting))
+		} else if err := r.write(ctx, ip, k.OnBox, owner, []byte(cibox.LF(string(data))), nil); err != nil {
 			return err
 		}
 	}
@@ -357,11 +367,11 @@ func (r *run) keepPoolEnv(ctx context.Context, ip string, get func(string) strin
 	stillOld := func(err error) error {
 		return failf("%s; %s", strings.TrimSuffix(err.Error(), "; nothing was changed"), old)
 	}
-	template, err := os.ReadFile(filepath.Join(box.Root, filepath.FromSlash(box.Pool.Template)))
+	template, err := box.PoolTemplate()
 	if err != nil {
 		return failf("%s cannot be read here, so the pool's keys are not checked; %s", box.Pool.Template, old)
 	}
-	text, err := poolfile.Env(box, get, cibox.LF(string(template)))
+	text, err := poolfile.Env(box, get, cibox.LF(template))
 	if err != nil {
 		return failf("%v; %s", err, old)
 	}

@@ -161,14 +161,14 @@ func (d Document) Save(ctx context.Context, store Store, logPrefix, folder strin
 	if d.RunID == nil || store == nil {
 		return
 	}
-	key := RecordKey(logPrefix, *d.RunID, d.VerifyOnly)
-	if err := d.put(ctx, store, folder, key); err != nil {
+	if err := d.SaveAt(ctx, store, folder, RecordKey(logPrefix, *d.RunID, d.VerifyOnly)); err != nil {
 		say(fmt.Sprintf("the job record could not be written to ci-logs: %v", err))
 	}
 }
 
-// put stores the document at key through the one call the store has for a folder: a folder of its own holding the one file.
-func (d Document) put(ctx context.Context, store Store, folder, key string) error {
+// SaveAt puts the document at key, through the one call the store has for a folder: a folder of its own, made in
+// folder, holding the one file.
+func (d Document) SaveAt(ctx context.Context, store Store, folder, key string) error {
 	prefix, name := path.Dir(key), path.Base(key)
 	tmp, err := os.MkdirTemp(folder, "record-")
 	if err != nil {

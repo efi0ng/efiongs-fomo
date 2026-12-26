@@ -28,7 +28,12 @@ type Rental struct {
 	VerifyOnly bool   // a whole-suite run: its records go under scheduled/, and the pod ends "verified"
 	By         string // who asks the pool: session, daemon or schedule
 	StageFile  string // the daemon's landing.json; "": no stage is written
-	Now        func() time.Time
+	// Stage, on a box whose job publishes the stages itself, takes each one, the pod command's too; StageFile is then
+	// not used.
+	Stage StageFunc
+	// HostPackage is the Factory release the pod is made to take, where whoever asked names it; nil: DaemonPackage.
+	HostPackage *string
+	Now         func() time.Time
 }
 
 // Leased is a run on a pod, from the lease to the results folder. Report is the lease's own, whatever the end; Outcome and
@@ -91,17 +96,26 @@ func (e Env) Rent(ctx context.Context, p Prepared, r Rental) (Leased, error) {
 	if err := os.WriteFile(startFile, []byte(script), 0o600); err != nil {
 		return leased, stopped("the start script could not be written: %v", err)
 	}
-	stage := NoStage
-	if r.StageFile != "" {
+	stage, stageFile := NoStage, r.StageFile
+	switch {
+	case r.Stage != nil:
+		stage, stageFile = r.Stage, ""
+	case r.StageFile != "":
 		stage = NewStageWriter(r.StageFile, r.Now)
+	}
+	var hostPackage string
+	if r.HostPackage != nil {
+		hostPackage = *r.HostPackage
+	} else {
+		hostPackage = e.DaemonPackage()
 	}
 	kind := "runs"
 	if r.VerifyOnly {
 		kind = "scheduled"
 	}
 	spec := Spec{RunID: r.RunID, LogKind: kind, DeployKey: deployFile, StartScript: startFile, StartName: startName, ScopeEnv: ScopeEnv(p.Scope),
-		Environment: e.StartEnvironment(p, r, origin), ReadingCommand: reading, Out: folder, StageFile: r.StageFile, Cistore: r.Cistore,
-		HostPackage: e.DaemonPackage()}
+		Environment: e.StartEnvironment(p, r, origin), ReadingCommand: reading, Out: folder, StageFile: stageFile, StageLines: r.Stage != nil, Cistore: r.Cistore,
+		HostPackage: hostPackage}
 	data, _ := json.Marshal(spec)
 	specFile := filepath.Join(folder, "spec.json")
 	if err := os.WriteFile(specFile, data, 0o600); err != nil {
@@ -109,18 +123,30 @@ func (e Env) Rent(ctx context.Context, p Prepared, r Rental) (Leased, error) {
 	}
 
 	stage(StageRenting, -1, false)
-	e.Say(fmt.Sprintf("Leasing a card pod from the pool (at most $%.2f an hour; $%.2f for the run).", price, cap))
-	say := &lineSay{say: e.Say}
+	cpu, problem := p.Scope.podKind()
+	if problem != "" {
+		e.Say(problem)
+	}
+	word := "card"
+	if cpu {
+		word = "CPU"
+	}
+	e.Say(fmt.Sprintf("Leasing a %s pod from the pool (at most $%.2f an hour; $%.2f for the run).", word, price, cap))
+	say := &lineSay{say: func(line string) {
+		if r.Stage == nil || !takeStage(line, r.Stage) {
+			e.Say(line)
+		}
+	}}
 	machine, _ := os.Hostname()
 	l := e.Settings.Limits
 	deps := r.Deps
 	deps.Progress = &leaseStages{stage: stage, say: e.Say, maxFailed: l.FailedMax, waited: map[string]bool{}}
 	leased.Report = lease.Run(ctx, deps, lease.Settings{
 		Plan: p.Request.Plan, Branch: p.Request.Branch, Run: r.RunID, By: r.By, Machine: machine, For: forWords(p.Request),
-		MaxPricePerHour: price, Cards: e.Settings.Cards, ExcludeProviders: e.Settings.ExcludeProviders,
+		CPU: cpu, MaxPricePerHour: price, Cards: e.Settings.Cards, ExcludeProviders: e.Settings.ExcludeProviders,
 		Ready: ready, Renting: seconds(l.Renting), MaxFailedStarts: l.FailedMax, RemovedBeforeUse: l.Removed, Cap: seconds(l.PodCap),
 		Renew: seconds(l.Renew), Poll: seconds(l.Poll), Grace: seconds(l.Grace), MinFreeCPUs: l.MinFreeCPUs, MaxSlowdown: l.MaxSlowdown,
-		KeyFile: r.KeyFile, Check: e.Settings.PodCheck, CheckDir: e.Release, Command: append(append([]string{}, r.Command...), specFile), Stdout: say, Stderr: say,
+		KeyFile: r.KeyFile, Check: e.Settings.PodCheck, CheckDir: e.Release, CheckEnv: e.Environ, Command: append(append([]string{}, r.Command...), specFile), Stdout: say, Stderr: say,
 	})
 	if words := LeaseWords(leased.Report, cap); words != "" {
 		return leased, &Stopped{Outcome: "stopped", Reason: words}
@@ -143,11 +169,14 @@ func (e Env) Rent(ctx context.Context, p Prepared, r Rental) (Leased, error) {
 // daemon noted for its copy, never what the copy's .fomo holds, which a candidate under way or refused may have replaced.
 // A copy with no note (no updating daemon) gives what its .fomo holds, and "" when it holds none, the pod then taking the
 // Factory's range.
-func (e Env) DaemonPackage() string {
-	if pkg := agentproject.Running(e.Release); pkg != "" {
+func (e Env) DaemonPackage() string { return FactoryRelease(e.Release) }
+
+// FactoryRelease is the Factory release folder holds, as DaemonPackage reads it.
+func FactoryRelease(folder string) string {
+	if pkg := agentproject.Running(folder); pkg != "" {
 		return pkg
 	}
-	rec, _ := agentproject.Current(e.Release, false)
+	rec, _ := agentproject.Current(folder, false)
 	return rec.Package
 }
 

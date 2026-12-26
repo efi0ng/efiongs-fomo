@@ -4,6 +4,7 @@ package boxtest
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
@@ -191,6 +192,63 @@ min_free_cpus = 8
 max_slowdown = 2
 `
 
+// CentralText is a whole, valid box file of a central Droplet, with only its required keys.
+const CentralText = `[droplet]
+name = "example-factory"
+tag = "tag:example-factory"
+pod_tag = "tag:example-pod"
+
+[app]
+bot_login = "example-bot[bot]"
+bot_id = 1
+client_id_secret = "APP_CLIENT_ID"
+key_file_secret = "APP_KEY_FILE"
+
+[pods]
+image = "registry.example/test:1"
+dev_image = "registry.example/dev:1"
+min_cuda = "12.8"
+max_pods = 6
+max_price_per_hour = 1.10
+
+[[pods.provider]]
+name = "runpod"
+key_secret = "RUNPOD_API_KEY_FOR_POOL"
+cards = ["Example Card"]
+
+[[product]]
+repo = "acme/project"
+box = "example-product"
+tag = "tag:example-product"
+settings = "tools/box/product.toml"
+
+[[review.repo]]
+name = "acme/factory"
+config = "review.toml"
+template = "docs/prompt.md"
+
+[secrets]
+box = ["APP_CLIENT_ID", "RUNPOD_API_KEY_FOR_POOL"]
+required = ["RUNPOD_API_KEY_FOR_POOL"]
+trial = ["RUNPOD_API_KEY_FOR_POOL"]
+trial_required = ["RUNPOD_API_KEY_FOR_POOL"]
+pod_oauth = ["POD_OAUTH_ID", "POD_OAUTH_SECRET"]
+
+[settings]
+box = ["PAGES_READER"]
+settable = ["PAGES_READER"]
+`
+
+// Central is the box of CentralText, its root an empty folder.
+func Central(t *testing.T) *cibox.Box {
+	t.Helper()
+	b, err := cibox.CentralBox(CentralText, "central.toml", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
 // Project is a project folder: its factory.toml (with [ci_box] and [landing]) and the settings file it names.
 func Project(t *testing.T) string { return ProjectWith(t, Text) }
 
@@ -208,3 +266,36 @@ func ProjectWith(t *testing.T, text string) string {
 	}
 	return root
 }
+
+// CentralCaretakerText is CentralText whose product has a map caretaker, with the secrets and setting it names.
+func CentralCaretakerText() string {
+	text := strings.Replace(CentralText, "settings = \"tools/box/product.toml\"\n", `settings = "tools/box/product.toml"
+
+[product.caretaker]
+session = "tools/audit/session.toml"
+client_id_secret = "CARETAKER_CLIENT_ID"
+key_file_secret = "CARETAKER_KEY_FILE"
+pod_cap_setting = "CARETAKER_POD_CAP"
+`, 1)
+	text = strings.Replace(text, `box = ["APP_CLIENT_ID", `, `box = ["APP_CLIENT_ID", "CARETAKER_CLIENT_ID", `, 1)
+	return strings.Replace(text, `box = ["PAGES_READER"]`, `box = ["PAGES_READER", "CARETAKER_POD_CAP"]`, 1)
+}
+
+// ProductSettings is a product box's settings file.
+const ProductSettings = `[droplet]
+size = "s-2vcpu-4gb"
+
+[services]
+provision_script = "tools/box/provision.sh"
+`
+
+// ProductFactoryToml is a product's factory.toml as its box reads it: the branch it lands on, its [landing] table and
+// one scheduled check.
+const ProductFactoryToml = `[plan]
+base = "main"
+` + LandingTable + `
+[[daemon.check]]
+name = "downloads"
+command = ["tools/downloads"]
+priority = "low"
+`

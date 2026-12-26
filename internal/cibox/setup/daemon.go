@@ -32,6 +32,9 @@ type reviewRepo struct {
 	Config       string `toml:"config"`
 	Template     string `toml:"template"`
 	TemplateFrom string `toml:"template_from" optional:"true"`
+	// A central Droplet's own, never a project's list's: the repository's deploy key on the box, and git's ssh command with it.
+	DeployKeyFile string `toml:"-" optional:"true"`
+	SSHCommand    string `toml:"-" optional:"true"`
 }
 
 // appKey is the GitHub App's key file, the daemon user's, which the daemon's file names.
@@ -57,7 +60,7 @@ func (r *run) daemonFile() (string, error) {
 			return "", err
 		}
 	}
-	if r.opt.Trial {
+	if !r.lands() {
 		return wanted, nil
 	}
 	var missing []string
@@ -99,7 +102,11 @@ func (r *run) boxEnv() (secrets, settings map[string]string, err error) {
 	return secrets, settings, nil
 }
 
+// reviewRepos are the repositories the desk answers: a central Droplet's box file's, else the project's list in its release.
 func (r *run) reviewRepos() ([]reviewRepo, error) {
+	if r.box.Central != nil {
+		return r.l.centralReviewRepos(), nil
+	}
 	file := path.Join(r.box.Folders.App, r.box.Daemon.ReviewRepos)
 	text, found, err := read(r.h, file)
 	if err != nil || !found {
@@ -121,29 +128,43 @@ func (r *run) reviewRepos() ([]reviewRepo, error) {
 // types and encoded by the library; the daemon's own reader refuses an unknown or empty key, which `daemon check` finds.
 func (l layout) daemonText(clientID string, settings map[string]string, repos []reviewRepo) (string, error) {
 	d := l.Daemon
-	entry := daemon.Entry{
-		Repo: d.Repo, Checkout: l.Folders.App, Dir: l.Folders.Home, Work: l.Folders.Work, JobKind: l.JobOfKind(cibox.JobTest),
-		LogPrefix: d.LogPrefix, ClientID: clientID, KeyFile: l.appKey(),
-	}
-	for _, sw := range l.Sweeps {
-		if days, _ := cibox.Period(settings, sw.Setting); days > 0 {
-			entry.Schedule = append(entry.Schedule, daemon.Schedule{Name: sw.Name, Kind: sw.Job, Days: days, Task: sw.Task})
+	var reviews *daemon.Reviews
+	if len(repos) > 0 {
+		reviews = &daemon.Reviews{Kind: l.JobOfKind(cibox.JobReview), Dir: l.Folders.Review, Progress: d.Progress, Marks: map[string]string{}}
+		for name, value := range map[string]string{"DEV_BOT": d.DevBot, "DEV_EMAIL": d.DevEmail, "LANDING_BOT": l.Landing.BotLogin} {
+			if value != "" { // a central Droplet has no session bot of its own: each repository's factory.toml fills that mark
+				reviews.Marks[name] = value
+			}
+		}
+		for _, repo := range repos {
+			reviews.Repos = append(reviews.Repos, daemon.ReviewRepo{Name: repo.Name, Config: repo.Config, Template: repo.Template, TemplateFrom: repo.TemplateFrom,
+				ClientID: clientID, KeyFile: l.appKey(), DeployKeyFile: repo.DeployKeyFile, SSHCommand: repo.SSHCommand})
 		}
 	}
-	reviews := &daemon.Reviews{
-		Kind: l.JobOfKind(cibox.JobReview), Dir: l.Folders.Review, Progress: d.Progress,
-		Marks: map[string]string{"DEV_BOT": d.DevBot, "DEV_EMAIL": d.DevEmail, "LANDING_BOT": l.Landing.BotLogin},
-	}
-	for _, repo := range repos {
-		reviews.Repos = append(reviews.Repos, daemon.ReviewRepo{Name: repo.Name, Config: repo.Config, Template: repo.Template, TemplateFrom: repo.TemplateFrom, ClientID: clientID, KeyFile: l.appKey()})
+	update := &daemon.Update{Program: l.startPath(), Setup: []string{"sudo", "-n", systemctl, "start", l.provisionUnitName()}, Tools: d.Tools}
+	var projects []daemon.Entry
+	if l.Central != nil {
+		update.Release = l.Folders.App // a product's copy is only read: nothing is installed into it or run from it
+		projects = l.centralEntries(clientID, settings)
+	} else {
+		entry := daemon.Entry{
+			Repo: d.Repo, Checkout: l.Folders.App, Dir: l.Folders.Home, Work: l.Folders.Work, JobKind: l.JobOfKind(cibox.JobTest),
+			LogPrefix: d.LogPrefix, ClientID: clientID, KeyFile: l.appKey(),
+		}
+		for _, sw := range l.Sweeps {
+			if days, _ := cibox.Period(settings, sw.Setting); days > 0 {
+				entry.Schedule = append(entry.Schedule, daemon.Schedule{Name: sw.Name, Kind: sw.Job, Days: days, Task: sw.Task})
+			}
+		}
+		projects = []daemon.Entry{entry}
 	}
 	host := daemon.Host{
 		Dir:      l.Folders.Daemon,
 		Service:  daemon.Service{Runner: l.Program(programJobs), Config: l.JobConfig(), Credentials: l.JobCaller()},
 		LogStore: &daemon.LogStore{Program: l.Program(programCistore), Config: l.cistoreConfig(), Secrets: []string{l.SecretsFile()}},
-		Update:   &daemon.Update{Program: l.startPath(), Setup: []string{"sudo", "-n", systemctl, "start", l.provisionUnitName()}, Tools: d.Tools},
+		Update:   update,
 		Reviews:  reviews,
-		Projects: []daemon.Entry{entry},
+		Projects: projects,
 	}
 	var b bytes.Buffer
 	if err := toml.NewEncoder(&b).Encode(host); err != nil {
@@ -174,16 +195,17 @@ func (r *run) runCheck(extra ...string) (int, string) {
 // unit is written. Then the check of the whole file, only for the review desk's lines, which are said and never fail: a repository that cannot be read keeps
 // nothing else from landing.
 func (r *run) checkDaemonFile() error {
-	for try := 1; ; try++ {
-		code, text := r.runCheck("--project", r.box.Daemon.Repo)
-		if code == 0 {
-			break
+	projects := []string{r.box.Daemon.Repo}
+	if r.box.Central != nil {
+		projects = nil
+		for _, p := range r.box.Central.Products {
+			projects = append(projects, p.Repo)
 		}
-		if try == checkTries {
-			return fmt.Errorf("the daemon's check of %s refused it after %d tries: %s", r.box.DaemonFile(), checkTries, lastLines(text, 8))
+	}
+	for _, project := range projects {
+		if err := r.checkProject(project); err != nil {
+			return err
 		}
-		r.h.Say(fmt.Sprintf("provision: the daemon's check refused the file (%s); trying again", oneLine(text, 200)))
-		r.h.Sleep(checkWait)
 	}
 	code, text := r.runCheck()
 	var desk []string
@@ -201,6 +223,21 @@ func (r *run) checkDaemonFile() error {
 		r.h.Say(fmt.Sprintf("provision: the review desk is not whole (%s); landings are not held back", strings.Join(desk, " | ")))
 	}
 	return nil
+}
+
+// checkProject is the daemon's check of one project of its file, up to three tries.
+func (r *run) checkProject(project string) error {
+	for try := 1; ; try++ {
+		code, text := r.runCheck("--project", project)
+		if code == 0 {
+			return nil
+		}
+		if try == checkTries {
+			return fmt.Errorf("the daemon's check of %s refused it after %d tries: %s", r.box.DaemonFile(), checkTries, lastLines(text, 8))
+		}
+		r.h.Say(fmt.Sprintf("provision: the daemon's check refused the file (%s); trying again", oneLine(text, 200)))
+		r.h.Sleep(checkWait)
+	}
 }
 
 // lastLines is the last n lines of the text, joined on one line.

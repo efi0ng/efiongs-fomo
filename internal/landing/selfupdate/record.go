@@ -89,7 +89,7 @@ func (u *Updater) writeRecord(r Record) error {
 
 // noteRunning writes the release the daemon runs into every copy, for the pods it rents; the first failure is returned.
 func (u *Updater) noteRunning(pkg string) error {
-	for _, p := range u.Projects {
+	for _, p := range u.holders() {
 		if err := agentproject.NoteRunning(p.Checkout, pkg); err != nil {
 			return fmt.Errorf("could not note the running release in %s: %w", p.Checkout, err)
 		}

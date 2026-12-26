@@ -50,6 +50,7 @@ type Spec struct {
 	ReadingCommand string            `json:"reading_command"`
 	Out            string            `json:"out"`
 	StageFile      string            `json:"stage_file,omitempty"`
+	StageLines     bool              `json:"stage_lines,omitempty"` // the stages go to the job on stdout, not to a file
 	Cistore        CistoreSpec       `json:"cistore"`
 	// HostPackage is the Factory package release the daemon runs: the pod is made a Factory host that takes it, as root, before the
 	// start script. "" leaves the pod on the Factory's range.
@@ -62,6 +63,17 @@ type CistoreSpec struct {
 	Config  string   `json:"config"`
 	Secrets []string `json:"secrets,omitempty"`
 	Pod     string   `json:"pod"`
+	// TokenDir is set on a box with no bucket key: the store is a JobStore that keeps its tokens there.
+	TokenDir string `json:"token_dir,omitempty"`
+}
+
+// Store is ci-logs as the spec reaches it.
+func (c CistoreSpec) Store() Store {
+	store := Cistore{Program: c.Program, Config: c.Config, Secrets: c.Secrets, Run: ExecRunner}
+	if c.TokenDir != "" {
+		return JobStore{Cistore: store, Dir: c.TokenDir}
+	}
+	return store
 }
 
 // Outcome is outcome.json: what the pod steps found, for the verdict. Code is the pod script's exit status (nil when the

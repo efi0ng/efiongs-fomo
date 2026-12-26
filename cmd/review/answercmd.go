@@ -26,6 +26,18 @@ import (
 // without an answer on the repositories of the daemon file's [reviews] table and answers it (see internal/review/answer).
 // Exit status: 0 a request was answered, 1 there was none, 2 usage.
 func answerCommand(args []string, out, errs io.Writer) (int, error) {
+	job, err := answerJob(args, out, errs)
+	if err != nil {
+		return 0, err
+	}
+	ctx, stop := interrupt.Context()
+	defer stop()
+	return job.Do(ctx), nil
+}
+
+// answerJob is the job the command line asks for. On a central Droplet the settings folder is the Factory's own and no
+// deploy key is given for all: each repository of the daemon file names its own.
+func answerJob(args []string, out, errs io.Writer) (*answer.Job, error) {
 	var file, settingsFrom, poolLogin, deployKeyFile string
 	if err := parse("answer", args, errs, func(f *flag.FlagSet) {
 		f.StringVar(&file, "daemon-file", "", "the daemon's file, whose [reviews] table lists the repositories")
@@ -33,26 +45,26 @@ func answerCommand(args []string, out, errs io.Writer) (int, error) {
 		f.StringVar(&poolLogin, "pool-login", "", "handed on to review run: the folder with this machine's pool login")
 		f.StringVar(&deployKeyFile, "deploy-key-file", "", "handed on to review run: a file holding the deploy key of an ssh repo_url")
 	}, "daemon-file"); err != nil {
-		return 0, err
+		return nil, err
 	}
 	loaded, err := daemon.LoadFile(file)
 	if err != nil {
-		return 0, usageError(err.Error())
+		return nil, usageError(err.Error())
 	}
 	reviews := loaded.Host.Reviews
 	if reviews == nil {
-		return 0, usageError(file + " has no [reviews] table")
+		return nil, usageError(file + " has no [reviews] table")
 	}
 	// review run starts in the review checkout: a path it is handed must mean what it means here
 	from, err := absolute(settingsFrom, ".")
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	if poolLogin, err = absolute(poolLogin, ""); err != nil {
-		return 0, err
+		return nil, err
 	}
 	if deployKeyFile, err = absolute(deployKeyFile, ""); err != nil {
-		return 0, err
+		return nil, err
 	}
 	home, _ := os.UserHomeDir()
 	job := &answer.Job{
@@ -65,9 +77,7 @@ func answerCommand(args []string, out, errs io.Writer) (int, error) {
 		job.Store = landing.Cistore{Program: s.Program, Config: s.Config, Secrets: s.Secrets, Run: landing.ExecRunner}
 	}
 	job.Pass = passed(from, poolLogin, deployKeyFile)
-	ctx, stop := interrupt.Context()
-	defer stop()
-	return job.Do(ctx), nil
+	return job, nil
 }
 
 // absolute is path made absolute against the working folder, or def when it is empty ("" stays empty).

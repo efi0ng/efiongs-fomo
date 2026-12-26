@@ -50,6 +50,9 @@ func hostPattern(name string) *regexp.Regexp {
 	return regexp.MustCompile(`^` + regexp.QuoteMeta(name) + `(-[0-9]+)?$`)
 }
 
+// Shadows is whether a machine named other is also found as name, so the two could not be told apart.
+func Shadows(name, other string) bool { return hostPattern(name).MatchString(other) }
+
 // Find is the box in the status: an online peer named like the box that has an address. Another machine's name, and an
 // offline twin of the box, are never it. Two online matches are no one box (the exact name may be the stale twin of the
 // "-1" one): ok is false, and the caller names the peers with Named.

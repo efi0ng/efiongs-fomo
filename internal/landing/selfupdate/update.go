@@ -228,14 +228,18 @@ func (u *Updater) rollback(ctx context.Context, mv move) bool {
 
 // finish records the new state once the program is replaced and tells the daemon to stop.
 func (u *Updater) finish(ctx context.Context, rec Record, placed string) {
-	rec.Commit = u.head(ctx, u.Projects[0])
+	rec.Commit = u.firstHead(ctx)
 	rec.UpdatedAt, rec.UpdatingTo, rec.PackageFailure = ptr(timeText(u.Now())), nil, nil
 	if placed != "" {
 		rec.Package = ptr(placed)
 	}
 	u.save(rec)
 	u.swapped.Store(true)
-	u.say("passed its check; restarting on it")
+	if u.Program == "" {
+		u.say("set up on package %s", placed)
+	} else {
+		u.say("passed its check; restarting on it")
+	}
 	if u.OnSwap != nil {
 		u.OnSwap()
 	}
@@ -251,7 +255,7 @@ func (u *Updater) bring(ctx context.Context, rec Record) (outcome, string, strin
 			_ = os.RemoveAll(c + toolsUndo)
 		}
 	}()
-	for _, p := range u.Projects {
+	for _, p := range u.holders() {
 		if err := keepTools(p.Checkout); err != nil {
 			restoreTools(installed)
 			return transient, "the Factory tooling of " + p.Repo + " could not be kept for an undo: " + err.Error(), ""
@@ -270,10 +274,59 @@ func (u *Updater) bring(ctx context.Context, rec Record) (outcome, string, strin
 	if placed == "" || placed == str(rec.Package) || (rec.PackageFailure != nil && rec.PackageFailure.Package == placed) {
 		return nothing, "", placed
 	}
-	first := u.Projects[0].Checkout
+	program := ""
+	if u.Program != "" {
+		var got outcome
+		var reason string
+		if program, got, reason = u.checked(ctx); got != done {
+			return got, reason, placed
+		}
+	} else if running, err := u.Jobs.Running(ctx); err != nil || len(running) > 0 { // the install took a while
+		restoreTools(installed)
+		return transient, "a job runs, or the job service does not answer", placed
+	}
+	// takeBack is for a box with no program to keep it on its release: the old tooling is put back and set up again.
+	takeBack := func() {
+		restoreTools(installed)
+		if code, text := u.run(ctx, u.Limits.Setup, u.Dir, u.Setup...); code != 0 {
+			u.say("the set-up of the release that was there failed too (%d): %s", code, why(text))
+		}
+	}
+	if code, text := u.run(ctx, u.Limits.Setup, u.Dir, u.Setup...); code != 0 {
+		reason := "set-up failed (" + strconv.Itoa(code) + "): " + why(text)
+		switch {
+		case u.Program == "":
+			takeBack()
+		case u.Release != "": // the Factory's own folder, whose launcher runs what it holds: a project's copy keeps the candidate
+			restoreTools(installed)
+		}
+		return refused, reason, placed
+	}
+	// The pods the daemon rents take the release its note names, so the note is in place before the program is: a failed
+	// note leaves the daemon on its release, with the old note.
+	if err := u.noteRunning(placed); err != nil {
+		if u.Program == "" {
+			takeBack()
+		}
+		u.restoreNote(rec)
+		return transient, err.Error(), placed
+	}
+	if u.Program != "" {
+		if err := u.replace(program); err != nil {
+			u.restoreNote(rec)
+			return refused, "the program could not be replaced: " + err.Error(), placed
+		}
+	}
+	return done, "", placed
+}
+
+// checked fills the cache for the placed release's pin and has the new program check every project that runs: the
+// program's path and done, else why the release is not taken.
+func (u *Updater) checked(ctx context.Context) (string, outcome, string) {
+	first := u.holders()[0].Checkout
 	pin, err := launcher.LoadPin(filepath.Join(first, filepath.FromSlash(launcher.PinFile)))
 	if err != nil {
-		return refused, err.Error(), placed
+		return "", refused, err.Error()
 	}
 	ctxFill, cancel := context.WithTimeout(ctx, u.Limits.Fill)
 	program, err := u.Fill(ctxFill, pin)
@@ -283,30 +336,17 @@ func (u *Updater) bring(ctx context.Context, rec Record) (outcome, string, strin
 		if errors.As(err, &missing) {
 			// A tool the running daemon lists is not in the new pin (a renamed or dropped tool): every look would fail the
 			// same way, so it is refused once and recorded, and the box stays on its release.
-			return refused, "the pinned release lacks a tool this daemon lists: " + why(err.Error()), placed
+			return "", refused, "the pinned release lacks a tool this daemon lists: " + why(err.Error())
 		}
-		return transient, "the cache is not filled: " + why(err.Error()), placed
+		return "", transient, "the cache is not filled: " + why(err.Error())
 	}
 	for _, repo := range u.RunningNow() {
 		code, text := u.run(ctx, u.Limits.Check, u.Dir, program, "daemon", "check", "--file", u.Daemon, "--project", repo)
 		if code != 0 {
-			return refused, "check of " + repo + " failed (" + strconv.Itoa(code) + "): " + why(text), placed
+			return "", refused, "check of " + repo + " failed (" + strconv.Itoa(code) + "): " + why(text)
 		}
 	}
-	if code, text := u.run(ctx, u.Limits.Setup, u.Dir, u.Setup...); code != 0 {
-		return refused, "set-up failed (" + strconv.Itoa(code) + "): " + why(text), placed
-	}
-	// The pods the daemon rents take the release its note names, so the note is in place before the program is: a failed
-	// note leaves the daemon on its release, with the old note.
-	if err := u.noteRunning(placed); err != nil {
-		u.restoreNote(rec)
-		return transient, err.Error(), placed
-	}
-	if err := u.replace(program); err != nil {
-		u.restoreNote(rec)
-		return refused, "the program could not be replaced: " + err.Error(), placed
-	}
-	return done, "", placed
+	return program, done, ""
 }
 
 // restoreNote puts back the note of the release the daemon runs, after an update that did not replace the program.
@@ -350,7 +390,7 @@ func restoreTools(checkouts []string) {
 func (u *Updater) placed() (placed, differ string) {
 	seen := map[string][]string{}
 	var order []string
-	for _, p := range u.Projects {
+	for _, p := range u.holders() {
 		pkg := placedPackage(p.Checkout)
 		if _, ok := seen[pkg]; !ok {
 			order = append(order, pkg)
@@ -367,7 +407,15 @@ func (u *Updater) placed() (placed, differ string) {
 	return u.placedFirst(), "projects hold different Factory releases (" + strings.Join(parts, "; ") + "); the box's choice puts one release in every copy, so this is a guard"
 }
 
-func (u *Updater) placedFirst() string { return placedPackage(u.Projects[0].Checkout) }
+func (u *Updater) placedFirst() string { return placedPackage(u.holders()[0].Checkout) }
+
+// holders are the folders that hold the Factory's release: the one named, else each project's copy.
+func (u *Updater) holders() []Project {
+	if u.Release != "" {
+		return []Project{{Repo: "the Factory's release folder", Checkout: u.Release}}
+	}
+	return u.Projects
+}
 
 // replace puts the new program at the start path: written whole and then renamed, so a service manager never starts half.
 func (u *Updater) replace(program string) error {

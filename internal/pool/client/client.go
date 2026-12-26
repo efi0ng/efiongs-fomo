@@ -13,7 +13,7 @@ import (
 )
 
 // Connect reaches the broker with the login in the credentials file.
-func Connect(url, credentialsFile, name string) (*nats.Conn, error) {
+func Connect(url, credentialsFile, name string, options ...nats.Option) (*nats.Conn, error) {
 	if url == "" || credentialsFile == "" {
 		return nil, errors.New("the broker's url and credentials file are needed")
 	}
@@ -21,7 +21,7 @@ func Connect(url, credentialsFile, name string) (*nats.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return nats.Connect(url, nats.UserInfo(login.User, login.Password), nats.Name(name))
+	return nats.Connect(url, append([]nats.Option{nats.UserInfo(login.User, login.Password), nats.Name(name)}, options...)...)
 }
 
 // NATS calls the pool over a broker connection.
