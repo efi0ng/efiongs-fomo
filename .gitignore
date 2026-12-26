@@ -16,3 +16,6 @@ __pycache__/
 *.pyc
 /tmp/
 /quality
+
+# A checkout's identity (FOMO_IDENTITY=...), never committed
+.env
