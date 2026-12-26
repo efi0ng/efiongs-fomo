@@ -3,6 +3,7 @@ package sources
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -84,4 +85,27 @@ func names(all []Scheduled) []string {
 		out = append(out, s.Source.Name())
 	}
 	return out
+}
+
+// With a box file the central pool's pods are the Factory's, so they are named and can be removed, though no listed
+// project's settings name them.
+func TestWithABoxFileTheCentralPoolsPodsAreTheFactorys(t *testing.T) {
+	box := boxtest.Central(t)
+	central := &project.Box{Name: box.Droplet.Name, Pods: project.CentralPods(box)}
+	page := `{"pods": [` + strings.Join([]string{pod("p-ci", "factory-ci-4", "RUNNING", 0.5), pod("p-dev", "factory-dev-plan", "RUNNING", 0.3),
+		pod("p-trial", "factory-trialci-t1-9", "RUNNING", 0.2), pod("p-mine", "something-of-my-own", "RUNNING", 0.4)}, ",") + `], "pagination": {"hasNextPage": false}}`
+	h := &fakeHTTP{routes: map[string]recorded{"GET https://api.runpod.io/v2/pods?limit=100": okReply(page)}}
+	deps := Deps{Central: central, HTTP: h.client(), Now: providerNow, Secrets: secretsOf(map[string]string{"RUNPOD_KEY": "k"})}
+	kinds := map[string]string{}
+	for _, s := range Sources(deps) {
+		if s.Source.Name() == "machines_runpod" {
+			got, _ := ReadSafely(s.Source).Value.(Machines)
+			for _, m := range got.Machines {
+				kinds[m.ID] = m.Kind
+			}
+		}
+	}
+	if want := map[string]string{"p-ci": "landing", "p-dev": "session", "p-trial": "trial landing"}; !maps.Equal(kinds, want) {
+		t.Errorf("the Factory's machines are %v, want %v", kinds, want)
+	}
 }

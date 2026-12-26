@@ -109,6 +109,9 @@ func (p BoxPods) validate(f *BoxFile) error {
 	return nil
 }
 
+// CentralPool is a central Droplet's pool settings, with the marks a start fills.
+func (b *Box) CentralPool() pool.Config { return centralPoolConfig(b.Central) }
+
 // centralPoolConfig is a central Droplet's pool settings, with the marks a start fills.
 func centralPoolConfig(f *BoxFile) pool.Config {
 	p := f.Pods

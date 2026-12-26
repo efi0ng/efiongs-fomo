@@ -39,6 +39,8 @@ type Box struct {
 	CistoreConfig string
 	// Queues are a central Droplet's, one for each product (Central); a box with them has no LandedNote.
 	Queues []Queue
+	// Pods are how the names of a central Droplet\'s pool pods begin (Central); a listed project\'s are in Facts.Pods.
+	Pods []Pod
 }
 
 // Facts are what a project's checkout says. Empty where the project says nothing.
@@ -124,6 +126,19 @@ func readReviewSettings(root string, f *Facts) error {
 	return nil
 }
 
+// podsOf are the beginnings a pool's settings and a box's trials give, in the order review, session, landing, then the
+// trials'.
+func podsOf(p pool.Config, trial cibox.Trial) []Pod {
+	pods := []Pod{{"review", p.Prefix}}
+	if p.Dev != nil {
+		pods = append(pods, Pod{"session", p.Dev.NamePrefix})
+	}
+	if p.Landing != nil {
+		pods = append(pods, Pod{"landing", p.Landing.NamePrefix})
+	}
+	return append(pods, Pod{"trial review", trial.PodPrefix}, Pod{"trial session", trial.DevPrefix}, Pod{"trial landing", trial.LandingPrefix})
+}
+
 // readPods reads the box's settings file (its Droplet, its [trial] table and where the pool's file is) and the pool's file (its three
 // beginnings).
 func readPods(root, settings string) ([]Pod, *Box, error) {
@@ -144,13 +159,5 @@ func readPods(root, settings string) ([]Pod, *Box, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	pods := []Pod{{"review", p.Prefix}}
-	if p.Dev != nil {
-		pods = append(pods, Pod{"session", p.Dev.NamePrefix})
-	}
-	if p.Landing != nil {
-		pods = append(pods, Pod{"landing", p.Landing.NamePrefix})
-	}
-	pods = append(pods, Pod{"trial review", box.Trial.PodPrefix}, Pod{"trial session", box.Trial.DevPrefix}, Pod{"trial landing", box.Trial.LandingPrefix})
-	return pods, &Box{Name: box.Droplet.Name, LandedNote: path.Join(box.Folders.Home, landing.RequestName), ToolsFile: box.ToolsFile(), MemoryUnit: box.Services.Memory, CistoreConfig: box.PC.CistoreConfig}, nil
+	return podsOf(p, box.Trial), &Box{Name: box.Droplet.Name, LandedNote: path.Join(box.Folders.Home, landing.RequestName), ToolsFile: box.ToolsFile(), MemoryUnit: box.Services.Memory, CistoreConfig: box.PC.CistoreConfig}, nil
 }

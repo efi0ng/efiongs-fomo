@@ -59,7 +59,7 @@ func Sources(d Deps) []Scheduled {
 	if c := d.Central; c != nil && c.Name == d.Droplet {
 		box = centralOf(*c, d.Projects)
 	}
-	pods := PodNamesOf(facts)
+	pods := PodNamesOf(facts).With(d.Central)
 	all = append(all, Scheduled{Source: ActivitySource(d.Logs, d.Alive, d.Now), Pace: ActivityPace})
 	if box != nil {
 		b := Box{Tailnet: d.Tailnet, SSH: d.SSH, Facts: *box}
