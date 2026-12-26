@@ -18,12 +18,12 @@ sha256 = "7f8cb5585b380e593928948c25f94dedea987f5f5a8d51fbbf3b2a1511cc8772"
 
 [[tool]]
 name = "claude"
-version = "2.1.337"
+version = "2.1.358"
 npm = "@anthropic-ai/claude-code" # installed from npm at this exact version, into tools/npm
 
 [[tool]]
 name = "opencode"
-version = "2.4.5"
+version = "2.6.7"
 npm = "@opencode/cli"
 
 [[tool]]

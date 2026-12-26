@@ -24,7 +24,7 @@ const fmSkill = "efiongs-fomo-pm"
 
 // fmModels are the Factory's orchestrator models per harness, as the Factory's own factory.toml has them: the place's
 // factory.toml carries them so the Floor manager does not start on a harness's default model. A test keeps them equal.
-var fmModels = map[string]string{"claude": "claude-opus-5-5", "opencode": "openai/gpt-6.2-sol"}
+var fmModels = map[string]string{"claude": "claude-opus-5-6", "opencode": "openai/gpt-6.2-sol"}
 
 // fmFactoryToml is the place's factory.toml: the Factory's file, written on every run, so a later change of what it must
 // hold reaches every machine.
