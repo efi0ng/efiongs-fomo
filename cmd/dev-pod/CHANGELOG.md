@@ -1,5 +1,9 @@
 # dev-pod changelog
 
+## 2.3.5
+
+The usage text of `up` names the three values `--asked-by` takes: `session|daemon|schedule`.
+
 ## 2.3.4
 
 Rebuilt with the shared broker-config code; no change in behaviour.
