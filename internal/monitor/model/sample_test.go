@@ -17,7 +17,7 @@ import (
 )
 
 // sampleFile is the model the page is drawn from in the headless-browser probe that looks at the page at 360 px: the test below checks the
-// Go code makes exactly it, so the page is never measured on a model Go would not send. It holds three-digit run counts and a long
+// Go code makes exactly it, so the page is never measured on a model Go would not send. It holds three-digit Tests and Other counts and a long
 // "not Factory" figure, the widest words the header has.
 const sampleFile = "testdata/sample_model.json"
 
@@ -86,12 +86,13 @@ func sampleReadings(created time.Time, markup string) []sources.Result {
 			{Job: "sample-dev-2", ReceivedS: 20, Body: body(false, 4300, true, "asking", 11.4, secondDetail...)},
 			{Job: "sample-dev-3", ReceivedS: 20, Body: body(false, 3100, false, "over", 4.2)}}}),
 		scoped("spend", "Today's pod runs", sources.SpendToday{Cap: 1000, ModelCap: 2000, Spent: 412.5, Kinds: []results.Spend{
-			{Kind: "merges", Cost: 150, Runs: 123}, {Kind: "tests", Cost: 100, Runs: 456}, {Kind: "soaks", Cost: 162.5, Runs: 789}}}),
+			{Kind: "merges", Cost: 150, Runs: 123}, {Kind: "tests", Cost: 100, Runs: 456}, {Kind: "scheduled", Cost: 162.5, Runs: 789}}}),
 		scoped("pulls", "Pull requests", sources.PullRequests{Project: "app", Owner: "owner", Target: "main", Landing: true, Pulls: []sources.OpenPull{
 			pr(5, "plan-218-the-monitor-window", "x", "pending", "running the tests, 45% · 6 min"), pr(231, "plan-197-drop-pi", "", "success", ""),
 			pr(6, "plan-300-next", "x", "success", "")}}),
 		scoped("merged", "Merged pull requests", sources.MergedPullRequests{Project: "app", PRs: []sources.MergedPullRequest{
-			{Number: 9, Plan: "plan-9-demo", URL: "https://github.com/example-org/sample-app/pull/9", MergedAt: created.Add(-5 * time.Hour), Landed: true, Cost: fp(0.55), Seconds: fp(335)}}}),
+			{Number: 9, Plan: "plan-9-demo", URL: "https://github.com/example-org/sample-app/pull/9", MergedAt: created.Add(-5 * time.Hour), Base: "main", IntoTarget: true, Landed: true,
+				Cost: fp(0.55), Seconds: fp(335)}}}),
 		scoped("sweeps", "Sweeps", sources.Sweeps{Project: "app"}),
 		scoped("release", "Newest release", sources.Releases{Project: "app"}),
 		scoped("pod_records", "Pod records", sources.PodRecords{Project: "app", Repo: "example-org/sample-app"}),

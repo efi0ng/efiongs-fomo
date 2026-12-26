@@ -126,7 +126,7 @@ func TestTheUpdaterCountsTheScheduleAndReviewKindsAsTheDaemonsOwn(t *testing.T) 
 
 // A table with the old `release_tags` is refused by name; one without it builds with no note.
 func TestReleaseTagsIsRefusedByName(t *testing.T) {
-	daemonTable := "\n[daemon]\nowner = \"the-owner\"\naccept_label = \"accept-flaky\"\nresult_marker = \"acme-landing\"\nsoak_marker = \"acme-soak\"\n" +
+	daemonTable := "\n[daemon]\nowner = \"the-owner\"\naccept_label = \"accept-flaky\"\nresult_marker = \"acme-landing\"\n" +
 		"review_marker = \"acme-review\"\nhead_result_marker = \"acme-head-result\"\nsession_bot = \"acme-dev[bot]\"\n"
 	for name, c := range map[string]struct {
 		extra string

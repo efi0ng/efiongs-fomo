@@ -136,7 +136,11 @@ func spendWarning(r Reading[sources.SpendToday]) []Warning {
 	if !overCap(r) {
 		return nil
 	}
-	return []Warning{{Level: Amber, Title: fmt.Sprintf("Pod runs have cost $%.2f of $%.2f today.", r.V.Spent, r.V.Cap),
+	about := ""
+	if r.V.ScheduledUnread { // the total lacks scheduled runs, as the bar's figure says
+		about = "~"
+	}
+	return []Warning{{Level: Amber, Title: fmt.Sprintf("Pod runs have cost %s$%.2f of $%.2f today.", about, r.V.Spent, r.V.Cap),
 		Detail: "The day's total is over; runs go on."}}
 }
 

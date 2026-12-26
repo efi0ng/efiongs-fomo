@@ -222,7 +222,7 @@ type rig struct {
 
 func facts() queue.Facts {
 	return queue.Facts{Target: "main", DraftMarker: "<!-- xyz-submit: draft -->", Owner: owner, AcceptLabel: "accept-flaky",
-		Markers: queue.Markers{Result: resultTag, Soak: "xyz-soak", Review: "xyz-review", HeadResult: headMark, LandingBot: bot, SessionBot: "xyz-session[bot]"}}
+		Markers: queue.Markers{Result: resultTag, Review: "xyz-review", HeadResult: headMark, LandingBot: bot, SessionBot: "xyz-session[bot]"}}
 }
 
 func newRig(t *testing.T) *rig {

@@ -29,6 +29,9 @@ type MergedPullRequest struct {
 	MergedAt time.Time
 	Cost     *float64
 	Seconds  *float64
+	// Base is the branch it was merged into; IntoTarget whether that is the project's target.
+	Base       string
+	IntoTarget bool
 	// Landed is whether a landing result was found for it. Without one the merge has no run to tell of; with one, a nil Cost or Seconds is
 	// a figure that could not be read.
 	Landed bool
@@ -228,7 +231,7 @@ func ReadMergedPullRequests(g *GitHub, now time.Time) (MergedPullRequests, error
 	if landed, err = g.withOlderTestResults(c, merged, landed); err != nil {
 		return out, err
 	}
-	out.PRs, out.Runs = mergedAndNotLanded(repo, page, merged, landed, display)
+	out.PRs, out.Runs = mergedAndNotLanded(repo, g.Repo.Target, page, merged, landed, display)
 	out.Reviews = reviewRuns(repo, page, results.ReviewRuns(comments, bots), display)
 	return out, nil
 }
@@ -269,7 +272,7 @@ func (g *GitHub) withOlderTestResults(c *githubapp.Client, merged []githubapp.Pu
 	return found, nil
 }
 
-func mergedAndNotLanded(repo string, page, merged []githubapp.Pull, found []results.LandingResult, display string) ([]MergedPullRequest, []NotLanded) {
+func mergedAndNotLanded(repo, target string, page, merged []githubapp.Pull, found []results.LandingResult, display string) ([]MergedPullRequest, []NotLanded) {
 	byNumber := map[int]githubapp.Pull{}
 	for _, pr := range page {
 		byNumber[pr.Number] = pr
@@ -288,7 +291,8 @@ func mergedAndNotLanded(repo string, page, merged []githubapp.Pull, found []resu
 	}
 	var prs []MergedPullRequest
 	for _, pr := range merged {
-		row := MergedPullRequest{Number: pr.Number, Plan: planOf(pr), URL: pr.HTMLURL, MergedAt: pr.MergedAt.UTC()}
+		row := MergedPullRequest{Number: pr.Number, Plan: planOf(pr), URL: pr.HTMLURL, MergedAt: pr.MergedAt.UTC(),
+			Base: pr.Base.Ref, IntoTarget: pr.Base.Ref == target}
 		r, ok := landed[pr.Number]
 		if !ok {
 			r, ok = passed[pr.Number]

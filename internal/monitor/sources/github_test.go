@@ -23,7 +23,7 @@ import (
 const apiRoot = "https://api.github.com"
 
 // testBots are the names the shared samples are written with.
-var testBots = results.Bots{Landing: "acme-landing[bot]", Session: "acme-session[bot]", Result: "acme-result", Soak: "acme-soak", Review: "acme-review"}
+var testBots = results.Bots{Landing: "acme-landing[bot]", Session: "acme-session[bot]", Result: "acme-result", Review: "acme-review"}
 
 func repoOf(project string) Repo {
 	return Repo{Project: project, Repository: "acme/" + project, Landing: true, Target: "main", Bots: testBots}
@@ -135,7 +135,7 @@ func TestARowsRunningTimeIsFromTheSameResultAsItsCostFromItsRunIDsStartToItsComm
 		result(5, "suite_red", "20261211-100000-plan-5-eeeeeee", "2026-12-11T10:30:00Z", ""),
 		result(6, "stopped", "", "2026-12-11T10:00:00Z", ""),
 	}
-	prs, runs := mergedAndNotLanded("acme/app", page, page, found, "2026-12-11T00:00:00Z")
+	prs, runs := mergedAndNotLanded("acme/app", "main", page, page, found, "2026-12-11T00:00:00Z")
 	seconds := func(s *float64) any {
 		if s == nil {
 			return nil
@@ -159,7 +159,7 @@ func TestARowsRunningTimeIsFromTheSameResultAsItsCostFromItsRunIDsStartToItsComm
 // time, never a zero.
 func TestAMergeWithNoLandingResultIsStillAMergeWithItsNameAndTimeAndNoCostOrTime(t *testing.T) {
 	page := []githubapp.Pull{mergedPull(7, "2026-12-11T15:00:00Z", "wip/plan-7-by-hand", "h7")}
-	prs, runs := mergedAndNotLanded("acme/app", page, page, nil, "2026-12-11T00:00:00Z")
+	prs, runs := mergedAndNotLanded("acme/app", "main", page, page, nil, "2026-12-11T00:00:00Z")
 	if len(prs) != 1 || prs[0].Plan != "plan-7-by-hand" || !prs[0].MergedAt.Equal(time.Date(2026, 12, 11, 15, 0, 0, 0, time.UTC)) || prs[0].Cost != nil || prs[0].Seconds != nil || prs[0].Landed || len(runs) != 0 {
 		t.Errorf("merges %+v, runs %+v", prs, runs)
 	}
@@ -173,14 +173,14 @@ func TestOnlyTheLandingBotsResultOnTheCurrentHeadGivesAMergeItsCost(t *testing.T
 		return results.LandingResult{Marker: results.Marker{RunID: "20261211-130000-plan-2-bbbbbbb", CostUSD: &cost, ApprovedHead: head}, At: "2026-12-11T13:05:00Z", PR: 2, Outcome: outcome}
 	}
 	page := []githubapp.Pull{mergedPull(2, "2026-12-11T14:00:00Z", "wip/b", "head-now")}
-	prs, _ := mergedAndNotLanded("acme/app", page, page, []results.LandingResult{result("tested", "head-before")}, "2026-12-11T00:00:00Z")
+	prs, _ := mergedAndNotLanded("acme/app", "main", page, page, []results.LandingResult{result("tested", "head-before")}, "2026-12-11T00:00:00Z")
 	if prs[0].Cost != nil {
 		t.Errorf("a pass of an older head is no cost of the merge: %+v", prs[0])
 	}
 	if prs[0].Landed {
 		t.Errorf("a result of an older head is no landing result of the merge: %+v", prs[0])
 	}
-	if prs, _ = mergedAndNotLanded("acme/app", page, page, []results.LandingResult{result("tested", "head-now")}, "2026-12-11T00:00:00Z"); !prs[0].Landed || prs[0].Cost == nil || *prs[0].Cost != 0.25 {
+	if prs, _ = mergedAndNotLanded("acme/app", "main", page, page, []results.LandingResult{result("tested", "head-now")}, "2026-12-11T00:00:00Z"); !prs[0].Landed || prs[0].Cost == nil || *prs[0].Cost != 0.25 {
 		t.Errorf("a pass of the current head is the merge's cost: %+v", prs[0])
 	}
 	person := results.Comment{Body: `<!-- acme-result: {"run_id":"20261211-130000-x","cost_usd":9,"approved_head":"head-now"} -->`, CreatedAt: "2026-12-11T13:05:00Z", IssueURL: "x/issues/2"}
@@ -216,7 +216,7 @@ func TestMergedPullRequestsAreReadFromOnePageAndTheWideCommentQueryAndANotModifi
 	g, h := githubFor(t, repoOf("app"), map[string]recorded{
 		pulls: {200, map[string]string{"ETag": `W/"p1"`}, "[" + strings.Join([]string{
 			pull(43, "wip/plan-219-open", "", "2026-12-04T09:00:00Z"), pull(42, "wip/plan-218-go", "2026-12-04T08:00:00Z", "2026-12-04T08:00:00Z"),
-			pull(41, "wip/plan-217-x", "2026-12-03T10:00:00Z", "2026-12-03T10:00:00Z")}, ",") + "]"},
+			strings.Replace(pull(41, "wip/plan-217-x", "2026-12-03T10:00:00Z", "2026-12-03T10:00:00Z"), `"ref": "main"`, `"ref": "side"`, 1)}, ",") + "]"},
 		comments: {200, map[string]string{"ETag": `W/"c1"`}, "[" + strings.Join([]string{
 			comment(testBots.Landing, "2026-12-04T08:01:00Z", landed, 42),
 			comment(testBots.Landing, "2026-12-03T09:00:00Z", notLanded, 41),
@@ -229,6 +229,9 @@ func TestMergedPullRequestsAreReadFromOnePageAndTheWideCommentQueryAndANotModifi
 	}
 	if len(got.PRs) != 2 || got.PRs[0].Number != 42 || got.PRs[0].Plan != "plan-218-go" || got.PRs[0].Cost == nil || *got.PRs[0].Cost != 0.21 || got.PRs[1].Number != 41 || got.PRs[1].Cost != nil {
 		t.Errorf("merged, newest first, each with the cost of its landed comment: %+v", got.PRs)
+	}
+	if len(got.PRs) == 2 && (got.PRs[0].Base != "main" || !got.PRs[0].IntoTarget || got.PRs[1].Base != "side" || got.PRs[1].IntoTarget) {
+		t.Errorf("each with its base branch, and whether that is the project's target: %+v", got.PRs)
 	}
 	if len(got.Runs) != 1 || got.Runs[0].Number != 41 || got.Runs[0].Outcome != "tests_failed" || got.Runs[0].Cause != "test defect" || got.Runs[0].Plan != "plan-217-x" {
 		t.Errorf("only the run that did not land and is inside the shown range: %+v", got.Runs)
