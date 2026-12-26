@@ -280,3 +280,22 @@ pod_cap_setting = "CARETAKER_POD_CAP"
 	text = strings.Replace(text, `box = ["APP_CLIENT_ID", `, `box = ["APP_CLIENT_ID", "CARETAKER_CLIENT_ID", `, 1)
 	return strings.Replace(text, `box = ["PAGES_READER"]`, `box = ["PAGES_READER", "CARETAKER_POD_CAP"]`, 1)
 }
+
+// ProductSettings is a product box's settings file.
+const ProductSettings = `[droplet]
+size = "s-2vcpu-4gb"
+
+[services]
+provision_script = "tools/box/provision.sh"
+`
+
+// ProductFactoryToml is a product's factory.toml as its box reads it: the branch it lands on, its [landing] table and
+// one scheduled check.
+const ProductFactoryToml = `[plan]
+base = "main"
+` + LandingTable + `
+[[daemon.check]]
+name = "downloads"
+command = ["tools/downloads"]
+priority = "low"
+`

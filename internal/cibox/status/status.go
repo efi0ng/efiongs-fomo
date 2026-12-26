@@ -63,25 +63,48 @@ type lines struct{ out io.Writer }
 
 func (l lines) say(format string, a ...any) { fmt.Fprintf(l.out, format+"\n", a...) }
 
-// Run prints the status of the box named name, in today's lines and today's order. An error is DigitalOcean's, or the
+// Run prints the status of the box named name, in today's lines and today's order; a live central Droplet's product
+// boxes follow them. An error is DigitalOcean's, or the
 // tailnet's, not answering.
 func Run(ctx context.Context, d Deps, name string) error {
 	say := lines{d.Out}.say
 	live := name == d.Box.Droplet.Name
-	found, err := d.Cloud.Droplets(ctx, name)
+	up, err := d.dropletLine(ctx, name, name, say)
 	if err != nil {
 		return err
 	}
+	if up {
+		if err := d.boxLines(ctx, name, live, say); err != nil {
+			return err
+		}
+	}
+	if live && d.Box.Central != nil {
+		return d.productBoxLines(ctx, say)
+	}
+	return nil
+}
+
+// dropletLine says whether the Droplet tagged name is up, naming it label.
+func (d Deps) dropletLine(ctx context.Context, name, label string, say func(string, ...any)) (up bool, err error) {
+	found, err := d.Cloud.Droplets(ctx, name)
+	if err != nil {
+		return false, err
+	}
 	if len(found) == 0 {
-		say("%s: down", name)
-		return nil
+		say("%s: down", label)
+		return false, nil
 	}
 	droplet := found[0]
 	size, err := d.Cloud.Size(ctx, droplet.SizeSlug)
 	if err != nil {
-		return err
+		return false, err
 	}
-	say("%s", DropletLine(name, droplet, size.PriceHourly, d.Now()))
+	say("%s", DropletLine(label, droplet, size.PriceHourly, d.Now()))
+	return true, nil
+}
+
+// boxLines are what is on the box that is up, asked over the tailnet.
+func (d Deps) boxLines(ctx context.Context, name string, live bool, say func(string, ...any)) error {
 	tail, err := d.Tailnet.Status(ctx)
 	if err != nil {
 		return err
@@ -91,6 +114,10 @@ func Run(ctx context.Context, d Deps, name string) error {
 		return nil
 	}
 	ip := peer.IP
+	if d.Box.Product != nil {
+		d.onProductBox(ctx, ip, say)
+		return nil
+	}
 	if live {
 		say("%s", ToolingLine(readTools(ctx, d, ip)))
 		d.sweepLines(ctx, ip, say)

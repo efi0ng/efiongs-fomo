@@ -70,6 +70,9 @@ type Product struct {
 	Tag  string `toml:"tag"`
 	// Settings is the path of the product box's settings file in the product's repository.
 	Settings string `toml:"settings"`
+	// DeployKey is this computer's copy of the repository's read-only deploy key, a path below the user's home:
+	// DefaultDeployKeyFile when left out. GitHub lets a deploy key into one repository only, so no two share one.
+	DeployKey string `toml:"deploy_key" optional:"true"`
 	// LogPrefix is the product's place in the log store: "." (the store's own) when left out, so only one product may leave it out.
 	LogPrefix string `toml:"log_prefix" optional:"true"`
 	// Caretaker is what the central map caretaker job of this product needs beyond the product's own [[daemon.caretaker]]; nil for none.
@@ -138,6 +141,9 @@ func ParseBoxFile(text, source string) (*BoxFile, error) {
 		if strings.TrimSpace(f.Products[i].LogPrefix) == "" {
 			f.Products[i].LogPrefix = "."
 		}
+		if strings.TrimSpace(f.Products[i].DeployKey) == "" {
+			f.Products[i].DeployKey = DefaultDeployKeyFile
+		}
 	}
 	if err := f.validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", source, err)
@@ -181,6 +187,7 @@ func (f *BoxFile) validate() error {
 
 func (f *BoxFile) validateProducts() error {
 	repos, boxes, places, keys := map[string]bool{}, map[string]bool{f.Droplet.Name: true}, map[string]bool{}, map[string]bool{f.App.KeyFileSecret: true}
+	deployKeys := map[string]bool{}
 	for _, p := range f.Products {
 		switch {
 		case !ownerName.MatchString(p.Repo) || slices.ContainsFunc(strings.Split(p.Repo, "/"), dots): // the copy's folder is made from it
@@ -191,6 +198,12 @@ func (f *BoxFile) validateProducts() error {
 			return fmt.Errorf("product.box %q is not a host name (lower-case letters, digits and -)", p.Box)
 		case boxes[p.Box]:
 			return fmt.Errorf("product.box %q is already a box of this file", p.Box)
+		case len(p.Box) > maxProductBox:
+			return fmt.Errorf("product.box %q is over %d characters, too long for its job kinds", p.Box, maxProductBox)
+		case !filepath.IsLocal(filepath.FromSlash(p.DeployKey)):
+			return fmt.Errorf("product.deploy_key %q must be a path inside the user's home", p.DeployKey)
+		case deployKeys[path.Clean(p.DeployKey)]:
+			return fmt.Errorf("product.deploy_key %q is another product's: GitHub lets a deploy key into one repository only", p.DeployKey)
 		case strings.HasPrefix(p.Box+"-", centralTrial.NamePrefix):
 			return fmt.Errorf("product.box %q is a trial's name: %s begins one", p.Box, centralTrial.NamePrefix)
 		case !tailnetName.MatchString(p.Tag) || p.Tag == f.Droplet.Tag || p.Tag == f.Droplet.PodTag:
@@ -203,7 +216,7 @@ func (f *BoxFile) validateProducts() error {
 			return fmt.Errorf("product.log_prefix %q is another product's: each product has its own place", p.LogPrefix)
 		}
 		if c := p.Caretaker; c != nil {
-			if err := c.validate(f, p.Box); err != nil {
+			if err := c.validate(f); err != nil {
 				return fmt.Errorf("product %s: %w", p.Repo, err)
 			}
 			if keys[c.KeyFileSecret] {
@@ -211,7 +224,7 @@ func (f *BoxFile) validateProducts() error {
 			}
 			keys[c.KeyFileSecret] = true
 		}
-		repos[strings.ToLower(p.Repo)], boxes[p.Box], places[path.Clean(p.LogPrefix)] = true, true, true
+		repos[strings.ToLower(p.Repo)], boxes[p.Box], places[path.Clean(p.LogPrefix)], deployKeys[path.Clean(p.DeployKey)] = true, true, true, true
 	}
 	return nil
 }

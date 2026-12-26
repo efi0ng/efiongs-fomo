@@ -18,19 +18,19 @@ func (r *run) ensureWorkClone() {
 	if r.opt.Trial {
 		return
 	}
-	if code, out := r.clone(r.box.Droplet.Repo, work); code != 0 {
+	if code, out := r.clone(r.box.Droplet.Repo, work, r.l.sshCommand()); code != 0 {
 		r.h.Say(fmt.Sprintf("provision: the landing clone %s was not made (%s); a landing makes it", work, oneLine(out, 200)))
 	}
 }
 
-// clone clones repo into dir as the daemon's user, with the landing bot's name, the deploy key and the settings given,
-// which the clone keeps; one that is there is left.
-func (r *run) clone(repo, dir string, settings ...string) (int, string) {
+// clone clones repo into dir as the daemon's user, with the landing bot's name, the ssh command of the repository's
+// deploy key and the settings given, which the clone keeps; one that is there is left.
+func (r *run) clone(repo, dir, sshCommand string, settings ...string) (int, string) {
 	if code, _ := r.h.Run([]string{"test", "-d", path.Join(dir, ".git")}); code == 0 {
 		return 0, ""
 	}
 	argv := []string{"git", "clone", "-q"}
-	for _, s := range append([]string{"user.name=" + r.box.Landing.BotName, "user.email=" + r.box.Landing.BotEmail, "core.sshCommand=" + r.l.sshCommand()}, settings...) {
+	for _, s := range append([]string{"user.name=" + r.box.Landing.BotName, "user.email=" + r.box.Landing.BotEmail, "core.sshCommand=" + sshCommand}, settings...) {
 		argv = append(argv, "-c", s)
 	}
 	return r.h.Run(r.l.asCI(append(argv, repo, dir)...))

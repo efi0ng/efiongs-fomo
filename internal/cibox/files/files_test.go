@@ -64,6 +64,8 @@ type fakeBox struct {
 	readErr    error // a read of the pool's keys file that fails
 	// beforeWrite runs once, as the first write begins: another command's whole run, meanwhile.
 	beforeWrite func()
+	// beforeFile runs as each write of a path begins.
+	beforeFile func(path string)
 }
 
 var (
@@ -85,7 +87,12 @@ func (b *fakeBox) Run(_ context.Context, _, command string, stdin []byte, _ time
 		b.mu.Lock()
 	}
 	defer b.mu.Unlock()
+	if m := moveRe.FindStringSubmatch(command); m != nil && b.beforeFile != nil {
+		b.beforeFile(m[2])
+	}
 	switch {
+	case strings.HasPrefix(command, "mkdir -p "):
+		return remote.Result{}, nil
 	case strings.HasPrefix(command, "if [ -e "):
 		path := strings.Fields(command)[3]
 		if b.readErr != nil && path == "/etc/pod-pool/pool.env" {

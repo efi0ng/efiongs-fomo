@@ -21,7 +21,7 @@ const (
 	// githubHostKey is GitHub's published ed25519 host key.
 	githubHostKey = "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
 	// CentralFactoryToml is the factory.toml of the Factory's folder on the box, which `fomo-agents install` needs: it chooses nothing.
-	CentralFactoryToml = "# Written by ci-box: the Factory's own folder on a central Droplet, where `fomo-agents install` places the Factory's release. Edit nothing.\n"
+	CentralFactoryToml = "# Written by ci-box: the Factory's own folder on a Factory box, where `fomo-agents install` places the Factory's release. Edit nothing.\n"
 )
 
 var centralTrial = Trial{
@@ -62,7 +62,7 @@ func CentralBox(text, source, root string) (*Box, error) {
 			Name: "factory", LogPrefix: ".", ClientIDSecret: f.App.ClientIDSecret, Tools: []string{"cistore", "job-runner", "review"},
 			Progress: []string{path.Join(CentralAppDir, ".fomo-bin", "fomo"), "progress", "link"},
 		},
-		PC: PC{Folder: DefaultPCFolder, DeployKeyFile: DefaultDeployKeyFile},
+		PC: PC{Folder: DefaultPCFolder},
 		Secrets: Secrets{
 			Box: f.Secrets.Box, Required: f.Secrets.Required, Trial: f.Secrets.Trial, TrialRequired: f.Secrets.TrialRequired,
 			Bucket: bucket, PodOAuth: f.Secrets.PodOAuth, AppKeyFile: f.App.KeyFileSecret,
@@ -87,11 +87,15 @@ func CentralBox(text, source, root string) (*Box, error) {
 			s.Jobs = append(s.Jobs, Job{Name: CaretakerKind(p), Kind: JobMapCaretaker, TimeLimitSeconds: caretakerLimitSeconds})
 		}
 	}
-	l := landing.Settings{
-		DeployKey: centralHome + "/.ssh/deploy", DeployKeyProof: "/etc/efiongs-fomo/deploy.sha256",
+	b := &Box{Settings: s, Root: root, Central: f}
+	// The first product's key is also what the daemon's user takes to a repository that names none of its own.
+	first := b.RepoKey(f.Products[0])
+	b.PC.DeployKeyFile = first.File
+	b.Landing = landing.Settings{
+		DeployKey: first.Key, DeployKeyProof: first.Proof,
 		BotLogin: f.App.BotLogin, BotName: f.App.BotLogin, BotEmail: fmt.Sprintf("%d+%s@users.noreply.github.com", f.App.BotID, f.App.BotLogin),
 	}
-	return &Box{Settings: s, Landing: l, Root: root, Central: f}, nil
+	return b, nil
 }
 
 // PoolTemplate is the pool settings with their marks still in them: a central Droplet's are the Factory's with its box

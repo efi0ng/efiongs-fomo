@@ -7,7 +7,8 @@ import (
 )
 
 // PushBox is `ci-box box push`: it sends this computer's box file to the central Droplet, only over the copy it just read.
-// A box with no copy is not a central Droplet and is given none: the file would change what its set-up does.
+// A box with no copy is not a central Droplet and is given none: the file would change what its set-up does. To a live
+// one it first sends each product's deploy key, which the file may newly name, and each product box that is up its own.
 func PushBox(ctx context.Context, d Deps, name string) error {
 	r := &run{d: d, name: name}
 	return r.finish(r.pushBox(ctx))
@@ -23,9 +24,15 @@ func (r *run) pushBox(ctx context.Context) error {
 		return err
 	}
 	text := r.d.Box.Central.Text
-	switch {
-	case !there:
+	if !there {
 		return failf("%s has no box file, so it is not a central Droplet (`ci-box start` puts it there); nothing was written", r.name)
+	}
+	if r.name == r.d.Box.Droplet.Name { // a trial box is given no key
+		if err := r.pushDeployKeys(ctx, ip); err != nil {
+			return err
+		}
+	}
+	switch {
 	case before == text:
 		r.say("%s on %s unchanged", cibox.BoxCopy, r.name)
 		return nil

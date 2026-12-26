@@ -23,6 +23,7 @@ box = "example-other"
 tag = "tag:example-other"
 settings = "box.toml"
 log_prefix = "other"
+deploy_key = ".ssh/example-other-deploy"
 
 [[review.repo]]`, 1)
 }

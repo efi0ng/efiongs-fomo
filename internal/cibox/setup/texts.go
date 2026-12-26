@@ -10,6 +10,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/brokerconf"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/mapcaretaker"
 )
 
@@ -98,7 +99,12 @@ func (l layout) brokerUnit() string {
 		"\nExecStart=" + l.Program("nats-server") + " -c " + l.pool(brokerconf.ConfigFile) + "\nRestart=on-failure\nRestartSec=5\n\n[Install]\nWantedBy=multi-user.target\n"
 }
 
+// after is what a unit that speaks to the broker waits for: the box's own broker, or on a product box, whose broker is
+// another box's, the network.
 func (l layout) after() string {
+	if l.Services.Broker == "" {
+		return "After=network-online.target\nWants=network-online.target\n"
+	}
 	return "After=" + l.Services.Broker + ".service\nRequires=" + l.Services.Broker + ".service\n"
 }
 
@@ -128,7 +134,7 @@ func (l layout) cistoreUnit(trial bool) string {
 func (l layout) jobsUnit() string {
 	return "[Unit]\n" + l.nameLine("job service") + l.after() +
 		l.conditions(l.Program(programJobs), l.JobConfig(), l.pool(brokerconf.JobsCred)) +
-		"\n[Service]\nUser=" + l.ci() + "\nGroup=" + l.ci() + "\nWorkingDirectory=" + l.Folders.App + "\nEnvironmentFile=-" + l.SettingsFile() +
+		"\n[Service]\nUser=" + l.ci() + "\nGroup=" + l.ci() + "\nWorkingDirectory=" + l.jobDir() + "\nEnvironmentFile=-" + l.SettingsFile() +
 		"\nExecStart=" + l.Program(programJobs) + " serve --config " + l.JobConfig() + fmt.Sprintf("\nOOMScoreAdjust=%d\nTimeoutStopSec=%d\n", jobOOMScore, jobStopSeconds) +
 		"Restart=on-failure\nRestartSec=10\n\n[Install]\nWantedBy=multi-user.target\n"
 }
@@ -140,12 +146,18 @@ func (l layout) needsYouUnit() string {
 		"\nRestart=on-failure\nRestartSec=10\n\n[Install]\nWantedBy=multi-user.target\n"
 }
 
-// provisionUnit runs the project's set-up script as root, or a central Droplet's `ci-box provision` from the Factory's
-// release; the daemon user's sudo starts it. It sets HOME itself: a service gives none, and the Factory's launcher it
+// provisionUnit runs the project's set-up script as root, or a central Droplet's or product box's `ci-box provision`
+// from the Factory's release; the daemon user's sudo starts it. A product box's stops the job service for the run, so no
+// job starts under a set-up, and starts it again whatever the run made of it. It sets HOME itself: a service gives none, and the Factory's launcher it
 // runs refuses to start without one. program, when given, provisions in the release's place.
 func (l layout) provisionUnit(target string, trial bool, program string) string {
 	argv := []string{"bash", path.Join(l.Folders.App, l.Services.ProvisionScript), "--target", target}
-	if l.Central != nil { // no target: each product's copy names its own
+	around := [2]string{}
+	if l.Product != nil {
+		jobs := l.Services.Jobs + ".service"
+		around = [2]string{"ExecStartPre=-" + quoted(systemctl, "stop", jobs) + "\n", "ExecStopPost=-" + quoted(systemctl, "start", "--no-block", jobs) + "\n"}
+	}
+	if l.FactorySetUp() { // no target: each product's copy names its own
 		argv = []string{l.launcherPath(), "ci-box", "provision"}
 		if program != "" {
 			argv = []string{program, "provision"}
@@ -154,8 +166,8 @@ func (l layout) provisionUnit(target string, trial bool, program string) string 
 	if trial {
 		argv = append(argv, "--trial")
 	}
-	return "[Unit]\n" + l.nameLine("box provisioning") + fmt.Sprintf("\n[Service]\nType=oneshot\nTimeoutStartSec=%d\nWorkingDirectory=%s\nEnvironment=HOME=%s\nExecStart=%s\n",
-		unitTimeout, l.Folders.App, rootHome, quoted(argv...))
+	return "[Unit]\n" + l.nameLine("box provisioning") + fmt.Sprintf("\n[Service]\nType=oneshot\nTimeoutStartSec=%d\nWorkingDirectory=%s\nEnvironment=HOME=%s\n%sExecStart=%s\n%s",
+		unitTimeout, l.Folders.App, rootHome, around[0], quoted(argv...), around[1])
 }
 
 // rootHome is the HOME the provisioning service gives its launcher.
@@ -210,16 +222,20 @@ func (l layout) jobCommand(job cibox.Job, target string) []string {
 		}
 		return l.mapCaretakerCommand(target)
 	}
+	if check, ok := daemon.CheckName(kind); ok {
+		return []string{l.Program(programLanding), "scheduled-check", check, "--dir", l.Folders.Home}
+	}
 	return []string{l.Program(programLanding), kind, "--dir", l.Folders.Home, "--target", target, "--pool-config", l.cred(cibox.PoolConfigName), "--pod-key", l.cred(cibox.AgentKeyName),
 		"--cistore", l.Program(programCistore), "--cistore-config", l.cistoreConfig(), "--cistore-secrets", l.SecretsFile()}
 }
 
-// jobConfigText is the job service's file: one kind for each of the project's jobs, run in the release's tree.
+// jobConfigText is the job service's file: one kind for each of the project's jobs, run in the release's tree (a
+// product box's in the product's clone).
 func (l layout) jobConfigText(url, target string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "grace_seconds = %d\nlog_dir = %s\n\n[broker]\nurl = %s\ncredentials_file = %s\n", jobGraceSeconds, str(l.Folders.JobLogs), str(url), str(l.pool(brokerconf.JobsCred)))
 	for _, j := range l.Jobs {
-		fmt.Fprintf(&b, "\n[kinds.%s]\ncommand = %s\ndir = %s\ntime_limit_seconds = %d\n", j.Name, strs(l.jobCommand(j, target)), str(l.Folders.App), j.TimeLimitSeconds)
+		fmt.Fprintf(&b, "\n[kinds.%s]\ncommand = %s\ndir = %s\ntime_limit_seconds = %d\n", j.Name, strs(l.jobCommand(j, target)), str(l.jobDir()), j.TimeLimitSeconds)
 		if j.Kind == cibox.JobMapCaretaker {
 			fmt.Fprintf(&b, "args_match = %s\n", strs([]string{mapcaretaker.RunIDPattern, mapcaretaker.CardPattern, mapcaretaker.DroppedPattern}))
 		}

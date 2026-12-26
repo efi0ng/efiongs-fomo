@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
@@ -13,13 +14,14 @@ import (
 // plan is what a start has decided and read before it creates anything: the ref, and the project's files as text, so a missing or unusable one
 // stops it while nothing costs money.
 type plan struct {
-	ref       string
-	pool      string // the pool settings with their marks still in them (a trial's own prefixes and limits already given)
-	keys      string // the log store's key names
-	deployKey string // this computer's copy of the deploy key (a live box)
-	appKey    string // the GitHub App's key file (a live box)
-	program   []byte // a trial box's own set-up program
-	// launcherURL and launcherSHA are the pinned launcher a central Droplet's fresh box fetches.
+	ref        string
+	pool       string   // the pool settings with their marks still in them (a trial's own prefixes and limits already given)
+	keys       string   // the log store's key names
+	deployKeys []string // this computer's deploy keys, one for each of the box's RepoKeys (a live box)
+	appKey     string   // the GitHub App's key file (a live box)
+	program    []byte   // a trial box's own set-up program
+	tree       []byte   // a trial product box's clone, as a tar
+	// launcherURL and launcherSHA are the pinned launcher a central Droplet's or product box's fresh box fetches.
 	launcherURL, launcherSHA string
 }
 
@@ -51,7 +53,9 @@ func (r *run) refuse(ctx context.Context) (p plan, refusal string, err error) {
 	}
 	var keyFiles []string
 	if !r.trial {
-		keyFiles = append(keyFiles, r.d.DeployKeyFile)
+		for _, k := range box.RepoKeys() {
+			keyFiles = append(keyFiles, r.keyFile(k))
+		}
 		if f := r.d.Values.Get(box.Secrets.AppKeyFile); f != "" {
 			keyFiles = append(keyFiles, f)
 		}
@@ -153,14 +157,31 @@ func (r *run) readFiles(p plan) (plan, string, error) {
 		}
 		return p, "", nil
 	}
-	data, err := os.ReadFile(r.d.DeployKeyFile)
-	if err != nil {
-		return p, "the deploy key cannot be read", nil
+	var why string
+	if p.deployKeys, why = r.readKeys(); why != "" {
+		return p, why, nil
 	}
-	p.deployKey = cibox.LF(string(data))
-	if data, err = os.ReadFile(r.d.Values.Get(box.Secrets.AppKeyFile)); err != nil {
+	data, err := os.ReadFile(r.d.Values.Get(box.Secrets.AppKeyFile))
+	if err != nil {
 		return p, "the GitHub App's key file cannot be read", nil
 	}
 	p.appKey = cibox.LF(string(data))
 	return p, "", nil
+}
+
+// keyFile is this computer's copy of a deploy key.
+func (r *run) keyFile(k cibox.RepoKey) string {
+	return filepath.Join(r.d.Home, filepath.FromSlash(k.File))
+}
+
+// readKeys reads the deploy key of each repository the box clones.
+func (r *run) readKeys() (keys []string, refusal string) {
+	for _, k := range r.d.Box.RepoKeys() {
+		data, err := os.ReadFile(r.keyFile(k))
+		if err != nil {
+			return nil, "the deploy key " + r.keyFile(k) + " cannot be read"
+		}
+		keys = append(keys, cibox.LF(string(data)))
+	}
+	return keys, ""
 }

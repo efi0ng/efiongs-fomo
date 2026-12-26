@@ -142,8 +142,8 @@ echo "box cloned: $(git -C "$APP" rev-parse --short HEAD) on $REF"
 `
 
 // cloneCommand runs cloneScript, which is sent as input, with its facts as variables.
-func cloneCommand(box *cibox.Box, ref string) string {
-	return fmt.Sprintf("REF=%s REPO_URL=%s APP=%s SSH_COMMAND=%s bash -s", remote.Quote(ref), remote.Quote(box.Droplet.Repo), remote.Quote(box.Folders.App), remote.Quote(box.SSHCommand()))
+func cloneCommand(box *cibox.Box, ref, dir string) string {
+	return fmt.Sprintf("REF=%s REPO_URL=%s APP=%s SSH_COMMAND=%s bash -s", remote.Quote(ref), remote.Quote(box.Droplet.Repo), remote.Quote(dir), remote.Quote(box.SSHCommand()))
 }
 
 // setUpCommand is the one command that sets the box up from the clone: what a start runs and what the provisioning service executes.

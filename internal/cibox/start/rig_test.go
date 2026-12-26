@@ -123,7 +123,7 @@ func newWorld(t *testing.T) *world {
 	w.liveDir, w.trialDir = filepath.Join(w.home, "creds"), filepath.Join(w.home, "creds", "trials", trialName)
 	w.write(filepath.Join(w.root, "tools/box/pod-pool.toml"), poolTemplate)
 	w.write(filepath.Join(w.root, "tools/cistore.toml"), "[keys]\nbucket = \"BUCKET_NAME\"\n")
-	w.write(filepath.Join(w.home, "deploy"), deployText)
+	w.write(w.deployKey(), deployText)
 	w.write(filepath.Join(w.home, "app.pem"), appKeyText)
 	w.values = map[string]string{"POOL_KEY": poolSecret, "LOG_KEY": logSecret, "APP_KEY_FILE": filepath.Join(w.home, "app.pem"), "APP_CLIENT_ID": "id-1", "OWNER": "owner-1"}
 	return w
@@ -172,7 +172,7 @@ func (w *world) deps() start.Deps {
 	return start.Deps{
 		Box: w.box, Values: valuesOf(w.values), Cloud: (*fakeCloud)(w), Tailscale: fakeTailscale{}, Tailnet: (*fakeTailnet)(w), SSH: (*fakeSSH)(w),
 		Pool:       func(folder string) status.Pool { return fakePool{w: w, folder: folder} },
-		LiveFolder: w.liveDir, Folder: w.liveDir, DeployKeyFile: filepath.Join(w.home, "deploy"),
+		LiveFolder: w.liveDir, Folder: w.liveDir, Home: w.home,
 		Archive: func(_ context.Context, ref string) ([]byte, error) {
 			w.record("Archive", ref)
 			return []byte("TAR:" + ref), nil
@@ -199,6 +199,11 @@ func (w *world) deps() start.Deps {
 		Now:   func() time.Time { return w.now },
 		Out:   &w.out,
 	}
+}
+
+// deployKey is this computer's copy of the box's deploy key.
+func (w *world) deployKey() string {
+	return filepath.Join(w.home, filepath.FromSlash(w.box.PC.DeployKeyFile))
 }
 
 // trial makes the world a trial box's: its own folder and name.

@@ -101,7 +101,7 @@ write path=/srv/factory/.gitconfig owner= group= mode=644 argv=[]
 	name = example-bot[bot]
 	email = 1+example-bot[bot]@users.noreply.github.com
 [core]
-	sshCommand = ssh -i /srv/factory/.ssh/deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts
+	sshCommand = ssh -i /srv/factory/.ssh/repos/acme/project -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts
 
 --
 write path=/srv/factory/secrets.env owner= group= mode=600 argv=[]
@@ -223,7 +223,10 @@ run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/set
 run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/factory/settings.once.env"]
 
 --
-run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/deploy"]
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/project"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/other"]
 
 --
 run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/known_hosts"]
@@ -301,13 +304,13 @@ run path= owner= group= mode=0 argv=["install" "-d" "-o" "factory" "-g" "factory
 run path= owner= group= mode=0 argv=["test" "-d" "/srv/factory/products/acme/project/copy/.git"]
 
 --
-run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/project.git" "/srv/factory/products/acme/project/copy"]
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/repos/acme/project -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/project.git" "/srv/factory/products/acme/project/copy"]
 
 --
 run path= owner= group= mode=0 argv=["test" "-d" "/srv/factory/products/acme/project/work/.git"]
 
 --
-run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/project.git" "/srv/factory/products/acme/project/work"]
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/repos/acme/project -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/project.git" "/srv/factory/products/acme/project/work"]
 
 --
 run path= owner= group= mode=0 argv=["install" "-d" "-o" "factory" "-g" "factory" "-m" "0755" "/srv/factory/products" "/srv/factory/products/acme" "/srv/factory/products/acme/other" "/srv/factory/products/acme/other/queue"]
@@ -316,13 +319,13 @@ run path= owner= group= mode=0 argv=["install" "-d" "-o" "factory" "-g" "factory
 run path= owner= group= mode=0 argv=["test" "-d" "/srv/factory/products/acme/other/copy/.git"]
 
 --
-run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/other.git" "/srv/factory/products/acme/other/copy"]
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/repos/acme/other -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/other.git" "/srv/factory/products/acme/other/copy"]
 
 --
 run path= owner= group= mode=0 argv=["test" "-d" "/srv/factory/products/acme/other/work/.git"]
 
 --
-run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/other.git" "/srv/factory/products/acme/other/work"]
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/repos/acme/other -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/other.git" "/srv/factory/products/acme/other/work"]
 
 --
 run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "/srv/factory/app/.fomo-bin/fomo" "cistore" "--version"]
@@ -791,7 +794,10 @@ run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/set
 run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/factory/settings.once.env"]
 
 --
-run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/deploy"]
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/project"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/other"]
 
 --
 run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/known_hosts"]
@@ -881,13 +887,13 @@ run path= owner= group= mode=0 argv=["install" "-d" "-o" "factory" "-g" "factory
 run path= owner= group= mode=0 argv=["test" "-d" "/srv/factory/products/acme/project/copy/.git"]
 
 --
-run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/project.git" "/srv/factory/products/acme/project/copy"]
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/repos/acme/project -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/project.git" "/srv/factory/products/acme/project/copy"]
 
 --
 run path= owner= group= mode=0 argv=["test" "-d" "/srv/factory/products/acme/project/work/.git"]
 
 --
-run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/project.git" "/srv/factory/products/acme/project/work"]
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/repos/acme/project -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/project.git" "/srv/factory/products/acme/project/work"]
 
 --
 run path= owner= group= mode=0 argv=["install" "-d" "-o" "factory" "-g" "factory" "-m" "0755" "/srv/factory/products" "/srv/factory/products/acme" "/srv/factory/products/acme/other" "/srv/factory/products/acme/other/queue"]
@@ -896,13 +902,13 @@ run path= owner= group= mode=0 argv=["install" "-d" "-o" "factory" "-g" "factory
 run path= owner= group= mode=0 argv=["test" "-d" "/srv/factory/products/acme/other/copy/.git"]
 
 --
-run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/other.git" "/srv/factory/products/acme/other/copy"]
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/repos/acme/other -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/other.git" "/srv/factory/products/acme/other/copy"]
 
 --
 run path= owner= group= mode=0 argv=["test" "-d" "/srv/factory/products/acme/other/work/.git"]
 
 --
-run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/other.git" "/srv/factory/products/acme/other/work"]
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/repos/acme/other -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/other.git" "/srv/factory/products/acme/other/work"]
 
 --
 run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "/srv/factory/app/.fomo-bin/fomo" "cistore" "--version"]
@@ -923,12 +929,12 @@ url = "nats://100.64.0.9:4222"
 credentials_file = "/etc/pod-pool/jobs.json"
 
 [kinds.review]
-command = ["/usr/local/bin/review", "answer", "--daemon-file", "/etc/landing/daemons/factory.toml", "--settings-from", "/srv/factory/app", "--pool-login", "/srv/factory/.config/efiongs-fomo-ci", "--deploy-key-file", "/srv/factory/.ssh/deploy"]
+command = ["/usr/local/bin/review", "answer", "--daemon-file", "/etc/landing/daemons/factory.toml", "--settings-from", "/srv/factory/app", "--pool-login", "/srv/factory/.config/efiongs-fomo-ci", "--deploy-key-file", "/srv/factory/.ssh/repos/acme/project"]
 dir = "/srv/factory/app"
 time_limit_seconds = 3600
 
 [kinds.map-caretaker-example-product]
-command = ["/usr/local/bin/map-caretaker", "run", "--dir", "/srv/factory/products/acme/project/queue", "--project", "/srv/factory/products/acme/project/copy", "--repo", "git@github.com:acme/project.git", "--session", "tools/audit/session.toml", "--secrets", "/srv/factory/secrets.env", "--client-id-secret", "CARETAKER_CLIENT_ID", "--key-file-secret", "CARETAKER_KEY_FILE", "--review", "/usr/local/bin/review", "--pool-login", "/srv/factory/.config/efiongs-fomo-ci", "--deploy-key-file", "/srv/factory/.ssh/deploy", "--release-from", "/srv/factory/app", "--pod-cap-env", "CARETAKER_POD_CAP"]
+command = ["/usr/local/bin/map-caretaker", "run", "--dir", "/srv/factory/products/acme/project/queue", "--project", "/srv/factory/products/acme/project/copy", "--repo", "git@github.com:acme/project.git", "--session", "tools/audit/session.toml", "--secrets", "/srv/factory/secrets.env", "--client-id-secret", "CARETAKER_CLIENT_ID", "--key-file-secret", "CARETAKER_KEY_FILE", "--review", "/usr/local/bin/review", "--pool-login", "/srv/factory/.config/efiongs-fomo-ci", "--deploy-key-file", "/srv/factory/.ssh/repos/acme/project", "--release-from", "/srv/factory/app", "--pod-cap-env", "CARETAKER_POD_CAP"]
 dir = "/srv/factory/app"
 time_limit_seconds = 14400
 args_match = ["\\d{8}-\\d{6}", "[A-Za-z0-9][A-Za-z0-9._-]*\\.md", "\\d+"]
@@ -1246,7 +1252,10 @@ run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/set
 run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/factory/settings.once.env"]
 
 --
-run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/deploy"]
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/project"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/other"]
 
 --
 run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/known_hosts"]
@@ -1342,13 +1351,13 @@ run path= owner= group= mode=0 argv=["install" "-d" "-o" "factory" "-g" "factory
 run path= owner= group= mode=0 argv=["test" "-d" "/srv/factory/products/acme/project/copy/.git"]
 
 --
-run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/project.git" "/srv/factory/products/acme/project/copy"]
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/repos/acme/project -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/project.git" "/srv/factory/products/acme/project/copy"]
 
 --
 run path= owner= group= mode=0 argv=["test" "-d" "/srv/factory/products/acme/project/work/.git"]
 
 --
-run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/project.git" "/srv/factory/products/acme/project/work"]
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/repos/acme/project -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/project.git" "/srv/factory/products/acme/project/work"]
 
 --
 run path= owner= group= mode=0 argv=["install" "-d" "-o" "factory" "-g" "factory" "-m" "0755" "/srv/factory/products" "/srv/factory/products/acme" "/srv/factory/products/acme/other" "/srv/factory/products/acme/other/queue"]
@@ -1357,13 +1366,13 @@ run path= owner= group= mode=0 argv=["install" "-d" "-o" "factory" "-g" "factory
 run path= owner= group= mode=0 argv=["test" "-d" "/srv/factory/products/acme/other/copy/.git"]
 
 --
-run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/other.git" "/srv/factory/products/acme/other/copy"]
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/repos/acme/other -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/other.git" "/srv/factory/products/acme/other/copy"]
 
 --
 run path= owner= group= mode=0 argv=["test" "-d" "/srv/factory/products/acme/other/work/.git"]
 
 --
-run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/other.git" "/srv/factory/products/acme/other/work"]
+run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "git" "clone" "-q" "-c" "user.name=example-bot[bot]" "-c" "user.email=1+example-bot[bot]@users.noreply.github.com" "-c" "core.sshCommand=ssh -i /srv/factory/.ssh/repos/acme/other -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts" "-c" "core.symlinks=false" "git@github.com:acme/other.git" "/srv/factory/products/acme/other/work"]
 
 --
 run path= owner= group= mode=0 argv=["runuser" "-u" "factory" "--" "env" "HOME=/srv/factory" "/srv/factory/app/.fomo-bin/fomo" "cistore" "--version"]
@@ -1689,12 +1698,12 @@ url = "nats://100.64.0.9:4222"
 credentials_file = "/etc/pod-pool/jobs.json"
 
 [kinds.review]
-command = ["/usr/local/bin/review", "answer", "--daemon-file", "/etc/landing/daemons/factory.toml", "--settings-from", "/srv/factory/app", "--pool-login", "/srv/factory/.config/efiongs-fomo-ci", "--deploy-key-file", "/srv/factory/.ssh/deploy"]
+command = ["/usr/local/bin/review", "answer", "--daemon-file", "/etc/landing/daemons/factory.toml", "--settings-from", "/srv/factory/app", "--pool-login", "/srv/factory/.config/efiongs-fomo-ci", "--deploy-key-file", "/srv/factory/.ssh/repos/acme/project"]
 dir = "/srv/factory/app"
 time_limit_seconds = 3600
 
 [kinds.map-caretaker-example-product]
-command = ["/usr/local/bin/map-caretaker", "run", "--dir", "/srv/factory/products/acme/project/queue", "--project", "/srv/factory/products/acme/project/copy", "--repo", "git@github.com:acme/project.git", "--session", "tools/audit/session.toml", "--secrets", "/srv/factory/secrets.env", "--client-id-secret", "CARETAKER_CLIENT_ID", "--key-file-secret", "CARETAKER_KEY_FILE", "--review", "/usr/local/bin/review", "--pool-login", "/srv/factory/.config/efiongs-fomo-ci", "--deploy-key-file", "/srv/factory/.ssh/deploy", "--release-from", "/srv/factory/app", "--pod-cap-env", "CARETAKER_POD_CAP"]
+command = ["/usr/local/bin/map-caretaker", "run", "--dir", "/srv/factory/products/acme/project/queue", "--project", "/srv/factory/products/acme/project/copy", "--repo", "git@github.com:acme/project.git", "--session", "tools/audit/session.toml", "--secrets", "/srv/factory/secrets.env", "--client-id-secret", "CARETAKER_CLIENT_ID", "--key-file-secret", "CARETAKER_KEY_FILE", "--review", "/usr/local/bin/review", "--pool-login", "/srv/factory/.config/efiongs-fomo-ci", "--deploy-key-file", "/srv/factory/.ssh/repos/acme/project", "--release-from", "/srv/factory/app", "--pod-cap-env", "CARETAKER_POD_CAP"]
 dir = "/srv/factory/app"
 time_limit_seconds = 14400
 args_match = ["\\d{8}-\\d{6}", "[A-Za-z0-9][A-Za-z0-9._-]*\\.md", "\\d+"]
@@ -1721,7 +1730,7 @@ file /srv/factory/.gitconfig root:root 644
 	name = example-bot[bot]
 	email = 1+example-bot[bot]@users.noreply.github.com
 [core]
-	sshCommand = ssh -i /srv/factory/.ssh/deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts
+	sshCommand = ssh -i /srv/factory/.ssh/repos/acme/project -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts
 
 ==
 file /srv/factory/.ssh/known_hosts root:root 644
@@ -1873,7 +1882,7 @@ write path=/srv/factory/.gitconfig owner= group= mode=644 argv=[]
 	name = example-bot[bot]
 	email = 1+example-bot[bot]@users.noreply.github.com
 [core]
-	sshCommand = ssh -i /srv/factory/.ssh/deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts
+	sshCommand = ssh -i /srv/factory/.ssh/repos/acme/project -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts
 
 --
 write path=/srv/factory/secrets.env owner= group= mode=600 argv=[]
@@ -1995,7 +2004,10 @@ run path= owner= group= mode=0 argv=["chown" "factory:factory" "/srv/factory/set
 run path= owner= group= mode=0 argv=["chmod" "0600" "/srv/factory/settings.once.env"]
 
 --
-run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/deploy"]
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/project"]
+
+--
+run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/repos/acme/other"]
 
 --
 run path= owner= group= mode=0 argv=["test" "-e" "/srv/factory/.ssh/known_hosts"]
@@ -2413,7 +2425,7 @@ file /srv/factory/.gitconfig root:root 644
 	name = example-bot[bot]
 	email = 1+example-bot[bot]@users.noreply.github.com
 [core]
-	sshCommand = ssh -i /srv/factory/.ssh/deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts
+	sshCommand = ssh -i /srv/factory/.ssh/repos/acme/project -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/factory/.ssh/known_hosts
 
 ==
 file /srv/factory/.ssh/known_hosts root:root 644

@@ -68,7 +68,7 @@ func (r *run) putHostFile(ctx context.Context) error {
 // said when it fails.
 func (r *run) setUp(ctx context.Context, p plan, trial bool) error {
 	command, stdin := "", []byte(nil)
-	if r.d.Box.Central != nil {
+	if r.d.Box.FactorySetUp() {
 		if err := r.put(ctx, path.Join(r.d.Box.Folders.App, "factory.toml"), []byte(cibox.CentralFactoryToml), 0o644); err != nil {
 			return err
 		}
@@ -85,18 +85,23 @@ func (r *run) setUp(ctx context.Context, p plan, trial bool) error {
 
 // sendTree puts the tree of ref on a trial box.
 func (r *run) sendTree(ctx context.Context, ref string) error {
-	app := remote.Quote(r.d.Box.Folders.App)
 	tree, err := r.d.Archive(ctx, ref)
 	if err != nil {
 		return fmt.Errorf("the tree of %s could not be archived", ref)
 	}
-	_, err = r.run(ctx, "send the tree", "mkdir -p "+app+" && tar -x -C "+app, tree, archiveLimit)
+	return r.unpack(ctx, r.d.Box.Folders.App, tree)
+}
+
+// unpack puts the files of a tar in dir on the box.
+func (r *run) unpack(ctx context.Context, dir string, tree []byte) error {
+	app := remote.Quote(dir)
+	_, err := r.run(ctx, "send the tree", "mkdir -p "+app+" && tar -x -C "+app, tree, archiveLimit)
 	return err
 }
 
-// clone clones the project onto a live box over the deploy key already there.
-func (r *run) clone(ctx context.Context, ref string) error {
-	res, err := r.d.SSH.Run(ctx, r.ip, cloneCommand(r.d.Box, ref), []byte(cloneScript), cloneLimit)
+// clone clones the project into dir on a live box over the deploy key already there.
+func (r *run) clone(ctx context.Context, ref, dir string) error {
+	res, err := r.d.SSH.Run(ctx, r.ip, cloneCommand(r.d.Box, ref, dir), []byte(cloneScript), cloneLimit)
 	if err != nil {
 		return fmt.Errorf("box setup: %w", err)
 	}
@@ -146,17 +151,14 @@ func (r *run) install(ctx context.Context, p plan) error {
 		}
 		return r.setUp(ctx, p, true)
 	}
-	if err := r.put(ctx, box.Landing.DeployKey, []byte(p.deployKey), 0o600); err != nil {
+	err := r.putKeys(ctx, p)
+	if err != nil {
 		return err
 	}
-	if err := r.put(ctx, box.KnownHosts(), []byte(box.Droplet.HostKey+"\n"), 0o644); err != nil {
-		return err
-	}
-	var err error
 	if box.Central != nil {
 		err = r.putBoxFile(ctx)
 	} else {
-		err = r.clone(ctx, p.ref)
+		err = r.clone(ctx, p.ref, box.Folders.App)
 	}
 	if err != nil {
 		return err
@@ -171,11 +173,32 @@ func (r *run) install(ctx context.Context, p plan) error {
 	if err := r.setUp(ctx, p, false); err != nil {
 		return err
 	}
-	sum := sha256.Sum256([]byte(p.deployKey))
-	if err := r.put(ctx, box.Landing.DeployKeyProof, []byte(hex.EncodeToString(sum[:])+"\n"), 0o644); err != nil {
+	if err := r.putProofs(ctx, p); err != nil {
 		return err
 	}
 	return r.putLiveFiles(ctx, p, there)
+}
+
+// putKeys puts each repository's deploy key at its place, and the pinned host key.
+func (r *run) putKeys(ctx context.Context, p plan) error {
+	box := r.d.Box
+	for i, k := range box.RepoKeys() {
+		if err := r.put(ctx, k.Key, []byte(p.deployKeys[i]), 0o600); err != nil {
+			return err
+		}
+	}
+	return r.put(ctx, box.KnownHosts(), []byte(box.Droplet.HostKey+"\n"), 0o644)
+}
+
+// putProofs says on the box which deploy keys this start put there.
+func (r *run) putProofs(ctx context.Context, p plan) error {
+	for i, k := range r.d.Box.RepoKeys() {
+		sum := sha256.Sum256([]byte(p.deployKeys[i]))
+		if err := r.put(ctx, k.Proof, []byte(hex.EncodeToString(sum[:])+"\n"), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // exists is whether the box has the file (an empty one is the owner's choice).

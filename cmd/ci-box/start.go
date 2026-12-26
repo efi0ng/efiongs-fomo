@@ -39,18 +39,20 @@ func startCommand(args []string, out io.Writer) error {
 	target := flags.String("target", "", "the branch its daemon lands on (default: the default branch origin reports)")
 	name := flags.String("name", "", "a trial box's own name: a pool and no landing daemon; never the live box")
 	program := flags.String("program", "", "a trial box's own set-up program, built for linux-amd64 (a trial only)")
+	product := flags.String("product", "", "start the box of this product of the box file (its box or repository)")
+	central := flags.String("central", "", "a trial product box's trial central Droplet")
 	source := sourceFlags(flags)
 	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
-		return usageError("start takes only --region, --size, --ref, --target, --name, --program, --box and --config")
+		return usageError("start takes only --region, --size, --ref, --target, --name, --program, --product, --central, --box and --config")
 	}
 	box, err := source.open()
 	if err != nil {
 		return err
 	}
-	if *name == "" {
+	if *name == "" && *product == "" {
 		*name = box.Droplet.Name
 	}
-	if *program != "" && *name == box.Droplet.Name {
+	if *program != "" && *name == box.Droplet.Name && *product == "" {
 		return usageError("--program is only for a trial box: give --name")
 	}
 	home, _ := os.UserHomeDir()
@@ -65,6 +67,10 @@ func startCommand(args []string, out io.Writer) error {
 	}
 	ctx, stop := interrupt.Context()
 	defer stop()
+	folder := ""
+	if *product == "" { // a product box keeps no login on this computer
+		folder = box.CredentialsFor(where, *name)
+	}
 	deps := start.Deps{
 		Box:    box,
 		Values: computer,
@@ -81,8 +87,9 @@ func startCommand(args []string, out io.Writer) error {
 		SSH:           remote.SSH{},
 		Pool:          func(folder string) status.Pool { return live.PoolLogin{Folder: folder, File: cibox.PoolConfigName} },
 		LiveFolder:    box.Credentials(where),
-		Folder:        box.CredentialsFor(where, *name),
-		DeployKeyFile: box.DeployKeyFile(where),
+		Folder:        folder,
+		Home:          home,
+		Product:       readProduct,
 		Archive:       func(ctx context.Context, ref string) ([]byte, error) { return gitArchive(ctx, box.Root, ref) },
 		DefaultBranch: func(ctx context.Context) (string, string, error) { return defaultBranch(ctx, box.Root) },
 		AppLogin: func(ctx context.Context, id, keyFile string) (string, error) {
@@ -103,7 +110,7 @@ func startCommand(args []string, out io.Writer) error {
 		Now:       time.Now,
 		Out:       out,
 	}
-	err = start.Run(ctx, deps, start.Options{Region: *region, Size: *size, Ref: *ref, Target: *target, Name: *name, ProgramFile: *program})
+	err = start.Run(ctx, deps, start.Options{Region: *region, Size: *size, Ref: *ref, Target: *target, Name: *name, ProgramFile: *program, Product: *product, Central: *central})
 	if errors.Is(err, start.ErrRefused) {
 		return errReported
 	}
@@ -143,14 +150,22 @@ func defaultBranch(ctx context.Context, root string) (branch, address string, er
 	if err != nil {
 		return "", address, fmt.Errorf("git ls-remote: %w", err)
 	}
-	for _, l := range strings.Split(string(out), "\n") {
+	if name := headBranch(string(out)); name != "" {
+		return name, address, nil
+	}
+	return "", address, errors.New("origin reports no default branch")
+}
+
+// headBranch is the branch `git ls-remote --symref` says HEAD is, "" when it names none.
+func headBranch(lsRemote string) string {
+	for _, l := range strings.Split(lsRemote, "\n") {
 		if rest, ok := strings.CutPrefix(l, "ref: refs/heads/"); ok {
-			if name, _, ok := strings.Cut(rest, "\t"); ok && name != "" {
-				return name, address, nil
+			if name, _, ok := strings.Cut(rest, "\t"); ok {
+				return name
 			}
 		}
 	}
-	return "", address, errors.New("origin reports no default branch")
+	return ""
 }
 
 // preflight proves the programs the box will fetch can be had, before anything is created: the pinned pool program for the box's platform, and the

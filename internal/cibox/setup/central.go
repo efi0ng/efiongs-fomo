@@ -47,12 +47,12 @@ func (l layout) caretakerCommand(job string) []string {
 	c, f := p.Caretaker, l.ProductFolders(p)
 	argv := []string{l.Program(programMapCaretaker), "run", "--dir", f.Queue, "--project", f.Copy, "--repo", cibox.CloneURL(p.Repo), "--session", c.Session,
 		"--secrets", l.SecretsFile(), "--client-id-secret", c.ClientIDSecret, "--key-file-secret", c.KeyFileSecret,
-		"--review", l.Program(programReview), "--pool-login", l.CredsDir(), "--deploy-key-file", l.Landing.DeployKey, "--release-from", l.Folders.App}
+		"--review", l.Program(programReview), "--pool-login", l.CredsDir(), "--deploy-key-file", l.RepoKey(p).Key, "--release-from", l.Folders.App}
 	return withOptional(argv, [][2]string{{"--model-key-secret", c.ModelKeySecret}, {"--pod-cap-env", c.PodCapSetting}, {"--model-cap-env", c.ModelCapSetting}})
 }
 
 // ensureProducts makes each product's folders, its copy and the daemon's work clone, all as the daemon's user with the
-// read-only deploy key. The daemon cannot run a project with no copy, so a copy that cannot be made fails the set-up; a
+// product's own read-only deploy key. The daemon cannot run a project with no copy, so a copy that cannot be made fails the set-up; a
 // landing makes a missing work clone. A trial box has no deploy key and makes none.
 func (r *run) ensureProducts() error {
 	if r.opt.Trial {
@@ -69,10 +69,11 @@ func (r *run) ensureProducts() error {
 			path.Dir(path.Dir(base)), path.Dir(base), base, f.Queue); err != nil {
 			return err
 		}
-		if code, out := r.clone(cibox.CloneURL(p.Repo), f.Copy, noLinks); code != 0 {
+		ssh := r.box.SSHCommandFor(r.box.RepoKey(p).Key)
+		if code, out := r.clone(cibox.CloneURL(p.Repo), f.Copy, ssh, noLinks); code != 0 {
 			return fmt.Errorf("the copy of %s was not made: %s", p.Repo, oneLine(out, 300))
 		}
-		if code, out := r.clone(cibox.CloneURL(p.Repo), f.Work, noLinks); code != 0 {
+		if code, out := r.clone(cibox.CloneURL(p.Repo), f.Work, ssh, noLinks); code != 0 {
 			r.h.Say(fmt.Sprintf("provision: the landing clone %s was not made (%s); a landing makes it", f.Work, oneLine(out, 200)))
 		}
 	}

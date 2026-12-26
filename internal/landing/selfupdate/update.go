@@ -228,14 +228,18 @@ func (u *Updater) rollback(ctx context.Context, mv move) bool {
 
 // finish records the new state once the program is replaced and tells the daemon to stop.
 func (u *Updater) finish(ctx context.Context, rec Record, placed string) {
-	rec.Commit = u.head(ctx, u.Projects[0])
+	rec.Commit = u.firstHead(ctx)
 	rec.UpdatedAt, rec.UpdatingTo, rec.PackageFailure = ptr(timeText(u.Now())), nil, nil
 	if placed != "" {
 		rec.Package = ptr(placed)
 	}
 	u.save(rec)
 	u.swapped.Store(true)
-	u.say("passed its check; restarting on it")
+	if u.Program == "" {
+		u.say("set up on package %s", placed)
+	} else {
+		u.say("passed its check; restarting on it")
+	}
 	if u.OnSwap != nil {
 		u.OnSwap()
 	}
@@ -270,10 +274,49 @@ func (u *Updater) bring(ctx context.Context, rec Record) (outcome, string, strin
 	if placed == "" || placed == str(rec.Package) || (rec.PackageFailure != nil && rec.PackageFailure.Package == placed) {
 		return nothing, "", placed
 	}
+	program := ""
+	if u.Program != "" {
+		var got outcome
+		var reason string
+		if program, got, reason = u.checked(ctx); got != done {
+			return got, reason, placed
+		}
+	} else if running, err := u.Jobs.Running(ctx); err != nil || len(running) > 0 { // the install took a while
+		restoreTools(installed)
+		return transient, "a job runs, or the job service does not answer", placed
+	}
+	if code, text := u.run(ctx, u.Limits.Setup, u.Dir, u.Setup...); code != 0 {
+		reason := "set-up failed (" + strconv.Itoa(code) + "): " + why(text)
+		if u.Program == "" {
+			restoreTools(installed)
+			if code, text := u.run(ctx, u.Limits.Setup, u.Dir, u.Setup...); code != 0 {
+				u.say("the set-up of the release that was there failed too (%d): %s", code, why(text))
+			}
+		}
+		return refused, reason, placed
+	}
+	// The pods the daemon rents take the release its note names, so the note is in place before the program is: a failed
+	// note leaves the daemon on its release, with the old note.
+	if err := u.noteRunning(placed); err != nil {
+		u.restoreNote(rec)
+		return transient, err.Error(), placed
+	}
+	if u.Program != "" {
+		if err := u.replace(program); err != nil {
+			u.restoreNote(rec)
+			return refused, "the program could not be replaced: " + err.Error(), placed
+		}
+	}
+	return done, "", placed
+}
+
+// checked fills the cache for the placed release's pin and has the new program check every project that runs: the
+// program's path and done, else why the release is not taken.
+func (u *Updater) checked(ctx context.Context) (string, outcome, string) {
 	first := u.holders()[0].Checkout
 	pin, err := launcher.LoadPin(filepath.Join(first, filepath.FromSlash(launcher.PinFile)))
 	if err != nil {
-		return refused, err.Error(), placed
+		return "", refused, err.Error()
 	}
 	ctxFill, cancel := context.WithTimeout(ctx, u.Limits.Fill)
 	program, err := u.Fill(ctxFill, pin)
@@ -283,30 +326,17 @@ func (u *Updater) bring(ctx context.Context, rec Record) (outcome, string, strin
 		if errors.As(err, &missing) {
 			// A tool the running daemon lists is not in the new pin (a renamed or dropped tool): every look would fail the
 			// same way, so it is refused once and recorded, and the box stays on its release.
-			return refused, "the pinned release lacks a tool this daemon lists: " + why(err.Error()), placed
+			return "", refused, "the pinned release lacks a tool this daemon lists: " + why(err.Error())
 		}
-		return transient, "the cache is not filled: " + why(err.Error()), placed
+		return "", transient, "the cache is not filled: " + why(err.Error())
 	}
 	for _, repo := range u.RunningNow() {
 		code, text := u.run(ctx, u.Limits.Check, u.Dir, program, "daemon", "check", "--file", u.Daemon, "--project", repo)
 		if code != 0 {
-			return refused, "check of " + repo + " failed (" + strconv.Itoa(code) + "): " + why(text), placed
+			return "", refused, "check of " + repo + " failed (" + strconv.Itoa(code) + "): " + why(text)
 		}
 	}
-	if code, text := u.run(ctx, u.Limits.Setup, u.Dir, u.Setup...); code != 0 {
-		return refused, "set-up failed (" + strconv.Itoa(code) + "): " + why(text), placed
-	}
-	// The pods the daemon rents take the release its note names, so the note is in place before the program is: a failed
-	// note leaves the daemon on its release, with the old note.
-	if err := u.noteRunning(placed); err != nil {
-		u.restoreNote(rec)
-		return transient, err.Error(), placed
-	}
-	if err := u.replace(program); err != nil {
-		u.restoreNote(rec)
-		return refused, "the program could not be replaced: " + err.Error(), placed
-	}
-	return done, "", placed
+	return program, done, ""
 }
 
 // restoreNote puts back the note of the release the daemon runs, after an update that did not replace the program.

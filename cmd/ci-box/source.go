@@ -22,3 +22,16 @@ func (s settingsSource) open() (*cibox.Box, error) {
 	}
 	return cibox.Open(*s.box, *s.config, ".")
 }
+
+// openFor is open, or with a product the box of that product, which the box file lists.
+func (s settingsSource) openFor(product string) (*cibox.Box, error) {
+	box, err := s.open()
+	if err != nil || product == "" {
+		return box, err
+	}
+	p, err := box.ProductNamed(product)
+	if err != nil {
+		return nil, err
+	}
+	return box.ProductBoxOf(p), nil
+}

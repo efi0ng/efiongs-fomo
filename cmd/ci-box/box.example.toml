@@ -45,7 +45,13 @@ repo = "example-owner/example-product"
 box = "example-product-box"
 tag = "tag:example-product-box"
 settings = "tools/box/product-box.toml" # in the product's repository
+# deploy_key = ".ssh/example-product-deploy" # this computer's read-only deploy key of the repository, below the home folder;
+#                                            left out: .ssh/efiongs-fomo-ci-deploy. No two products share one.
 # log_prefix = "."                        # its place in the log store; only one product may leave it out
+# The product box's settings file holds these keys and no other:
+#   [services] provision_script = "..."    required: run as root in the clone, with --target BRANCH (and --trial on a trial box)
+#   [droplet]  size, image, swap_gb        left out: s-1vcpu-1gb, ubuntu-24-04-x64, 2
+#   [limits]   test_seconds, suite_seconds, check_seconds    left out: 3600, 7200, 1800
 # For a product with a map caretaker ([[daemon.caretaker]] in its factory.toml): the audit's session settings and its App.
 # [product.caretaker]
 # session = "tools/map-caretaker/session.toml" # in the product's repository

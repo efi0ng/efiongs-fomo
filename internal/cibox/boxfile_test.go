@@ -37,7 +37,8 @@ func TestABoxFileRefusesByNameAConstantAnUnknownAMissingOrAnUnsafeKey(t *testing
 		"too few pods":     {change("max_pods = 6", "max_pods = 3"), "keep_free must leave room"},
 		"a key not sent":   {change("key_secret = \"RUNPOD_API_KEY_FOR_POOL\"", "key_secret = \"OTHER_KEY\""), "pods.provider.key_secret \"OTHER_KEY\" is not in secrets.box"},
 		"a repo of dots":   {change("repo = \"acme/project\"", "repo = \"acme/..\""), "product.repo"},
-		"one log place":    {change("[[review.repo]]", "[[product]]\nrepo = \"acme/two\"\nbox = \"two\"\ntag = \"tag:two\"\nsettings = \"b.toml\"\n\n[[review.repo]]"), "product.log_prefix \".\" is another product's"},
+		"one log place":    {change("[[review.repo]]", "[[product]]\nrepo = \"acme/two\"\nbox = \"two\"\ntag = \"tag:two\"\nsettings = \"b.toml\"\ndeploy_key = \".ssh/two\"\n\n[[review.repo]]"), "product.log_prefix \".\" is another product's"},
+		"one deploy key":   {change("[[review.repo]]", "[[product]]\nrepo = \"acme/two\"\nbox = \"two\"\ntag = \"tag:two\"\nsettings = \"b.toml\"\nlog_prefix = \"two\"\n\n[[review.repo]]"), "GitHub lets a deploy key into one repository only"},
 		"a caretaker's id": {strings.Replace(boxtest.CentralCaretakerText(), "\"CARETAKER_CLIENT_ID\", ", "", 1), "client_id_secret \"CARETAKER_CLIENT_ID\" is not in secrets.box"},
 		"the App's key":    {strings.Replace(boxtest.CentralCaretakerText(), "key_file_secret = \"CARETAKER_KEY_FILE\"", "key_file_secret = \"APP_KEY_FILE\"", 1), "names another App's key file"},
 	} {

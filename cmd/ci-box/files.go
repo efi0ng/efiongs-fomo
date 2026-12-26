@@ -48,7 +48,7 @@ func filesDeps(box *cibox.Box, out io.Writer) (files.Deps, error) {
 		return files.Deps{}, err
 	}
 	return files.Deps{
-		Box: box, Values: computer, Tailnet: tailnet.Local{}, SSH: remote.SSH{}, Out: out,
+		Box: box, Values: computer, Tailnet: tailnet.Local{}, SSH: remote.SSH{}, Out: out, Home: home,
 		Ceiling: func(ctx context.Context) (float64, error) { return approvedCeiling(ctx, box, out) },
 		AppLogin: func(ctx context.Context, id, keyFile string) (string, error) {
 			return (&githubapp.Client{ClientID: id, KeyFile: keyFile}).BotLogin(ctx)

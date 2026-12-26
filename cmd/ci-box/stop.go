@@ -23,11 +23,12 @@ func stopCommand(args []string, out io.Writer) error {
 	wait := flags.Bool("wait", false, "when a landing is running, wait for it to finish")
 	force := flags.Bool("force", false, "destroy the box whatever it is doing")
 	name := flags.String("name", "", "a trial box's own name (default: the project's Droplet)")
+	product := flags.String("product", "", "the box of this product of the box file (its box or repository)")
 	source := sourceFlags(flags)
 	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
-		return usageError("stop takes only --wait, --force, --name, --box and --config")
+		return usageError("stop takes only --wait, --force, --product, --name, --box and --config")
 	}
-	box, err := source.open()
+	box, err := source.openFor(*product)
 	if err != nil {
 		return err
 	}
@@ -46,6 +47,10 @@ func stopCommand(args []string, out io.Writer) error {
 	}
 	ctx, cancel := interrupt.Context()
 	defer cancel()
+	folder := ""
+	if box.Product == nil { // a product box keeps no login on this computer
+		folder = box.CredentialsFor(where, *name)
+	}
 	deps := stop.Deps{
 		Box:     box,
 		Cloud:   &cloud.DigitalOcean{Key: key},
@@ -55,7 +60,7 @@ func stopCommand(args []string, out io.Writer) error {
 			return live.PoolLogin{Folder: folder, File: cibox.PoolConfigName, Values: computer.Get,
 				Program: func() (string, error) { return live.Program(box.Root, "pod-pool") }}
 		},
-		Folder:   box.CredentialsFor(where, *name),
+		Folder:   folder,
 		Template: box.PoolTemplate,
 		Sleep:    sleep,
 		Now:      time.Now,

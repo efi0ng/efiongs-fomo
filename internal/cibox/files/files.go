@@ -48,6 +48,8 @@ type Deps struct {
 	SSH     remote.Runner
 	// Ceiling is the spend setting's highest value, read from the owner-approved revision of the project; an error when none can be read.
 	Ceiling func(ctx context.Context) (float64, error)
+	// Home is the user's home on this computer, below which the deploy keys `box push` sends are.
+	Home string
 	// AppLogin is the login the GitHub App in the computer's secrets signs in as.
 	AppLogin func(ctx context.Context, clientID, keyFile string) (string, error)
 	Out      io.Writer

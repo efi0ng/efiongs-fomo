@@ -25,9 +25,15 @@ type Box struct {
 	Landing landing.Settings
 	// Root is the project's folder, the one that holds the factory.toml.
 	Root string
-	// Central is the box file of a central Droplet; nil for a product's one box.
+	// Central is the box file of a central Droplet; nil for a product's one box and a product box.
 	Central *BoxFile
+	// Product is what a product box has besides its settings; nil for any other box.
+	Product *ProductBox
 }
+
+// FactorySetUp says the Factory's own release sets the box up, not a product's script from its clone: a central Droplet
+// and a product box.
+func (b *Box) FactorySetUp() bool { return b.Central != nil || b.Product != nil }
 
 // Load finds the project's factory.toml from dir upward (or takes file when given), reads the settings file its
 // `[ci_box]` table names and the `[landing]` table beside it. Anything unknown, missing or unusable is refused by name.

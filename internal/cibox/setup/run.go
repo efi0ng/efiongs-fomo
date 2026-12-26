@@ -92,6 +92,9 @@ func (r *run) addUsers() error {
 		users = append(users, [2]string{r.l.scope(), r.box.Users.ScopeHome})
 	}
 	for _, u := range users {
+		if u[0] == "" { // a product box has no broker
+			continue
+		}
 		if code, _ := r.h.Run([]string{"id", u[0]}); code != 0 {
 			if err := sh(r.h, "useradd", "--system", "--home-dir", u[1], "--shell", "/usr/sbin/nologin", u[0]); err != nil {
 				return err
@@ -203,15 +206,8 @@ func (r *run) apply(units []unitFile, changed []bool) error {
 			return err
 		}
 	}
-	for i, u := range units {
-		if changed[i], err = writeIfChanged(h, u.path, u.text, 0o644); err != nil {
-			return err
-		}
-	}
-	if anyTrue(changed) {
-		if err := sh(h, "systemctl", "daemon-reload"); err != nil {
-			return err
-		}
+	if err := r.writeUnits(units, changed); err != nil {
+		return err
 	}
 	if err := sh(h, append([]string{"systemctl", "enable"}, r.l.bootUnits(r.opt.Trial, r.daemon != "")...)...); err != nil {
 		return err
@@ -233,11 +229,9 @@ func (r *run) apply(units []unitFile, changed []bool) error {
 			return err
 		}
 	}
-	r.startMemoryTimer()
-	if _, out := h.Run([]string{"passwd", "-S", "root"}); !(len(strings.Fields(out)) > 1 && strings.Fields(out)[1] == "L") {
-		if err := sh(h, "passwd", "-l", "root"); err != nil {
-			return err
-		}
+	r.startTimer(r.l.memoryTimerName(), "memory")
+	if err := r.lockRoot(); err != nil {
+		return err
 	}
 	if jobsConfig { // a refusal fails the set-up: the old job process would run on under a config it was not given
 		return sh(h, "systemctl", "try-restart", "--no-block", s.Jobs)
@@ -245,11 +239,33 @@ func (r *run) apply(units []unitFile, changed []bool) error {
 	return nil
 }
 
-// startMemoryTimer starts the timer: enabling alone waits for a reboot. It is evidence only, never a landing's need, so a timer that does not start is said and
-// the next run tries again.
-func (r *run) startMemoryTimer() {
-	if code, out := r.h.Run([]string{"systemctl", "start", r.l.memoryTimerName()}); code != 0 {
-		r.h.Say(fmt.Sprintf("provision: the memory timer did not start (%d: %s); the next run tries again", code, oneLine(out, 200)))
+// writeUnits writes each service file that differs, marking it, and has systemd read them.
+func (r *run) writeUnits(units []unitFile, changed []bool) error {
+	for i, u := range units {
+		var err error
+		if changed[i], err = writeIfChanged(r.h, u.path, u.text, 0o644); err != nil {
+			return err
+		}
+	}
+	if anyTrue(changed) {
+		return sh(r.h, "systemctl", "daemon-reload")
+	}
+	return nil
+}
+
+// lockRoot locks root's password, when it is not locked.
+func (r *run) lockRoot() error {
+	if _, out := r.h.Run([]string{"passwd", "-S", "root"}); !(len(strings.Fields(out)) > 1 && strings.Fields(out)[1] == "L") {
+		return sh(r.h, "passwd", "-l", "root")
+	}
+	return nil
+}
+
+// startTimer starts a timer: enabling alone waits for a reboot. No landing needs it at once, so a timer that does not
+// start is said and the next run tries again.
+func (r *run) startTimer(name, what string) {
+	if code, out := r.h.Run([]string{"systemctl", "start", name}); code != 0 {
+		r.h.Say(fmt.Sprintf("provision: the %s timer did not start (%d: %s); the next run tries again", what, code, oneLine(out, 200)))
 	}
 }
 
@@ -387,6 +403,9 @@ func (r *run) own() error {
 		}
 	}
 	for _, o := range append(r.l.folders(), r.l.files()...) {
+		if o.path == "" { // a folder this kind of box has none of
+			continue
+		}
 		if code, _ := h.Run([]string{"test", "-e", o.path}); code != 0 {
 			continue
 		}

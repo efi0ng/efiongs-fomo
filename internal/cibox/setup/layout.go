@@ -64,7 +64,7 @@ type owned struct {
 // folders and files are the table `own` applies after the last root write: every key and state file handed to the daemon user with its mode, and the
 // folders they are in. Anything a start puts on the box is in it.
 func (l layout) folders() []owned {
-	ci, nats := l.ci(), l.Users.Broker
+	ci, nats := l.ci(), l.poolGroup()
 	return []owned{
 		{l.Folders.Home, ci, ci, 0o711}, // the scope user reaches the landing clone below it, and lists nothing
 		{l.sshDir(), ci, ci, 0o700},
@@ -78,7 +78,7 @@ func (l layout) folders() []owned {
 }
 
 func (l layout) files() []owned {
-	ci, nats := l.ci(), l.Users.Broker
+	ci, nats := l.ci(), l.poolGroup()
 	files := []owned{{l.HostFile(), ci, ci, 0o644}, {l.AppKey(), ci, ci, 0o600}}
 	if l.Central == nil { // a product box lists its caretaker's place whether or not it names a key
 		files = append(files, owned{l.CaretakerKey(), ci, ci, 0o600})
@@ -87,7 +87,7 @@ func (l layout) files() []owned {
 			files = append(files, owned{k.OnBox, ci, ci, 0o600})
 		}
 	}
-	return append(files, []owned{
+	files = append(files, []owned{
 		{l.cred(brokerconf.AgentCred), ci, ci, 0o600},
 		{l.cred(cibox.AgentKeyName), ci, ci, 0o600},
 		{l.cred(cibox.PoolConfigName), ci, ci, 0o600},
@@ -95,7 +95,11 @@ func (l layout) files() []owned {
 		{l.SecretsFile(), ci, ci, 0o600},
 		{l.SettingsFile(), ci, ci, 0o600},
 		{l.onceFile(), ci, ci, 0o600},
-		{l.Landing.DeployKey, ci, ci, 0o600},
+	}...)
+	for _, k := range l.RepoKeys() {
+		files = append(files, owned{k.Key, ci, ci, 0o600})
+	}
+	return append(files, []owned{
 		{l.knownHosts(), ci, ci, 0o644},
 		{l.gitConfig(), ci, ci, 0o644},
 		{l.pool(poolEnvName), ci, ci, 0o600},
@@ -114,6 +118,22 @@ func (l layout) files() []owned {
 		{l.needsYouConfig(), ci, ci, 0o600},
 		{l.startPath(), ci, ci, 0o755},
 	}...)
+}
+
+// poolGroup is the group of what the broker reads: the broker's, else, on a box with none, the daemon user's.
+func (l layout) poolGroup() string {
+	if l.Users.Broker == "" {
+		return l.ci()
+	}
+	return l.Users.Broker
+}
+
+// jobDir is the folder the jobs run in: the Factory's or project's release, a product box's the product's clone.
+func (l layout) jobDir() string {
+	if l.Product != nil {
+		return l.Product.Dir
+	}
+	return l.Folders.App
 }
 
 // caddyPath is the pinned pages server's program, in its versioned folder.

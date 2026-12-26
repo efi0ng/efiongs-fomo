@@ -27,7 +27,7 @@ func (r *run) putBoxFile(ctx context.Context) error {
 	return r.put(ctx, cibox.BoxCopy, []byte(r.d.Box.Central.Text), 0o600)
 }
 
-// centralScript provisions a central Droplet. A fresh box has no Factory release, so the launcher the computer's pin names
+// centralScript provisions a box the Factory's release sets up: a central Droplet or a product box. A fresh box has no Factory release, so the launcher the computer's pin names
 // is put there first, checked against the pin, and places the release; a trial's own program, when one was sent,
 // provisions instead of the release's.
 const centralScript = `set -e

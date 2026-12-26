@@ -31,6 +31,13 @@ type run struct {
 // Run builds the box. A refusal is said and returns ErrRefused before anything is created. A failure or an interrupt takes the box off the tailnet
 // and destroys only the Droplet this start created, on a context of its own; the first error is the one returned.
 func Run(ctx context.Context, d Deps, o Options) error {
+	if o.Product != "" {
+		return runProduct(ctx, d, o)
+	}
+	if o.Central != "" {
+		r := &run{d: d, o: o}
+		return r.refused("--central is for a product box: give --product.")
+	}
 	if o.Name == "" {
 		o.Name = d.Box.Droplet.Name
 	}
@@ -59,6 +66,12 @@ func Run(ctx context.Context, d Deps, o Options) error {
 	if why != "" {
 		return r.refused(why)
 	}
+	return r.create(ctx, p)
+}
+
+// create builds the box, unless one of its name exists.
+func (r *run) create(ctx context.Context, p plan) error {
+	d, o := r.d, r.o
 	droplets, err := d.Cloud.Droplets(ctx, o.Name)
 	if err != nil {
 		return err
@@ -131,8 +144,10 @@ func (r *run) build(ctx context.Context, p plan) error {
 		r.cleanUp(ctx, peer, made)
 		return failure(ctx, err)
 	}
-	if reply, err := d.Pool(d.Folder).List(ctx); err == nil && len(reply.FailedProviders) > 0 {
-		r.say("%s", status.PoolText(reply))
+	if d.Box.Product == nil { // a product box has no pool of its own
+		if reply, err := d.Pool(d.Folder).List(ctx); err == nil && len(reply.FailedProviders) > 0 {
+			r.say("%s", status.PoolText(reply))
+		}
 	}
 	on := ""
 	if !r.trial && d.Box.Central == nil {
@@ -142,8 +157,12 @@ func (r *run) build(ctx context.Context, p plan) error {
 	return nil
 }
 
-// tag is the tailnet tag of the new box: a central Droplet's box file names it, a product's box takes the OAuth client's one.
+// tag is the tailnet tag of the new box: a box file names a central Droplet's and each product box's, a product's one box
+// takes the OAuth client's one.
 func (r *run) tag(tok tsauth.Token) (string, error) {
+	if p := r.d.Box.Product; p != nil {
+		return p.Tag, nil
+	}
 	if c := r.d.Box.Central; c != nil {
 		return c.Droplet.Tag, nil
 	}
@@ -253,6 +272,9 @@ func (r *run) bringUp(ctx context.Context, region, authKey string, made *created
 	}); err != nil {
 		return zero, err
 	}
+	if d.Box.Product != nil { // no pool, broker or log store of its own: nothing to reach yet
+		return droplet, r.installProduct(ctx, p)
+	}
 	if err := r.install(ctx, p); err != nil {
 		return zero, err
 	}
@@ -305,6 +327,9 @@ func (r *run) cleanUp(ctx context.Context, peer *tailnet.Box, made created) {
 		}
 	}
 	stopCommand := "ci-box stop"
+	if b := d.Box.Product; b != nil {
+		stopCommand += " --product " + b.Box
+	}
 	if r.trial {
 		stopCommand += " --name " + name
 	}

@@ -7,6 +7,7 @@ package landing
 import (
 	"fmt"
 	"math"
+	"os"
 	"path"
 	"path/filepath"
 	"reflect"
@@ -103,10 +104,19 @@ const SpendFloor = 0.10
 // names the key it is about.
 func Load(folder string) (Settings, error) {
 	file := filepath.Join(folder, "factory.toml")
+	text, err := os.ReadFile(file)
+	if err != nil {
+		return Settings{}, fmt.Errorf("%s: %w", file, err)
+	}
+	return Parse(string(text), file)
+}
+
+// Parse is Load of the text of a factory.toml, which file names in a refusal.
+func Parse(text, file string) (Settings, error) {
 	var doc struct {
 		Landing *Settings `toml:"landing"`
 	}
-	md, err := toml.DecodeFile(file, &doc)
+	md, err := toml.Decode(text, &doc)
 	if err != nil {
 		return Settings{}, fmt.Errorf("%s: %w", file, err)
 	}

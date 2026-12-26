@@ -32,6 +32,7 @@ func centralWorld(t *testing.T) *world {
 	w.box = boxtest.Central(t)
 	w.root, w.originHead = w.box.Root, ""
 	w.values["RUNPOD_API_KEY_FOR_POOL"] = poolSecret
+	w.write(w.deployKey(), deployText)
 	return w
 }
 
@@ -112,6 +113,7 @@ func TestACentralLiveStartClonesNothingAndTakesNoBranch(t *testing.T) {
 	d.Tailscale = taggedTailscale{&tags}
 	w.box = caretakerBox(t)
 	w.root, d.Box = w.box.Root, w.box
+	d.Home = w.home
 	w.values["CARETAKER_KEY_FILE"] = filepath.Join(w.home, "app.pem")
 	if err := w.run(d, start.Options{}); err != nil {
 		t.Fatal(err, w.said())
@@ -124,7 +126,7 @@ func TestACentralLiveStartClonesNothingAndTakesNoBranch(t *testing.T) {
 		t.Errorf("the caretaker's key %q, the secrets file:\n%s", w.boxFiles[key], w.boxFiles["/srv/factory/secrets.env"])
 	}
 	all := strings.Join(w.commands, "\n")
-	if strings.Contains(all, "git clone") || !strings.Contains(all, "systemctl start factory-daemon") || string(w.boxFiles["/srv/factory/.ssh/deploy"]) != deployText {
+	if strings.Contains(all, "git clone") || !strings.Contains(all, "systemctl start factory-daemon") || string(w.boxFiles["/srv/factory/.ssh/repos/acme/project"]) != deployText {
 		t.Errorf("the commands:\n%s", all)
 	}
 }

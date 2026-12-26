@@ -42,6 +42,11 @@ func Provision(box *cibox.Box, h Host, trialProgram string, trial bool) (ok bool
 	if code, out := h.RunWithin(install, placeLimit); code != 0 {
 		return false, fmt.Errorf("the Factory's release was not placed in %s (%d): %s", app, code, oneLine(out, 300))
 	}
+	return runSetUp(l, h, trialProgram, trial, deadline)
+}
+
+// runSetUp is the placed release's own set-up, a trial's own program when trialProgram is there.
+func runSetUp(l layout, h Host, trialProgram string, trial bool, deadline time.Time) (bool, error) {
 	argv := []string{l.launcherPath(), "ci-box"}
 	if code, _ := h.Run([]string{"test", "-x", trialProgram}); code == 0 {
 		argv = []string{trialProgram}
@@ -50,12 +55,18 @@ func Provision(box *cibox.Box, h Host, trialProgram string, trial bool) (ok bool
 	if trial {
 		argv = append(argv, "--trial")
 	}
+	return sayRun(h, argv, "the set-up", deadline)
+}
+
+// sayRun runs a step of a provisioning within what is left of its service's time and says its output as it was; ok is
+// the step's own answer.
+func sayRun(h Host, argv []string, what string, deadline time.Time) (ok bool, err error) {
 	code, out := h.RunWithin(argv, deadline.Sub(h.Now()))
 	if out = strings.TrimRight(out, "\n"); out != "" {
 		h.Say(out)
 	}
 	if code == 124 {
-		return false, fmt.Errorf("the set-up ran over the provisioning service's time")
+		return false, fmt.Errorf("%s ran over the provisioning service's time", what)
 	}
 	return code == 0, nil
 }

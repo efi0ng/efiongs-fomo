@@ -48,7 +48,9 @@ func (r *run) end(ctx context.Context, seen *cloud.Droplet, peer *tailnet.Box) e
 	if ip != "" {
 		r.stopJobs(endCtx, ip)
 	}
-	r.endPool(endCtx, ip)
+	if !r.product {
+		r.endPool(endCtx, ip)
+	}
 	if ip != "" { // its node goes now rather than when Tailscale notices
 		_, _ = d.SSH.Run(endCtx, ip, "tailscale logout", nil, sshLimit)
 	}

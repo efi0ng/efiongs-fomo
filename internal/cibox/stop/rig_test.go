@@ -61,6 +61,7 @@ type world struct {
 	jobsEndAfter  int // job list polls before the jobs are gone
 	jobsPolls     int
 	jobsDeaf      bool
+	jobsOff       bool // a product box's job service is not running
 	sshDown       bool
 	poolStopCode  int
 	sweepErr      error
@@ -214,6 +215,11 @@ func (s *fakeSSH) Run(_ context.Context, ip, command string, _ []byte, _ time.Du
 		return remote.Result{}, errors.New("ssh did not finish")
 	}
 	switch {
+	case command == "systemctl is-active factory-jobs":
+		if w.jobsOff {
+			return remote.Result{Code: 3, Output: "inactive\n"}, nil
+		}
+		return remote.Result{Output: "active\n"}, nil
 	case strings.HasPrefix(command, "pgrep"):
 		w.event("landing-asked %s", ip)
 		state := w.landings[0]

@@ -53,9 +53,12 @@ func (p Project) target() string {
 // Updater updates one daemon. It is shared by every project's loop: Run is its hook, Holding says whether the
 // projects start no new test.
 type Updater struct {
-	Dir     string // the daemon's folder: tools.json and update-failed.txt
-	Daemon  string // the daemon's file, which the new program checks
-	Program string // the start path: the program the service manager starts, replaced by a copy
+	Dir    string // the daemon's folder: tools.json and update-failed.txt
+	Daemon string // the daemon's file, which the new program checks
+	// Program is the start path: the program the service manager starts, replaced by a copy. Empty on a box with no daemon
+	// (a product box): no program is filled, checked or replaced, the job service is asked again right before the set-up,
+	// and a failed set-up is run again on the release that was there.
+	Program string
 	Setup   []string
 	// Newest is the highest Factory release this host's choice allows: the daemon installs only when it is newer than
 	// the one it runs.
@@ -122,7 +125,6 @@ func why(text string) string {
 // Begin notes what runs now, keeping the last update time of the same code and the failures.
 func (u *Updater) Begin(ctx context.Context) error {
 	before := u.readRecord()
-	first := u.Projects[0]
 	if before.UpdatingTo != nil { // a move cut short: the copy is put back, with no job running (one that survived the restart reads it), and the move is tried again
 		if running, err := u.Jobs.Running(ctx); err != nil || len(running) > 0 {
 			return fmt.Errorf("a move to %s was cut short and a job runs or the job service does not answer; the record keeps updating_to and the update puts the copy back when no job runs", short(str(before.UpdatingTo)))
@@ -131,7 +133,7 @@ func (u *Updater) Begin(ctx context.Context) error {
 	if before.UpdatingTo != nil && !u.undoMove(ctx, before) {
 		return fmt.Errorf("a move to %s was cut short and could not be undone; the record keeps updating_to and the next start tries again", short(str(before.UpdatingTo)))
 	}
-	commit := u.head(ctx, first)
+	commit := u.firstHead(ctx)
 	rec := before
 	rec.Commit, rec.UpdatingTo = commit, nil
 	if before.Commit != commit {
@@ -158,6 +160,14 @@ func (u *Updater) undoPending(ctx context.Context) bool {
 	}
 	u.undoSaid = false
 	return false
+}
+
+// firstHead is the commit of the first project's copy, which the record holds; "" when the daemon has no project.
+func (u *Updater) firstHead(ctx context.Context) string {
+	if len(u.Projects) == 0 {
+		return ""
+	}
+	return u.head(ctx, u.Projects[0])
 }
 
 func (u *Updater) head(ctx context.Context, p Project) string {

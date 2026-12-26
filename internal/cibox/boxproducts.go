@@ -27,12 +27,12 @@ const (
 	caretakerLimitSeconds = 4 * 3600
 	// maxProductBox keeps a job kind that ends in the box's name within what a schedule's kind may have.
 	maxProductBox = 40
+	// maxKind is the longest job kind a schedule takes (internal/landing/daemon).
+	maxKind = 55
 )
 
-func (c *BoxCaretaker) validate(f *BoxFile, box string) error {
+func (c *BoxCaretaker) validate(f *BoxFile) error {
 	switch {
-	case len(box) > maxProductBox:
-		return fmt.Errorf("product.box %q is over %d characters, too long for its caretaker's job kind", box, maxProductBox)
 	case !filepath.IsLocal(filepath.FromSlash(c.Session)):
 		return fmt.Errorf("product.caretaker.session %q must be a path inside the product's repository", c.Session)
 	}
@@ -49,9 +49,12 @@ func (c *BoxCaretaker) validate(f *BoxFile, box string) error {
 	return nil
 }
 
-// TestKind and CaretakerKind are a product's job kinds on a central Droplet: each product's own, so no two share a job id.
-func TestKind(p Product) string      { return "pr-test-" + p.Box }
-func CaretakerKind(p Product) string { return "map-caretaker-" + p.Box }
+// A product's job kinds, as the central daemon and the product's box name them: each product's own, so no two share a
+// job id. CheckKind is the kind of the product's own scheduled check ([[daemon.check]]) of that name.
+func TestKind(p Product) string                { return "pr-test-" + p.Box }
+func SuiteKind(p Product) string               { return "full-suite-" + p.Box }
+func CheckKind(p Product, check string) string { return "check-" + check + "-" + p.Box }
+func CaretakerKind(p Product) string           { return "map-caretaker-" + p.Box }
 
 // ProductFolders are a product's folders on a central Droplet: the copy of its repository that is only read, its queue's
 // job folder and the clone the daemon works in.

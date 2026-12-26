@@ -27,10 +27,12 @@ import (
 )
 
 const usage = `usage: ci-box start [--region R] [--size S] [--ref REF] [--target BRANCH] [--name NAME [--program FILE]] [--box FILE | --config FILE]
-       ci-box stop [--wait | --force] [--name NAME] [--box FILE | --config FILE]
-       ci-box status [--name NAME] [--box FILE | --config FILE]
+       ci-box start --product P [--name NAME --central NAME [--program FILE]] [--region R] [--size S] [--ref REF] [--box FILE]
+       ci-box stop [--wait | --force] [--product P] [--name NAME] [--box FILE | --config FILE]
+       ci-box status [--product P] [--name NAME] [--box FILE | --config FILE]
        ci-box set-up [--target BRANCH] [--trial] [--config FILE]
        ci-box provision [--trial]
+       ci-box self-update
        ci-box settings set KEY=VALUE [--once] [--name NAME] [--box FILE | --config FILE]
        ci-box secrets push [--name NAME] [--box FILE | --config FILE]
        ci-box box push [--name NAME] [--box FILE]
@@ -80,6 +82,8 @@ func run(args []string, out, errs io.Writer) int {
 		err = setUpCommand(args[1:], out, realSetUp())
 	case "provision":
 		err = provisionCommand(args[1:], out, realSetUp())
+	case "self-update":
+		err = selfUpdateCommand(args[1:], out)
 	case "settings":
 		err = settingsCommand(args[1:], out)
 	case "secrets":
@@ -111,11 +115,12 @@ func statusCommand(args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("status", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	name := flags.String("name", "", "a trial box's own name (default: the project's Droplet)")
+	product := flags.String("product", "", "the box of this product of the box file (its box or repository)")
 	source := sourceFlags(flags)
 	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
-		return usageError("status takes only --name, --box and --config")
+		return usageError("status takes only --product, --name, --box and --config")
 	}
-	box, err := source.open()
+	box, err := source.openFor(*product)
 	if err != nil {
 		return err
 	}
