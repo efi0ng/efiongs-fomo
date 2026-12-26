@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/envfile"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/status"
+	"github.com/efi0ng/efiongs-fomo/internal/jobs"
 )
 
 // `ci-box start --product` builds a product box: a Droplet of the product's size with the product's own tag, the
@@ -226,5 +229,19 @@ func (r *run) installProduct(ctx context.Context, p plan) error {
 		r.showUnits(ctx, []string{box.Services.Jobs})
 		return err
 	}
+	// systemd is done once the program runs, not once it answers the central daemon over the broker.
+	if err := r.wait(ctx, "the job service answering", jobsWait, 5*time.Second, func() (bool, error) {
+		res, err := r.d.SSH.Run(ctx, r.ip, status.JobsCommand(box, "list"), nil, sshLimit)
+		var reply jobs.Reply
+		return err == nil && res.Code == 0 && status.ReadReply(res.Output, &reply) && reply.OK, ctx.Err()
+	}); err != nil {
+		if ctx.Err() == nil {
+			r.showUnits(ctx, []string{box.Services.Jobs})
+		}
+		return err
+	}
 	return nil
 }
+
+// jobsWait is the minutes a product box's job service has to answer once it is started.
+const jobsWait = 2

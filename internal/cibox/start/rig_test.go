@@ -430,6 +430,8 @@ func (s *fakeSSH) Run(ctx context.Context, ip, command string, stdin []byte, _ t
 		return remote.Result{Code: map[bool]int{true: 1, false: 0}[w.oldPinnedPool]}, nil
 	case strings.Contains(string(stdin), "ssh-keygen"):
 		return remote.Result{Output: "ssh-ed25519 AAAAagent pool-agent\n"}, nil
+	case strings.Contains(command, "job-runner") && strings.Contains(command, " list "):
+		return remote.Result{Output: `{"v":1,"ok":true,"jobs":[]}`}, nil
 	case strings.HasPrefix(command, "cat "):
 		return remote.Result{Output: "login of " + strings.TrimPrefix(command, "cat ")}, nil
 	}

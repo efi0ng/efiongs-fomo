@@ -71,7 +71,7 @@ const (
 var shapes = []struct{ name, value string }{
 	{argVersion, `[0-9]{1,4}`}, {argRelease, releaseShape}, {argJob, jobShape}, {argTry, `[1-9][0-9]{0,5}`},
 	{argHead, commitShape}, {argBase, commitShape}, {argBranch, branchShape}, {argPR, `[0-9]{1,10}`},
-	{argPlan, `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`}, {argTarget, branchShape}, {argAcceptFlaky, `true|false`},
+	{argPlan, `[A-Za-z0-9][A-Za-z0-9._-]{0,250}`}, {argTarget, branchShape}, {argAcceptFlaky, `true|false`},
 	{argStarted, `[0-9]{8}-[0-9]{6}`}, {argParent, commitShape}, {argParentPassed, commitShape},
 }
 
