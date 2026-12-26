@@ -406,6 +406,9 @@ func (r *runner) session(ctx context.Context, a *audit.Answer, clone, head strin
 	if o.DeployKey != "" {
 		argv = append(argv, "--deploy-key-file", o.DeployKey)
 	}
+	if o.Project != "" { // else the clone's `.env`, the project's, could name files of the box's for the session to read
+		argv = append(argv, "--settings-from", f.dir)
+	}
 	if pkg := (landing.Env{Release: o.ReleaseFrom}).DaemonPackage(); o.ReleaseFrom != "" && pkg != "" { // the daemon's running release: the pod is made to take it, as `review answer`'s pods are
 		argv = append(argv, "--host-package", pkg)
 	}

@@ -13,3 +13,5 @@ A daemon file's `[[reviews.repo]]` may name the repository's own deploy key (`de
 
 
 The scope command's JSON output may name the pod to rent in `"pod"`: `"gpu"` or `"cpu"`. For `"cpu"` the run leases a CPU landing pod (no card), under the same spend cap and lease rules; where the pool gives none, it goes on with a card pod and says so. With no field, a failed scope or `"gpu"` the run rents a card pod, as before; any other value gets a card pod too, and the run says which. An uncovered path and the host's floor keep the word. A scheduled full suite runs no scope and rents a card pod. The pod's `POD_CARD` is the CPU flavour, such as `cpu5c`.
+
+A daemon whose file names `[update] release` (a central Droplet) takes its Linear login, for the issues its schedules file, from that folder's `.env`, which names the box's secrets file, never from a project's copy.

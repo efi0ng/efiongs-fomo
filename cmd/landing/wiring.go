@@ -93,7 +93,7 @@ func (w *projectWiring) apply(facts queue.Facts, settings landing.Settings) (not
 		e := w.e
 		e.Schedule = slices.DeleteFunc(slices.Clone(w.schedules), func(s daemon.Schedule) bool { return s.Days == 0 && w.e.Box != "" })
 		say := func(line string) { loop.Say(line) }
-		found, err := scheduleTasks(e, facts, w.store, w.records, githubClients{read: w.gh, write: w.pusher}, say)
+		found, err := scheduleTasks(w.host, e, facts, w.store, w.records, githubClients{read: w.gh, write: w.pusher}, say)
 		if err != nil {
 			return nil, err
 		}

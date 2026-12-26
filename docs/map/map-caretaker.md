@@ -41,7 +41,7 @@ The project's `docs/map/`, its caretaker settings file and session settings, `ma
 * The settings file is strict TOML with every key required, and the box reads it from the target's head, never from the caretaker's branch.
 * A subscription run records model dollars 0; its cost is the pod's charge.
 * A first pass that hits the model cap lands nothing (no after command runs); the card comes round again.
-* A prompt file the settings name is read from the repository root of the clone that reads it, or as the absolute path it is: the first pass's by the box's job, the second pass's by `invariant-prompt` on the pod. The box's job also runs `word_limit_command` in its clone, except with `--project`: a central Droplet runs nothing of a product's, so the prompt gives the pass the command to run on its pod, and the job's clone takes a tracked symlink as a plain file.
+* A prompt file the settings name is read from the repository root of the clone that reads it, or as the absolute path it is: the first pass's by the box's job, the second pass's by `invariant-prompt` on the pod. The box's job also runs `word_limit_command` in its clone, except with `--project`: a central Droplet runs nothing of a product's, so the prompt gives the pass the command to run on its pod, the job's clone takes a tracked symlink as a plain file, and `review session` gets `--settings-from` the run's folder, never the clone with its `.env`.
 * The caretaker may change a card's invariants without the owner seeing them (owner, 2026-12-21).
 
 ## Avoid

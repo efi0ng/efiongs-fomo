@@ -41,6 +41,10 @@ func TestOnACentralDropletTheJobRunsNothingOfTheProject(t *testing.T) {
 			t.Fatal(err)
 		}
 		prompt = string(text)
+		// `review session` reads the `.env` of the folder it starts in unless told another: that is the project's clone.
+		if from := arg(argv, "--settings-from"); from != filepath.Join(r.dir, "map-caretaker", "run") {
+			t.Errorf("the session takes its settings from %q", from)
+		}
 		info, err := os.Lstat(filepath.Join(r.dir, "map-caretaker", "clone", "leak"))
 		if err != nil || !info.Mode().IsRegular() {
 			t.Errorf("the project's symlink in the job's clone: %v, %v", info, err)
