@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -263,6 +264,9 @@ func (r *runner) fetch(ctx context.Context, clone string) (string, error) {
 	ref := "refs/remotes/origin/" + r.o.Target
 	steps := [][]string{{"init", "-q"}, {"remote", "add", "origin", r.o.Repo},
 		{"fetch", "-q", "--depth", "1", "origin", "+refs/heads/" + r.o.Target + ":" + ref}}
+	if r.o.Project != "" { // as the set-up's clones: a tracked symlink is a plain file, never a way to one of the box's
+		steps = slices.Insert(steps, 1, []string{"config", "core.symlinks", "false"})
+	}
 	for _, args := range steps {
 		if _, err := r.d.Git(ctx, clone, r.gitEnv(), args...); err != nil {
 			return "", fmt.Errorf("git %s: %w", args[0], err)
@@ -382,7 +386,11 @@ func (r *runner) prepare(run, clone string, settings mapcaretaker.Settings, pod,
 		return f, fmt.Errorf("the filled session settings are refused: %w", err)
 	}
 	accept := fmt.Sprintf("%s accept --settings %s --card %s --report - <<'REPORT'", r.o.Program, r.o.Settings, r.o.Card)
-	prompt, err := mapcaretaker.MapPromptFrom(clone, settings, r.o.Card, accept, from)
+	firstPrompt := mapcaretaker.MapPromptFrom
+	if r.o.Project != "" {
+		firstPrompt = mapcaretaker.MapPromptUncounted // a central Droplet holds every key: the project's commands run on the pod
+	}
+	prompt, err := firstPrompt(clone, settings, r.o.Card, accept, from)
 	if err != nil {
 		return f, fmt.Errorf("the first pass's prompt: %w", err)
 	}

@@ -474,10 +474,8 @@ func TestATrialRunsSubmitIsToldItIsATrial(t *testing.T) {
 	}
 }
 
-// Given a copy of the project in place of a branch and a settings file, the job takes both from the copy's factory.toml,
-// and refuses a copy that names no caretaker before anything is leased.
-func TestAProjectCopyNamesTheBranchAndTheSettingsFile(t *testing.T) {
-	const factory = `[plan]
+// projectFactory is a project's factory.toml with no caretaker table.
+const projectFactory = `[plan]
 worktrees = "../w"
 base = "master"
 
@@ -524,12 +522,16 @@ review_marker = "v"
 head_result_marker = "h"
 session_bot = "dev[bot]"
 `
+
+// Given a copy of the project in place of a branch and a settings file, the job takes both from the copy's factory.toml,
+// and refuses a copy that names no caretaker before anything is leased.
+func TestAProjectCopyNamesTheBranchAndTheSettingsFile(t *testing.T) {
 	for name, caretaker := range map[string]string{
 		"named": "\n[[daemon.caretaker]]\nname = \"map\"\nsettings = \"tools/audit.toml\"\npriority = \"low\"\n", "none": "",
 	} {
 		r := newRig(t)
 		project := t.TempDir()
-		if err := os.WriteFile(filepath.Join(project, "factory.toml"), []byte(factory+caretaker), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(project, "factory.toml"), []byte(projectFactory+caretaker), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		r.opts.Project, r.opts.Target, r.opts.Settings = project, "", ""

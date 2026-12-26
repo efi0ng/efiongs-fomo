@@ -23,6 +23,10 @@ Body words now:
 
 `
 
+// countYourself stands where the counts would: run it in the clone, before the first edit and after the last.
+const countYourself = "not counted yet. Count them yourself, before you edit and again before you finish: run this from the clone's root where you are. " +
+	"It prints `<path> <words> <limit>` for each path you give it, so give a new card's too.\n\n```\n%s\n```"
+
 // acceptRule is the part of the first pass's prompt that the package's prompt cannot hold: the project's command, the
 // rules the judge applies, and the form of a `corrected` line.
 const acceptRule = `## Acceptance check
@@ -60,22 +64,39 @@ func MapPrompt(root string, s Settings, card, acceptCommand string) (string, err
 // MapPromptFrom is MapPrompt for a rerun: with a dropped pull request, its primer comes before the card. Only the prompt carries it:
 // the settings, the card and every judgement are the clone's, at the new master.
 func MapPromptFrom(root string, s Settings, card, acceptCommand string, from *Dropped) (string, error) {
+	return mapPrompt(root, s, card, acceptCommand, from, func(cardPath string) (string, error) {
+		counts, err := Counts(root, s, []string{cardPath})
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s (%d body words; the limit is %d)", cardPath, counts[cardPath].Words, counts[cardPath].Limit), nil
+	})
+}
+
+// MapPromptUncounted is MapPromptFrom for a box where nothing of the project may run: in place of the card's count, the
+// pass is given the project's command to run where it works.
+func MapPromptUncounted(root string, s Settings, card, acceptCommand string, from *Dropped) (string, error) {
+	return mapPrompt(root, s, card, acceptCommand, from, func(cardPath string) (string, error) {
+		return fmt.Sprintf(countYourself, s.WordLimitCommand+" "+cardPath), nil
+	})
+}
+
+// mapPrompt is the first pass's prompt with words' text of the card's length.
+func mapPrompt(root string, s Settings, card, acceptCommand string, from *Dropped, words func(cardPath string) (string, error)) (string, error) {
 	text, err := readPrompt(root, s.MapPrompt)
 	if err != nil {
 		return "", err
 	}
 	cardPath := s.CardPath(card)
-	counts, err := Counts(root, s, []string{cardPath})
+	length, err := words(cardPath)
 	if err != nil {
 		return "", err
 	}
-	count := counts[cardPath]
 	primer := ""
 	if from != nil {
 		primer = from.Primer()
 	}
-	return text + wordRule + fmt.Sprintf("%s (%d body words; the limit is %d)\n\n", cardPath, count.Words, count.Limit) +
-		fmt.Sprintf(acceptRule, acceptCommand) + primer + cardsHeading + "\n" + cardPath + "\n", nil
+	return text + wordRule + length + "\n\n" + fmt.Sprintf(acceptRule, acceptCommand) + primer + cardsHeading + "\n" + cardPath + "\n", nil
 }
 
 // InvariantPrompt is the second pass's prompt: the package's prompt with the card's name and its present text after its
