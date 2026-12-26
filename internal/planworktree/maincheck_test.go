@@ -91,8 +91,13 @@ func TestTheMainCheckoutIsFoundFromAWorktreeAndAGitFailureIsOneLine(t *testing.T
 	if got, err := MainCheckout(tree); err != nil || got != p.Main {
 		t.Errorf("from a worktree: %q, %v; want %q", got, err, p.Main)
 	}
-	got := warning(p.Main, "no-such-base")
+	got := warning(t.TempDir(), "main")
 	if !strings.HasPrefix(got, "warning: the main checkout could not be checked: ") || strings.Count(got, "\n") != 1 {
 		t.Errorf("want one could-not-be-checked line, got %q", got)
+	}
+	// Only the history comparison fails: the other findings still show, with the failure as one more line.
+	got = warning(p.Main, "no-such-base")
+	if !strings.Contains(got, "branch main checked out, not no-such-base") || !strings.Contains(got, "commits not on origin/no-such-base could not be checked") {
+		t.Errorf("want the branch finding and one could-not-be-checked line, got %q", got)
 	}
 }
