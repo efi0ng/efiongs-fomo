@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/efi0ng/efiongs-fomo/internal/githooks/repo"
 	"github.com/efi0ng/efiongs-fomo/internal/githooks/scan"
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 )
@@ -21,7 +22,7 @@ type Machine struct {
 }
 
 // IsEvent says whether the Factory places a hook for event.
-func IsEvent(event string) bool { return slices.Contains(events, event) }
+func IsEvent(event string) bool { return slices.Contains(repo.Events, event) }
 
 // Run is the hook of event, with git's own arguments, in the folder git ran it in. The status is 1 when it refuses the
 // commit or the push; the hooks git runs after its work is done always give 0.
@@ -30,7 +31,7 @@ func Run(event string, args []string, dir string, m Machine) int {
 	defer out.flush()
 	if after(event) {
 		// post-checkout's third argument is 1 for a branch checkout, 0 for a file checkout.
-		if event == postCheckout && (len(args) < 3 || args[2] != "1") {
+		if event == repo.PostCheckout && (len(args) < 3 || args[2] != "1") {
 			return 0
 		}
 		place(dir, m, out)
@@ -45,24 +46,24 @@ func Run(event string, args []string, dir string, m Machine) int {
 // check runs every part of a commit or push event and says whether all passed. It fails closed: what it cannot read is
 // a refusal.
 func check(event string, args []string, dir string, m Machine, out *eventWriter) bool {
-	c, err := locate(dir)
+	c, err := repo.Locate(dir)
 	if err != nil {
 		out.say("refused: %v", err)
 		return false
 	}
-	t, err := loadTable(c.main)
+	t, err := loadTable(c.Main)
 	if err != nil {
-		out.say("refused: %v (or turn the hooks off: remove them from %s)", err, c.hooksDir())
+		out.say("refused: %v (or turn the hooks off: remove them from %s)", err, c.HooksDir())
 		return false
 	}
-	values := map[string]string{"main": c.main, "worktree": c.worktree}
+	values := map[string]string{"main": c.Main, "worktree": c.Worktree}
 	// The Factory's scans come first; every part reports before the refusal.
-	scanner := scan.Scanner{Dir: c.worktree, PrivateTerms: t.PrivateTerms, NoreplyIdentity: t.NoreplyIdentity, LookPath: m.LookPath, Say: out.say}
+	scanner := scan.Scanner{Dir: c.Worktree, PrivateTerms: t.PrivateTerms, NoreplyIdentity: t.NoreplyIdentity, LookPath: m.LookPath, Say: out.say}
 	switch event {
-	case preCommit:
+	case repo.PreCommit:
 		passed := scanner.Commit()
 		return steps(c, t.PreCommit, values, out) && passed
-	case commitMsg:
+	case repo.CommitMsg:
 		if len(args) == 0 {
 			out.say("refused: git named no message file; run the hook through git")
 			return false
@@ -70,7 +71,7 @@ func check(event string, args []string, dir string, m Machine, out *eventWriter)
 		// git names the file relative to the worktree in a main checkout.
 		message := filepath.FromSlash(args[0])
 		if !filepath.IsAbs(message) {
-			message = filepath.Join(c.worktree, message)
+			message = filepath.Join(c.Worktree, message)
 		}
 		values["message"] = message
 		passed := scanner.Message(message)
@@ -81,7 +82,7 @@ func check(event string, args []string, dir string, m Machine, out *eventWriter)
 
 // checkPush scans what the push brings and runs the project's steps for each ref. A push that brings no new commit has
 // no scan and no step; an annotated tag it carries is still read, since its message is published too.
-func checkPush(c clone, t table, scanner scan.Scanner, values map[string]string, in io.Reader, out *eventWriter) bool {
+func checkPush(c repo.Clone, t table, scanner scan.Scanner, values map[string]string, in io.Reader, out *eventWriter) bool {
 	refs, err := pushedRefs(c, in)
 	if err != nil {
 		out.say("refused: %v", err)

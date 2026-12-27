@@ -1,4 +1,7 @@
-package githooks
+// Package repo is what a git repository holds of the Factory's hooks: where a clone's folders are, whether its
+// factory.toml asks for hooks, and whether git would run them. It is a package of its own so that the tools that only
+// ask these questions do not carry the hooks' scans.
+package repo
 
 import (
 	"bytes"
@@ -20,18 +23,18 @@ var repositoryVariables = []string{
 	"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_NAMESPACE", "GIT_IMPLICIT_WORK_TREE",
 }
 
-// ownEnviron is this process's environment without repositoryVariables.
-func ownEnviron() []string {
+// Environ is this process's environment without repositoryVariables.
+func Environ() []string {
 	return slices.DeleteFunc(os.Environ(), func(entry string) bool {
 		name, _, _ := strings.Cut(entry, "=")
 		return slices.Contains(repositoryVariables, strings.ToUpper(name))
 	})
 }
 
-// git runs git on the folder dir, whatever repository the environment names, and returns what it printed.
-func git(dir string, args ...string) (string, error) {
+// Git runs git on the folder dir, whatever repository the environment names, and returns what it printed.
+func Git(dir string, args ...string) (string, error) {
 	cmd := command.New("git", append([]string{"-C", dir}, args...)...)
-	cmd.Env = ownEnviron()
+	cmd.Env = Environ()
 	var out, errs bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errs
 	if err := cmd.Run(); err != nil {
@@ -40,31 +43,33 @@ func git(dir string, args ...string) (string, error) {
 	return out.String(), nil
 }
 
-// clone is where a git event happens: the main checkout, the git folder its worktrees share, and the worktree itself.
-type clone struct {
-	main, common, worktree string
+// Clone is where a git event happens: the main checkout, the git folder its worktrees share, and the worktree itself.
+type Clone struct {
+	Main, Common, Worktree string
 }
 
-func (c clone) hooksDir() string { return filepath.Join(c.common, "hooks") }
+// HooksDir is the folder every worktree of the clone takes its hooks from.
+func (c Clone) HooksDir() string { return filepath.Join(c.Common, "hooks") }
 
-func locate(dir string) (clone, error) {
-	out, err := git(dir, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir")
+// Locate finds the clone that holds dir.
+func Locate(dir string) (Clone, error) {
+	out, err := Git(dir, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir")
 	lines := strings.Split(strings.TrimRight(out, "\r\n"), "\n")
 	if err != nil || len(lines) != 2 {
-		return clone{}, fmt.Errorf("%s is not in a git work tree: %v", dir, err)
+		return Clone{}, fmt.Errorf("%s is not in a git work tree: %v", dir, err)
 	}
-	c := clone{worktree: filepath.FromSlash(strings.TrimSpace(lines[0])), common: filepath.FromSlash(strings.TrimSpace(lines[1]))}
+	c := Clone{Worktree: filepath.FromSlash(strings.TrimSpace(lines[0])), Common: filepath.FromSlash(strings.TrimSpace(lines[1]))}
 	// The hook files find the main checkout from their own place, so the git folder must be inside it.
-	if filepath.Base(c.common) != ".git" {
-		return clone{}, fmt.Errorf("the git folder %s is not a main checkout's .git, which the hooks need: use an ordinary clone", c.common)
+	if filepath.Base(c.Common) != ".git" {
+		return Clone{}, fmt.Errorf("the git folder %s is not a main checkout's .git, which the hooks need: use an ordinary clone", c.Common)
 	}
-	c.main = filepath.Dir(c.common)
+	c.Main = filepath.Dir(c.Common)
 	return c, nil
 }
 
 // worktrees are the checkouts of the clone that are there on disk.
-func (c clone) worktrees() ([]string, error) {
-	out, err := git(c.main, "worktree", "list", "--porcelain")
+func (c Clone) worktrees() ([]string, error) {
+	out, err := Git(c.Main, "worktree", "list", "--porcelain")
 	if err != nil {
 		return nil, err
 	}
@@ -79,16 +84,16 @@ func (c clone) worktrees() ([]string, error) {
 	return folders, nil
 }
 
-// hooksPathFiles are the git config files that set core.hooksPath for any worktree of the clone: while one does, git
+// HooksPathFiles are the git config files that set core.hooksPath for any worktree of the clone: while one does, git
 // does not look in the clone's own hooks folder.
-func (c clone) hooksPathFiles() ([]string, error) {
+func (c Clone) HooksPathFiles() ([]string, error) {
 	folders, err := c.worktrees()
 	if err != nil {
 		return nil, err
 	}
 	var files []string
 	for _, folder := range folders {
-		out, err := git(folder, "config", "--null", "--show-origin", "--get-all", "core.hooksPath")
+		out, err := Git(folder, "config", "--null", "--show-origin", "--get-all", "core.hooksPath")
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && exit.ExitCode() == 1 {
 			continue // not set

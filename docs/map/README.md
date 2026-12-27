@@ -11,6 +11,7 @@ One card per mechanism this repository owns, each listing the files it describes
 * [linear](linear.md): the Linear client: reads and writes issues, projects and milestones through the GraphQL API.
 * [pages](pages.md): the pages client: publishes agent pages to a project's pages repository and prints their links.
 * [fomo-agents](fomo-agents.md): places the workflow package into a project's `.fomo/` and starts a harness on it.
+* [hooks](hooks.md): the git hooks the Factory places in any project's clone: its scans, the project's steps and the placing of the Factory's files.
 * [factory folders](factory-folders.md): the Factory's machine folder on every system, and the one lookup of its settings and secrets.
 * [pod-pool](pod-pool.md): rents pods and leases them one holder at a time; writes the broker's config and logins.
 * [landing](landing.md): tests a pull request, or the whole suite of a branch, on a leased pod and reports the result.
@@ -35,7 +36,7 @@ One card per mechanism this repository owns, each listing the files it describes
 
 * [pod-image](pod-image.md): the public image for the Factory's pods, and the workflow that pushes it.
 * [release](release.md): change files, the change check, the release workflow and what a new tool needs, `factory.toml` reading included.
-* [commit-hooks](commit-hooks.md): the commit hooks, the denylist and the workflows' scans.
+* [commit-hooks](commit-hooks.md): this repository's own commit hooks, the denylist and the workflows' scans.
 
 ## Standing rules
 

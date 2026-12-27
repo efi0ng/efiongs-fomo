@@ -48,8 +48,8 @@ type SetupResult struct {
 }
 
 // Setup sets an account up for agent sessions, changing only what differs: the check of the account, the installs, the clones,
-// the Factory's package in each clone that asks for it, the git sign-in, the logins, the harness settings, then each product's
-// setup hook. Every refusal comes before the first change. A clone or hook that fails stops that product only, a refused login is a
+// the Factory's package in each clone that asks for it, the git sign-in, the logins, the harness settings, each product's setup
+// hook, then the Factory's git hooks in each clone that asks for them. Every refusal comes before the first change. A clone or hook that fails stops that product only, a refused login is a
 // failure named at the end, and a failed install stops the command.
 func Setup(ctx context.Context, q SetupRequest) (SetupResult, error) {
 	var res SetupResult
@@ -141,6 +141,14 @@ func Setup(ctx context.Context, q SetupRequest) (SetupResult, error) {
 			continue
 		}
 		if err := RunHook(ctx, HookRequest{Remote: q.Remote, Pins: q.Install.Pins, Dir: q.Remote.Target.Products[p.Repo], Limit: q.HookLimit, Out: q.Out}); err != nil {
+			fail(p.Repo, err.Error())
+		}
+	}
+	for _, p := range products { // after every setup hook: one may set or remove a git setting another's clone reads
+		if failed[p.Repo] {
+			continue
+		}
+		if err := q.hooksOn(ctx, l, p, change); err != nil {
 			fail(p.Repo, err.Error())
 		}
 	}
@@ -308,14 +316,9 @@ func (q SetupRequest) placePackage(ctx context.Context, l layout, p Product, dir
 // placeAgents runs `fomo-agents install` in dir when its factory.toml has an [agents] table, and says whether it has one. A line the
 // install reports as placed goes to change, a warning to say, each naming label.
 func placeAgents(ctx context.Context, l layout, dir, label string, change, say func(string)) (bool, error) {
-	file := l.join(dir, "factory.toml")
-	read := "[ ! -f " + podssh.Quote(file) + " ] || cat " + podssh.Quote(file)
-	if l.win() {
-		read = "if (Test-Path -LiteralPath " + psQuote(file) + ") { Get-Content -Raw -Encoding utf8 -LiteralPath " + psQuote(file) + " }"
-	}
-	text, err := l.r.Run(ctx, read, nil)
+	file, text, err := readProject(ctx, l, dir)
 	if err != nil {
-		return false, fmt.Errorf("%s could not be read (%v)", file, err)
+		return false, err
 	}
 	has, err := devpod.HasAgentsTable(text)
 	if err != nil {
@@ -341,6 +344,19 @@ func placeAgents(ctx context.Context, l layout, dir, label string, change, say f
 		}
 	}
 	return true, nil
+}
+
+// readProject is the factory.toml of the clone in dir and its text, "" when the clone has none.
+func readProject(ctx context.Context, l layout, dir string) (file, text string, err error) {
+	file = l.join(dir, "factory.toml")
+	read := "[ ! -f " + podssh.Quote(file) + " ] || cat " + podssh.Quote(file)
+	if l.win() {
+		read = "if (Test-Path -LiteralPath " + psQuote(file) + ") { Get-Content -Raw -Encoding utf8 -LiteralPath " + psQuote(file) + " }"
+	}
+	if text, err = l.r.Run(ctx, read, nil); err != nil {
+		return file, "", fmt.Errorf("%s could not be read (%v)", file, err)
+	}
+	return file, text, nil
 }
 
 // entryClones are the clone folders of every product of the entry, in the fixed order.

@@ -6,21 +6,22 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/internal/githooks/repo"
 )
 
 // On turns the hooks on for the clone that holds dir: it writes the hook files into the git folder every worktree
 // shares. It changes no git setting, and it writes nothing when it refuses. Running it again changes nothing.
 func On(dir string, out io.Writer) error {
-	c, err := locate(dir)
+	c, err := repo.Locate(dir)
 	if err != nil {
 		return err
 	}
-	if _, err := loadTable(c.main); err != nil {
+	if _, err := loadTable(c.Main); err != nil {
 		return err
 	}
 	var problems []error
-	files, err := c.hooksPathFiles()
+	files, err := c.HooksPathFiles()
 	if err != nil {
 		return err
 	}
@@ -28,9 +29,9 @@ func On(dir string, out io.Writer) error {
 		problems = append(problems, fmt.Errorf("core.hooksPath is set in %s, so git would not run the hooks; remove it with: git config --file \"%s\" --unset-all core.hooksPath", file, file))
 	}
 	var missing []string
-	for _, event := range events {
-		path := filepath.Join(c.hooksDir(), event)
-		have, err := readHook(path)
+	for _, event := range repo.Events {
+		path := filepath.Join(c.HooksDir(), event)
+		have, err := repo.ReadHook(path)
 		switch {
 		case err != nil:
 			problems = append(problems, err)
@@ -47,7 +48,7 @@ func On(dir string, out io.Writer) error {
 		return errors.Join(problems...)
 	}
 	for _, event := range missing {
-		if err := writeHook(filepath.Join(c.hooksDir(), event), hookScript(event)); err != nil {
+		if err := writeHook(filepath.Join(c.HooksDir(), event), hookScript(event)); err != nil {
 			return err
 		}
 	}
@@ -55,29 +56,8 @@ func On(dir string, out io.Writer) error {
 	if len(missing) == 0 {
 		state = "already on"
 	}
-	fmt.Fprintf(out, "hooks: %s in %s\n", state, c.hooksDir())
+	fmt.Fprintf(out, "hooks: %s in %s\n", state, c.HooksDir())
 	return nil
-}
-
-// readHook is the text of the hook file at path, "" when there is none. A file that is not the Factory's is an error.
-func readHook(path string) (string, error) {
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	if info.Mode().IsRegular() {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return "", err
-		}
-		if strings.Contains(string(data), "\n"+marker) {
-			return string(data), nil
-		}
-	}
-	return "", fmt.Errorf("%s is in the way: it is not the Factory's hook; move what it does into [hooks] in factory.toml, then remove it", path)
 }
 
 // writeHook replaces the file in one step, so a git command running meanwhile never reads half a hook.

@@ -55,7 +55,8 @@ func makeWorktree(e env, plan, from string, onFetched func(main, base string)) (
 		}
 	}
 	return planworktree.New(planworktree.Options{Main: main, Plan: plan, Config: cfg, SettingsFrom: from, Stderr: e.stderr,
-		Fetched: func() { onFetched(main, cfg.Base) }})
+		Fetched:   func() { onFetched(main, cfg.Base) },
+		BeforeAdd: func() error { return turnHooksOn(e, main) }})
 }
 
 // reorder puts the flags before the plan name, so `new <plan> --settings-from X` parses (the flag package stops at the

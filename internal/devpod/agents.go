@@ -12,6 +12,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/efi0ng/efiongs-fomo/internal/accounthooks"
+	"github.com/efi0ng/efiongs-fomo/internal/githooks/repo"
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
 	"github.com/efi0ng/efiongs-fomo/internal/review/scrub"
 	"github.com/efi0ng/efiongs-fomo/internal/toolrelease"
@@ -36,21 +37,24 @@ const (
 // setup hook has to run.
 func (b *bringing) agents(ctx context.Context) error {
 	var placing []agentsRepo
-	for _, repo := range b.c.Repos {
-		file := path.Join(repo, "factory.toml")
+	for _, clone := range b.c.Repos {
+		file := path.Join(clone, "factory.toml")
 		text, err := b.command(ctx, "reading "+file, "[ ! -f "+podssh.Quote(file)+" ] || cat "+podssh.Quote(file), 60)
 		if err != nil {
 			return err
 		}
 		section, has, perr := agentsTable(text)
+		if declared, _ := repo.Declared(text); declared { // text that is not TOML is warned of below
+			b.hookRepos = append(b.hookRepos, clone)
+		}
 		if !b.hooked() && perr == nil {
-			b.noteUnrunHook(text, repo)
+			b.noteUnrunHook(text, clone)
 		}
 		switch {
 		case perr != nil:
-			b.warn("warning: %s is not valid TOML (%v): the workflow package was not placed in %s", file, perr, repo)
+			b.warn("warning: %s is not valid TOML (%v): the workflow package was not placed in %s and its hooks are not turned on", file, perr, clone)
 		case has:
-			section.repo, section.file = repo, file
+			section.repo, section.file = clone, file
 			placing = append(placing, section)
 		}
 	}

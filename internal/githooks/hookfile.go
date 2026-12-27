@@ -1,28 +1,18 @@
 package githooks
 
-import "strings"
+import (
+	"strings"
 
-// The events the Factory places a hook for.
-const (
-	preCommit    = "pre-commit"
-	commitMsg    = "commit-msg"
-	prePush      = "pre-push"
-	postCheckout = "post-checkout"
-	postMerge    = "post-merge"
+	"github.com/efi0ng/efiongs-fomo/internal/githooks/repo"
 )
 
-var events = []string{preCommit, commitMsg, prePush, postCheckout, postMerge}
-
 // after says whether git has already done its work when it runs the event's hook: such a hook never fails.
-func after(event string) bool { return event == postCheckout || event == postMerge }
-
-// marker is how a hook file says it is the Factory's: `on` replaces such a file and no other.
-const marker = "# fomo-hooks: placed by `fomo hooks on`; do not edit."
+func after(event string) bool { return event == repo.PostCheckout || event == repo.PostMerge }
 
 // The hook finds the main checkout from its own place (<main>/.git/hooks), so every worktree runs the same launcher.
 // Git's sh on Windows takes `fomo` for `fomo.exe`; the second name covers a sh that does not.
 const hookHead = `#!/bin/sh
-` + marker + `
+` + repo.Marker + `
 unset CDPATH
 main=$(cd "$(dirname "$0")/../.." && pwd)
 fomo="$main/.fomo-bin/fomo"

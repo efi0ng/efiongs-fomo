@@ -1,0 +1,3 @@
+MINOR
+
+New tool `hooks`: `hooks on [DIR]` places the Factory's git hooks in a clone for every one of its worktrees, when its `factory.toml` has a `[hooks]` table. A commit and a push are scanned for secrets with gitleaks 8.30.1 or newer (git 2.36 or newer), and for private terms and no-reply addresses where the table turns them on; the project's own steps then run. A checkout or a merge places the Factory's files.

@@ -51,6 +51,8 @@ The package is cloned into the cache folder under a short hash of `--repo` and t
 
 ## Project mode
 
+`install` turns no git hooks on. When `factory.toml` has a `[hooks]` table and the clone's hooks are off, it prints one `hooks:` line with the command that turns them on ([hooks](../hooks/README.md)).
+
 `install [DIR]` (DIR comes after the flags; the git top level of the current folder) places the package into `DIR/.fomo/`, so the project's own `.claude/` and `.opencode/` stay its developers'. Nothing goes into the work user's own folders. It writes nothing in the project but `.fomo/`, the empty lock file `.fomo.lock` beside it (it may stay after the run), the launcher in `.fomo-bin/` (below) and, for each of `.fomo`, `.fomo.*` and `.fomo-bin` that no ignore rule covers, one line `/.fomo`, `/.fomo.*` or `/.fomo-bin` in the clone's exclude file (`git rev-parse --git-path info/exclude`, right in a worktree), written before the lock file exists. A project that puts `.fomo`, `.fomo.*` and `.fomo-bin` in its own `.gitignore` gets no exclude lines; `.fomo.*` also covers the swap's `.fomo.new` and `.fomo.old`.
 
 ```

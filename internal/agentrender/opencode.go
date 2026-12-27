@@ -88,9 +88,7 @@ func RenderOpenCode(text string, o Options, launchers ...string) (OpenCodeAgent,
 			a.Permissions = append(a.Permissions, OpenCodePermission{"bash", c + " *", "allow"})
 		}
 		for _, l := range launchers {
-			for _, py := range []string{"python", "python3"} {
-				a.Permissions = append(a.Permissions, OpenCodePermission{"bash", fmt.Sprintf("%s %s run map-check lookup *", py, l), "allow"})
-			}
+			a.Permissions = append(a.Permissions, OpenCodePermission{"bash", l + " map-check lookup *", "allow"})
 		}
 	}
 	return a, nil

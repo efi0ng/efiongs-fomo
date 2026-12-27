@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/efi0ng/efiongs-fomo/internal/githooks/repo"
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 )
 
@@ -13,12 +14,12 @@ const installer = "fomo-agents"
 // place puts the Factory's files in the worktree git ran in, when its factory.toml asks for them. git has done its work
 // by now, so any trouble is one warning.
 func place(dir string, m Machine, out *eventWriter) {
-	c, err := locate(dir)
+	c, err := repo.Locate(dir)
 	if err != nil {
 		out.say("warning: nothing is placed: %v", err)
 		return
 	}
-	wanted, err := hasAgents(c.worktree)
+	wanted, err := hasAgents(c.Worktree)
 	if err != nil {
 		out.say("warning: nothing is placed: %v", err)
 		return
@@ -26,9 +27,9 @@ func place(dir string, m Machine, out *eventWriter) {
 	if !wanted {
 		return
 	}
-	pinned := filepath.Join(c.main, launcher.BinDir, launcher.Name(m.GOOS))
-	env := ownEnviron()
-	err = out.program(c.worktree, env, []string{pinned, installer, "install", c.worktree})
+	pinned := filepath.Join(c.Main, launcher.BinDir, launcher.Name(m.GOOS))
+	env := repo.Environ()
+	err = out.program(c.Worktree, env, []string{pinned, installer, "install", c.Worktree})
 	if err == nil {
 		return
 	}
@@ -36,10 +37,10 @@ func place(dir string, m Machine, out *eventWriter) {
 	out.say("the pinned %s failed (%v); trying the newest suite's", installer, err)
 	newest, err := newestInstaller(m)
 	if err == nil {
-		err = out.program(c.worktree, env, []string{newest, "install", c.worktree})
+		err = out.program(c.Worktree, env, []string{newest, "install", c.Worktree})
 	}
 	if err != nil {
-		out.say("warning: the Factory's files are not placed: %v; run: \"%s\" %s install \"%s\"", err, pinned, installer, c.worktree)
+		out.say("warning: the Factory's files are not placed: %v; run: \"%s\" %s install \"%s\"", err, pinned, installer, c.Worktree)
 	}
 }
 

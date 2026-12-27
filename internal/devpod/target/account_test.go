@@ -167,6 +167,10 @@ func TestMain(m *testing.M) {
 	if base := filepath.Base(os.Args[0]); base == "fomo-agents" || base == "fomo-agents.exe" {
 		os.Exit(fakeAgents(os.Args[1:]))
 	}
+	if base := filepath.Base(os.Args[0]); base == "fomo" || base == "fomo.exe" { // the clone's launcher, asked for `hooks on DIR`
+		fmt.Printf("hooks: on in %s\n", os.Args[len(os.Args)-1])
+		os.Exit(0)
+	}
 	if runtime.GOOS == "windows" {
 		if text, ok := fakeText(); ok {
 			fmt.Println(text)
