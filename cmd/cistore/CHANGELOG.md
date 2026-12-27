@@ -1,5 +1,9 @@
 # cistore changelog
 
+## 0.10.1
+
+* Reads a box file or pool file that has repository tables (`[[pods.repository]]`, `[[repository]]`). An older release refuses such a file.
+
 ## 0.10.0
 
 `serve` takes each box's health reading, keeps the last 60 minutes of each and gives them in the `cistore.reports` answer, in the new field `boxes`. It reads at most 10 such messages a minute from each box.

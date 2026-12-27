@@ -1,5 +1,9 @@
 # monitor changelog
 
+## 0.10.1
+
+* Reads a box file or pool file that has repository tables (`[[pods.repository]]`, `[[repository]]`). An older release refuses such a file.
+
 ## 0.10.0
 
 The Monitor reads everything about boxes from the box file and no longer reads a project's `[ci_box]`, its box settings file or its pool file. Sweeps, scheduled spend and pod records are read from the log store with the box file's own key names: each product's sweeps and scheduled spend below its `log_prefix`, counted for the listed project of its repository, and the pod records once for all products. A pod record's `PR #n` links only when the box file has one product, and a pod's row no longer names a project. A box file or log store that cannot be read shows "can't tell", and today's spend is marked as not complete. Automatic updates write the dev pod settings once, on a computer that names a box file, from the checkout the Droplet's buttons run from (the first listed project the Monitor can read), and name it as a failure when no listed project can be read. A scheduled or sweep record of today that cannot be read or decoded also marks today's spend as not complete. `monitor check` prints how the box file's pods begin, names an unreadable box file as a mistake, and no longer checks two projects' pod names against each other.

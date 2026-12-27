@@ -1,5 +1,11 @@
 # review changelog
 
+## 1.4.0
+
+* Reads a box file or pool file that has repository tables (`[[pods.repository]]`, `[[repository]]`). An older release refuses such a file.
+* `review run` and `review session` name the repository of `repo_url` to the pool, and say when the pod has the pool's default image.
+* A run whose settings keep the pod's OpenCode when the wanted one cannot be installed says so in its one line and in the cost comment.
+
 ## 1.3.0
 
 `review answer --daemon-file` refuses a daemon file with a project that names no `box`, or with an `[update]` table that names no `release`, as the landing daemon now does. The file a central Droplet's set-up writes has both.

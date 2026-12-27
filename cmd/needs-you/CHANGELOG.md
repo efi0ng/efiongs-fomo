@@ -1,5 +1,9 @@
 # needs-you changelog
 
+## 0.5.4
+
+* Reads a box file or pool file that has repository tables (`[[pods.repository]]`, `[[repository]]`). An older release refuses such a file.
+
 ## 0.5.3
 
 Rebuilt with the shared broker-config code; no change in behaviour.

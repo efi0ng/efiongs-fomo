@@ -1,5 +1,9 @@
 # map-caretaker changelog
 
+## 0.4.1
+
+* Reads a box file or pool file that has repository tables (`[[pods.repository]]`, `[[repository]]`). An older release refuses such a file.
+
 ## 0.4.0
 
 `map-caretaker run` reads the branch audited and the settings file from the project's copy alone.
