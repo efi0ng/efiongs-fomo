@@ -1,5 +1,9 @@
 # ci-box changelog
 
+## 1.4.1
+
+A product box takes a new Factory release by itself again: its self-update names the release folder to the install, which refused a folder that is no git repository. A box that runs an earlier release is brought to this one by hand once.
+
 ## 1.4.0
 
 `ci-box memory` on a central Droplet and on a product box also sends its reading to the central broker with the box's driver login; a send that fails is one line on stderr and the command still succeeds. A one-box Droplet sends nothing. The central Droplet must be started again for its broker to take the readings.

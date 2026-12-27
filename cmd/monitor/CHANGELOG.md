@@ -1,5 +1,9 @@
 # monitor changelog
 
+## 0.9.2
+
+No change in what it does: it is built with the changed self-update code.
+
 ## 0.9.1
 
 No change in what it does: it is built with the pool's changed rental code.
