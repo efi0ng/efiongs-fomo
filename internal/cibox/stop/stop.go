@@ -1,5 +1,5 @@
 // Package stop is `ci-box stop`: it ends the jobs, then the pool's service, then sweeps the pool's pods, then destroys the one Droplet it saw, for the
-// project's box or for a trial's. Every call outside goes through Deps, which a test fakes. A job, pool or broker that does not answer is said and
+// box file's box, a product box or a trial's. Every call outside goes through Deps, which a test fakes. A job, pool or broker that does not answer is said and
 // never keeps the Droplet alive.
 package stop
 
@@ -58,7 +58,7 @@ type Deps struct {
 	Pool func(folder string) Pool
 	// Folder is the credentials folder of the box being stopped, the live box's or a trial's own.
 	Folder string
-	// Template is the project's pool settings as text: the live box's pod prefixes are the ones it gives.
+	// Template is the box's pool settings as text: the live box's pod prefixes are the ones it gives.
 	Template func() (string, error)
 	Sleep    func(ctx context.Context, d time.Duration) error
 	Now      func() time.Time
@@ -67,7 +67,7 @@ type Deps struct {
 
 // Options are the command line.
 type Options struct {
-	// Name is the box's own name: the project's Droplet, or a trial's.
+	// Name is the box's own name: the Droplet's, or a trial's.
 	Name        string
 	Wait, Force bool
 }

@@ -1,12 +1,8 @@
 package cibox
 
 import (
-	"fmt"
 	"path"
 	"regexp"
-	"strings"
-
-	"github.com/BurntSushi/toml"
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
 	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
@@ -31,41 +27,19 @@ const (
 	AppKeyEntry = "app_key"
 )
 
-// TrialProgram is where a trial start puts its own set-up program on a box: root's. A product's script, and a central
-// Droplet's provisioning, run it when it is there.
+// TrialProgram is where a trial start puts its own set-up program on a box: root's. A box's provisioning runs it when
+// it is there.
 const TrialProgram = "/root/ci-box-trial"
 
-// What a settings file that leaves out `[pc] folder`, `[users] sudoers` or `[pc] deploy_key_file` gets: the Factory's own names, never a project's.
+// The Factory's own names of files a box and this computer keep.
 const (
 	DefaultPCFolder      = "efiongs-fomo-ci"
 	DefaultSudoers       = "/etc/sudoers.d/efiongs-fomo-ci"
 	DefaultDeployKeyFile = ".ssh/efiongs-fomo-ci-deploy"
 	// DefaultClaudeTokenFile is the Claude token's file in the Factory's logins folder (the Monitor writes it, internal/monitor/logins),
-	// for a `[dev_pod]` that names a model and no file. Its field is the pod's DefaultClaudeTokenField when the project names none.
+	// for a `[dev_pod]` that names a model and no file. Its field is the pod's DefaultClaudeTokenField when the box file names none.
 	DefaultClaudeTokenFile = "claude.json"
 )
-
-// withDefaults is the settings with the three optional names filled in where the file left them out; a name the file
-// writes empty is refused, as it was when the keys were required.
-func (s Settings) withDefaults(md toml.MetaData) (Settings, error) {
-	for _, n := range []struct {
-		table, key string
-		value      *string
-		def        string
-	}{
-		{"pc", "folder", &s.PC.Folder, DefaultPCFolder},
-		{"users", "sudoers", &s.Users.Sudoers, DefaultSudoers},
-		{"pc", "deploy_key_file", &s.PC.DeployKeyFile, DefaultDeployKeyFile},
-	} {
-		switch {
-		case !md.IsDefined(n.table, n.key):
-			*n.value = n.def
-		case strings.TrimSpace(*n.value) == "":
-			return s, fmt.Errorf("%s.%s is empty", n.table, n.key)
-		}
-	}
-	return s, nil
-}
 
 // SettingsFile is the box's own settings, which `settings set` changes.
 func (s Settings) SettingsFile() string { return path.Join(s.Folders.Home, SettingsName) }
@@ -75,16 +49,6 @@ func (s Settings) SecretsFile() string { return path.Join(s.Folders.Home, Secret
 
 // OnceFile is the settings only the box's next landing reads, which the landing takes and deletes.
 func (s Settings) OnceFile() string { return path.Join(s.Folders.Home, landing.OnceName) }
-
-// SweepSetting is whether name is a schedule's period.
-func (s Settings) SweepSetting(name string) bool {
-	for _, sw := range s.Sweeps {
-		if sw.Setting == name {
-			return true
-		}
-	}
-	return false
-}
 
 // HostFile is the daemon user's host file, where `fomo-agents` run as that user (HOME is its home) reads the Factory's choice.
 func (s Settings) HostFile() string { return machinedir.LinuxHostFile(s.Folders.Home) }
@@ -111,7 +75,7 @@ func (b *Box) SSHCommandFor(key string) string {
 	return "ssh -i " + key + " -o IdentitiesOnly=yes -o UserKnownHostsFile=" + b.KnownHosts()
 }
 
-// EnvFile is the project clone's .env, which names the box's two files.
+// EnvFile is the .env of the release's folder, which names the box's two files.
 func (s Settings) EnvFile() string { return path.Join(s.Folders.App, ".env") }
 
 // DaemonFile is the landing daemon's file.
@@ -119,11 +83,8 @@ func (s Settings) DaemonFile() string {
 	return path.Join("/etc/landing/daemons", s.Daemon.Name+".toml")
 }
 
-// CredsDir is the daemon user's credentials folder on the box: the setting, else `<config>/<[pc] folder>`, which is what every live box has.
+// CredsDir is the daemon user's credentials folder on the box, which is what every live box has.
 func (s Settings) CredsDir() string {
-	if s.Folders.Credentials != "" {
-		return s.Folders.Credentials
-	}
 	return path.Join(s.Folders.Config, s.PC.Folder)
 }
 
@@ -137,7 +98,7 @@ func (s Settings) JobCaller() string { return path.Join(s.CredsDir(), JobCallerN
 // IssuerSeed is the log store service's token key seed.
 func (s Settings) IssuerSeed() string { return path.Join(s.Pool.Dir, IssuerSeedName) }
 
-// Paths of the pages part, which the settings must have.
+// Paths of the pages part.
 func (p Pages) Key() string       { return path.Join(p.Home, ".ssh", PagesKeyName) }
 func (p Pages) Caddyfile() string { return path.Join(p.ConfigDir, "Caddyfile") }
 func (p Pages) Socket() string    { return path.Join(p.SocketDir, CaddySocket) }

@@ -65,7 +65,7 @@ func TestTheBoxFlagWinsOverTheMachineFile(t *testing.T) {
 	}
 	open := func(given string) string {
 		t.Helper()
-		box, err := cibox.Open(given, "", t.TempDir())
+		box, err := cibox.Open(given, t.TempDir())
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -31,7 +31,7 @@ type Box struct {
 // computer whose machine file names none. It says where the daemon's notes are, one for each product; its landings are
 // read from those, since their tests run on other boxes. It also says how its pool's pods begin and how the log store is read.
 func Central() (*Box, error) {
-	file, err := cibox.BoxFilePath("", "")
+	file, err := cibox.BoxFilePath("")
 	if err != nil || file == "" {
 		return nil, err
 	}
@@ -43,11 +43,7 @@ func Central() (*Box, error) {
 	if err != nil {
 		return nil, err
 	}
-	keys, err := box.StoreKeys()
-	if err != nil {
-		return nil, err
-	}
-	central := &Box{Name: box.Droplet.Name, ToolsFile: box.ToolsFile(), Pods: CentralPods(box), StoreKeys: keys}
+	central := &Box{Name: box.Droplet.Name, ToolsFile: box.ToolsFile(), Pods: CentralPods(box), StoreKeys: box.StoreKeys()}
 	for _, p := range box.Central.Products {
 		central.Products = append(central.Products, Product{Repository: p.Repo, Note: path.Join(box.ProductFolders(p).Queue, landing.RequestName), LogPrefix: p.LogPrefix})
 		central.ProductBoxes = append(central.ProductBoxes, p.Box)

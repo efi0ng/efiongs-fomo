@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"runtime"
 	"strings"
@@ -20,8 +19,6 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
-	"github.com/efi0ng/efiongs-fomo/internal/landing"
-	"github.com/efi0ng/efiongs-fomo/internal/planconf"
 )
 
 // positional parses a command line where options may come before or after its words (as `settings set KEY=VALUE --once` is typed), and gives the words.
@@ -49,7 +46,6 @@ func filesDeps(box *cibox.Box, out io.Writer) (files.Deps, error) {
 	}
 	return files.Deps{
 		Box: box, Values: computer, Tailnet: tailnet.Local{}, SSH: remote.SSH{}, Out: out, Home: home,
-		Ceiling: func(ctx context.Context) (float64, error) { return approvedCeiling(ctx, box, out) },
 		AppLogin: func(ctx context.Context, id, keyFile string) (string, error) {
 			return (&githubapp.Client{ClientID: id, KeyFile: keyFile}).BotLogin(ctx)
 		},
@@ -63,32 +59,21 @@ func serving(box *cibox.Box, name string) bool {
 	return box.Central != nil && name != box.Droplet.Name && cibox.Serves(box.CredentialsFor(where, name))
 }
 
-// approvedCeiling is the spend setting's highest value as the project's owner-approved revision gives it: origin's landing
-// target ([plan] base), fetched first, never the working tree or a local commit: no change of the checkout can raise it.
-func approvedCeiling(ctx context.Context, box *cibox.Box, out io.Writer) (float64, error) {
-	plan, err := planconf.Load(box.Root)
-	if err != nil {
-		return 0, err
-	}
-	env := landing.NewEnv(box.Landing, box.Root, "", nil, func(line string) { fmt.Fprintln(out, line) })
-	return env.NewSpend(plan.Base).Within(ctx, math.MaxFloat64)
-}
-
 func settingsCommand(args []string, out io.Writer) error {
 	if len(args) == 0 || args[0] != "set" {
-		return usageError("settings takes `set KEY=VALUE [--once] [--product P] [--name NAME] [--box FILE | --config FILE]`")
+		return usageError("settings takes `set KEY=VALUE [--once] [--product P] [--name NAME] [--box FILE]`")
 	}
 	flags := flag.NewFlagSet("settings set", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	once := flags.Bool("once", false, "the next landing reads it and it is gone; the scheduled run never does")
-	name := flags.String("name", "", "a trial box's own name (default: the project's Droplet)")
+	name := flags.String("name", "", "a trial box's own name (default: the box's)")
 	product := flags.String("product", "", "the box of this product of the box file (its box or repository)")
-	source := sourceFlags(flags)
+	file := boxFlag(flags)
 	words, err := positional(flags, args[1:])
 	if err != nil || len(words) != 1 {
-		return usageError("settings set takes KEY=VALUE, --once, --product, --name, --box and --config")
+		return usageError("settings set takes KEY=VALUE, --once, --product, --name and --box")
 	}
-	box, err := source.open()
+	box, err := openBox(*file, "")
 	if err != nil {
 		return err
 	}
@@ -119,16 +104,16 @@ func settingsCommand(args []string, out io.Writer) error {
 
 func secretsCommand(args []string, out io.Writer) error {
 	if len(args) == 0 || args[0] != "push" {
-		return usageError("secrets takes `push [--name NAME] [--box FILE | --config FILE]`")
+		return usageError("secrets takes `push [--name NAME] [--box FILE]`")
 	}
 	flags := flag.NewFlagSet("secrets push", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	name := flags.String("name", "", "a trial box's own name (default: the project's Droplet)")
-	source := sourceFlags(flags)
+	name := flags.String("name", "", "a trial box's own name (default: the box's)")
+	file := boxFlag(flags)
 	if err := flags.Parse(args[1:]); err != nil || flags.NArg() > 0 {
-		return usageError("secrets push takes only --name, --box and --config")
+		return usageError("secrets push takes only --name and --box")
 	}
-	box, err := source.open()
+	box, err := openBox(*file, "")
 	if err != nil {
 		return err
 	}
@@ -157,11 +142,11 @@ func devPodSettingsCommand(args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("dev-pod-settings", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	machine := flags.String("machine", "", "the file to write (default: the Factory's own place under the user config folder)")
-	source := sourceFlags(flags)
+	file := boxFlag(flags)
 	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
-		return usageError("dev-pod-settings takes only --machine, --box and --config")
+		return usageError("dev-pod-settings takes only --machine and --box")
 	}
-	box, err := source.open()
+	box, err := openBox(*file, "")
 	if err != nil {
 		return err
 	}

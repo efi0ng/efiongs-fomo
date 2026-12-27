@@ -114,7 +114,7 @@ func Run(args []string, out io.Writer, env settings.Env, suite string) int {
 			Alive: sources.PidAlive, Now: time.Now, Sleep: time.Sleep}.To,
 		Repoint: installer.Repoint,
 	}
-	boxFile, err := cibox.BoxFilePath("", "")
+	boxFile, err := cibox.BoxFilePath("")
 	if err != nil {
 		u.Earlier = append(u.Earlier, fmt.Errorf("the dev pod settings were not written: %w", err))
 	}

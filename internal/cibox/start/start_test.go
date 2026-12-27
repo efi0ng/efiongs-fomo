@@ -33,11 +33,11 @@ func TestARefusedStartSaysTodaysWordsAndCreatesAndDeletesNothing(t *testing.T) {
 		"another box's logins": {func(w *world, o *start.Options) {
 			w.liveLogin = otherIP
 			w.extraPeers = append(w.extraPeers, peerAt("example-factory-1", otherIP))
-		}, "this PC's pool logins are for the box example-factory-1 (" + otherIP + "), which is still on the tailnet; starting another box would replace them: stop that one first (ci-box stop --config <its project's factory.toml> --name example-factory-1)"},
+		}, "this PC's pool logins are for the box example-factory-1 (" + otherIP + "), which is still on the tailnet; starting another box would replace them: stop that one first (the box file does not know it: stop that Droplet in DigitalOcean's console and remove its pods at their providers)"},
 		"a box exists": {func(w *world, o *start.Options) {
 			w.droplets = []cloud.Droplet{{ID: 1, Name: liveName}}
 		}, "A box already exists (example-factory); run `status`, or `stop` it first."},
-		"a branch":                   {func(w *world, o *start.Options) { o.Target = "main" }, "--ref and --target are for a product's box; a central Droplet runs the Factory's release."},
+		"a branch":                   {func(w *world, o *start.Options) { o.Ref = "main" }, "--ref is for a product box; a central Droplet runs the Factory's release."},
 		"a program for the live box": {func(w *world, o *start.Options) { o.ProgramFile = "x" }, "a program file is only for a trial box"},
 	}
 	for name, c := range cases {
@@ -383,8 +383,8 @@ func TestATrialStartReachesNothingOfTheLiveBoxAndSendsNoLiveKey(t *testing.T) {
 	if w.devPodCalls != 0 {
 		t.Error("the dev-pod settings were written for a trial")
 	}
-	if got := w.callsOf("Archive"); len(got) != 0 || string(w.boxFiles[cibox.BoxCopy]) != boxtest.CentralText {
-		t.Errorf("archived %v, box file %q", got, w.boxFiles[cibox.BoxCopy])
+	if string(w.boxFiles[cibox.BoxCopy]) != boxtest.CentralText {
+		t.Errorf("box file %q", w.boxFiles[cibox.BoxCopy])
 	}
 	pool := string(w.boxFiles["/etc/pod-pool/pod-pool.toml"])
 	for _, want := range []string{`prefix = "factory-trialpods-t1-"`, `name_prefix = "factory-trialdev-t1-"`, `name_prefix = "factory-trialci-t1-"`, "lease_minutes = 15", "idle_minutes = 2", "backstop_minutes = 3"} {

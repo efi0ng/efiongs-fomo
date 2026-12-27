@@ -40,10 +40,10 @@ func (l layout) centralEntries(clientID string, settings map[string]string) []da
 }
 
 // centralReviewRepos are the box file's repositories for the review desk, each with its own deploy key where it has one.
-func (l layout) centralReviewRepos() []reviewRepo {
-	var repos []reviewRepo
+func (l layout) centralReviewRepos(clientID string) []daemon.ReviewRepo {
+	var repos []daemon.ReviewRepo
 	for _, r := range l.Central.Review.Repos {
-		repo := reviewRepo{Name: r.Name, Config: r.Config, Template: r.Template, TemplateFrom: r.TemplateFrom}
+		repo := daemon.ReviewRepo{Name: r.Name, Config: r.Config, Template: r.Template, TemplateFrom: r.TemplateFrom, ClientID: clientID, KeyFile: l.appKey()}
 		if k, ok := l.ReviewKey(r); ok {
 			repo.DeployKeyFile, repo.SSHCommand = k.Key, l.SSHCommandFor(k.Key)
 		}

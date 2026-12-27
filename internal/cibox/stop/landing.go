@@ -38,18 +38,14 @@ func (r *run) landingState(ctx context.Context, ip string) landing {
 }
 
 // landingCommand asks pgrep and whether a landing note is there. A central Droplet's tests run on its products' boxes, which pgrep does not see, so
-// there each product's note says it; one that only waits for its product's box (the daemon's `retry_at`) runs nothing.
+// each product's note says it; one that only waits for its product's box (the daemon's `retry_at`) runs nothing.
 func landingCommand(b *cibox.Box) string {
-	present := fmt.Sprintf("if [ -e %s ]; then echo %s; fi", remote.Quote(path.Join(b.Folders.Home, landingfile.RequestName)), notePresent)
-	if b.Central != nil {
-		var notes []string
-		for _, p := range b.Central.Products {
-			note := remote.Quote(path.Join(b.ProductFolders(p).Queue, landingfile.RequestName))
-			notes = append(notes, fmt.Sprintf(`if [ -e %s ] && ! grep -q '"retry_at"' %s; then echo %s; fi`, note, note, notePresent))
-		}
-		present = strings.Join(notes, "; ")
+	var notes []string
+	for _, p := range b.Central.Products {
+		note := remote.Quote(path.Join(b.ProductFolders(p).Queue, landingfile.RequestName))
+		notes = append(notes, fmt.Sprintf(`if [ -e %s ] && ! grep -q '"retry_at"' %s; then echo %s; fi`, note, note, notePresent))
 	}
-	return fmt.Sprintf("pgrep -af %s; code=$?; %s; exit $code", remote.Quote(jobProcess), present)
+	return fmt.Sprintf("pgrep -af %s; code=$?; %s; exit $code", remote.Quote(jobProcess), strings.Join(notes, "; "))
 }
 
 // readLanding is the box's answer to the landing question: pgrep's exit code and what it and the note check printed.

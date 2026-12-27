@@ -14,9 +14,9 @@ const (
 	SettingsPointer = secretfile.SettingsPointer
 )
 
-// Where says which computer this is: the process environment, the user's home and platform, and the project's folder.
+// Where says which computer this is: the process environment, the user's home and platform, and the folder it works from.
 type Where struct {
-	Root    string   // the project's folder: its .env names the files
+	Root    string   // the checkout or release folder: its .env names the files
 	Environ []string // KEY=VALUE, as os.Environ
 	Home    string
 	GOOS    string
@@ -48,7 +48,7 @@ func (w Where) System() machinedir.System {
 	return machinedir.System{GOOS: w.GOOS, Getenv: machinedir.Lookup(w.GOOS, w.Environ), Home: func() (string, error) { return w.Home, nil }}
 }
 
-// Credentials is this computer's folder for the box's logins and keys: the Factory's `ci` folder, or this project's older folder below the local folder
+// Credentials is this computer's folder for the box's logins and keys: the Factory's `ci` folder, or the older folder below the local folder
 // while that is there and the new one is not (nothing is moved, so no login lands outside the deny rules in force).
 func (s Settings) Credentials(w Where) string {
 	old := filepath.Join(w.Home, ".local", "share", s.PC.Folder)
@@ -71,19 +71,11 @@ func (s Settings) CredentialsFor(w Where, name string) string {
 	return filepath.Join(s.Credentials(w), "trials", name)
 }
 
-// DeployKeyFile is this computer's copy of the project's read-only deploy key, a path below the user's home.
-func (s Settings) DeployKeyFile(w Where) string {
-	return filepath.Join(w.Home, filepath.FromSlash(s.PC.DeployKeyFile))
-}
-
 // Computer reads the computer's values through the one lookup (secretfile.Resolve): the Factory's files in the base's
-// secrets folder, the project's .env, the project's files (SETTINGS_FILE, else the project's default settings file below
-// the local folder, then SECRETS_FILES), then the process environment; a missing file adds nothing.
+// secrets folder, the folder's .env, its files (SETTINGS_FILE, then SECRETS_FILES), then the process environment; a
+// missing file adds nothing.
 func (s Settings) Computer(w Where) (*Computer, error) {
 	src := secretfile.Source{Checkout: w.Root, Environ: w.Environ, Home: w.Home, GOOS: w.GOOS}
-	if local := LocalFolder(w); local != "" && s.PC.SettingsFile != "" { // a central box has no settings file of its own here
-		src.DefaultSettings = filepath.Join(local, filepath.FromSlash(s.PC.SettingsFile))
-	}
 	v, err := secretfile.Resolve(src)
 	if err != nil {
 		return nil, err

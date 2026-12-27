@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"os"
 	"path"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -247,36 +245,4 @@ func contains(list []string, s string) bool {
 		}
 	}
 	return false
-}
-
-// newOneBoxRig is the one box, up.
-func newOneBoxRig(t *testing.T) *rig {
-	t.Helper()
-	b := boxtest.Box(t)
-	if err := os.WriteFile(filepath.Join(b.Root, "cistore.toml"), []byte("[keys]\nbucket = \"BUCKET_NAME\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	b.PC.CistoreConfig = "cistore.toml"
-	r := newRig(t)
-	r.deps.Box, r.deps.Cloud, r.deps.Tailnet = b, fakeCloud{droplets: []cloud.Droplet{up("example-ci")}}, fakeTailnet{status: peers("example-ci")}
-	r.deps.LinksHost = func() string { return "example-ci.tail1.test" }
-	return r
-}
-
-// A sweep's period is the one the daemon runs with (its own file), not the settings file's staged one; a period that is
-// no whole number is the default and said, and a running sweep has no next due.
-func TestSweepPeriodsAreTheDaemonsOwnAndAnUnusablePeriodIsTheDefaultSaid(t *testing.T) {
-	r := newOneBoxRig(t)
-	r.deps.Sweeps = fakeSweeps{
-		"full-suite": {{"result": "running", "started": "2026-12-07T03:00:00+00:00"}},
-		"downloads":  {{"result": "refused", "reason": "no job service", "started": "2026-12-07T03:00:00+00:00"}, {"result": "ok", "started": "2026-12-04T03:00:00+00:00"}},
-	}
-	r.box.answers = []answer{
-		{"then cat /srv/box/settings.env", ok("SWEEP_SUITE_DAYS=soon\nSWEEP_CHECK_DAYS=9\n")},
-		{"then cat /etc/landing/daemons/example.toml", ok("[[project]]\nrepo = \"a/b\"\n[[project.schedule]]\nname = \"downloads\"\ndays = 3\n")},
-	}
-	check(t, r.run("example-ci")[2:4], []string{"full-suite: off", "downloads: last 2026-12-07 refused (no job service), next due 2026-12-08"}) // the file lacks full-suite: off; 3 days, not the settings' 9
-
-	r.box.answers[1] = answer{"then cat /etc/landing/daemons/example.toml", ok("")} // no file: the settings stand
-	check(t, r.run("example-ci")[2:5], []string{"SWEEP_SUITE_DAYS='soon' is not a whole number of days; using 1.", "full-suite: running since 2026-12-07", "downloads: last 2026-12-07 refused (no job service), next due 2026-12-13"})
 }

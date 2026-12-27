@@ -64,7 +64,7 @@ func TestTheProgramsAreFetchedWithNoHome(t *testing.T) {
 	}
 }
 
-// On a box that has its copy of a box file the set-up reads that alone: no factory.toml, the Factory's own users, and no --config.
+// On a box that has its copy of a box file the set-up reads that alone: no factory.toml, the Factory's own users, and no --config flag.
 func TestTheSetUpReadsOnlyTheBoxsCopyOfItsBoxFile(t *testing.T) {
 	t.Chdir(t.TempDir())
 	host := settest.New()
@@ -72,7 +72,8 @@ func TestTheSetUpReadsOnlyTheBoxsCopyOfItsBoxFile(t *testing.T) {
 	deps := setUpDeps{Getenv: emptyEnv, Host: func(io.Writer) setup.Host { return host },
 		Fetcher: func(*cibox.Box, func(string) string) (setup.Fetcher, error) { return &settest.Fetch{}, nil }}
 
-	if err := setUpCommand([]string{"--config", "factory.toml"}, io.Discard, deps); err == nil || !strings.Contains(err.Error(), "give no --config") || len(host.Events) != 0 {
+	var bad usageError
+	if err := setUpCommand([]string{"--config", "factory.toml"}, io.Discard, deps); !errors.As(err, &bad) || len(host.Events) != 0 {
 		t.Errorf("with --config: %v after %d effects", err, len(host.Events))
 	}
 	var out bytes.Buffer

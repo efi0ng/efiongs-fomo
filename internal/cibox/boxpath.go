@@ -30,10 +30,9 @@ func MachineFile() (string, error) {
 	return filepath.Join(dir, "efiongs-fomo", "ci-box.toml"), nil
 }
 
-// BoxFilePath is the box file a command takes: given, else the one the machine file names, unless config names a
-// product's factory.toml. "" is none: the product's own settings file.
-func BoxFilePath(given, config string) (string, error) {
-	if given != "" || config != "" {
+// BoxFilePath is the box file a command takes: given, else the one the machine file names. "" is none.
+func BoxFilePath(given string) (string, error) {
+	if given != "" {
 		return given, nil
 	}
 	machine, err := MachineFile()
@@ -67,15 +66,20 @@ func BoxFilePath(given, config string) (string, error) {
 	return file, nil
 }
 
-// Open is the box a command works on: from the box file BoxFilePath gives, else as Load reads a product's. A central
-// box's root is the checkout dir is in, whose pin names the Factory's programs and whose .env names this computer's files.
-func Open(given, config, dir string) (*Box, error) {
-	file, err := BoxFilePath(given, config)
+// Open is the box a command works on, from the box file BoxFilePath gives: with none, a refusal that says how to name
+// one, before anything is read or called. The box's root is the checkout dir is in, whose pin names the Factory's
+// programs and whose .env names this computer's files.
+func Open(given, dir string) (*Box, error) {
+	file, err := BoxFilePath(given)
 	if err != nil {
 		return nil, err
 	}
 	if file == "" {
-		return Load(config, dir)
+		machine, err := MachineFile()
+		if err != nil {
+			machine = "this computer's ci-box.toml"
+		}
+		return nil, fmt.Errorf("no box file: give --box, or name it as box_file in %s", machine)
 	}
 	data, err := os.ReadFile(file)
 	if err != nil {

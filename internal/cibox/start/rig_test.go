@@ -36,8 +36,6 @@ const (
 	tsAuthKey  = "tskey-auth-sentinel"
 	// launcherSum stands for the pinned launcher's sha256.
 	launcherSum = "0123abc"
-	// originURL is the project checkout's origin, unlike the settings' ssh address the Droplet clones from.
-	originURL = "https://example.test/acme/project.git"
 )
 
 // call is one thing the fake world was asked to do.
@@ -77,7 +75,6 @@ type world struct {
 	centralServes               bool // the central Droplet a product box asks was started with --serve
 	oldPinnedPool               bool // no driver or owner login
 	appLogin                    string
-	originHead                  string // the default branch the fake origin reports; "" cannot be read
 	liveLogin                   string // the live folder's pool login names this tailnet address
 	listErr                     error
 	tcpOpen                     bool
@@ -91,7 +88,7 @@ type world struct {
 	listFailedProvider          bool
 }
 
-// newWorld is a computer with a box file and no project: not one file of a product's, and no default branch to ask for.
+// newWorld is a computer with a box file and not one file of a product's.
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	b := boxtest.Central(t)
@@ -154,16 +151,6 @@ func (w *world) deps() start.Deps {
 		Box: w.box, Values: valuesOf(w.values), Cloud: (*fakeCloud)(w), Tailscale: fakeTailscale{}, Tailnet: (*fakeTailnet)(w), SSH: (*fakeSSH)(w),
 		Pool:       func(folder string) status.Pool { return fakePool{w: w, folder: folder} },
 		LiveFolder: w.liveDir, Folder: w.liveDir, Home: w.home,
-		Archive: func(_ context.Context, ref string) ([]byte, error) {
-			w.record("Archive", ref)
-			return []byte("TAR:" + ref), nil
-		},
-		DefaultBranch: func(context.Context) (string, string, error) {
-			if w.originHead == "" {
-				return "", originURL, errors.New("origin reports no default branch")
-			}
-			return w.originHead, originURL, nil
-		},
 		AppLogin:  func(context.Context, string, string) (string, error) { return w.appLogin, nil },
 		Preflight: func(context.Context) error { return nil },
 		Launcher:  func() (string, string, error) { return "https://example.test/fomo-linux-amd64", launcherSum, nil },

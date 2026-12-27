@@ -114,7 +114,7 @@ The prompt and after commands are the project's own text; the pod needs `map-car
 
 ### A project's set-up
 
-* The box file (`ci-box`) lists a `[[job]]` of kind `map-caretaker` whose `time_limit_seconds` covers the session settings' longest run (the wait for a pod, each stage, the second pass, the after command and two minutes; `ci-box` refuses a shorter limit), a `[[sweep]]` whose `task` is `map-caretaker` (its period is the setting `SWEEP_..._DAYS` names), and a `[map_caretaker]` table naming the two files and the secrets and settings above.
+* The central Droplet's box file has a `[product.caretaker]` table for the product (`cmd/ci-box/box.example.toml`): the session settings, the secrets that hold the App's client id and key file and the model key, and the cap settings. `ci-box` writes the job's kind and its time limit, which is the Factory's own; the schedule's period is the setting `SWEEP_MAP_CARETAKER_DAYS`.
 * The project's `factory.toml` has the `[[daemon.caretaker]]` entry the schedule reads (`name = "map"`, the only name until projects define their own; `settings` and `priority` required; `labels`, `days_without_ok`; `land` and `author` to let the daemon land an audit's pull request with no approval, refused at load without the author, the settings file and a protected card).
 * The App's key file and client id are sent with `ci-box secrets push`.
 

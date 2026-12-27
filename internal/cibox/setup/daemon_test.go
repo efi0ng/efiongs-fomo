@@ -1,14 +1,11 @@
 package setup_test
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/setup"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/setup/settest"
-	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 )
 
 const (
@@ -28,49 +25,6 @@ func (w *world) noLogin() {
 func (w *world) refuseCheck() {
 	w.host.Answer = func(argv []string) (int, string, bool) {
 		return 1, "daemon check: [[project]] 1: client_id is empty", contains(argv, "daemon") && contains(argv, "check")
-	}
-}
-
-// A daemon's file written for a project is accepted by the daemon's own reader, with the project's facts in it: the folders and programs from the
-// settings, a schedule for each period above 0, a review desk with its repositories, and the key's path, never a key.
-func TestTheDaemonsOwnReaderAcceptsTheFileWrittenForTheProject(t *testing.T) {
-	w := newWorld(t)
-	w.inUse()
-	w.withDaemon()
-	if err := w.run(master); err != nil {
-		t.Fatal(err)
-	}
-	file := filepath.Join(t.TempDir(), "example.toml")
-	if err := os.WriteFile(file, []byte(w.host.Text(oneBoxDaemonFile)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	f, err := daemon.LoadFile(file)
-	if err != nil {
-		t.Fatalf("the daemon refuses its file: %v\n%s", err, w.host.Text(oneBoxDaemonFile))
-	}
-	h, p := f.Host, f.Host.Projects[0]
-	if p.Repo != "acme/project" || p.JobKind != "pr-test" || p.Checkout != "/srv/box/project" || p.KeyFile != oneBoxAppKey || p.ClientID != "Iv1.example" {
-		t.Errorf("the project is %+v", p)
-	}
-	if len(p.Schedule) != 1 || p.Schedule[0].Name != "full-suite" || p.Schedule[0].Days != 2 || p.Schedule[0].Kind != "full-suite" || p.Schedule[0].Task != "suite" {
-		t.Errorf("a period of 0 is no schedule, and the other is: %+v", p.Schedule)
-	}
-	if h.Update.Program != oneBoxStartPath || strings.Join(h.Update.Setup, " ") != "sudo -n /usr/bin/systemctl start example-provision.service" || strings.Join(h.Update.Tools, " ") != "cistore job-runner review" {
-		t.Errorf("the update is %+v", h.Update)
-	}
-	if h.Reviews.Kind != "review" || len(h.Reviews.Repos) != 2 || h.Reviews.Repos[1].TemplateFrom != "acme/project" || h.Reviews.Marks["LANDING_BOT"] != "example-bot[bot]" || h.Reviews.Marks["DEV_BOT"] != "example-dev[bot]" {
-		t.Errorf("the review desk is %+v", h.Reviews)
-	}
-	if strings.Contains(w.host.Text(oneBoxDaemonFile), "key\n") || f.Name != "example" {
-		t.Errorf("the file is %q named %q", w.host.Text(oneBoxDaemonFile), f.Name)
-	}
-	// A period that is no whole number is the day a day.
-	w.host.Files[oneBoxSettings].Data = []byte("SWEEP_SUITE_DAYS=soon\nSWEEP_CHECK_DAYS=3\n")
-	if err := w.run(master); err != nil {
-		t.Fatal(err)
-	}
-	if text := w.host.Text(oneBoxDaemonFile); !strings.Contains(text, "days = 1") || !strings.Contains(text, "days = 3") {
-		t.Errorf("the periods are in\n%s", text)
 	}
 }
 

@@ -11,10 +11,10 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/poolfile"
 )
 
-// plan is what a start has decided and read before it creates anything: the ref, and the project's files as text, so a missing or unusable one
-// stops it while nothing costs money.
+// plan is what a start has decided and read before it creates anything, the files as text, so a missing or unusable one stops it while nothing costs
+// money.
 type plan struct {
-	ref        string
+	ref        string   // a product box's: the branch or tag its clone follows
 	pool       string   // the pool settings with their marks still in them (a trial's own prefixes and limits already given)
 	keys       string   // the log store's key names
 	deployKeys []string // this computer's deploy keys, one for each of the box's RepoKeys (a live box)
@@ -75,20 +75,11 @@ func (r *run) refuse(ctx context.Context) (p plan, refusal string, err error) {
 			return p, why, nil
 		}
 	}
-	p.ref = r.o.Ref
-	if !r.trial && p.ref == "" {
-		p.ref = r.o.Target // the tip of the branch its daemon lands on
-	}
-	if r.trial && p.ref == "" {
-		p.ref = "HEAD"
-	}
 	if err := r.d.Preflight(ctx); err != nil {
 		return p, err.Error(), nil
 	}
-	if box.Central != nil {
-		if p.launcherURL, p.launcherSHA, err = r.d.Launcher(); err != nil {
-			return p, err.Error(), nil
-		}
+	if p.launcherURL, p.launcherSHA, err = r.d.Launcher(); err != nil {
+		return p, err.Error(), nil
 	}
 	return r.readFiles(p)
 }
@@ -120,14 +111,16 @@ func (r *run) loginsRefusal(ctx context.Context) (string, error) {
 			if r.o.Serve {
 				why = "a serving trial lands and reviews what a live box does"
 			}
-			stop := "ci-box stop"
+			var how string
 			switch {
-			case r.d.Box.Central != nil && r.d.Box.Trial.Refusal(named) != "": // a project's box, which a box file's commands do not know
-				stop += " --config <its project's factory.toml> --name " + named
-			case named != r.d.Box.Droplet.Name:
-				stop += " --name " + named
+			case named == r.d.Box.Droplet.Name:
+				how = "(ci-box stop)"
+			case r.d.Box.Trial.Refusal(named) == "":
+				how = "(ci-box stop --name " + named + ")"
+			default: // no command of this box file reaches it
+				how = "(the box file does not know it: stop that Droplet in DigitalOcean's console and remove its pods at their providers)"
 			}
-			return fmt.Sprintf("this PC's pool logins are for the box %s (%s), which is still on the tailnet; %s: stop that one first (%s)", named, host, why, stop), nil
+			return fmt.Sprintf("this PC's pool logins are for the box %s (%s), which is still on the tailnet; %s: stop that one first %s", named, host, why, how), nil
 		}
 	}
 	return "", nil
@@ -138,13 +131,13 @@ func (r *run) appRefusal(ctx context.Context) string {
 	return r.d.Box.AppRefusal(ctx, r.d.Values.Get, r.d.AppLogin)
 }
 
-// readFiles reads what the start will put on the box: the project's pool settings (a trial's own prefixes and short limits given) and log store key
+// readFiles reads what the start will put on the box: the pool settings (a trial's own prefixes and short limits given) and log store key
 // names, the keys of a live box, and a trial's own program.
 func (r *run) readFiles(p plan) (plan, string, error) {
 	box := r.d.Box
 	text, err := box.PoolTemplate()
 	if err != nil {
-		return p, box.Pool.Template + " cannot be read", nil
+		return p, err.Error(), nil
 	}
 	text = cibox.LF(text)
 	if r.trial {
@@ -153,11 +146,7 @@ func (r *run) readFiles(p plan) (plan, string, error) {
 		}
 	}
 	p.pool = text
-	keys, err := box.StoreKeys()
-	if err != nil {
-		return p, box.PC.CistoreConfig + " cannot be read", nil
-	}
-	p.keys = cibox.LF(keys)
+	p.keys = box.StoreKeys()
 	if r.o.ProgramFile != "" {
 		if p.program, err = os.ReadFile(r.o.ProgramFile); err != nil {
 			return p, "the program file cannot be read", nil

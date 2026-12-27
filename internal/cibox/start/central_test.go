@@ -55,7 +55,7 @@ func TestACentralTrialStartNeedsOnlyItsBoxFile(t *testing.T) {
 	}
 	boxCopyIsRootsAlone(t, w)
 	all := strings.Join(w.commands, "\n")
-	if len(w.callsOf("Archive")) != 0 || strings.Contains(all, "git clone") || strings.Contains(all, "REF=") {
+	if strings.Contains(all, "git clone") || strings.Contains(all, "REF=") {
 		t.Errorf("the commands:\n%s", all)
 	}
 	// The fresh box has no Factory release: the pinned launcher is fetched, checked before it runs, and places the release,
@@ -101,8 +101,8 @@ func provisioning(t *testing.T, w *world) string {
 // A central Droplet's live start gives it the box file in place of a clone, and refuses a branch: there is no product's code to take.
 func TestACentralLiveStartClonesNothingAndTakesNoBranch(t *testing.T) {
 	w := newWorld(t)
-	if err := w.run(w.deps(), start.Options{Target: "main"}); err != start.ErrRefused || len(w.mutations()) != 0 {
-		t.Fatalf("with --target: %v, said %q", err, w.said())
+	if err := w.run(w.deps(), start.Options{Ref: "main"}); err != start.ErrRefused || len(w.mutations()) != 0 {
+		t.Fatalf("with --ref: %v, said %q", err, w.said())
 	}
 	var tags []string
 	d := w.deps()
@@ -144,12 +144,11 @@ func caretakerBox(t *testing.T) *cibox.Box {
 	return b
 }
 
-// A box file refuses `stop --name` for a project's old box, so a central start that finds one says the command that
-// ends it.
+// A box file refuses `stop --name` for a box it does not list, so a central start that finds one says how to end it.
 func TestARefusedCentralStartSaysHowToStopAProjectsOldBox(t *testing.T) {
 	w := newWorld(t)
 	w.liveLogin, w.extraPeers = otherIP, []tailnet.Peer{peerAt("example-ci", otherIP)}
-	want := "stop that one first (ci-box stop --config <its project's factory.toml> --name example-ci)"
+	want := "stop that one first (the box file does not know it: stop that Droplet in DigitalOcean's console and remove its pods at their providers)"
 	if err := w.run(w.deps(), start.Options{}); err != start.ErrRefused || !strings.Contains(w.said(), want) {
 		t.Errorf("%v, %s", err, w.said())
 	}

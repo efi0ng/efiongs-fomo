@@ -1,4 +1,4 @@
-// Package start is `ci-box start`: it builds a project's CI Droplet from nothing, for the live box or for a trial box,
+// Package start is `ci-box start`: it builds a central Droplet or a product box from nothing, for the live box or for a trial box,
 // and takes back what it made when it fails or is interrupted. Every call outside goes through Deps, which a test fakes.
 package start
 
@@ -58,11 +58,6 @@ type Deps struct {
 	Home string
 	// Product reads what a product box is made from out of the product's repository, with its deploy key.
 	Product func(ctx context.Context, q ProductQuery) (ProductSource, error)
-	// Archive is the tar of ref's tree in the project (a trial box's code), with no git host and no deploy key.
-	Archive func(ctx context.Context, ref string) ([]byte, error)
-	// DefaultBranch is the branch the project checkout's origin reports as its default (HEAD), for a start given no --target, and origin's address (said
-	// even when the branch cannot be read). The Droplet still clones from Box.Droplet.Repo.
-	DefaultBranch func(ctx context.Context) (branch, address string, err error)
 	// AppLogin is the login the GitHub App in the computer's secrets signs in as.
 	AppLogin func(ctx context.Context, clientID, keyFile string) (string, error)
 	// Preflight proves the programs the box will fetch can be had before anything is created.
@@ -82,12 +77,12 @@ type Deps struct {
 
 // Options are the command line.
 type Options struct {
-	Region, Size, Ref, Target string
-	// Name is the box's own name: the project's Droplet, or a trial's.
+	Region, Size, Ref string
+	// Name is the box's own name: the box file's, or a trial's.
 	Name string
 	// ProgramFile is a locally built set-up program, for a trial box only.
 	ProgramFile string
-	// Product names the product (its box or repository) whose box is started; "" is the central Droplet or the one box.
+	// Product names the product (its box or repository) whose box is started; "" is the central Droplet.
 	Product string
 	// Central is the trial central Droplet a trial product box belongs to; a live product box's is the box file's.
 	Central string

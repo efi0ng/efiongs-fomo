@@ -108,28 +108,19 @@ func TestACentralStartBringsEveryProductBoxBackAndAFailedOneKeepsTheCentralDropl
 	}
 }
 
-// Only a box file's live central Droplet sees to product boxes: not a trial one, one that serves, or a project's one box.
+// Only a live central Droplet sees to product boxes: not a trial one or one that serves.
 func TestOnlyALiveCentralStartTouchesAProductBox(t *testing.T) {
 	const trial = "factory-trial-t1"
-	for name, c := range map[string]struct {
-		one bool
-		o   start.Options
-	}{
-		"a trial":         {o: start.Options{Name: trial}},
-		"a serving trial": {o: start.Options{Name: trial, Serve: true}},
-		"one box":         {one: true},
+	for name, o := range map[string]start.Options{
+		"a trial":         {Name: trial},
+		"a serving trial": {Name: trial, Serve: true},
 	} {
 		w := twoBoxes(t).w
 		w.droplets, w.onSSH = nil, nil
 		w.values["APP_CLIENT_ID"] = "id-1"
 		d := w.deps()
-		if c.one {
-			w = oneBoxWorld(t)
-			d = w.deps()
-		} else if c.o.Name != "" {
-			d.Folder = w.trialDir
-		}
-		if err := w.run(d, c.o); err != nil {
+		d.Folder = w.trialDir
+		if err := w.run(d, o); err != nil {
 			t.Fatal(name, err, w.said())
 		}
 		asked := w.callsOf("Droplets")

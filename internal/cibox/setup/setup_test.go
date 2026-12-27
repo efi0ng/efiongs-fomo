@@ -52,7 +52,7 @@ func TestAProgramWhoseSha256IsWrongIsNeverInstalled(t *testing.T) {
 	w := centralUp(t)
 	w.host.Files[natsBin] = &settest.File{Data: []byte("old nats")}
 	w.fetch.Archive = []byte("not the pinned archive")
-	if err := w.run(master); err == nil || !strings.Contains(err.Error(), "not the pinned") {
+	if err := w.run(setup.Options{}); err == nil || !strings.Contains(err.Error(), "not the pinned") {
 		t.Fatalf("a wrong nats-server archive gave %v", err)
 	}
 	if got := w.host.Text(natsBin); got != "old nats" {
@@ -68,7 +68,7 @@ func TestASudoRuleThatVisudoRefusesNeverReplacesTheOneThere(t *testing.T) {
 			w.host.Files[sudoers] = &settest.File{Data: []byte("# the old rule\n"), Mode: 0o440}
 		}
 		w.host.Answer = func(argv []string) (int, string, bool) { return 1, "syntax error", argv[0] == "visudo" }
-		err := w.run(master)
+		err := w.run(setup.Options{})
 		if err == nil || !strings.Contains(err.Error(), "visudo") {
 			t.Fatalf("there=%v: the refusal gave %v", there, err)
 		}
@@ -173,7 +173,7 @@ func TestAFileOfThePutBackThatCannotBeReadFailsTheSetUp(t *testing.T) {
 		w := centralUp(t)
 		w.host.Files[path] = &settest.File{Data: []byte("x")}
 		w.host.ReadFails[path] = errors.New("permission denied")
-		if err := w.run(master); err == nil || !strings.Contains(err.Error(), path) {
+		if err := w.run(setup.Options{}); err == nil || !strings.Contains(err.Error(), path) {
 			t.Errorf("%s: the set-up gave %v", path, err)
 		}
 		for _, e := range w.host.Events {
@@ -230,19 +230,8 @@ func TestEachSettingsFileWrittenIsAcceptedByItsProgramsOwnReader(t *testing.T) {
 	}
 }
 
-// On a box in use the pool file and the log store's file keep the box's own lines: only the limits (the one box's) and the key names change.
-func TestOnABoxInUseThePoolAndStoreFilesKeepTheirOwnLines(t *testing.T) {
-	// The one box's pool file, whose limit lines the release's own set.
-	w := newWorld(t)
-	w.inUse()
-	if err := w.run(master); err != nil {
-		t.Fatal(err)
-	}
-	wantPool := strings.NewReplacer("max_pods = 6", "max_pods = 9", "lease_minutes = 10", "lease_minutes = 15").Replace(boxPool)
-	if got := w.host.Text(poolFile); got != wantPool {
-		t.Errorf("the pool file is\n%s\nwant\n%s", got, wantPool)
-	}
-
+// On a box in use the log store's file keeps the box's own tables: only the key names change.
+func TestOnABoxInUseTheStoreFileKeepsItsOwnTables(t *testing.T) {
 	// A central Droplet's store file takes the Factory's key names and keeps its own tables.
 	const keys = "[keys]\nendpoint = \"CI_STORE_ENDPOINT\"\nbucket = \"CI_STORE_BUCKET\"\nkey_id = \"CI_STORE_WRITE_KEY_ID\"\nsecret = \"CI_STORE_WRITE_SECRET\"\n"
 	const own = "[broker]\nurl = \"nats://100.64.0.9:4222\"\ndriver_credentials = \"/etc/pod-pool/driver.json\"\n\n[serve]\nkinds = [\"runs\"]\n"
@@ -256,7 +245,7 @@ func TestOnABoxInUseThePoolAndStoreFilesKeepTheirOwnLines(t *testing.T) {
 		}
 		return w
 	}
-	w = inUse(secrets + "CI_STORE_WRITE_SECRET=k\n")
+	w := inUse(secrets + "CI_STORE_WRITE_SECRET=k\n")
 	if got, want := w.host.Text(storeFile), keys+"\n"+own; got != want {
 		t.Errorf("the store file is\n%s\nwant\n%s", got, want)
 	}
@@ -296,23 +285,6 @@ func TestAPoolFileACentralSetUpCannotReadIsSaidAndKept(t *testing.T) {
 		if said := strings.Join(w.host.Said(), "\n"); !strings.Contains(said, "the pool settings were not updated") {
 			t.Errorf("%s: said %q", name, said)
 		}
-	}
-}
-
-// A pool file whose limit line is missing or doubled is said and left as it is, and the set-up goes on.
-func TestAPoolFileWithAMissingLimitLineIsSaidAndKept(t *testing.T) {
-	w := newWorld(t)
-	w.inUse()
-	broken := strings.Replace(boxPool, "max_pods = 6\n", "", 1)
-	w.host.Files[poolFile].Data = []byte(broken)
-	if err := w.run(master); err != nil {
-		t.Fatal(err)
-	}
-	if got := w.host.Text(poolFile); got != broken {
-		t.Errorf("the pool file changed to\n%s", got)
-	}
-	if said := strings.Join(w.host.Said(), "\n"); !strings.Contains(said, "pool limits were not updated") {
-		t.Errorf("said %q", said)
 	}
 }
 

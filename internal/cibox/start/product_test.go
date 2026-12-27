@@ -143,7 +143,6 @@ func TestATrialProductBoxUsesOnlyTrialNamesAndARefusedStartMakesNothing(t *testi
 		"no such product":   {o: start.Options{Product: "other"}, want: `lists no product "other": its product boxes are example-product`},
 		"the live central":  {o: start.Options{Product: productBox, Name: "factory-trial-p1", Central: "example-factory"}, want: "is not a trial name"},
 		"no trial central":  {o: start.Options{Product: productBox, Name: "factory-trial-p1"}, want: "give --central"},
-		"a target":          {o: start.Options{Product: productBox, Target: "main"}, want: "--target"},
 		"central is down":   {o: start.Options{Product: productBox, Name: "factory-trial-p1", Central: "factory-trial-c9"}, want: "factory-trial-c9 is not on the tailnet"},
 		"no logins":         {o: start.Options{Product: productBox}, want: "gave no logins for the product box example-product", noLogins: true},
 		"a Factory setting": {o: start.Options{Product: productBox}, settings: boxtest.ProductSettings + "[users]\ndaemon = \"root\"\n", want: "unknown key users"},
