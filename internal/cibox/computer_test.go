@@ -26,7 +26,7 @@ func TestTheComputersValuesComeFromTheFilesItsEnvNamesAndNoRefusalShowsOne(t *te
 	write(filepath.Join(home, "a.env"), "KEY_A=from-a\nKEY_B=from-a\n")
 	write(filepath.Join(home, "b.env"), "KEY_B=from-b\nDIGITAL_OCEAN_ADMIN_API_KEY=sentinel-do-key\n")
 	write(filepath.Join(home, "s.env"), "KEY_S=setting\nKEY_A=setting-loses\n")
-	box := boxtest.Box(t)
+	box := boxtest.Central(t)
 	c, err := box.Computer(cibox.Where{Root: root, Home: home, GOOS: "linux", Environ: []string{"KEY_A=from-process", "EMPTY="}})
 	if err != nil {
 		t.Fatal(err)
@@ -47,12 +47,13 @@ func TestTheComputersValuesComeFromTheFilesItsEnvNamesAndNoRefusalShowsOne(t *te
 	}
 }
 
-// This computer's CI logins are in the Factory's ci folder; the project's older folder is used while it is there and the new one is not, and nothing is made or moved.
+// This computer's CI logins are in the Factory's ci folder; the older folder (a central Droplet's is the Factory's own default name) is used while it is
+// there and the new one is not, and nothing is made or moved.
 func TestThePCsCILoginsAreTheFactorysFolderUnlessTheOlderOneIsThereAlone(t *testing.T) {
-	box := boxtest.Box(t)
+	box := boxtest.Central(t)
 	home := t.TempDir()
 	w := cibox.Where{Root: t.TempDir(), Home: home, GOOS: "linux", Environ: []string{"XDG_CONFIG_HOME=" + filepath.Join(home, "cfg")}}
-	fresh, old := filepath.Join(home, "cfg", "efiongs-fomo", "ci"), filepath.Join(home, "cfg", "example-ci")
+	fresh, old := filepath.Join(home, "cfg", "efiongs-fomo", "ci"), filepath.Join(home, "cfg", cibox.DefaultPCFolder)
 	if got := box.Credentials(w); got != fresh {
 		t.Errorf("with neither folder the logins are in %q, want %q", got, fresh)
 	}
@@ -62,7 +63,7 @@ func TestThePCsCILoginsAreTheFactorysFolderUnlessTheOlderOneIsThereAlone(t *test
 	if got := box.Credentials(w); got != old {
 		t.Errorf("with only the older folder the logins are in %q, want %q", got, old)
 	}
-	if got, want := box.CredentialsFor(w, "example-trial-1"), filepath.Join(old, "trials", "example-trial-1"); got != want {
+	if got, want := box.CredentialsFor(w, "factory-trial-1"), filepath.Join(old, "trials", "factory-trial-1"); got != want {
 		t.Errorf("a trial's logins are in %q, want %q", got, want)
 	}
 	if err := os.MkdirAll(fresh, 0o700); err != nil {

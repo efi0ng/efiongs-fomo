@@ -21,8 +21,9 @@ func emptyEnv(string) string { return "" }
 // The set-up is root's: anyone else is refused before a file or a user is touched, and a failed set-up says so in its own line and the
 // exit status is 1 whatever the cause.
 func TestTheSetUpIsRootsAndSaysItsFailureInItsOwnLine(t *testing.T) {
-	t.Chdir(boxtest.Project(t))
+	t.Chdir(t.TempDir())
 	host := settest.New()
+	host.Files[cibox.BoxCopy] = &settest.File{Data: []byte(boxtest.CentralText), Mode: 0o600}
 	deps := setUpDeps{Getenv: emptyEnv, Host: func(io.Writer) setup.Host { return host },
 		Fetcher: func(*cibox.Box, func(string) string) (setup.Fetcher, error) { return &settest.Fetch{}, nil }}
 
@@ -42,7 +43,7 @@ func TestTheSetUpIsRootsAndSaysItsFailureInItsOwnLine(t *testing.T) {
 
 // The programs are fetched with no HOME in the environment, as a service gives it: the cache is root's own.
 func TestTheProgramsAreFetchedWithNoHome(t *testing.T) {
-	root := boxtest.Project(t)
+	root := t.TempDir()
 	pin := filepath.Join(root, filepath.FromSlash(launcher.PinFile))
 	if err := os.MkdirAll(filepath.Dir(pin), 0o755); err != nil {
 		t.Fatal(err)
@@ -50,7 +51,7 @@ func TestTheProgramsAreFetchedWithNoHome(t *testing.T) {
 	if err := os.WriteFile(pin, []byte(`{"suite":"v1","tools":{}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	box, err := cibox.Load("", root)
+	box, err := cibox.CentralBox(boxtest.CentralText, "central.toml", root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +64,7 @@ func TestTheProgramsAreFetchedWithNoHome(t *testing.T) {
 	}
 }
 
-// On a box that has its copy of a box file the set-up reads that alone: no factory.toml, the Factory's own users, and no --config.
+// On a box that has its copy of a box file the set-up reads that alone: no factory.toml, the Factory's own users, and no --config flag.
 func TestTheSetUpReadsOnlyTheBoxsCopyOfItsBoxFile(t *testing.T) {
 	t.Chdir(t.TempDir())
 	host := settest.New()
@@ -71,7 +72,8 @@ func TestTheSetUpReadsOnlyTheBoxsCopyOfItsBoxFile(t *testing.T) {
 	deps := setUpDeps{Getenv: emptyEnv, Host: func(io.Writer) setup.Host { return host },
 		Fetcher: func(*cibox.Box, func(string) string) (setup.Fetcher, error) { return &settest.Fetch{}, nil }}
 
-	if err := setUpCommand([]string{"--config", "factory.toml"}, io.Discard, deps); err == nil || !strings.Contains(err.Error(), "give no --config") || len(host.Events) != 0 {
+	var bad usageError
+	if err := setUpCommand([]string{"--config", "factory.toml"}, io.Discard, deps); !errors.As(err, &bad) || len(host.Events) != 0 {
 		t.Errorf("with --config: %v after %d effects", err, len(host.Events))
 	}
 	var out bytes.Buffer

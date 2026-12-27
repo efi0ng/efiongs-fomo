@@ -27,7 +27,7 @@ deploy_key_proof = "/etc/box-deploy.sha256"
 // productBoxWorld is a product box as its start leaves it before the set-up: its note and its product's clone.
 func productBoxWorld(t *testing.T) *world {
 	t.Helper()
-	w := newWorld(t)
+	w := centralNew(t)
 	for path, text := range map[string]string{
 		cibox.ProductCopy:                            productNote,
 		cibox.ProductDir + "/factory.toml":           boxtest.ProductFactoryToml,

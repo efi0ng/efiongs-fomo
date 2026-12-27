@@ -46,8 +46,7 @@ type Builder func(ctx context.Context, host Host, e Entry) (Wiring, error)
 type Supervisor struct {
 	Host  Host
 	Build Builder
-	Jobs  JobService
-	// Boxes are the job services of the projects whose test runs on a product box, by the box's name.
+	// Boxes are the job services of the projects' product boxes, by the box's name.
 	Boxes map[string]JobService
 	Say   func(string)
 	// Desk is the review desk's own life, beside the projects' loops: it calls ready(true) once it is made ready, or
@@ -208,7 +207,7 @@ func (s *Supervisor) pause(ctx context.Context, d time.Duration) bool {
 	return !s.stopping() && ctx.Err() == nil
 }
 
-// Idle says no job service of this daemon's projects runs a test of one of them: a stopped or failing project counts as
+// Idle says no job service of this daemon's product boxes runs a test of one of its projects: a stopped or failing project counts as
 // idle once none of its jobs runs. Each service is asked once, and one that cannot be asked, a product box's too, is an
 // error: nothing says it is idle.
 func (s *Supervisor) Idle(ctx context.Context) (bool, error) {
@@ -218,11 +217,7 @@ func (s *Supervisor) Idle(ctx context.Context) (bool, error) {
 			continue
 		}
 		asked[on.Box] = true
-		service := s.Jobs
-		if on.Box != "" {
-			service = s.Boxes[on.Box]
-		}
-		running, err := service.Running(ctx)
+		running, err := s.Boxes[on.Box].Running(ctx)
 		if err != nil {
 			return false, err
 		}

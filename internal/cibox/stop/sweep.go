@@ -9,7 +9,7 @@ import (
 
 // loginsAreTheBoxs is the prefixes to sweep and "" when this computer's saved logins are the box's own, else why not: they name another box's address, or
 // their pod prefixes are not the ones this box's pods have. The pool's providers' keys reach every pod of the account, the live landings' too, so a sweep
-// takes only prefixes the box's own settings give (a trial's: only its name), never an empty one. A saved file from before the project had a landing
+// takes only prefixes the box's own settings give (a trial's: only its name), never an empty one. A saved file from before the box had a landing
 // table has no landing prefix: it is the live box's, and the sweep names the box's own; a trial's saved logins always have one.
 func (r *run) loginsAreTheBoxs(login Pool, host, ip string) (poolfile.Prefixes, string) {
 	if ip != "" && host != "" && host != ip {
@@ -29,7 +29,7 @@ func (r *run) loginsAreTheBoxs(login Pool, host, ip string) (poolfile.Prefixes, 
 	return want, ""
 }
 
-// wantedPrefixes are the pod prefixes of the box being stopped: a trial's come from its name alone, the live box's from the project's pool settings,
+// wantedPrefixes are the pod prefixes of the box being stopped: a trial's come from its name alone, the live box's from its pool settings,
 // which may not reach a trial's pods or the dev pods.
 func (r *run) wantedPrefixes() (poolfile.Prefixes, error) {
 	t := r.d.Box.Trial
@@ -38,7 +38,7 @@ func (r *run) wantedPrefixes() (poolfile.Prefixes, error) {
 	}
 	text, err := r.d.Template()
 	if err != nil {
-		return poolfile.Prefixes{}, fmt.Errorf("the project's pool settings cannot be read")
+		return poolfile.Prefixes{}, fmt.Errorf("the box's pool settings cannot be read")
 	}
 	want, err := poolfile.PrefixesOf(text)
 	if err != nil {
@@ -50,7 +50,7 @@ func (r *run) wantedPrefixes() (poolfile.Prefixes, error) {
 	for _, other := range []string{t.PodPrefix, t.LandingPrefix, want.Dev} {
 		for _, mine := range []string{want.Pod, want.Landing} {
 			if other != "" && (strings.HasPrefix(other, mine) || strings.HasPrefix(mine, other)) {
-				return want, fmt.Errorf("the project's pod prefix %q reaches pods that are not the box's", mine)
+				return want, fmt.Errorf("the box's pod prefix %q reaches pods that are not the box's", mine)
 			}
 		}
 	}

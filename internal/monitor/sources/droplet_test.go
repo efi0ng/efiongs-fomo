@@ -1,6 +1,8 @@
 package sources
 
 import (
+	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -16,16 +18,19 @@ func text(p *string) string {
 	return *p
 }
 
-// pgrepCall is the one command the box is asked to find a test job.
-const pgrepCall = "pgrep -af '" + landJobProcess + "'"
+// notesCall is the end of the one command that reads the daemon's notes.
+const notesCall = "cat /srv/ci/landing.json 2>/dev/null; echo"
 
-func TestTheDropletsThreeReadsAreSeparateSSHCallsEachWithATimeLimitAndNoWritingCommand(t *testing.T) {
+func TestTheDropletsReadsAreSeparateSSHCallsEachWithATimeLimitAndNoWritingCommand(t *testing.T) {
 	expected := formats.Load(t)
 	at := expected.NowTime(t)
+	var note bytes.Buffer // the daemon writes its note on one line
+	if err := json.Compact(&note, []byte(formats.Sample(t, "landing-testing.json"))); err != nil {
+		t.Fatal(err)
+	}
 	f := &fakeBox{answers: map[string][2]string{
-		"status --json": {"0", tailnetAnswer}, pgrepCall: {"0", ""},
-		"cat /srv/ci/landing.json": {"0", formats.Sample(t, "landing-testing.json")},
-		toolsCall:                  {"0", formats.Sample(t, "tools-failed.json")},
+		"status --json": {"0", tailnetAnswer}, notesCall: {"0", "0 " + note.String()},
+		toolsCall: {"0", formats.Sample(t, "tools-failed.json")},
 	}}
 	box := f.box()
 	merge, err := ReadDropletMerge(box, at, &MergeWatch{})
@@ -39,8 +44,8 @@ func TestTheDropletsThreeReadsAreSeparateSSHCallsEachWithATimeLimitAndNoWritingC
 	if err != nil || !tools.Up || tools.Record == nil || tools.Record.Failure == nil || tools.Record.Failure.Commit != "3f2a9c1d4e5b60718293a4b5c6d7e8f901234567" || tools.Record.Commit != "aa11bb22cc33dd44ee55ff66aa11bb22cc33dd44" {
 		t.Errorf("tools %+v %v", tools, err)
 	}
-	if len(f.calls) != 5 || strings.Count(strings.Join(f.calls, "\n"), "ssh root@100.64.0.5") != 3 {
-		t.Fatalf("one tailnet call for each question and three separate ssh calls: %q", f.calls)
+	if len(f.calls) != 4 || strings.Count(strings.Join(f.calls, "\n"), "ssh root@100.64.0.5") != 2 {
+		t.Fatalf("one tailnet call for each question and two separate ssh calls: %q", f.calls)
 	}
 	for i, call := range f.calls {
 		if f.limits[i] <= 0 || f.limits[i] > time.Minute {
@@ -52,14 +57,13 @@ func TestTheDropletsThreeReadsAreSeparateSSHCallsEachWithATimeLimitAndNoWritingC
 			}
 		}
 	}
-	// A box that is idle is not asked for its landing note; one that does not answer is not guessed at.
-	f.answers[pgrepCall] = [2]string{"1", ""}
-	f.calls = nil
+	// A box with no note is idle; one that does not answer is not guessed at.
+	f.answers[notesCall] = [2]string{"0", "0 "}
 	idle, err := ReadDropletMerge(box, at, &MergeWatch{})
-	if err != nil || !idle.Up || idle.Merging || idle.Step != "" || strings.Contains(strings.Join(f.calls, "|"), "landing.json") {
+	if err != nil || !idle.Up || idle.Merging || idle.Step != "" {
 		t.Errorf("idle: %+v %v %q", idle, err, f.calls)
 	}
-	f.answers[pgrepCall] = [2]string{"2", "ssh: connect timed out"}
+	f.answers[notesCall] = [2]string{"2", "ssh: connect timed out"}
 	if r := ReadSafely(DropletMergeSource(box, func() time.Time { return at })); !r.CantTell || r.Why != "the Droplet didn't answer" {
 		t.Errorf("ssh failing: %+v", r)
 	}
@@ -145,34 +149,6 @@ func TestTheDropletIsReadFromDigitalOceanAndAFailureNeverCarriesTheKey(t *testin
 	}
 	if r = ReadSafely(DropletSource(DigitalOceanFrom(secretsOf(nil), h.client()), "acme-ci", func() time.Time { return at })); r.Why != "DIGITAL_OCEAN_ADMIN_API_KEY is not set" {
 		t.Errorf("no key: %+v", r)
-	}
-}
-
-func TestALandingIsAPullRequestTestAndASuiteOrPodCommandIsNotWhateverIsAlsoRunningAndWhatCannotBeReadIsNeverIdle(t *testing.T) {
-	const (
-		newTest  = "5001 /usr/local/bin/landing test --dir /srv/ci --target main --pool-config /srv/ci/.config/acme-ci/pod-pool.toml"
-		newSuite = "5002 /usr/local/bin/landing suite --dir /srv/ci --target main"
-		newPod   = "5003 /usr/local/bin/landing pod /srv/ci/pr-test-work/spec.json"
-	)
-	for _, c := range []struct {
-		name           string
-		code           int
-		out            string
-		running, known bool
-	}{
-		{"new test", 0, newTest, true, true},
-		{"new test with its pod", 0, newTest + "\n" + newPod, true, true},
-		{"new suite", 0, newSuite, false, true},
-		{"new suite with its pod", 0, newSuite + "\n" + newPod, false, true},
-		{"a pod command alone", 0, newPod, false, true},
-		{"unreadable match", 0, "", true, true},
-		{"landing with no command", 0, "5004 /usr/local/bin/landing", true, true},
-		{"no match", 1, "", false, true},
-		{"ssh failed", 255, "ssh: connect failed", false, false},
-	} {
-		if running, known := landingFromPgrep(c.code, c.out); running != c.running || known != c.known {
-			t.Errorf("%s: running %v known %v, want %v %v", c.name, running, known, c.running, c.known)
-		}
 	}
 }
 

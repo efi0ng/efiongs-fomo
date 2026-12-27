@@ -2,10 +2,8 @@ package main
 
 import (
 	"flag"
-	"fmt"
 	"io"
 
-	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/files"
 	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
 )
@@ -17,19 +15,11 @@ func boxCommand(args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("box push", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	name := flags.String("name", "", "a trial box's own name (default: the central Droplet)")
-	file := flags.String("box", "", "the box file (default: the one this computer's ci-box file names)")
+	file := boxFlag(flags)
 	if err := flags.Parse(args[1:]); err != nil || flags.NArg() > 0 {
 		return usageError("box push takes only --name and --box")
 	}
-	path, err := cibox.BoxFilePath(*file, "")
-	if err != nil {
-		return err
-	}
-	if path == "" {
-		machine, _ := cibox.MachineFile()
-		return fmt.Errorf("no box file: give --box, or name it as box_file in %s", machine)
-	}
-	box, err := cibox.Open(path, "", ".")
+	box, err := openBox(*file, "")
 	if err != nil {
 		return err
 	}

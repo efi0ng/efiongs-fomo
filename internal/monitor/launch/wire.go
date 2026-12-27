@@ -57,8 +57,7 @@ func wire(s settings.Settings, c Config, exe, logs, state string) wiring {
 	if err != nil {
 		w.problems = append(w.problems, fmt.Sprintf("the box file is not read: %v", err))
 	}
-	deps.Central = central
-	facts := map[string]project.Facts{}
+	deps.Central, deps.CentralErr = central, err
 	for _, p := range s.Projects {
 		f, err := project.Read(p.Checkout, *p.Landing)
 		if err != nil {
@@ -66,31 +65,26 @@ func wire(s settings.Settings, c Config, exe, logs, state string) wiring {
 			continue
 		}
 		deps.Projects = append(deps.Projects, sources.Project{Project: p, Facts: f})
-		facts[p.Name] = f
 		w.commands.Checkouts[p.Name] = p.Checkout
 		if p.Identity != "" {
 			w.commands.Identities[p.Name] = p.Identity
 		}
-		agents, box, err := update.Tables(p.Checkout)
+		agents, err := update.Tables(p.Checkout)
 		if err != nil {
 			w.problems = append(w.problems, fmt.Sprintf("project %s: %v", p.Name, err))
 		}
-		w.updates = append(w.updates, update.Project{Name: p.Name, Checkout: p.Checkout, Identity: p.Identity, Agents: agents, Box: box})
+		w.updates = append(w.updates, update.Project{Name: p.Name, Checkout: p.Checkout, Identity: p.Identity, Agents: agents})
 		w.setup.Projects = append(w.setup.Projects, p.Name)
-		if b := f.Box; b != nil && b.Name == s.Droplet && w.setup.BoxProject == "" {
-			w.setup.BoxProject = p.Name
-			w.commands.BoxProject = p.Name
-		}
 	}
 	// A central Droplet is no listed project's: its buttons run from the first one's checkout, where ci-box reads the same
 	// box file.
-	if central != nil && central.Name == s.Droplet && w.setup.BoxProject == "" && len(w.setup.Projects) > 0 {
-		w.setup.BoxProject, w.commands.BoxProject = w.setup.Projects[0], w.setup.Projects[0]
-	}
 	if central != nil && central.Name == s.Droplet {
 		w.setup.CentralBox, w.setup.ProductBoxes = central.Name, central.ProductBoxes
+		if len(w.setup.Projects) > 0 {
+			w.setup.BoxProject, w.commands.BoxProject = w.setup.Projects[0], w.setup.Projects[0]
+		}
 	}
-	w.setup.Names = sources.PodNamesOf(facts).With(central)
+	w.setup.Names = sources.PodNamesOf(central)
 	w.commands.Names = w.setup.Names
 	// Windows runs every button; a Mac offers a project's where its checkout holds the launcher; Linux has no window, so no button.
 	w.setup.ReadOnly = runtime.GOOS != "windows" && runtime.GOOS != "darwin"

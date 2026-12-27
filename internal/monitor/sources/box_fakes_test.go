@@ -15,8 +15,9 @@ import (
 const tailnetAnswer = `{"Peer": {"a": {"HostName": "acme-ci-1", "Online": false, "TailscaleIPs": ["100.64.0.9"]},
  "b": {"HostName": "acme-ci", "Online": true, "TailscaleIPs": ["100.64.0.5", "fd7a::5"]}, "c": {"HostName": "laptop", "Online": true, "TailscaleIPs": ["100.64.0.6"]}}}`
 
-// boxFacts are the places on the box that a project's box settings name.
-var boxFacts = project.Box{Name: "acme-ci", LandedNote: "/srv/ci/landing.json", ToolsFile: "/srv/ci/daemon/tools.json", MemoryUnit: "acme-box-memory"}
+// boxFacts are what a box file says of the box: its daemon's notes.
+var boxFacts = project.Box{Name: "acme-ci", ToolsFile: "/srv/ci/daemon/tools.json",
+	Products: []project.Product{{Repository: "acme/app", Project: "acme", Note: "/srv/ci/landing.json"}}}
 
 // toolsCall is the one command that reads tools.json.
 var toolsCall = "cat /srv/ci/daemon/tools.json"

@@ -1,5 +1,5 @@
 // Package poolfile is the pod pool's settings file as text: the marks a start fills, the lines it replaces and the
-// trial box's own prefixes and short limits. Edits are by line, never by re-encoding, so the project's comments and
+// trial box's own prefixes and short limits. Edits are by line, never by re-encoding, so the file's comments and
 // every other line stay as they are.
 package poolfile
 
@@ -26,9 +26,6 @@ func TableSpan(text, table string) (start, end int, ok bool) {
 	}
 	return head[0], len(text), true
 }
-
-// LimitNames are the pool file's limit lines; reserve is [landing]'s.
-var LimitNames = []string{"max_pods", "lease_minutes", "idle_minutes", "backstop_minutes", "reserve"}
 
 // WithLimits is text with each named limit's one line replaced: any other line, comments and all, stays.
 func WithLimits(text string, names []string, limits map[string]int) (string, error) {
@@ -65,7 +62,7 @@ func WithTableNamePrefix(text, table, prefix string) (string, error) {
 	return text[:start] + line.ReplaceAllLiteralString(body, `name_prefix = "`+prefix+`"`) + text[end:], nil
 }
 
-// WithLandingPrefix is text whose [landing] table names prefix: the one name_prefix line replaced, or, in a file from before the project had the table,
+// WithLandingPrefix is text whose [landing] table names prefix: the one name_prefix line replaced, or, in a file from before the box had the table,
 // the table added with reserve (the one other key a landing table needs).
 func WithLandingPrefix(text, prefix string, reserve int) (string, error) {
 	if _, _, ok := TableSpan(text, "landing"); ok {

@@ -64,8 +64,7 @@ type Updater struct {
 	// the one it runs.
 	Newest   func(ctx context.Context) (string, error)
 	Projects []Project
-	// Release is the folder that holds the Factory's release. Empty, each project's copy holds it; set, the install runs
-	// there alone and a project's copy is only read.
+	// Release is the folder that holds the Factory's release. The install runs there alone: a project's copy is only read.
 	Release string
 	Kinds   []string // the job kinds of this daemon's tests
 	Jobs    interface {
@@ -140,7 +139,7 @@ func (u *Updater) Begin(ctx context.Context) error {
 		rec.UpdatedAt = nil
 	}
 	if rec.Package == nil {
-		rec.Package = ptr(u.placedFirst())
+		rec.Package = ptr(u.placed())
 	}
 	return u.writeRecord(rec)
 }

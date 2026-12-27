@@ -7,23 +7,21 @@ import (
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
-	"github.com/efi0ng/efiongs-fomo/internal/landing"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/queue"
 )
 
 // Project is everything one loop knows of its project.
 type Project struct {
-	Repo     string           // owner/name
-	Dir      string           // the job's folder: landing.json, the results, the settling receipts
-	Kind     string           // the job kind of this project's test: a kind fixes its command and folder
-	Facts    queue.Facts      // the project's own facts, from its factory.toml
-	Settings landing.Settings // the installed release's [landing] table: the deploy key and its proof
-	Interval time.Duration    // between passes
-	// Box is the product box the project's test runs on, with its own job service; nil for a test beside the daemon.
+	Repo     string        // owner/name
+	Dir      string        // the job's folder: landing.json, the settling receipts
+	Kind     string        // the job kind of this project's test: a kind fixes its command and folder
+	Facts    queue.Facts   // the project's own facts, from its factory.toml
+	Interval time.Duration // between passes
+	// Box is the product box the project's test runs on, with its own job service.
 	Box *ProductBox
-	// Reload reads the project's facts and settings again from its release copy. The loop calls it at the start of
-	// each pass, so a copy the daemon moved is used at once; a failure keeps the facts and settings it has.
-	Reload func() (queue.Facts, landing.Settings, error)
+	// Reload reads the project's facts again from its release copy, and wires what its settings say. The loop calls it at
+	// the start of each pass, so a copy the daemon moved is used at once; a failure keeps what it has.
+	Reload func() (queue.Facts, error)
 }
 
 // Held is a pull request a project holds back before its test. A "turned_back" one says why, once.
@@ -77,13 +75,9 @@ type Loop struct {
 	boxSilent   bool              // the product box's silence has been said
 }
 
-// New is the loop of the project, every call of it to GitHub limited to CallLimit. jobs is the job service of its test:
-// a project with a Box uses the box's.
-func New(p Project, github GitHub, updater Updater, jobs JobService) *Loop {
-	if p.Box != nil {
-		jobs = p.Box.Jobs
-	}
-	return &Loop{Project: p, Jobs: jobs, gh: limited{github, CallLimit}, updater: limitedUpdater{updater, CallLimit},
+// New is the loop of the project, every call of it to GitHub limited to CallLimit; its test is a job of its product box.
+func New(p Project, github GitHub, updater Updater) *Loop {
+	return &Loop{Project: p, Jobs: p.Box.Jobs, gh: limited{github, CallLimit}, updater: limitedUpdater{updater, CallLimit},
 		Now: time.Now, Sleep: sleep, Say: func(string) {}, Stopping: func() bool { return false }}
 }
 
@@ -132,13 +126,12 @@ func (l *Loop) take(step func(context.Context) (string, error), ctx context.Cont
 	}
 }
 
-// reload takes the facts and settings of the release copy as they are now; a failure is said once and the ones the loop
-// has stay.
+// reload takes the facts of the release copy as they are now; a failure is said once and the ones the loop has stay.
 func (l *Loop) reload() {
 	if l.Reload == nil {
 		return
 	}
-	facts, settings, err := l.Reload()
+	facts, err := l.Reload()
 	if err != nil {
 		if text := err.Error(); text != l.reloadSaid {
 			l.reloadSaid = text
@@ -147,7 +140,7 @@ func (l *Loop) reload() {
 		return
 	}
 	l.reloadSaid = ""
-	l.Facts, l.Settings = facts, settings
+	l.Facts = facts
 }
 
 // selfUpdate asks the daemon's update hook; nothing is updated while stopping.
@@ -424,8 +417,7 @@ func (l *Loop) chooseNext(ctx context.Context, prs []githubapp.Pull, candidates 
 		return err
 	}
 	if choice.Action == queue.ActionTest {
-		_, err := l.start(ctx, *choice.Candidate, base)
-		return err
+		return l.start(ctx, *choice.Candidate, base)
 	}
 	return nil
 }
@@ -435,7 +427,7 @@ func (l *Loop) chooseNext(ctx context.Context, prs []githubapp.Pull, candidates 
 func (l *Loop) busy(ctx context.Context) (bool, error) {
 	busy, err := l.running(ctx)
 	var silent NoAnswer
-	if l.Box == nil || !errors.As(err, &silent) {
+	if !errors.As(err, &silent) {
 		l.boxSilent = false
 		return busy, err
 	}

@@ -15,8 +15,10 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/efi0ng/efiongs-fomo/command"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/commands"
+	"github.com/efi0ng/efiongs-fomo/internal/monitor/project"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/settings"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/sources"
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
@@ -32,16 +34,15 @@ const (
 // toolLimit is how long one of the Factory's commands may take in an update.
 const toolLimit = 20 * time.Minute
 
-// Tables says which of the Factory's tables a project's factory.toml has; the rest of the file is other tools' and is not read.
-func Tables(checkout string) (agents, box bool, err error) {
+// Tables says whether a project's factory.toml has an [agents] table; the rest of the file is other tools' and is not read.
+func Tables(checkout string) (agents bool, err error) {
 	var f struct {
 		Agents map[string]any `toml:"agents"`
-		CIBox  map[string]any `toml:"ci_box"`
 	}
 	if _, err := toml.DecodeFile(filepath.Join(checkout, "factory.toml"), &f); err != nil {
-		return false, false, err
+		return false, err
 	}
-	return f.Agents != nil, f.CIBox != nil, nil
+	return f.Agents != nil, nil
 }
 
 // Projects are the listed projects as the update needs them. A project whose factory.toml cannot be read is left out and named in the
@@ -50,12 +51,13 @@ func Projects(s settings.Settings) ([]Project, error) {
 	var out []Project
 	var skipped []error
 	for _, p := range s.Projects {
-		agents, box, err := Tables(p.Checkout)
+		agents, err := Tables(p.Checkout)
 		if err != nil {
 			skipped = append(skipped, fmt.Errorf("project %s is skipped: %w", p.Name, err))
 			continue
 		}
-		out = append(out, Project{Name: p.Name, Checkout: p.Checkout, Identity: p.Identity, Agents: agents, Box: box})
+		_, unread := project.Read(p.Checkout, p.Landing != nil && *p.Landing)
+		out = append(out, Project{Name: p.Name, Checkout: p.Checkout, Identity: p.Identity, Agents: agents, NoButtons: unread != nil})
 	}
 	return out, errors.Join(skipped...)
 }
@@ -114,6 +116,11 @@ func Run(args []string, out io.Writer, env settings.Env, suite string) int {
 			Alive: sources.PidAlive, Now: time.Now, Sleep: time.Sleep}.To,
 		Repoint: installer.Repoint,
 	}
+	boxFile, err := cibox.BoxFilePath("")
+	if err != nil {
+		u.Earlier = append(u.Earlier, fmt.Errorf("the dev pod settings were not written: %w", err))
+	}
+	u.BoxFile = boxFile != ""
 	switch *mode {
 	case ModeAuto:
 		err = u.Auto()

@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +19,7 @@ func (r *rig) failed() string {
 
 // restart is the same daemon started again: a new updater on the same folder and projects.
 func (r *rig) restart() {
-	r.up = &Updater{Dir: r.dir, Daemon: r.up.Daemon, Program: r.program, Setup: r.up.Setup, Jobs: r, Git: r.up.Git, Exec: r.exec, Fill: r.fill, Newest: r.up.Newest,
+	r.up = &Updater{Dir: r.dir, Daemon: r.up.Daemon, Program: r.program, Setup: r.up.Setup, Jobs: r, Release: r.release, Git: r.up.Git, Exec: r.exec, Fill: r.fill, Newest: r.up.Newest,
 		Now: r.up.Now, Limits: DefaultLimits, Say: func(string) {}, RunningNow: r.up.RunningNow, Projects: r.up.Projects, Kinds: r.up.Kinds}
 	r.began()
 }
@@ -162,7 +161,7 @@ func TestAFactoryReleaseRefusedEarlierDoesNotStopAProductMove(t *testing.T) {
 	c := o.clone(head(t, o.work))
 	r := newRig(t, c)
 	r.began()
-	r.newest, r.placed[c] = "v2.0.0", "v2.0.0"
+	r.newest, r.placed[r.release] = "v2.0.0", "v2.0.0"
 	r.fail["check"] = "v2 is broken"
 	r.update() // the Factory release is refused and recorded
 	delete(r.fail, "check")
@@ -180,7 +179,7 @@ func TestPackageUpdate(t *testing.T) {
 	r := newRig(t, c)
 	r.began()
 	before := head(t, c)
-	r.newest, r.placed[c] = "v2.0.0", "v2.0.0"
+	r.newest, r.placed[r.release] = "v2.0.0", "v2.0.0"
 	r.later()
 	if !r.update() {
 		t.Fatal("no swap")
@@ -217,7 +216,7 @@ func TestProgramIsNotReplacedBeforeItsCheckPassed(t *testing.T) {
 	c := o.clone(head(t, o.work))
 	r := newRig(t, c)
 	r.began()
-	r.newest, r.placed[c] = "v2.0.0", "v2.0.0"
+	r.newest, r.placed[r.release] = "v2.0.0", "v2.0.0"
 	r.fail["check"] = "refused"
 	r.later()
 	r.update()
@@ -232,7 +231,7 @@ func TestUnfilledCacheIsTriedAgainAndIsNoFailure(t *testing.T) {
 	c := o.clone(head(t, o.work))
 	r := newRig(t, c)
 	r.began()
-	r.newest, r.placed[c] = "v2.0.0", "v2.0.0"
+	r.newest, r.placed[r.release] = "v2.0.0", "v2.0.0"
 	r.fail["fill"] = "no network"
 	r.later()
 	if r.update() || r.record()["package_failure"] != nil {
@@ -252,7 +251,7 @@ func TestAPinLackingAListedToolIsRefusedOnceAndNotTriedAgain(t *testing.T) {
 	c := o.clone(head(t, o.work))
 	r := newRig(t, c)
 	r.began()
-	r.newest, r.placed[c] = "v2.0.0", "v2.0.0"
+	r.newest, r.placed[r.release] = "v2.0.0", "v2.0.0"
 	r.fail["fill-missing"] = "fomo: no tool old-pass in the pinned suite v2"
 	r.later()
 	if r.update() || r.programText() != "old program" {
@@ -274,7 +273,7 @@ func TestFailedPackageIsRememberedAndANewerIsTried(t *testing.T) {
 	c := o.clone(head(t, o.work))
 	r := newRig(t, c)
 	r.began()
-	r.newest, r.placed[c] = "v2.0.0", "v2.0.0"
+	r.newest, r.placed[r.release] = "v2.0.0", "v2.0.0"
 	r.fail["setup"] = "the set-up broke"
 	r.later()
 	if r.update() || r.programText() != "old program" {
@@ -284,8 +283,8 @@ func TestFailedPackageIsRememberedAndANewerIsTried(t *testing.T) {
 	if pf["package"] != "v2.0.0" || pf["reason"] == "" || r.record()["package"] != "v1.0.0" || r.failed() != "" {
 		t.Fatalf("record %v", r.record())
 	}
-	// The copy now holds the refused candidate; the pods the daemon rents take the release it runs.
-	if got := (landing.Env{Release: c}).DaemonPackage(); got != "v1.0.0" {
+	// The pods the daemon rents take the release it runs, whatever the folder holds.
+	if got := (landing.Env{Release: r.release}).DaemonPackage(); got != "v1.0.0" {
 		t.Fatalf("pods would take %q while the daemon runs v1.0.0", got)
 	}
 	for _, restarted := range []bool{false, true} {
@@ -298,13 +297,13 @@ func TestFailedPackageIsRememberedAndANewerIsTried(t *testing.T) {
 			t.Fatalf("tried the refused release again (restarted %v): %v", restarted, r.calls)
 		}
 	}
-	r.newest, r.placed[c] = "v3.0.0", "v3.0.0"
+	r.newest, r.placed[r.release] = "v3.0.0", "v3.0.0"
 	delete(r.fail, "setup")
 	r.later()
 	if !r.update() || r.record()["package"] != "v3.0.0" || r.record()["package_failure"] != nil {
 		t.Fatalf("newer package: %v", r.record())
 	}
-	if got := (landing.Env{Release: c}).DaemonPackage(); got != "v3.0.0" {
+	if got := (landing.Env{Release: r.release}).DaemonPackage(); got != "v3.0.0" {
 		t.Fatalf("after the swap pods take %q, want v3.0.0", got)
 	}
 }
@@ -315,15 +314,12 @@ func TestAFailedSetUpPutsTheDaemonsOwnReleaseFolderBack(t *testing.T) {
 	o := newOrigin(t)
 	c := o.clone(head(t, o.work))
 	r := newRig(t, c)
-	own := t.TempDir()
-	r.up.Release, r.placed[own] = own, "v1.0.0"
-	r.writePlaced(own)
 	r.began()
-	r.newest, r.placed[own] = "v2.0.0", "v2.0.0"
+	r.newest, r.placed[r.release] = "v2.0.0", "v2.0.0"
 	r.fail["setup"] = "the set-up broke"
 	r.later()
-	if r.update() || placedPackage(own) != "v1.0.0" {
-		t.Fatalf("after a failed set-up the folder holds %s; calls %v", placedPackage(own), r.calls)
+	if r.update() || placedPackage(r.release) != "v1.0.0" {
+		t.Fatalf("after a failed set-up the folder holds %s; calls %v", placedPackage(r.release), r.calls)
 	}
 }
 
@@ -336,7 +332,7 @@ func TestCheckRunsForRunningProjectsOnly(t *testing.T) {
 	r.began()
 	r.running = []string{"acme/p1"}
 	r.fail["check acme/p2"] = "p2 would not run"
-	r.newest, r.placed[a], r.placed[b] = "v2.0.0", "v2.0.0", "v2.0.0"
+	r.newest, r.placed[r.release] = "v2.0.0", "v2.0.0"
 	r.later()
 	if !r.update() || r.called("check acme/p2") || !r.called("check acme/p1") {
 		t.Fatalf("calls %v", r.calls)
@@ -350,31 +346,13 @@ func TestAProjectThatRunsNowAndFailsUnderTheNewProgramRefusesIt(t *testing.T) {
 	r := newRig(t, a, b)
 	r.began()
 	r.fail["check acme/p2"] = "p2 would not run"
-	r.newest, r.placed[a], r.placed[b] = "v2.0.0", "v2.0.0", "v2.0.0"
+	r.newest, r.placed[r.release] = "v2.0.0", "v2.0.0"
 	r.later()
 	if r.update() || r.programText() != "old program" {
 		t.Fatal("swapped")
 	}
 	if pf, _ := r.record()["package_failure"].(map[string]any); !strings.Contains(pf["reason"].(string), "acme/p2") {
 		t.Fatalf("record %v", r.record())
-	}
-}
-
-// Projects whose copies hold different releases (a guard: the box's choice puts one in every copy): the daemon keeps the one it runs, says so, and records no failure.
-func TestProjectsPickingDifferentPackagesKeepTheRunningRelease(t *testing.T) {
-	o := newOrigin(t)
-	base := head(t, o.work)
-	a, b := o.clone(base), o.clone(base)
-	r := newRig(t, a, b)
-	said := r.said()
-	r.began()
-	r.newest, r.placed[a], r.placed[b] = "v2.0.0", "v2.0.0", "v3.0.0"
-	r.later()
-	if r.update() || r.called("fill") || r.programText() != "old program" || r.record()["package_failure"] != nil {
-		t.Fatalf("calls %v", r.calls)
-	}
-	if !slices.ContainsFunc(*said, func(s string) bool { return strings.Contains(s, "different Factory releases") }) {
-		t.Fatalf("said %v", *said)
 	}
 }
 
@@ -780,29 +758,35 @@ func TestAStartWithAJobRunningLeavesTheCutMoveToTheUpdate(t *testing.T) {
 	}
 }
 
-// A release whose install fails in a later copy leaves no earlier copy on it.
-func TestAFailedInstallInALaterCopyPutsTheEarlierCopiesBack(t *testing.T) {
+// A release whose install into the release folder fails changes neither the folder nor the daemon's program: no set-up
+// runs, nothing is recorded against the release, and it is tried again at the next look.
+func TestAFailedInstallLeavesTheReleaseFolderAndTheProgramAsTheyWere(t *testing.T) {
 	o := newOrigin(t)
-	base := head(t, o.work)
-	a, b := o.clone(base), o.clone(base)
-	r := newRig(t, a, b)
+	c := o.clone(head(t, o.work))
+	r := newRig(t, c)
 	r.began()
-	r.newest, r.placed[a], r.placed[b] = "v2.0.0", "v2.0.0", "v2.0.0"
-	r.up.Exec = func(ctx context.Context, dir string, argv ...string) (int, string) {
-		if dir == b && len(argv) > 2 && argv[1] == "fomo-agents" {
-			return 1, "the second install failed"
-		}
-		return r.exec(ctx, dir, argv...)
-	}
+	r.newest, r.placed[r.release] = "v2.0.0", "v2.0.0"
+	r.fail["install"] = "the install failed"
 	r.later()
-	if r.update() || r.swaps != 0 {
-		t.Fatal("a failed install swapped the program")
+	if r.update() || r.swaps != 0 || r.programText() != "old program" || r.up.Holding() {
+		t.Fatalf("after a failed install: swaps %d, program %q, holding %v", r.swaps, r.programText(), r.up.Holding())
 	}
-	if got := placedPackage(a); got != "v1.0.0" {
-		t.Fatalf("the first copy holds %q after the failed install, want v1.0.0", got)
+	if got := placedPackage(r.release); got != "v1.0.0" || r.called("setup") || r.record()["package_failure"] != nil {
+		t.Fatalf("the folder holds %q, calls %v, record %v", got, r.calls, r.record())
 	}
-	if _, err := os.Stat(filepath.Join(a, ".fomo"+toolsUndo)); err == nil {
+	if _, err := os.Stat(filepath.Join(r.release, ".fomo"+toolsUndo)); err == nil {
 		t.Fatal("the kept copy of the tooling was left behind")
+	}
+	delete(r.fail, "install")
+	r.fail["install-late"] = "the launcher could not be placed"
+	r.later()
+	if r.update() || placedPackage(r.release) != "v1.0.0" {
+		t.Fatalf("an install that failed after its swap left %q", placedPackage(r.release))
+	}
+	delete(r.fail, "install-late")
+	r.later()
+	if !r.update() || r.programText() != "program v2.0.0" {
+		t.Fatalf("not tried again: %v", r.calls)
 	}
 }
 
@@ -812,28 +796,26 @@ func TestAReleaseIsNotSwappedInWhenTheRunningNoteCannotBeWritten(t *testing.T) {
 	c := o.clone(head(t, o.work))
 	r := newRig(t, c)
 	r.began()
-	if err := os.Remove(filepath.Join(c, ".fomo.running")); err != nil {
+	if err := os.Remove(filepath.Join(r.release, ".fomo.running")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(filepath.Join(c, ".fomo.running"), 0o755); err != nil {
+	if err := os.Mkdir(filepath.Join(r.release, ".fomo.running"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r.newest, r.placed[c] = "v2.0.0", "v2.0.0"
+	r.newest, r.placed[r.release] = "v2.0.0", "v2.0.0"
 	r.later()
 	if r.update() || r.swaps != 0 || r.programText() != "old program" {
 		t.Fatalf("the program was replaced with its note unwritten: swaps %d, program %q", r.swaps, r.programText())
 	}
 }
 
-// With a folder for the Factory's release, the install runs there alone: a project's copy is only read, so nothing of the
+// The install runs in the release folder alone: a project's copy is only read, so nothing of the
 // release is put in it and no program of it is run.
 func TestAReleaseFolderIsTheOnlyPlaceTheReleaseIsInstalled(t *testing.T) {
 	o := newOrigin(t)
 	c := o.clone(head(t, o.work))
 	r := newRig(t, c)
-	release := t.TempDir()
-	r.up.Release, r.placed[release] = release, "v1.0.0"
-	r.writePlaced(release)
+	release := r.release
 	var installed []string
 	exec := r.up.Exec
 	r.up.Exec = func(ctx context.Context, dir string, argv ...string) (int, string) {

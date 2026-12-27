@@ -32,8 +32,4 @@ func TestAProductBoxsProjectRunsItsSuiteAndChecksThereAndTheCaretakerHere(t *tes
 	} else if folders := on["downloads"].(daemon.ScheduledJobs).Folders; folders["full-suite-example"] != "full-suite" || folders["check-downloads-example"] != "downloads" {
 		t.Errorf("the answers' folders: %v", folders)
 	}
-	file := daemon.Entry{Schedule: []daemon.Schedule{caretaker}}
-	if got := boxSchedules(file, facts); !reflect.DeepEqual(got, file.Schedule) || len(onBox(file, nil, func(string) {})) != 0 {
-		t.Errorf("with no box: %+v", got)
-	}
 }

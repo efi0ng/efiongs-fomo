@@ -159,13 +159,11 @@ func (f boxStore) Put(_ context.Context, key, text string) error {
 	return nil
 }
 
-// boxRig is a rig whose project's test runs on a product box, on a broker of the config a product box gets.
+// boxRig is a rig whose box's job service is reached over a broker of the config a product box gets.
 type boxRig struct {
 	*rig
-	box     *fakeBox
-	records boxStore
-	jobs    *BoxJobs
-	now     time.Time
+	box  *fakeBox
+	jobs *BoxJobs
 }
 
 func newBoxRig(t *testing.T) *boxRig {
@@ -180,14 +178,13 @@ func newBoxRig(t *testing.T) *boxRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := &boxRig{rig: newRig(t), records: boxStore{}, now: t0}
+	b := &boxRig{rig: newRig(t)}
 	b.box = &fakeBox{t: t, nc: pooltest.Connect(t, server, nats.UserInfo(login.User, login.Password)), jobs: map[string]jobs.Job{}}
 	b.box.serve()
 	b.jobs = &BoxJobs{Box: productBoxName, Dial: func() (*nats.Conn, error) {
 		return client.Connect(server.ClientURL(), filepath.Join(broker, brokerconf.CallerCred), "daemon")
 	}}
 	t.Cleanup(b.jobs.Close)
-	b.settings = landing.Settings{} // the daemon has no deploy key of its own to verify for a box's test
 	b.restart()
 	return b
 }
@@ -199,7 +196,7 @@ func (b *boxRig) restart() {
 			return []githubapp.Commit{{SHA: head7, Parents: []string{sha('9'), sha('b')}}}, nil
 		},
 	}}
-	l := New(p, b.gh, b.gh, nil)
+	l := New(p, b.gh, b.gh)
 	l.Now = func() time.Time { return b.now }
 	l.Say = func(s string) { b.said = append(b.said, s) }
 	l.Stopping = func() bool { return b.stop }
@@ -231,20 +228,37 @@ func (r *rig) posted() ([]githubapp.Status, []githubapp.Comment) {
 	return r.gh.statuses[head7], r.gh.comments[7]
 }
 
-// A test on a product box ends with the status and the comment a job beside the daemon gives for the same result, byte
-// for byte, however the result comes back; its stage words reach the note in the format the Monitor reads.
+// The texts a test beside the daemon posted for the same results, as it posted them: a test on a product box posts them
+// byte for byte, however the result comes back; its stage words reach the note in the format the Monitor reads.
+const (
+	stageNote = `{"accept_flaky":false,"base":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","branch":"wip/plan-7","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","job":"pr-test-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1","kind":"pod","plan":"plan-7","pr":7,"progress":45,"stage":"running the tests","stage_started":"2026-12-19T10:00:00.000000+00:00","started":"2026-12-19T10:00:00+00:00","target":"main","try":1}`
+
+	passedComment = "**Tests passed**\n\n- Run: `20261219-100000-plan-7-aaaaaaa` (pod)\n- Scope: full\n- Cost: $0.50\n\n" +
+		`<!-- xyz-landing: {"run_id": "20261219-100000-plan-7-aaaaaaa", "cost_usd": 0.5, "approved_head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "test_status": "success"} -->`
+	stoppedComment = "**Not landed (stopped)**\n\n- no card today\n- Measures:\n  - tests not counted (the branch's commits were not found)\n" +
+		"  - pod times not known (no timing log or the pod did not run)\n\n" +
+		`<!-- xyz-landing: {"run_id": null, "cost_usd": null, "approved_head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "test_status": "error"} -->`
+	unmatchedComment = "**Not landed (stopped)**\n\n- The test job ended without a matching result\n\n" +
+		`<!-- xyz-landing: {"run_id": null, "cost_usd": null, "approved_head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "test_status": "error"} -->`
+	commentTrailer = "\n\n<!-- xyz-head-result: pr-test-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1 -->"
+)
+
 func TestAProductBoxsTestPostsWhatALocalJobsDoes(t *testing.T) {
 	stopped := landing.NewDocument("plan-7", "wip/plan-7", "main", false, false, false, "2026-12-19T10:00:00Z")
 	stopped.Finish("stopped", "no card today")
+	passed := []string{"success", "Tests passed on bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", passedComment}
+	neverRan := []string{"error", "no card today", stoppedComment}
+	unmatched := []string{"error", "The test job ended without a matching result", unmatchedComment}
 	for name, c := range map[string]struct {
 		ran                   bool // the run got a run id
 		sent, stored, endLost bool // the result rides on the end; the record is in the log store; no end is heard
+		want                  []string
 	}{
-		"a finished run":            {ran: true, stored: true},
-		"a run that never started":  {sent: true, stored: true},
-		"a record that was lost":    {ran: true, sent: true},
-		"an end the daemon missed":  {ran: true, stored: true, endLost: true},
-		"neither a record nor word": {ran: true, endLost: true},
+		"a finished run":            {ran: true, stored: true, want: passed},
+		"a run that never started":  {sent: true, stored: true, want: neverRan},
+		"a record that was lost":    {ran: true, sent: true, want: passed},
+		"an end the daemon missed":  {ran: true, stored: true, endLost: true, want: passed},
+		"neither a record nor word": {ran: true, endLost: true, want: unmatched},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBoxRig(t)
@@ -258,13 +272,8 @@ func TestAProductBoxsTestPostsWhatALocalJobsDoes(t *testing.T) {
 			b.box.publish(jobs.StageSubject(productBoxName, job7), boxjob.Stage{V: boxjob.Version, Job: job7, Stage: landing.StageTesting, Started: "2026-12-19T10:00:00.000000+00:00", Percent: &percent})
 			b.mustPass()
 			note := mustRead(t, b.loop.requestPath())
-			local := filepath.Join(t.TempDir(), "landing.json")
-			other := newRig(t)
-			other.start()
-			write(t, local, mustRead(t, other.loop.requestPath()))
-			landing.NewStageWriter(local, func() time.Time { return t0 })(landing.StageTesting, percent, false)
-			if note != mustRead(t, local) {
-				t.Errorf("the note:\n%s\nbeside the daemon:\n%s", note, mustRead(t, local))
+			if note != stageNote {
+				t.Errorf("the note:\n%s\nwant:\n%s", note, stageNote)
 			}
 			record, err := landingstage.Decode([]byte(note))
 			if words := landingstage.StepWords(record, t0.Add(time.Minute)); err != nil || words != "running the tests, 45% · 1 min" {
@@ -291,22 +300,21 @@ func TestAProductBoxsTestPostsWhatALocalJobsDoes(t *testing.T) {
 			b.box.end(job7, code, end)
 			b.mustPass()
 
-			lost := !c.sent && !c.stored
-			other.jobs.end(job7, code)
-			if !lost {
-				write(t, filepath.Join(other.dir, job7+".json"), string(doc))
+			url := "https://github.test/acme/widgets/pull/7#c1"
+			wantStatuses := []githubapp.Status{
+				{ID: 2, State: c.want[0], Context: landing.StatusContext, Description: c.want[1], TargetURL: url, CreatedAt: t0, Creator: bot},
+				{ID: 1, State: "pending", Context: landing.StatusContext, Description: "Testing on bbbbbbbb (try 1)", TargetURL: "https://github.com/acme/widgets/commit/" + sha('b'), CreatedAt: t0, Creator: bot},
 			}
-			other.mustPass()
+			wantComments := []githubapp.Comment{{Login: bot, Body: c.want[2] + commentTrailer, CreatedAt: t0, URL: url}}
 			statuses, comments := b.posted()
-			wantStatuses, wantComments := other.posted()
-			if !reflect.DeepEqual(statuses, wantStatuses) || !reflect.DeepEqual(comments, wantComments) || len(comments) != 1 {
-				t.Errorf("posted\n%+v\n%+v\nbeside the daemon\n%+v\n%+v\n%v", statuses, comments, wantStatuses, wantComments, b.said)
+			if !reflect.DeepEqual(statuses, wantStatuses) || !reflect.DeepEqual(comments, wantComments) {
+				t.Errorf("posted\n%+v\n%+v\nwant\n%+v\n%+v\n%v", statuses, comments, wantStatuses, wantComments, b.said)
 			}
 			if b.exists("landing.json") {
 				t.Error("the slot is still held")
 			}
 			copied := b.records[landing.RecordKey("widgets", req.RunID(), false)]
-			if want := c.ran && !lost; (copied != "") != want {
+			if want := c.ran && c.want[0] == "success"; (copied != "") != want {
 				t.Errorf("copied for the history: %q, want %v", copied, want)
 			}
 		})
@@ -387,7 +395,7 @@ func TestAWaitForAProductBoxUsesNoTryAndARestartStartsNoSecondJob(t *testing.T) 
 
 	// A pull request not yet tested, with the box down: nothing is posted and no pass fails.
 	b.gh.open = []githubapp.Pull{approved(8, sha('d'))}
-	if err := b.loop.clear(landing.Request{}); err != nil {
+	if err := b.loop.clear(); err != nil {
 		t.Fatal(err)
 	}
 	b.mustPass()

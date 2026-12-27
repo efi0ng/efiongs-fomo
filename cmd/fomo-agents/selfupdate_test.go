@@ -31,19 +31,16 @@ func pinned(suite string) map[string]string {
 	})
 }
 
-// The self-update runs this install in the folder that holds the release. A product box's (no daemon program) and a
-// central Droplet's (the program is replaced by the installed pin's) is no git repository; a project's own copy is one.
-func TestTheSelfUpdateInstallsInAFolderThatIsNoRepositoryAndInAProjectsCopy(t *testing.T) {
+// The self-update runs this install in the folder that holds the release, a product box's (no daemon program) and a
+// central Droplet's (the program is replaced by the installed pin's), which is no git repository.
+func TestTheSelfUpdateInstallsInAFolderThatIsNoRepository(t *testing.T) {
 	for _, c := range []struct {
-		name                string
-		repository, program bool
-	}{{"a product box's release folder", false, false}, {"a central Droplet's release folder", false, true}, {"a project's copy", true, false}} {
+		name    string
+		program bool
+	}{{"a product box's release folder", false}, {"a central Droplet's release folder", true}} {
 		t.Run(c.name, func(t *testing.T) {
 			s := newSetup(t, "[agents]\npackage = \"1.0.0\"\n",
 				agentpkgtest.Commit{Tag: "v1.0.0", Files: pinned("v0.1.0")}, agentpkgtest.Commit{Tag: "v1.1.0", Files: pinned("v0.2.0")})
-			if c.repository {
-				gitProject(t, s)
-			}
 			// install runs the tool as the launcher does, in dir with the arguments given; the test's own flag goes before a folder.
 			install := func(dir string, args ...string) (int, string) {
 				e := s.e
@@ -79,11 +76,7 @@ func TestTheSelfUpdateInstallsInAFolderThatIsNoRepositoryAndInAProjectsCopy(t *t
 					return path, os.WriteFile(path, []byte("landing of "+pin.Suite), 0o755)
 				}
 			}
-			if c.repository {
-				up.Projects = []selfupdate.Project{{Repo: "acme/p", Checkout: s.project, Target: "main"}}
-			} else {
-				up.Release = s.project
-			}
+			up.Release = s.project
 			if err := up.Begin(t.Context()); err != nil {
 				t.Fatal(err)
 			}

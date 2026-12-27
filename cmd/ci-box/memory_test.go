@@ -127,6 +127,6 @@ func TestTheLineIsPrintedAndTheUnitEndsWellWhateverTheSendMeets(t *testing.T) {
 	neither := box(open.ClientURL(), driver)
 	neither.CentralCopy = missing
 	if got := run(neither); got != "" || len(heard) != 0 {
-		t.Errorf("a one-box Droplet said %q and sent %d readings", got, len(heard))
+		t.Errorf("a box with neither said %q and sent %d readings", got, len(heard))
 	}
 }

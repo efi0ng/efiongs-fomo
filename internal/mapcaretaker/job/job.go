@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -55,12 +54,10 @@ type Names struct {
 type Options struct {
 	Dir         string // the daemon's folder: the answer is <Dir>/map-caretaker/job.json
 	RunID, Card string // the schedule's two arguments
-	Target      string // the branch audited, and the one the session's base_branch must name
-	// Project is a copy of the repository whose factory.toml gives Target and Settings, in place of the two: for a host
-	// that cannot know them when it writes the job's command. It is read and nothing in it runs.
+	// Project is a copy of the repository whose factory.toml names the branch audited, which the session's base_branch
+	// must name too, and the settings file. It is read and nothing in it runs.
 	Project     string
 	Repo        string // where the box clones the project from
-	Settings    string // the map caretaker settings file, in the repository at the target's head
 	Session     string // the review session settings, in the repository at the target's head
 	SecretsFile string
 	Names       Names
@@ -125,6 +122,8 @@ type runner struct {
 	d       Deps
 	folder  string
 	secrets []string // every secret text, to scrub from what is said and kept
+	// What the project's copy names: the branch audited, and the settings file in the repository at its head.
+	target, settings string
 }
 
 // refuse is an answer that cost nothing: nothing was leased.
@@ -152,7 +151,7 @@ func (r *runner) run(ctx context.Context, a *audit.Answer) {
 	clone := filepath.Join(r.folder, "clone")
 	head, err := r.fetch(ctx, clone)
 	if err != nil {
-		r.refuse(a, "the head of %s could not be fetched: %v", r.o.Target, err)
+		r.refuse(a, "the head of %s could not be fetched: %v", r.target, err)
 		return
 	}
 	settings, cfg, why := r.load(clone)
@@ -179,11 +178,8 @@ func (r *runner) run(ctx context.Context, a *audit.Answer) {
 	r.session(ctx, a, clone, head, files, keys)
 }
 
-// fromProject takes the target and the audit's settings file from the project's copy, when the job was given one.
+// fromProject takes the target and the audit's settings file from the project's copy.
 func (r *runner) fromProject() string {
-	if r.o.Project == "" {
-		return ""
-	}
 	facts, err := queue.LoadFacts(r.o.Project)
 	switch {
 	case err != nil:
@@ -193,7 +189,7 @@ func (r *runner) fromProject() string {
 	case !filepath.IsLocal(filepath.FromSlash(facts.Audit.Settings)):
 		return "the project's [[daemon.caretaker]] settings is not a path inside the project"
 	}
-	r.o.Target, r.o.Settings = facts.Target, facts.Audit.Settings
+	r.target, r.settings = facts.Target, facts.Audit.Settings
 	return ""
 }
 
@@ -261,12 +257,10 @@ func (r *runner) fetch(ctx context.Context, clone string) (string, error) {
 	if err := os.MkdirAll(clone, 0o750); err != nil {
 		return "", err
 	}
-	ref := "refs/remotes/origin/" + r.o.Target
-	steps := [][]string{{"init", "-q"}, {"remote", "add", "origin", r.o.Repo},
-		{"fetch", "-q", "--depth", "1", "origin", "+refs/heads/" + r.o.Target + ":" + ref}}
-	if r.o.Project != "" { // as the set-up's clones: a tracked symlink is a plain file, never a way to one of the box's
-		steps = slices.Insert(steps, 1, []string{"config", "core.symlinks", "false"})
-	}
+	ref := "refs/remotes/origin/" + r.target
+	// As the set-up's clones: a tracked symlink is a plain file, never a way to one of the box's.
+	steps := [][]string{{"init", "-q"}, {"config", "core.symlinks", "false"}, {"remote", "add", "origin", r.o.Repo},
+		{"fetch", "-q", "--depth", "1", "origin", "+refs/heads/" + r.target + ":" + ref}}
 	for _, args := range steps {
 		if _, err := r.d.Git(ctx, clone, r.gitEnv(), args...); err != nil {
 			return "", fmt.Errorf("git %s: %w", args[0], err)
@@ -286,7 +280,7 @@ func (r *runner) fetch(ctx context.Context, clone string) (string, error) {
 // load reads the two settings files at the target's head and refuses what would leave the audit unsafe or unable to finish.
 func (r *runner) load(clone string) (mapcaretaker.Settings, config.Config, string) {
 	o := r.o
-	settings, err := mapcaretaker.LoadSettings(filepath.Join(clone, filepath.FromSlash(o.Settings)))
+	settings, err := mapcaretaker.LoadSettings(filepath.Join(clone, filepath.FromSlash(r.settings)))
 	if err != nil {
 		return settings, config.Config{}, err.Error()
 	}
@@ -308,8 +302,8 @@ func (r *runner) load(clone string) (mapcaretaker.Settings, config.Config, strin
 		have[f.Env] = true
 	}
 	switch {
-	case cfg.BaseBranch != o.Target:
-		return settings, cfg, fmt.Sprintf("the session settings' base_branch is %q, not the target %q", cfg.BaseBranch, o.Target)
+	case cfg.BaseBranch != r.target:
+		return settings, cfg, fmt.Sprintf("the session settings' base_branch is %q, not the target %q", cfg.BaseBranch, r.target)
 	case !have[AppKeyEnv] || !have[ClientIDEnv]:
 		return settings, cfg, fmt.Sprintf("the session settings upload no [[secret_files]] for %s and %s: the pod could not publish", AppKeyEnv, ClientIDEnv)
 	case !strings.Contains(cfg.Commands.After, CardMark) || !strings.Contains(cfg.Commands.SecondPrompt, CardMark):
@@ -385,12 +379,9 @@ func (r *runner) prepare(run, clone string, settings mapcaretaker.Settings, pod,
 	if _, err := config.LoadSession(f.session); err != nil {
 		return f, fmt.Errorf("the filled session settings are refused: %w", err)
 	}
-	accept := fmt.Sprintf("%s accept --settings %s --card %s --report - <<'REPORT'", r.o.Program, r.o.Settings, r.o.Card)
-	firstPrompt := mapcaretaker.MapPromptFrom
-	if r.o.Project != "" {
-		firstPrompt = mapcaretaker.MapPromptUncounted // a central Droplet holds every key: the project's commands run on the pod
-	}
-	prompt, err := firstPrompt(clone, settings, r.o.Card, accept, from)
+	accept := fmt.Sprintf("%s accept --settings %s --card %s --report - <<'REPORT'", r.o.Program, r.settings, r.o.Card)
+	// The box holds every key, so nothing of the project runs here: the card is not counted, the pod runs the command.
+	prompt, err := mapcaretaker.MapPromptUncounted(clone, settings, r.o.Card, accept, from)
 	if err != nil {
 		return f, fmt.Errorf("the first pass's prompt: %w", err)
 	}
@@ -400,14 +391,12 @@ func (r *runner) prepare(run, clone string, settings mapcaretaker.Settings, pod,
 // session starts `review session` and turns what it leaves into the answer.
 func (r *runner) session(ctx context.Context, a *audit.Answer, clone, head string, f runFiles, k keys) {
 	o := r.o
-	argv := []string{o.Review, "session", "--config", f.session, "--plan", Plan, "--branch", o.Target, "--head", head, "--prompt", f.prompt,
+	argv := []string{o.Review, "session", "--config", f.session, "--plan", Plan, "--branch", r.target, "--head", head, "--prompt", f.prompt,
 		"--result", f.result, "--heartbeat", f.heartbeat, "--asked-by", "schedule", "--asked-for", Plan + " " + o.RunID,
-		"--pool-login", o.PoolLogin}
+		"--pool-login", o.PoolLogin,
+		"--settings-from", f.dir} // else the clone's `.env`, the project's, could name files of the box's for the session to read
 	if o.DeployKey != "" {
 		argv = append(argv, "--deploy-key-file", o.DeployKey)
-	}
-	if o.Project != "" { // else the clone's `.env`, the project's, could name files of the box's for the session to read
-		argv = append(argv, "--settings-from", f.dir)
 	}
 	if pkg := (landing.Env{Release: o.ReleaseFrom}).DaemonPackage(); o.ReleaseFrom != "" && pkg != "" { // the daemon's running release: the pod is made to take it, as `review answer`'s pods are
 		argv = append(argv, "--host-package", pkg)

@@ -86,13 +86,10 @@ func CloneURL(repo string) string { return "git@github.com:" + repo + ".git" }
 // KeyFile is one caretaker App's key: the setting that names its file on this computer and its place on the box.
 type KeyFile struct{ Setting, OnBox string }
 
-// CaretakerKeys are the caretaker Apps' key files the box holds: a product box's one, or one for each product of a central Droplet that has a caretaker.
+// CaretakerKeys are the caretaker Apps' key files the box holds: one for each product of a central Droplet that has a caretaker, none on a product box.
 func (b *Box) CaretakerKeys() []KeyFile {
 	if b.Central == nil {
-		if b.Secrets.CaretakerKeyFile == "" {
-			return nil
-		}
-		return []KeyFile{{b.Secrets.CaretakerKeyFile, b.CaretakerKey()}}
+		return nil
 	}
 	var keys []KeyFile
 	for _, p := range b.Central.Products {

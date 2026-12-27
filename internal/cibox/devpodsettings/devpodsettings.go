@@ -1,6 +1,6 @@
 // Package devpodsettings is `ci-box dev-pod-settings`: the machine file the Factory's `dev-pod` reads, written from this computer's pool login and the
-// project's own part (its `[dev_pod]` table in the box's settings). The file names files and keys and holds no value: it reads the two files that hold an
-// address (the pool's and the log store's settings) and, when the project names one, the dev bot's secrets file for one path (the App's key file); never a
+// box file's own part (its `[dev_pod]` table). The file names files and keys and holds no value: it reads the two files that hold an
+// address (the pool's and the log store's settings) and, when the box file names one, the dev bot's secrets file for one path (the App's key file); never a
 // value.
 package devpodsettings
 
@@ -30,7 +30,7 @@ const (
 	cistoreConfig = "cistore.toml"
 	// DenylistSetting is the global git setting that names the private word list's file; the Factory's own name.
 	DenylistSetting = "aft.denylist"
-	// denylistEntry is the name of the word list in the machine file's [files], and in the project's.
+	// denylistEntry is the name of the word list in the machine file's [files], and in the box file's.
 	denylistEntry = "denylist"
 )
 
@@ -39,7 +39,7 @@ type Refused string
 
 func (r Refused) Error() string { return string(r) }
 
-// Computer is what the file is made from: the project's facts, which computer this is, and its values by name.
+// Computer is what the file is made from: the box's facts, which computer this is, and its values by name.
 type Computer struct {
 	Box   *cibox.Box
 	Where cibox.Where
@@ -80,7 +80,7 @@ type machine struct {
 }
 
 // Text is the machine file for the pool login in this computer's credentials folder for the live box: a refusal when the login is incomplete or the pool's
-// address is not in its settings. The project's extra text is added after the file's own, when its file is there.
+// address is not in its settings. The box file's extra text is added after the file's own, when its file is there.
 func (c Computer) Text() (string, error) {
 	box := c.Box
 	folder := box.Credentials(c.Where)
@@ -114,7 +114,7 @@ func (c Computer) Text() (string, error) {
 			return "", err
 		}
 	}
-	if list := c.denylist(); list != "" { // after the project's names, so it moves the word list only
+	if list := c.denylist(); list != "" { // after the box file's names, so it moves the word list only
 		if m.Files == nil {
 			m.Files = map[string]string{}
 		}
@@ -140,7 +140,7 @@ func isFile(p string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// addProject gives the machine file the project's names for this computer's files, the paid key and the model login.
+// addProject gives the machine file the box file's names for this computer's files, the paid key and the model login.
 func (c Computer) addProject(m *machine, p *cibox.DevPod) error {
 	local := cibox.LocalFolder(c.Where)
 	if local == "" {
@@ -166,7 +166,7 @@ func (c Computer) addProject(m *machine, p *cibox.DevPod) error {
 		switch {
 		case p.ClaudeTokenFile != "":
 			m.ModelLogin.ClaudeTokenFile = below(p.ClaudeTokenFile)
-		default: // the Factory's own login, which the Monitor writes: nothing of the project's names it
+		default: // the Factory's own login, which the Monitor writes: nothing of the box file's names it
 			logins, err := c.Where.System().Logins()
 			if err != nil {
 				return Refused("this machine has no folder for the Factory's logins, so the Claude token's file cannot be named")
@@ -177,7 +177,7 @@ func (c Computer) addProject(m *machine, p *cibox.DevPod) error {
 	return nil
 }
 
-// appKeyPath is the App key file dev pods get. With the project's `app_key_from` it is the path the dev bot's own secrets file names, and a file or setting that
+// appKeyPath is the App key file dev pods get. With the box file's `app_key_from` it is the path the dev bot's own secrets file names, and a file or setting that
 // cannot be read gives "" (the App key is left out), never the computer's own key file, which is the landing bot's. Without it, the computer's own.
 func (c Computer) appKeyPath(p *cibox.DevPod, files map[string]string) string {
 	if p.AppKeyFrom == "" {
@@ -200,7 +200,7 @@ func (c Computer) appKeyPath(p *cibox.DevPod, files map[string]string) string {
 	return ""
 }
 
-// denylist is the private word list's file: the one the global git setting names, else the project's own entry in its files (which stays as it is).
+// denylist is the private word list's file: the one the global git setting names, else the box file's own entry in its files (which stays as it is).
 func (c Computer) denylist() string {
 	if c.Denylist == nil {
 		return ""
@@ -208,7 +208,7 @@ func (c Computer) denylist() string {
 	return c.Denylist()
 }
 
-// extra is the project's own text, from its file below this computer's local folder, to go after the file's own: tables only, so no key of the machine file
+// extra is the box file's extra text, from its file below this computer's local folder, to go after the file's own: tables only, so no key of the machine file
 // can be given twice. A file that is not there adds nothing (its tooling writes it when it has something to say).
 func (c Computer) extra(own string) (string, error) {
 	rel := c.Box.DevPod.ExtraFile

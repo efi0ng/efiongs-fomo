@@ -59,12 +59,12 @@ func TestABadScheduleSettingIsRefusedByNameAndASoundOneLoads(t *testing.T) {
 func TestAScheduleKindUsedByAnotherProjectOrAsATestKindIsRefused(t *testing.T) {
 	w := projectToml("acme/widgets", "w") + scheduleToml("nightly", "shared-kind", "1")
 	g := projectToml("acme/gadgets", "g") + scheduleToml("nightly", "shared-kind", "1")
-	loaded := files(t, map[string]string{"a": logStore + w, "b": logStore + g})
+	loaded := files(t, map[string]string{"a": w, "b": g})
 	if got := strings.Join(Refusals(loaded), "\n"); !strings.Contains(got, "job kind shared-kind is shared by a: acme/widgets and b: acme/gadgets") {
 		t.Errorf("refusals %q", got)
 	}
 	own := projectToml("acme/widgets", "w") + scheduleToml("nightly", "w-test", "1") // its own test kind
-	if got := Refusals(files(t, map[string]string{"a": logStore + own})); len(got) != 1 {
+	if got := Refusals(files(t, map[string]string{"a": own})); len(got) != 1 {
 		t.Errorf("a schedule that starts the test kind: %v", got)
 	}
 }
@@ -116,7 +116,7 @@ func TestCheckSaysEachScheduleAndRefusesAProjectWhosePlaceDiffers(t *testing.T) 
 	dir := t.TempDir()
 	config := filepath.Join(dir, "jobs.toml")
 	write(t, config, "grace_seconds = 5\nlog_dir = \"/l\"\n[broker]\nurl = \"u\"\ncredentials_file = \"c\"\n[kinds.w-test]\ncommand = [\"/bin/landing\", \"test\", \"--log-prefix\", \"elsewhere\"]\ndir = \"/d\"\ntime_limit_seconds = 60\n")
-	f := files(t, map[string]string{"a": logStore + projectToml("acme/widgets", "w") + scheduleToml("nightly", "w-nightly", "1")})[0]
+	f := files(t, map[string]string{"a": projectToml("acme/widgets", "w") + scheduleToml("nightly", "w-nightly", "1")})[0]
 	f.Host.Service.Config = config
 	build := func(context.Context, Host, Entry) (Wiring, error) {
 		return Wiring{Loop: r.loop, Schedules: func(context.Context) []string {

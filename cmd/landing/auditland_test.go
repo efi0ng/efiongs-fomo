@@ -81,8 +81,8 @@ func TestLandWithNoAuditScheduleRunsWithANoteAndLandsNoAudit(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		e := daemon.Entry{Repo: "acme/widgets", Checkout: checkout, Dir: t.TempDir(), Work: t.TempDir(), JobKind: "w-test", LogPrefix: "w"}
-		w, err := projectBuilder(nil, nil, time.Minute, nil)(context.Background(), daemon.Host{}, e)
+		e := daemon.Entry{Repo: "acme/widgets", Checkout: checkout, Dir: t.TempDir(), Work: t.TempDir(), JobKind: "w-test", LogPrefix: "w", Box: "example-product"}
+		w, err := projectBuilder(nil, exampleBoxes(), time.Minute, nil)(context.Background(), daemon.Host{LogStore: &daemon.LogStore{}}, e)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}

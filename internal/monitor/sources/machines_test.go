@@ -21,17 +21,18 @@ func noWait(context.Context, time.Duration) error { return nil }
 
 func providerNow() time.Time { return time.Date(2026, 12, 4, 10, 8, 0, 0, time.UTC) }
 
-// podNames are the beginnings two listed projects' settings give: "acme" has a review pool, session pods and a landing; "bolt" has its own.
-var podNames = PodNamesOf(map[string]project.Facts{
-	"acme": {Pods: []project.Pod{{Kind: "review", Begin: "acme-review-"}, {Kind: "session", Begin: "acme-dev-"}, {Kind: "landing", Begin: "acme-ci-"}, {Kind: "trial landing", Begin: "acme-trial-ci-"}}},
-	"bolt": {Pods: []project.Pod{{Kind: "review", Begin: "bolt-review-"}, {Kind: "landing", Begin: "bolt-ci-"}}},
-})
+// podNames are the beginnings of a central Droplet's pods: a review pool, session pods, a landing and a trial's, and a second review and
+// landing beginning.
+var podNames = PodNamesOf(&project.Box{Pods: []project.Pod{
+	{Kind: "review", Begin: "acme-review-"}, {Kind: "session", Begin: "acme-dev-"}, {Kind: "landing", Begin: "acme-ci-"}, {Kind: "trial landing", Begin: "acme-trial-ci-"},
+	{Kind: "review", Begin: "bolt-review-"}, {Kind: "landing", Begin: "bolt-ci-"},
+}})
 
 func pod(id, name, status string, cost float64) string {
 	return fmt.Sprintf(`{"id": %q, "name": %q, "status": %q, "cost": %v, "createdAt": "2026-12-04T09:00:00Z", "gpu": {"id": "RTX 4090"}}`, id, name, status, cost)
 }
 
-// Claim: each rented machine is counted exactly once: in the Factory's (named, with its project and kind) or in the rest (a count and a cost,
+// Claim: each rented machine is counted exactly once: in the Factory's (named, with its kind) or in the rest (a count and a cost,
 // no name), whichever keys list it, and the two add up to everything the provider lists.
 func TestEveryRentedMachineIsCountedExactlyOnceEitherAsTheFactorysOrInTheRest(t *testing.T) {
 	pods := []string{
@@ -55,9 +56,9 @@ func TestEveryRentedMachineIsCountedExactlyOnceEitherAsTheFactorysOrInTheRest(t 
 	}
 	kinds := map[string]string{}
 	for _, m := range got.Machines {
-		kinds[m.ID] = m.Project + "/" + m.Kind
+		kinds[m.ID] = m.Kind
 	}
-	want := map[string]string{"p-ci": "acme/landing", "p-review": "acme/review", "p-dev": "acme/session", "p-bolt": "bolt/review", "p-trial": "acme/trial landing", "p-stopped": "acme/landing"}
+	want := map[string]string{"p-ci": "landing", "p-review": "review", "p-dev": "session", "p-bolt": "review", "p-trial": "trial landing", "p-stopped": "landing"}
 	if fmt.Sprint(kinds) != fmt.Sprint(want) {
 		t.Errorf("the Factory's machines are %v, want %v", kinds, want)
 	}
@@ -146,7 +147,7 @@ func TestASessionsPodIsListedWithoutACardAndAtTheProvidersPrice(t *testing.T) {
 
 // Claim: a name that begins as two pods' do goes to the longer beginning, so a trial's landing pod is never taken for the landing's.
 func TestAPodNameIsTakenForTheLongestBeginningThatFitsIt(t *testing.T) {
-	names := PodNamesOf(map[string]project.Facts{"acme": {Pods: []project.Pod{{Kind: "landing", Begin: "acme-"}, {Kind: "trial landing", Begin: "acme-trial-"}}}})
+	names := PodNamesOf(&project.Box{Pods: []project.Pod{{Kind: "landing", Begin: "acme-"}, {Kind: "trial landing", Begin: "acme-trial-"}}})
 	if p, ok := names.Of("acme-trial-ci-1"); !ok || p.Kind != "trial landing" {
 		t.Errorf("%+v %v", p, ok)
 	}

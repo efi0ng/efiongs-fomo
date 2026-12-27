@@ -13,7 +13,7 @@ import (
 )
 
 // A box file that names a Factory constant, a key nobody has, or lacks or misuses a required one is refused by that key's name; a product's settings file
-// still loads the keys a box file refuses.
+// (its product box's) still loads keys a box file refuses.
 func TestABoxFileRefusesByNameAConstantAnUnknownAMissingOrAnUnsafeKey(t *testing.T) {
 	change := func(old, new string) string { return strings.Replace(boxtest.CentralText, old, new, 1) }
 	for name, c := range map[string]struct{ text, want string }{
@@ -49,55 +49,76 @@ func TestABoxFileRefusesByNameAConstantAnUnknownAMissingOrAnUnsafeKey(t *testing
 			t.Errorf("%s: error %v, want one naming %q", name, err, c.want)
 		}
 	}
-	if s, err := cibox.Parse(boxtest.Text, "box.toml"); err != nil || s.Users.Daemon != "ci" || len(s.Jobs) == 0 {
-		t.Errorf("a product's settings file with those keys: %v", err)
+	// [services] is a Factory constant in a box file, and the product's own in its product box's settings.
+	central := boxtest.Central(t)
+	product := central.ProductBoxOf(central.Central.Products[0])
+	if err := product.ReadProduct(boxtest.ProductFactoryToml, boxtest.ProductSettings); err != nil || product.Services.ProvisionScript != "tools/box/provision.sh" {
+		t.Errorf("a product's settings file with those keys: %v, %q", err, product.Services.ProvisionScript)
 	}
 }
 
-// --box names the box file whatever this computer's ci-box file says; without it that file names it, --config names a product's settings instead, and with
-// no ci-box file the product's settings are read as before.
+// --box names the box file whatever this computer's ci-box file says; without it that file names it.
 func TestTheBoxFlagWinsOverTheMachineFile(t *testing.T) {
 	home := t.TempDir()
 	for _, name := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
 		t.Setenv(name, home)
 	}
-	project := boxtest.Project(t)
-	write := func(path, text string) string {
+	open := func(given string) string {
 		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return path
-	}
-	open := func(given, config string) string {
-		t.Helper()
-		box, err := cibox.Open(given, config, project)
+		box, err := cibox.Open(given, t.TempDir())
 		if err != nil {
 			t.Fatal(err)
 		}
 		return box.Droplet.Name
 	}
-	if got := open("", ""); got != "example-ci" {
-		t.Errorf("with no ci-box file: %s", got)
-	}
-	named := write(filepath.Join(home, "named.toml"), boxtest.CentralText)
-	other := write(filepath.Join(home, "other.toml"), strings.Replace(boxtest.CentralText, "name = \"example-factory\"", "name = \"example-other\"", 1))
+	named := writeFile(t, filepath.Join(home, "named.toml"), boxtest.CentralText)
+	other := writeFile(t, filepath.Join(home, "other.toml"), strings.Replace(boxtest.CentralText, "name = \"example-factory\"", "name = \"example-other\"", 1))
 	machine, err := cibox.MachineFile()
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(machine, "box_file = '"+named+"'\n")
-	if got := open("", ""); got != "example-factory" {
+	writeFile(t, machine, "box_file = '"+named+"'\n")
+	if got := open(""); got != "example-factory" {
 		t.Errorf("the ci-box file's box: %s", got)
 	}
-	if got := open(other, ""); got != "example-other" {
+	if got := open(other); got != "example-other" {
 		t.Errorf("--box: %s", got)
 	}
-	if got := open("", filepath.Join(project, "factory.toml")); got != "example-ci" {
-		t.Errorf("--config: %s", got)
+}
+
+// writeFile writes text at path, its folder made first, and gives the path.
+func writeFile(t *testing.T, path, text string) string {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// The [dev_pod] part of a box file is optional and refused by its key when it cannot work: a path outside the local folder, a paid key with no file to name it,
+// a file name the Factory gives itself, or a Claude token with no model.
+func TestTheDevPodPartIsOptionalAndRefusedByItsKey(t *testing.T) {
+	cases := map[string]struct{ table, want string }{
+		"none":               {"", ""},
+		"whole":              {"[dev_pod]\nmodel = \"m\"\npaid_key = \"K\"\npaid_key_file = \"s\"\nclaude_token_file = \"a/b.json\"\n[dev_pod.files]\ns = \"a/s.env\"\n", ""},
+		"outside the folder": {"[dev_pod]\nextra_file = \"../x.toml\"\n", "dev_pod.extra_file"},
+		"paid key alone":     {"[dev_pod]\npaid_key = \"K\"\n", "go together"},
+		"unknown file":       {"[dev_pod]\npaid_key = \"K\"\npaid_key_file = \"s\"\n", "not a name in dev_pod.files"},
+		"the app key's name": {"[dev_pod.files]\napp_key = \"x\"\n", "dev_pod.files.app_key"},
+		"token, no model":    {"[dev_pod]\nclaude_token_file = \"a.json\"\n", "dev_pod.model is needed"},
+		"unknown key":        {"[dev_pod]\nnote = \"x\"\n", "unknown key dev_pod.note"},
+	}
+	for name, c := range cases {
+		_, err := cibox.ParseBoxFile(boxtest.CentralText+"\n"+c.table, "central.toml")
+		switch {
+		case c.want == "" && err != nil:
+			t.Errorf("%s: refused: %v", name, err)
+		case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
+			t.Errorf("%s: error %v, want one naming %q", name, err, c.want)
+		}
 	}
 }
 

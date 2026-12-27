@@ -80,7 +80,7 @@ const (
 	storeFolderPrefix = "ci-logs"
 )
 
-// cistoreConfig is the log store's config: the project's [keys] table, the broker at url and the driver login's path; on the box (serve) also the
+// cistoreConfig is the log store's config: the [keys] table, the broker at url and the driver login's path; on the box (serve) also the
 // service's login and its tables. Paths and key names only, no value.
 func cistoreConfig(box *cibox.Box, keys, url, driver string, serve bool) string {
 	text := strings.TrimRight(keys, " \t\r\n") + "\n\n[broker]\n" + quotedLine("url", url) + "\n" + quotedLine("driver_credentials", driver) + "\n"
@@ -109,13 +109,11 @@ cat agent_ssh_key.pub
 // A central Droplet's makes each product box's too, and moves them out of the pool's folder, which the daemon's user owns,
 // to root's: a product box's start takes them from there.
 func brokerScript(box *cibox.Box) string {
-	boxes, move := "", ""
-	if box.Central != nil {
-		for _, p := range box.Central.Products {
-			boxes += " --product-box " + remote.Quote(p.Box)
-		}
-		move = fmt.Sprintf("rm -rf %[2]s\nmkdir -p %[3]s\nmv %[1]s %[2]s\n", path.Join(box.Pool.Dir, brokerconf.BoxDir), cibox.ProductLogins, path.Dir(cibox.ProductLogins))
+	boxes := ""
+	for _, p := range box.Central.Products {
+		boxes += " --product-box " + remote.Quote(p.Box)
 	}
+	move := fmt.Sprintf("rm -rf %[2]s\nmkdir -p %[3]s\nmv %[1]s %[2]s\n", path.Join(box.Pool.Dir, brokerconf.BoxDir), cibox.ProductLogins, path.Dir(cibox.ProductLogins))
 	return fmt.Sprintf("set -e\ncd %s\n%s broker-config --config %s --out %s%s\n%s", box.Pool.Dir, box.Program("pod-pool"), path.Join(box.Pool.Dir, cibox.PoolConfigName), box.Pool.Dir, boxes, move)
 }
 
@@ -138,7 +136,7 @@ chmod 600 %[3]s/%[6]s
 `, ci, box.Folders.Config, creds, box.Pool.Dir, cibox.AgentKeyName, cibox.PoolConfigName)
 }
 
-// cloneScript is the project's clone, made as root on a fresh box before its set-up. The deploy key and the pinned host key are in place already
+// cloneScript is a product's clone, made as root on a fresh product box before its set-up. The deploy key and the pinned host key are in place already
 // (the daemon user's own paths); the set-up gives them their owner. The line `box cloned` is what the start says of it.
 const cloneScript = `set -e
 export DEBIAN_FRONTEND=noninteractive
@@ -154,23 +152,6 @@ echo "box cloned: $(git -C "$APP" rev-parse --short HEAD) on $REF"
 // cloneCommand runs cloneScript, which is sent as input, with its facts as variables.
 func cloneCommand(box *cibox.Box, ref, dir string) string {
 	return fmt.Sprintf("REF=%s REPO_URL=%s APP=%s SSH_COMMAND=%s bash -s", remote.Quote(ref), remote.Quote(box.Droplet.Repo), remote.Quote(dir), remote.Quote(box.SSHCommand()))
-}
-
-// setUpCommand is the one command that sets the box up from the clone: what a start runs and what the provisioning service executes.
-func setUpCommand(box *cibox.Box, target string, trial bool) string {
-	words := []string{"bash", path.Join(box.Folders.App, box.Services.ProvisionScript), "--target", target}
-	if trial {
-		words = append(words, "--trial")
-	}
-	return quoteAll(words)
-}
-
-func quoteAll(words []string) string {
-	q := make([]string, len(words))
-	for i, w := range words {
-		q[i] = remote.Quote(w)
-	}
-	return strings.Join(q, " ")
 }
 
 // restartProvision is the daemon user's one root command: start the provisioning service.

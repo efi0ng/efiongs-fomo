@@ -3,7 +3,6 @@ package setup
 import (
 	"bytes"
 	"fmt"
-	"path"
 	"strings"
 	"time"
 
@@ -12,7 +11,6 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
-	"github.com/efi0ng/efiongs-fomo/internal/tomlstrict"
 )
 
 const (
@@ -25,23 +23,11 @@ const (
 	deskLine = "review desk"
 )
 
-// reviewRepo is one repository of the project's list of those whose reviews the daemon answers; the marker is for the review desk's own reader.
-type reviewRepo struct {
-	Name         string `toml:"name"`
-	Marker       string `toml:"marker"`
-	Config       string `toml:"config"`
-	Template     string `toml:"template"`
-	TemplateFrom string `toml:"template_from" optional:"true"`
-	// A central Droplet's own, never a project's list's: the repository's deploy key on the box, and git's ssh command with it.
-	DeployKeyFile string `toml:"-" optional:"true"`
-	SSHCommand    string `toml:"-" optional:"true"`
-}
-
 // appKey is the GitHub App's key file, the daemon user's, which the daemon's file names.
 func (l layout) appKey() string { return l.AppKey() }
 
 // daemonFile is the daemon's file for this box, from the box's own files (the App's client id in the secrets file, the periods in the settings file) and
-// the project's list of review repositories; "" when the box cannot have it yet. A trial box that has no client id never lands and says nothing. Any other
+// its box file; "" when the box cannot have it yet. A trial box that has no client id never lands and says nothing. Any other
 // box waits for the next set-up and says so, as its first set-up runs before a start puts the client id and the key there; one that has the daemon's
 // unit already fails: the old updater must roll back, not commit a switch to a daemon it cannot run.
 func (r *run) daemonFile() (string, error) {
@@ -52,11 +38,7 @@ func (r *run) daemonFile() (string, error) {
 	clientID := strings.TrimSpace(secrets[r.box.Daemon.ClientIDSecret])
 	var wanted string
 	if clientID != "" {
-		repos, err := r.reviewRepos()
-		if err != nil {
-			return "", err
-		}
-		if wanted, err = r.l.daemonText(clientID, settings, repos); err != nil {
+		if wanted, err = r.l.daemonText(clientID, settings); err != nil {
 			return "", err
 		}
 	}
@@ -102,69 +84,25 @@ func (r *run) boxEnv() (secrets, settings map[string]string, err error) {
 	return secrets, settings, nil
 }
 
-// reviewRepos are the repositories the desk answers: a central Droplet's box file's, else the project's list in its release.
-func (r *run) reviewRepos() ([]reviewRepo, error) {
-	if r.box.Central != nil {
-		return r.l.centralReviewRepos(), nil
-	}
-	file := path.Join(r.box.Folders.App, r.box.Daemon.ReviewRepos)
-	text, found, err := read(r.h, file)
-	if err != nil || !found {
-		if err == nil {
-			err = fmt.Errorf("%s is not there", file)
-		}
-		return nil, err
-	}
-	var list struct {
-		Repo []reviewRepo `toml:"repo"`
-	}
-	if err := tomlstrict.Decode(string(text), file, &list); err != nil {
-		return nil, err
-	}
-	return list.Repo, nil
-}
-
 // daemonText is the daemon's file: paths, names, days and ids, never a secret (the keys it names stay in their own files). It is built from the Factory's own
 // types and encoded by the library; the daemon's own reader refuses an unknown or empty key, which `daemon check` finds.
-func (l layout) daemonText(clientID string, settings map[string]string, repos []reviewRepo) (string, error) {
+func (l layout) daemonText(clientID string, settings map[string]string) (string, error) {
 	d := l.Daemon
 	var reviews *daemon.Reviews
-	if len(repos) > 0 {
-		reviews = &daemon.Reviews{Kind: l.JobOfKind(cibox.JobReview), Dir: l.Folders.Review, Progress: d.Progress, Marks: map[string]string{}}
-		for name, value := range map[string]string{"DEV_BOT": d.DevBot, "DEV_EMAIL": d.DevEmail, "LANDING_BOT": l.Landing.BotLogin} {
-			if value != "" { // a central Droplet has no session bot of its own: each repository's factory.toml fills that mark
-				reviews.Marks[name] = value
-			}
-		}
-		for _, repo := range repos {
-			reviews.Repos = append(reviews.Repos, daemon.ReviewRepo{Name: repo.Name, Config: repo.Config, Template: repo.Template, TemplateFrom: repo.TemplateFrom,
-				ClientID: clientID, KeyFile: l.appKey(), DeployKeyFile: repo.DeployKeyFile, SSHCommand: repo.SSHCommand})
-		}
+	if repos := l.centralReviewRepos(clientID); len(repos) > 0 {
+		// A central Droplet has no session bot of its own: each repository's factory.toml fills that mark.
+		reviews = &daemon.Reviews{Kind: l.JobOfKind(cibox.JobReview), Dir: l.Folders.Review, Progress: d.Progress,
+			Marks: map[string]string{"LANDING_BOT": l.Landing.BotLogin}, Repos: repos}
 	}
-	update := &daemon.Update{Program: l.startPath(), Setup: []string{"sudo", "-n", systemctl, "start", l.provisionUnitName()}, Tools: d.Tools}
-	var projects []daemon.Entry
-	if l.Central != nil {
-		update.Release = l.Folders.App // a product's copy is only read: nothing is installed into it or run from it
-		projects = l.centralEntries(clientID, settings)
-	} else {
-		entry := daemon.Entry{
-			Repo: d.Repo, Checkout: l.Folders.App, Dir: l.Folders.Home, Work: l.Folders.Work, JobKind: l.JobOfKind(cibox.JobTest),
-			LogPrefix: d.LogPrefix, ClientID: clientID, KeyFile: l.appKey(),
-		}
-		for _, sw := range l.Sweeps {
-			if days, _ := cibox.Period(settings, sw.Setting); days > 0 {
-				entry.Schedule = append(entry.Schedule, daemon.Schedule{Name: sw.Name, Kind: sw.Job, Days: days, Task: sw.Task})
-			}
-		}
-		projects = []daemon.Entry{entry}
-	}
+	// A product's copy is only read: nothing is installed into it or run from it.
+	update := &daemon.Update{Program: l.startPath(), Setup: []string{"sudo", "-n", systemctl, "start", l.provisionUnitName()}, Tools: d.Tools, Release: l.Folders.App}
 	host := daemon.Host{
 		Dir:      l.Folders.Daemon,
 		Service:  daemon.Service{Runner: l.Program(programJobs), Config: l.JobConfig(), Credentials: l.JobCaller()},
 		LogStore: &daemon.LogStore{Program: l.Program(programCistore), Config: l.cistoreConfig(), Secrets: []string{l.SecretsFile()}},
 		Update:   update,
 		Reviews:  reviews,
-		Projects: projects,
+		Projects: l.centralEntries(clientID, settings),
 	}
 	var b bytes.Buffer
 	if err := toml.NewEncoder(&b).Encode(host); err != nil {
@@ -195,15 +133,8 @@ func (r *run) runCheck(extra ...string) (int, string) {
 // unit is written. Then the check of the whole file, only for the review desk's lines, which are said and never fail: a repository that cannot be read keeps
 // nothing else from landing.
 func (r *run) checkDaemonFile() error {
-	projects := []string{r.box.Daemon.Repo}
-	if r.box.Central != nil {
-		projects = nil
-		for _, p := range r.box.Central.Products {
-			projects = append(projects, p.Repo)
-		}
-	}
-	for _, project := range projects {
-		if err := r.checkProject(project); err != nil {
+	for _, p := range r.box.Central.Products {
+		if err := r.checkProject(p.Repo); err != nil {
 			return err
 		}
 	}

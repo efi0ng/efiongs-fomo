@@ -1,6 +1,6 @@
 // ci-box builds, sets up, stops and checks a CI Droplet: the server that tests and lands pull requests.
-// A product's facts are in the settings file its factory.toml's [ci_box] table names, a central Droplet's in its box file;
-// this program names no project.
+// A central Droplet's facts are in its box file, a product box's in that and its product's own two files; this program
+// names no project.
 // Exit 0 done, 1 a refusal or a failure, 2 a bad command line.
 package main
 
@@ -26,19 +26,19 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/pages"
 )
 
-const usage = `usage: ci-box start [--region R] [--size S] [--ref REF] [--target BRANCH] [--name NAME [--program FILE] [--serve]] [--box FILE | --config FILE]
+const usage = `usage: ci-box start [--region R] [--size S] [--name NAME [--program FILE] [--serve]] [--box FILE]
        ci-box start --product P [--name NAME --central NAME [--program FILE] [--serve]] [--region R] [--size S] [--ref REF] [--box FILE]
-       (with a box file, a live start of the central Droplet then sees to each product box: an up one whose job service does not answer
+       (a live start of the central Droplet then sees to each product box: an up one whose job service does not answer
        gets the new logins, a missing one is built; one that fails is named and the central Droplet stays up)
-       ci-box stop [--wait | --force] [--product P] [--name NAME] [--box FILE | --config FILE]
-       ci-box status [--product P] [--name NAME] [--box FILE | --config FILE]
-       ci-box set-up [--target BRANCH] [--trial] [--config FILE]
+       ci-box stop [--wait | --force] [--product P] [--name NAME] [--box FILE]
+       ci-box status [--product P] [--name NAME] [--box FILE]
+       ci-box set-up [--trial]
        ci-box provision [--trial]
        ci-box self-update
-       ci-box settings set KEY=VALUE [--once] [--product P] [--name NAME] [--box FILE | --config FILE]
-       ci-box secrets push [--name NAME] [--box FILE | --config FILE]
+       ci-box settings set KEY=VALUE [--once] [--product P] [--name NAME] [--box FILE]
+       ci-box secrets push [--name NAME] [--box FILE]
        ci-box box push [--name NAME] [--box FILE]
-       ci-box dev-pod-settings [--machine FILE] [--box FILE | --config FILE]
+       ci-box dev-pod-settings [--machine FILE] [--box FILE]
        ci-box memory
        ci-box --version`
 
@@ -116,13 +116,13 @@ func run(args []string, out, errs io.Writer) int {
 func statusCommand(args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("status", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	name := flags.String("name", "", "a trial box's own name (default: the project's Droplet)")
+	name := flags.String("name", "", "a trial box's own name (default: the box's)")
 	product := flags.String("product", "", "the box of this product of the box file (its box or repository)")
-	source := sourceFlags(flags)
+	file := boxFlag(flags)
 	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
-		return usageError("status takes only --product, --name, --box and --config")
+		return usageError("status takes only --product, --name and --box")
 	}
-	box, err := source.openFor(*product)
+	box, err := openBox(*file, *product)
 	if err != nil {
 		return err
 	}

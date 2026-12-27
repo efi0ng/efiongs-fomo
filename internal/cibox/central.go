@@ -2,7 +2,6 @@ package cibox
 
 import (
 	"fmt"
-	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -63,7 +62,7 @@ func CentralBox(text, source, root string) (*Box, error) {
 		Programs: Programs{Dir: "/usr/local/bin"},
 		Pool:     Pool{Dir: "/etc/pod-pool", BrokerPort: 4222, PodTag: f.Droplet.PodTag},
 		Daemon: Daemon{
-			Name: "factory", LogPrefix: ".", ClientIDSecret: f.App.ClientIDSecret, Tools: []string{"cistore", "job-runner", "review"},
+			Name: "factory", ClientIDSecret: f.App.ClientIDSecret, Tools: []string{"cistore", "job-runner", "review"},
 			Progress: []string{path.Join(CentralAppDir, ".fomo-bin", "fomo"), "progress", "link",
 				"--config", CentralProgressFile, "--secrets-file", path.Join(centralHome, SecretsName)},
 		},
@@ -100,35 +99,21 @@ func CentralBox(text, source, root string) (*Box, error) {
 	return b, nil
 }
 
-// PoolTemplate is the pool settings with their marks still in them: a central Droplet's are the Factory's with its box
-// file's pods, a product's box reads its release's file.
-func (b *Box) PoolTemplate() (string, error) {
-	if b.Central != nil {
-		return poolText(centralPoolConfig(b.Central))
-	}
-	data, err := os.ReadFile(filepath.Join(b.Root, filepath.FromSlash(b.Pool.Template)))
-	return string(data), err
-}
+// PoolTemplate is a central Droplet's pool settings with their marks still in them: the Factory's with its box file's pods.
+func (b *Box) PoolTemplate() (string, error) { return poolText(centralPoolConfig(b.Central)) }
 
 // StoreKeys is the log store's [keys] table: names, never a value.
-func (b *Box) StoreKeys() (string, error) {
-	if b.Central != nil {
-		var text strings.Builder
-		text.WriteString("[keys]\n")
-		for _, k := range centralStoreKeys {
-			fmt.Fprintf(&text, "%s = %q\n", k[0], k[1])
-		}
-		return text.String(), nil
+func (b *Box) StoreKeys() string {
+	var text strings.Builder
+	text.WriteString("[keys]\n")
+	for _, k := range centralStoreKeys {
+		fmt.Fprintf(&text, "%s = %q\n", k[0], k[1])
 	}
-	data, err := os.ReadFile(b.CistoreConfigPath())
-	return string(data), err
+	return text.String()
 }
 
-// CistoreConfigFile is the log store's settings file the pinned cistore reads on this computer: a product's own, else the
-// one a central Droplet's start wrote beside the logins.
+// CistoreConfigFile is the log store's settings file the pinned cistore reads on this computer: the one a central
+// Droplet's start wrote beside the logins.
 func (b *Box) CistoreConfigFile(credentials string) string {
-	if b.Central != nil {
-		return filepath.Join(credentials, "cistore.toml")
-	}
-	return b.CistoreConfigPath()
+	return filepath.Join(credentials, "cistore.toml")
 }

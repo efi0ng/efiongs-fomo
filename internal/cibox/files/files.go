@@ -47,7 +47,7 @@ type Deps struct {
 	Values  Values
 	Tailnet tailnet.Reader
 	SSH     remote.Runner
-	// Ceiling is the spend setting's highest value, read from the owner-approved revision of the project; an error when none can be read.
+	// Ceiling is a product box's spend setting's highest value, from its product's [landing] table; an error when none can be read.
 	Ceiling func(ctx context.Context) (float64, error)
 	// Home is the user's home on this computer, below which the deploy keys `box push` sends are.
 	Home string
@@ -205,7 +205,7 @@ func (r *run) set(ctx context.Context, o SetOptions) error {
 	case o.Once:
 		after = "the next landing reads it, then it is gone"
 	// a schedule's period goes into the daemon's file at set-up, which the daemon's update runs
-	case box.SweepSetting(key) || box.Central != nil && daemon.IsPeriodSetting(key):
+	case box.Central != nil && daemon.IsPeriodSetting(key):
 		after = "the daemon uses the value after its next update"
 	case box.Central != nil && box.PagesSetting(key):
 		after = "the pages take it at the next set-up"
@@ -219,7 +219,7 @@ func (r *run) set(ctx context.Context, o SetOptions) error {
 // dollars is a plain decimal number: no sign, no exponent.
 var dollars = regexp.MustCompile(`^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$`)
 
-// refusal is why key=value may not be set on the box: the key is a secret or not one the project lists, or the spend cap is not a number of dollars from
+// refusal is why key=value may not be set on the box: the key is a secret or not one the box takes, or the spend cap is not a number of dollars from
 // the floor to its approved ceiling (a bad value is refused, never replaced by the default).
 func (r *run) refusal(ctx context.Context, key, value string) error {
 	box := r.d.Box
@@ -369,7 +369,7 @@ func (r *run) keepPoolEnv(ctx context.Context, ip string, get func(string) strin
 	}
 	template, err := box.PoolTemplate()
 	if err != nil {
-		return failf("%s cannot be read here, so the pool's keys are not checked; %s", box.Pool.Template, old)
+		return failf("%v, so the pool's keys are not checked; %s", err, old)
 	}
 	text, err := poolfile.Env(box, get, cibox.LF(template))
 	if err != nil {

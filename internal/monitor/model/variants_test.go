@@ -53,8 +53,11 @@ func modelDay(t *testing.T, modelCap float64) []sources.Result {
 	return readings
 }
 
-func boxMemory(t *testing.T) []sources.Result {
+// The box is named as the graph's label in the file reads it.
+func boxMemory(t *testing.T) (words.Setup, []sources.Result) {
 	t.Helper()
+	setup := sampleSetup()
+	setup.CentralBox = "The CI box"
 	readings := quiet(t, "")
 	var memory []sources.MemoryReading
 	for i := 20; i >= 0; i-- {
@@ -62,7 +65,10 @@ func boxMemory(t *testing.T) []sources.Result {
 			SwapTotalMB: 2048, SwapFreeMB: 2048 - float64(10*(20-i)), Load1: 0.3 + float64(i%4)/10, CPUs: 2,
 			Top: []sources.TopProcess{{Name: "pytest", User: "agent", MB: 921}, {Name: "nats", User: "ci", MB: 50}}})
 	}
-	return append(readings, sources.Result{Name: "box_memory", Label: "CI box memory", Value: sources.BoxMemory{Readings: memory}})
+	change(t, readings, "reports", func(r *sources.Reports) {
+		r.Boxes = sources.BoxReadings{Told: true, Listening: time.Hour, At: sampleAt, Central: memory}
+	})
+	return setup, readings
 }
 
 // productBoxes is a box file's computer: the central Droplet and two product boxes, the first short of memory with process
@@ -114,6 +120,7 @@ func TestTheVariantsTheBrowserTestsDrawAreTheOnesGoProduces(t *testing.T) {
 	updates := sampleSetup()
 	updates.Factory.Install, updates.Factory.Back = "v0.2.0", "v0.0.9"
 	boxesSetup, boxes := productBoxes(t)
+	memorySetup, memory := boxMemory(t)
 	for _, v := range []struct {
 		file, want string
 		setup      words.Setup
@@ -121,7 +128,7 @@ func TestTheVariantsTheBrowserTestsDrawAreTheOnesGoProduces(t *testing.T) {
 	}{
 		{"testdata/model_spend_mixed_model.json", `"striped": true`, sampleSetup(), modelDay(t, 40)},
 		{"testdata/model_spend_near_model.json", `"near": true`, sampleSetup(), modelDay(t, 10)},
-		{"testdata/box_memory_model.json", `"memory": {`, sampleSetup(), boxMemory(t)},
+		{"testdata/box_memory_model.json", `"memory": {`, memorySetup, memory},
 		{"testdata/product_boxes_model.json", `"title": "No health reading from sample-beta."`, boxesSetup, boxes},
 		{"testdata/factory_actions_model.json", `"id": "update:back"`, updates, quiet(t, "")},
 		{"testdata/refused_drop_model.json", `"askNow": true`, sampleSetup(), refusedDrop(t)},

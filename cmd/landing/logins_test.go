@@ -16,8 +16,8 @@ import (
 )
 
 // A central Droplet's daemon files its issues with the Droplet's own Linear login, which the `.env` of the Factory's
-// release folder names; a product's copy is data, and a login its `.env` names is never taken. A box of one project
-// files with the login its copy's `.env` names.
+// release folder names; a product's copy is data, and a login its `.env` names is never taken. A daemon whose file has
+// no [update] table files with the login its copy's `.env` names.
 func TestTheDaemonFilesWithItsOwnLinearLoginNeverAProductCopys(t *testing.T) {
 	var used string
 	transport := http.DefaultTransport // Linear's address is the real one: no request may leave the test
@@ -43,8 +43,8 @@ func TestTheDaemonFilesWithItsOwnLinearLoginNeverAProductCopys(t *testing.T) {
 		host daemon.Host
 		want string
 	}{
-		"a central Droplet":    {daemon.Host{Update: &daemon.Update{Release: droplet}}, "lin-droplet"},
-		"a box of one project": {daemon.Host{Update: &daemon.Update{}}, "lin-product"},
+		"a central Droplet":       {daemon.Host{Update: &daemon.Update{Release: droplet}}, "lin-droplet"},
+		"a daemon with no update": {daemon.Host{}, "lin-product"},
 	} {
 		used = ""
 		e := daemon.Entry{Checkout: copy, Dir: t.TempDir(), Schedule: []daemon.Schedule{{Name: "watch", Task: daemon.TaskCheck + "watch"}}}

@@ -7,13 +7,14 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/manifest"
 )
 
-// Project is a listed project as the update needs it: where it is and which of the Factory's tables its factory.toml has.
+// Project is a listed project as the update needs it: where it is and whether it places the Factory's package.
 type Project struct {
 	Name     string
 	Checkout string
 	Identity string // the project's FOMO_IDENTITY for its commands; "" keeps the Monitor's environment
 	Agents   bool   // has an [agents] table: it places the Factory's package
-	Box      bool   // has a [ci_box] table: it has dev pod settings
+	// NoButtons is that project.Read refuses the checkout, so no button of the Monitor runs from it.
+	NoButtons bool
 }
 
 // Update is one run of the updater. Everything outside the process is a field.
@@ -21,6 +22,8 @@ type Update struct {
 	Projects []Project
 	// Load reads the projects after the Monitor's own step, and returns the failures to name; nil leaves Projects as given.
 	Load func() ([]Project, []error)
+	// BoxFile is that this computer names a box file: the dev pod settings are then written from it.
+	BoxFile bool
 	// Tool runs the Factory's tool of a project (`fomo <args>` from its own launcher, in its checkout) and returns its failure.
 	Tool func(p Project, args ...string) error
 	// Earlier are the failures of what the update needed before it ran (a refused monitor.toml, a factory.toml that cannot be read), named

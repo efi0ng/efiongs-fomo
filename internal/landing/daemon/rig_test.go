@@ -2,8 +2,6 @@ package daemon
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,7 +12,7 @@ import (
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
-	"github.com/efi0ng/efiongs-fomo/internal/landing"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/boxjob"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/queue"
 )
 
@@ -174,7 +172,7 @@ func (f *fakeJobs) Start(_ context.Context, id, kind string, args ...string) (Jo
 		return j, nil
 	}
 	f.started = append(f.started, id)
-	f.jobs[id] = Job{ID: id, Kind: kind, State: "running"}
+	f.jobs[id] = Job{ID: id, Kind: kind, State: "running", Args: args}
 	return f.jobs[id], nil
 }
 
@@ -204,20 +202,21 @@ func (f *fakeJobs) end(id string, code int) {
 	f.jobs[id] = j
 }
 
-// rig is one project's loop over fakes and a temporary folder; restart makes a new Loop of the same state, as a
-// restarted daemon is.
+// rig is one project's loop over fakes and a temporary folder, its test on a product box whose job service is the fake
+// and whose log store is in memory; restart makes a new Loop of the same state, as a restarted daemon is.
 type rig struct {
-	t        *testing.T
-	dir      string
-	gh       *fakeGitHub
-	jobs     *fakeJobs
-	said     []string
-	loop     *Loop
-	stop     bool
-	asked    []string // the commits the release hook was asked for, in order
-	tag      string   // the release in being: the first ask makes it, an ask for a commit it covers gives it back
-	made     int
-	settings landing.Settings
+	t       *testing.T
+	dir     string
+	gh      *fakeGitHub
+	jobs    *fakeJobs
+	said    []string
+	loop    *Loop
+	stop    bool
+	asked   []string // the commits the release hook was asked for, in order
+	tag     string   // the release in being: the first ask makes it, an ask for a commit it covers gives it back
+	made    int
+	records boxStore
+	now     time.Time
 }
 
 func facts() queue.Facts {
@@ -228,23 +227,22 @@ func facts() queue.Facts {
 func newRig(t *testing.T) *rig {
 	t.Helper()
 	dir := t.TempDir()
-	key := []byte("a deploy key")
-	sum := sha256.Sum256(key)
-	write(t, filepath.Join(dir, "key"), string(key))
-	write(t, filepath.Join(dir, "proof"), hex.EncodeToString(sum[:])+"\n")
-	r := &rig{t: t, dir: filepath.Join(dir, "job"), gh: newGitHub(), jobs: newJobs()}
+	r := &rig{t: t, dir: filepath.Join(dir, "job"), gh: newGitHub(), jobs: newJobs(), records: boxStore{}, now: t0}
 	if err := os.MkdirAll(r.dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r.settings = landing.Settings{DeployKey: filepath.Join(dir, "key"), DeployKeyProof: filepath.Join(dir, "proof")}
 	r.restart()
 	return r
 }
 
 func (r *rig) restart() {
-	p := Project{Repo: repo, Dir: r.dir, Kind: jobKind, Facts: facts(), Settings: r.settings, Interval: time.Second}
-	l := New(p, r.gh, r.gh, r.jobs)
-	l.Now = func() time.Time { return t0 }
+	p := Project{Repo: repo, Dir: r.dir, Kind: jobKind, Facts: facts(), Interval: time.Second, Box: &ProductBox{
+		Jobs: &BoxJobs{Box: productBoxName}, Records: r.records, LogPrefix: "widgets", Release: func() string { return "v0.20261226.4" },
+		Commits: func(context.Context, int) ([]githubapp.Commit, error) { return nil, nil },
+	}}
+	l := New(p, r.gh, r.gh)
+	l.Jobs = r.jobs // the box's job service, with no broker: it runs nothing and a test says when a job ends
+	l.Now = func() time.Time { return r.now }
 	l.Say = func(s string) { r.said = append(r.said, s) }
 	l.Stopping = func() bool { return r.stop }
 	l.Sleep = func(context.Context, time.Duration) {}
@@ -310,13 +308,18 @@ func counted(head, base string) map[string]any {
 		"tree": sha('e'), "scope": "full", "run_id": "run-1", "cost_usd": 0.5, "kind": "pod", "target": "main"}
 }
 
+// result is the record the job's run keeps in the log store.
 func (r *rig) result(job string, doc map[string]any) {
 	r.t.Helper()
 	data, err := json.Marshal(doc)
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	write(r.t, filepath.Join(r.dir, job+".json"), string(data))
+	req, err := boxjob.ParseArgs(r.jobs.jobs[job].Args)
+	if err != nil {
+		r.t.Fatalf("the job %s was not started with a request: %v", job, err)
+	}
+	r.records[boxjob.RecordKey(req.RunID())] = string(data)
 }
 
 func mustRead(t *testing.T, path string) string {

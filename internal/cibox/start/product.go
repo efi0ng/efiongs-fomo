@@ -84,8 +84,6 @@ func runProduct(ctx context.Context, d Deps, o Options) error {
 // live one.
 func centralOf(box *cibox.Box, o Options, trial bool) (central, refusal string) {
 	switch {
-	case o.Target != "":
-		return "", "--target is for a product's one box; a product box's target is the [plan] base of the product's factory.toml."
 	case !trial && o.ProgramFile != "":
 		return "", "a program file is only for a trial box: the live box runs the set-up its release pins"
 	case !trial && o.Central != "":

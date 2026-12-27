@@ -3,14 +3,15 @@ package update
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/efi0ng/efiongs-fomo/internal/manifest"
 )
 
 // Auto is the unattended update: the Monitor moves to the newest Factory release first (before any project's file is read, so a slow or
-// broken project never holds it back), then the package in each project that has an [agents] table and the dev pod settings of each
-// project that has a [ci_box] table. Every part runs whatever the others do; the failure returned (and shown) names each one that failed.
+// broken project never holds it back), then the package in each project that has an [agents] table and, on a computer that names a
+// box file, the dev pod settings. Every part runs whatever the others do; the failure returned (and shown) names each one that failed.
 func (u Update) Auto() error {
 	failed := u.monitor()
 	failed = append(failed, u.Earlier...)
@@ -48,13 +49,16 @@ func (u Update) projectParts() []error {
 			failed = append(failed, fmt.Errorf("the Factory's package was not placed in %s: %w", p.Name, err))
 		}
 	}
-	for _, p := range u.Projects {
-		if !p.Box {
-			continue
+	if u.BoxFile && len(u.Projects) > 0 {
+		// The checkout the Droplet's buttons run from: the first listed project the Monitor reads.
+		i := slices.IndexFunc(u.Projects, func(p Project) bool { return !p.NoButtons })
+		if i < 0 {
+			return append(failed, fmt.Errorf("the dev pod settings were not written: no listed project's settings can be read (monitor check says why)"))
 		}
-		u.Say("Writing the dev pod settings for " + p.Name)
+		p := u.Projects[i]
+		u.Say("Writing the dev pod settings")
 		if err := u.Tool(p, "ci-box", "dev-pod-settings"); err != nil {
-			failed = append(failed, fmt.Errorf("the dev pod settings were not written for %s: %w", p.Name, err))
+			failed = append(failed, fmt.Errorf("the dev pod settings were not written from %s: %w", p.Name, err))
 		}
 	}
 	return failed

@@ -68,9 +68,6 @@ func (r Request) Check() error {
 	return nil
 }
 
-// ResultPath is where the job's result for the request goes.
-func (r Request) ResultPath(dir string) string { return filepath.Join(dir, r.Job+".json") }
-
 // TakeOnce is the settings a one-run write left for the next run, taken by rename and then deleted before anything
 // else happens, so they serve one run and a file written meanwhile is not the one deleted: it waits for the next
 // run. A file outside the dotenv subset is refused, already deleted.

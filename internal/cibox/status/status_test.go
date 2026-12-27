@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"os"
 	"path"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -101,21 +99,20 @@ type rig struct {
 	out  *bytes.Buffer
 }
 
+// newRig is a central Droplet that is up, its box file alone.
 func newRig(t *testing.T) *rig {
 	t.Helper()
-	b := boxtest.Box(t)
-	if err := os.WriteFile(filepath.Join(b.Root, "cistore.toml"), []byte("[keys]\nbucket = \"BUCKET_NAME\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	b.PC.CistoreConfig = "cistore.toml"
 	r := &rig{t: t, box: &fakeBox{}, out: &bytes.Buffer{}}
 	r.deps = status.Deps{
-		Box: b, Cloud: fakeCloud{droplets: []cloud.Droplet{up("example-ci")}}, Tailnet: fakeTailnet{status: peers("example-ci")}, SSH: r.box,
+		Box: boxtest.Central(t), Cloud: byName{"example-factory": up("example-factory")}, Tailnet: fakeTailnet{status: peers("example-factory")}, SSH: r.box,
 		Sweeps: fakeSweeps{}, Pool: fakePool{}, TCP: func(context.Context, string, int) bool { return true },
-		LinksHost: func() string { return "example-ci.tail1.test" }, Now: func() time.Time { return now }, Out: r.out, CommandName: "ci-box",
+		LinksHost: func() string { return "example-factory.tail1.test" }, Now: func() time.Time { return now }, Out: r.out, CommandName: "ci-box",
 	}
 	return r
 }
+
+// schedulesNote is where the daemon notes the schedules it runs for the box file's product.
+const schedulesNote = "/srv/factory/products/acme/project/queue/schedules.json"
 
 func (r *rig) run(name string) []string {
 	r.t.Helper()
@@ -135,7 +132,8 @@ func check(t *testing.T, got, want []string) {
 	}
 }
 
-// For a Droplet that is up and answering, every line of today's status is printed in today's order.
+// For a central Droplet that is up and answering, every line of today's status is printed in today's order: its
+// product's schedules as the daemon noted them, then its product boxes.
 func TestStatusPrintsEachLineOfAnUpBoxInTodaysOrder(t *testing.T) {
 	r := newRig(t)
 	r.deps.Sweeps = fakeSweeps{
@@ -146,18 +144,17 @@ func TestStatusPrintsEachLineOfAnUpBoxInTodaysOrder(t *testing.T) {
 		FailedProviders: []pool.FailedProvider{{Provider: "vast", Error: "no  answer\nfrom   it"}}}}
 	r.box.answers = []answer{
 		{"tools.json", ok(`{"commit":"abcdef0123456","package":"2.2.14"}`)},
-		{"then cat /srv/box/settings.env", ok("SWEEP_SUITE_DAYS=2\nSWEEP_CHECK_DAYS=3\n")},
-		{"then cat /etc/landing/daemons/example.toml", ok("")},
-		{"is-active example-cistore", ok("state=active\nbin=yes\nseed=yes\nnames\nPOD_OAUTH_ID\nPOD_OAUTH_SECRET\nBUCKET_NAME\n")},
+		{schedulesNote, ok(`[{"Name":"full-suite","Days":2,"Task":"suite"},{"Name":"downloads","Days":3,"Task":"check:downloads"}]`)},
+		{"is-active factory-cistore", ok("state=active\nbin=yes\nseed=yes\nnames\nPOD_OAUTH_ID\nPOD_OAUTH_SECRET\nCI_STORE_ENDPOINT\nCI_STORE_BUCKET\nCI_STORE_WRITE_KEY_ID\nCI_STORE_WRITE_SECRET\n")},
 		{"job-runner", ok(`{"v":1,"ok":true,"jobs":[{"id":"audit-1","state":"running","started":"2026-12-07T09:00:00Z"},{"id":"old","state":"ended","started":"2026-12-01T09:00:00Z"}]}` + "\n")},
 		{"/proc/meminfo", ok("SwapTotal:       2097148 kB\nSwapFree:        1979000 kB\n")},
-		{"is-active example-pages", ok("state=active\nkey=yes\nreader=PAGES_READER=me@example.test\napplied=me@example.test\ncloned=yes\nserved=yes\n")},
+		{"is-active factory-pages", ok("state=active\nkey=yes\nreader=PAGES_READER=me@example.test\napplied=me@example.test\ncloned=yes\nserved=yes\n")},
 	}
-	check(t, r.run("example-ci"), []string{
-		"example-ci: up (active), s-1vcpu-1gb in ams3, since 2026-12-07T10:30:00Z, up 1 h 30 min, cost so far $0.0134 ($0.00893 an hour)",
+	check(t, r.run("example-factory"), []string{
+		"example-factory: up (active), s-1vcpu-1gb in ams3, since 2026-12-07T10:30:00Z, up 1 h 30 min, cost so far $0.0134 ($0.00893 an hour)",
 		"tooling: commit abcdef0, Factory package 2.2.14",
-		"full-suite: last 2026-12-06 green, next due 2026-12-08 (when main moves)",
-		"downloads: last 2026-12-04 ok, next due today",
+		"full-suite (acme/project): last 2026-12-06 green, next due 2026-12-08 (when the target moves)",
+		"downloads (acme/project): last 2026-12-04 ok, next due today",
 		"serve: running",
 		"bucket key: present",
 		"jobs: audit-1 (since 2026-12-07T09:00:00Z)",
@@ -165,30 +162,33 @@ func TestStatusPrintsEachLineOfAnUpBoxInTodaysOrder(t *testing.T) {
 		"broker: answers",
 		"pool: answers, 2 pods, 1 dev pod; vast isn't answering (no answer from it)",
 		"pages: running",
+		"product box example-product (acme/project): down",
 	})
 }
 
-// A Droplet that is down says so alone; one that is up but not on the tailnet says only its own line; one that half
-// answers says what it cannot tell and no sweep line claims a period; a trial box has no tooling, sweep or pages line.
+// A central Droplet that is down says so and still lists its product boxes; one that is up but not on the tailnet asks
+// the box nothing; one that half answers says what it cannot tell and no sweep line claims a period; a trial box has no
+// tooling, sweep, pages or product box line.
 func TestStatusSaysDownNotReachableAndHalfAnswering(t *testing.T) {
+	const productDown = "product box example-product (acme/project): down"
 	r := newRig(t)
-	r.deps.Cloud = fakeCloud{}
-	check(t, r.run("example-ci"), []string{"example-ci: down"})
+	r.deps.Cloud = byName{}
+	check(t, r.run("example-factory"), []string{"example-factory: down", productDown})
 
 	r = newRig(t)
-	r.deps.Tailnet = fakeTailnet{status: peers("example-ci-trial")}
-	got := r.run("example-ci")
-	if len(got) != 1 || !strings.HasPrefix(got[0], "example-ci: up (active)") || len(r.box.commands) != 0 {
+	r.deps.Tailnet = fakeTailnet{status: peers("example-factory-trial")}
+	got := r.run("example-factory")
+	if len(got) != 2 || !strings.HasPrefix(got[0], "example-factory: up (active)") || got[1] != productDown || len(r.box.commands) != 0 {
 		t.Errorf("not reachable: %v, ssh %v", got, r.box.commands)
 	}
 
 	r = newRig(t) // the box answers nothing: every ssh call fails
 	r.deps.TCP = func(context.Context, string, int) bool { return false }
 	r.deps.Pool = fakePool{host: boxIP, has: true, err: errors.New("no answer")}
-	got = r.run("example-ci")
+	got = r.run("example-factory")
 	check(t, got[1:], []string{
 		"tooling: not known (the daemon's tools.json could not be read)",
-		"sweeps: not shown, the box's settings could not be read",
+		"sweeps (acme/project): not known (the daemon's note of them cannot be read)",
 		"serve: can't tell (no answer from the box)",
 		"bucket key: can't tell (no answer from the box)",
 		"jobs: can't tell (no answer from the job service)",
@@ -196,23 +196,24 @@ func TestStatusSaysDownNotReachableAndHalfAnswering(t *testing.T) {
 		"broker: can't tell (no answer on the tailnet)",
 		"pool: can't tell (no answer)",
 		"pages: can't tell (no answer from the box)",
+		productDown,
 	})
 
 	r = newRig(t) // a trial box, and logins that belong to another box
-	r.deps.Tailnet = fakeTailnet{status: peers("example-trial-abc")}
-	r.deps.Cloud = fakeCloud{droplets: []cloud.Droplet{up("example-trial-abc")}}
+	r.deps.Tailnet = fakeTailnet{status: peers("factory-trial-abc")}
+	r.deps.Cloud = byName{"factory-trial-abc": up("factory-trial-abc")}
 	r.deps.Pool = fakePool{host: "100.9.9.9", has: true}
 	r.deps.TCP = func(context.Context, string, int) bool {
 		t.Error("the broker was probed with the other box's logins")
 		return true
 	}
 	r.box.answers = []answer{{"/proc/meminfo", ok("SwapTotal: 0 kB\nSwapFree: 0 kB\n")}}
-	got = r.run("example-trial-abc")
+	got = r.run("factory-trial-abc")
 	if got[len(got)-2] != "swap: none" || got[len(got)-1] != "pool: this PC's logins are for the box at 100.9.9.9; ask with --name for that box" {
 		t.Errorf("trial lines: %v", got)
 	}
 	for _, line := range got {
-		if strings.HasPrefix(line, "tooling:") || strings.HasPrefix(line, "pages:") || strings.Contains(line, "full-suite") {
+		if strings.HasPrefix(line, "tooling:") || strings.HasPrefix(line, "pages:") || strings.HasPrefix(line, "product box") || strings.Contains(line, "full-suite") {
 			t.Errorf("a trial box says %q", line)
 		}
 	}
@@ -222,12 +223,12 @@ func TestStatusSaysDownNotReachableAndHalfAnswering(t *testing.T) {
 func TestNoSecretReachesAStatusLineOrACommand(t *testing.T) {
 	r := newRig(t)
 	r.box.answers = []answer{
-		{"then cat /srv/box/settings.env", ok("SWEEP_SUITE_DAYS=2\nPAGES_READER=sentinel-reader-secret\nSTRAY=sentinel-setting\n")},
-		{"is-active example-cistore", ok("state=active\nbin=yes\nseed=yes\nnames\nBUCKET_NAME\nSTRAY=sentinel-value\n")},
-		{"is-active example-pages", ok("state=active\nkey=yes\nreader=PAGES_READER=not a login sentinel-reader-secret\ncloned=yes\nserved=yes\n")},
+		{schedulesNote, ok(`[{"Name":"full-suite","Days":2,"Task":"suite","Stray":"sentinel-setting"},{"Name":"downloads","Days":3,"Task":"check:downloads"}]`)},
+		{"is-active factory-cistore", ok("state=active\nbin=yes\nseed=yes\nnames\nCI_STORE_BUCKET\nSTRAY=sentinel-value\n")},
+		{"is-active factory-pages", ok("state=active\nkey=yes\nreader=PAGES_READER=not a login sentinel-reader-secret\ncloned=yes\nserved=yes\n")},
 	}
 	r.deps.Sweeps = fakeSweeps{"full-suite": {{"result": "refused", "reason": "x", "started": "2026-12-07T03:00:00+00:00"}}, "downloads": nil}
-	lines := r.run("example-ci")
+	lines := r.run("example-factory")
 	everything := strings.Join(append(lines, r.box.commands...), "\n")
 	if strings.Contains(everything, "sentinel") {
 		t.Errorf("a secret reached a line or a command:\n%s", everything)
@@ -244,22 +245,4 @@ func contains(list []string, s string) bool {
 		}
 	}
 	return false
-}
-
-// A sweep's period is the one the daemon runs with (its own file), not the settings file's staged one; a period that is
-// no whole number is the default and said, and a running sweep has no next due.
-func TestSweepPeriodsAreTheDaemonsOwnAndAnUnusablePeriodIsTheDefaultSaid(t *testing.T) {
-	r := newRig(t)
-	r.deps.Sweeps = fakeSweeps{
-		"full-suite": {{"result": "running", "started": "2026-12-07T03:00:00+00:00"}},
-		"downloads":  {{"result": "refused", "reason": "no job service", "started": "2026-12-07T03:00:00+00:00"}, {"result": "ok", "started": "2026-12-04T03:00:00+00:00"}},
-	}
-	r.box.answers = []answer{
-		{"then cat /srv/box/settings.env", ok("SWEEP_SUITE_DAYS=soon\nSWEEP_CHECK_DAYS=9\n")},
-		{"then cat /etc/landing/daemons/example.toml", ok("[[project]]\nrepo = \"a/b\"\n[[project.schedule]]\nname = \"downloads\"\ndays = 3\n")},
-	}
-	check(t, r.run("example-ci")[2:4], []string{"full-suite: off", "downloads: last 2026-12-07 refused (no job service), next due 2026-12-08"}) // the file lacks full-suite: off; 3 days, not the settings' 9
-
-	r.box.answers[1] = answer{"then cat /etc/landing/daemons/example.toml", ok("")} // no file: the settings stand
-	check(t, r.run("example-ci")[2:5], []string{"SWEEP_SUITE_DAYS='soon' is not a whole number of days; using 1.", "full-suite: running since 2026-12-07", "downloads: last 2026-12-07 refused (no job service), next due 2026-12-13"})
 }

@@ -19,7 +19,7 @@ type projectWiring struct {
 	loop       *daemon.Loop
 	review     *daemon.CardReview
 	sched      *schedule.Scheduler // nil where the project has no schedule
-	schedules  []daemon.Schedule   // a product box's project: its file's and its copy's, those that are off too
+	schedules  []daemon.Schedule   // its file's and its copy's, those that are off too
 	store      landing.Cistore
 	records    string
 	e          daemon.Entry
@@ -31,25 +31,25 @@ type projectWiring struct {
 }
 
 // reload is the loop's Reload: it reads the copy and, when it changed, wires the project again. A failure leaves the old
-// wiring whole, and the loop keeps its old facts and settings and says why once.
-func (w *projectWiring) reload() (queue.Facts, landing.Settings, error) {
+// wiring whole, and the loop keeps its old facts and says why once.
+func (w *projectWiring) reload() (queue.Facts, error) {
 	facts, settings, err := loadProject(w.e.Checkout)
 	if err != nil {
-		return facts, settings, err
+		return facts, err
 	}
 	commit := w.head()
 	if commit == w.commit && reflect.DeepEqual(facts, w.facts) && reflect.DeepEqual(settings, w.settings) {
-		return facts, settings, nil
+		return facts, nil
 	}
 	notes, err := w.apply(facts, settings)
 	if err != nil {
-		return queue.Facts{}, landing.Settings{}, err
+		return queue.Facts{}, err
 	}
 	for _, line := range notes {
 		w.loop.Say("note: " + line)
 	}
 	w.commit = commit
-	return facts, settings, nil
+	return facts, nil
 }
 
 // head is the commit the copy is at; "" when git cannot say, which then never counts as a move on its own.
@@ -91,7 +91,7 @@ func (w *projectWiring) apply(facts queue.Facts, settings landing.Settings) (not
 	if w.sched != nil {
 		w.schedules = boxSchedules(w.e, facts)
 		e := w.e
-		e.Schedule = slices.DeleteFunc(slices.Clone(w.schedules), func(s daemon.Schedule) bool { return s.Days == 0 && w.e.Box != "" })
+		e.Schedule = slices.DeleteFunc(slices.Clone(w.schedules), func(s daemon.Schedule) bool { return s.Days == 0 })
 		say := func(line string) { loop.Say(line) }
 		found, err := scheduleTasks(w.host, e, facts, w.store, w.records, githubClients{read: w.gh, write: w.pusher}, say)
 		if err != nil {

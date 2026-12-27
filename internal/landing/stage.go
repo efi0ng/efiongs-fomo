@@ -91,15 +91,10 @@ func NewStages(now func() time.Time, emit func(StageState) bool) StageFunc {
 	}
 }
 
-// NewStageWriter adds the stage to the record in path, which the daemon wrote, keeping every field of it and adding
-// stage_started. It writes nothing when there is no record (a run by hand), when nothing changed, or when the file
-// cannot be replaced: a note of progress never stops a run. The record is replaced whole by a rename of a file of its
-// own, so a reader sees the old record or the new one, never half.
-func NewStageWriter(path string, now func() time.Time) StageFunc {
-	return NewStages(now, func(s StageState) bool { return WriteStage(path, s) })
-}
-
-// WriteStage puts one stage in the record in path, as NewStageWriter's words say, and says whether it did.
+// WriteStage puts one stage in the record in path, which the daemon wrote, keeping every field of it and adding
+// stage_started, and says whether it did. It writes nothing when there is no record or the file cannot be replaced: a
+// note of progress never stops a run. The record is replaced whole by a rename of a file of its own, so a reader sees the
+// old record or the new one, never half.
 func WriteStage(path string, s StageState) bool {
 	data, err := os.ReadFile(path)
 	if err != nil {

@@ -20,7 +20,7 @@ func stopProduct(t *testing.T, o stop.Options, change func(w *world)) (*world, e
 	if name == "" {
 		name = "example-product"
 	}
-	w.droplets = []cloud.Droplet{w.droplet("example-factory", 4001), w.droplet(name, 4009), w.droplet(name, 4010)}
+	w.droplets = []cloud.Droplet{w.droplet(liveName, 4001), w.droplet(name, 4009), w.droplet(name, 4010)}
 	w.fws = []cloud.Firewall{{ID: "fw-" + name, Name: name}}
 	change(w)
 	central := boxtest.Central(t)

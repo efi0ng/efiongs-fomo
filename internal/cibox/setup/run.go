@@ -10,11 +10,10 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 )
 
-// Options say which box this is: the branch the daemon lands on, and whether it is a trial.
+// Options say which box this is: whether it is a trial.
 type Options struct {
-	Target string
-	Trial  bool
-	// Caddy is the pages server's release; it is used only when the project has pages.
+	Trial bool
+	// Caddy is the pages server's release; it is used only when the box has pages.
 	Caddy CaddyPin
 }
 
@@ -44,11 +43,11 @@ func serving(h Host) bool {
 	return code == 0
 }
 
-// Run brings the box to this release's state. It stops at the first step that cannot be done; from the first program
+// Run brings a central Droplet to this release's state. It stops at the first step that cannot be done; from the first program
 // swapped on, a failure puts back the service files this run wrote and the files of the put-back list.
 func Run(box *cibox.Box, h Host, fetch Fetcher, nats NatsPin, opt Options) error {
 	r := &run{box: box, l: layout{box}, h: h, fetch: fetch, nats: nats, opt: opt}
-	r.serves = opt.Trial && box.Central != nil && serving(h)
+	r.serves = opt.Trial && serving(h)
 	started := h.Now()
 	if err := r.addUsers(); err != nil {
 		return err
@@ -66,12 +65,12 @@ func Run(box *cibox.Box, h Host, fetch Fetcher, nats NatsPin, opt Options) error
 	if r.daemon, err = r.daemonFile(); err != nil { // before anything changes
 		return err
 	}
-	if box.Central != nil && opt.Trial { // the release may not provision yet what the trial's own program does
+	if opt.Trial { // the release may not provision yet what the trial's own program does
 		if code, _ := h.Run([]string{"test", "-x", cibox.TrialProgram}); code == 0 {
 			r.program = cibox.TrialProgram
 		}
 	}
-	units := r.l.units(opt.Target, opt.Trial, r.daemon != "", r.program)
+	units := r.l.units(opt.Trial, r.daemon != "", r.program)
 	before := make([]*saved, len(units))
 	for i, u := range units {
 		var err error
@@ -92,17 +91,15 @@ func Run(box *cibox.Box, h Host, fetch Fetcher, nats NatsPin, opt Options) error
 // putBack is the files a failed set-up puts back, with the owner and mode the box makes each with.
 func (r *run) putBack() []fallback {
 	ci := r.l.ci()
-	files := []fallback{
+	return []fallback{
 		{r.box.Users.Sudoers, "", 0o440}, {r.l.JobConfig(), ci, 0o600}, {r.box.DaemonFile(), "", 0o644},
 		{r.l.startPath(), ci, 0o755}, {r.box.Program(programLanding), "", 0o755}, {r.box.Program(programReview), "", 0o755},
+		// rebuilt whole from the box file and this release: a failed one leaves the pool its old file
+		{r.l.poolConfig(), ci, 0o640},
 	}
-	if r.box.Central != nil { // rebuilt whole from the box file and this release: a failed one leaves the pool its old file
-		files = append(files, fallback{r.l.poolConfig(), ci, 0o640})
-	}
-	return files
 }
 
-// addUsers makes the broker's user, the daemon's and, where the box runs a project's scope, the scope step's, none of which can log in.
+// addUsers makes the broker's user, the daemon's and, where the box runs a product's scope, the scope step's, none of which can log in.
 func (r *run) addUsers() error {
 	users := [][2]string{{r.box.Users.Broker, r.box.Users.BrokerHome}, {r.l.ci(), r.box.Folders.Home}}
 	if r.l.scope() != "" {
@@ -151,11 +148,7 @@ func (r *run) apply(units []unitFile, changed []bool) error {
 	if err != nil {
 		return err
 	}
-	pool := r.updatePoolLimits
-	if r.box.Central != nil {
-		pool = r.refreshPool
-	}
-	limits, err := pool(poolPinned)
+	limits, err := r.refreshPool(poolPinned)
 	if err != nil {
 		return err
 	}
@@ -188,10 +181,8 @@ func (r *run) apply(units []unitFile, changed []bool) error {
 	if err := r.putGitFiles(); err != nil {
 		return err
 	}
-	if r.box.Central != nil {
-		if _, err := writeIfChanged(h, cibox.CentralProgressFile, cibox.CentralProgressToml, 0o644); err != nil {
-			return err
-		}
+	if _, err := writeIfChanged(h, cibox.CentralProgressFile, cibox.CentralProgressToml, 0o644); err != nil {
+		return err
 	}
 	store, err := r.takeStoreNames()
 	if err != nil {
@@ -211,12 +202,8 @@ func (r *run) apply(units []unitFile, changed []bool) error {
 	if err := r.own(); err != nil {
 		return err
 	}
-	if r.box.Central != nil {
-		if err := r.ensureProducts(); err != nil {
-			return err
-		}
-	} else {
-		r.ensureWorkClone()
+	if err := r.ensureProducts(); err != nil {
+		return err
 	}
 	r.warmToolCache()
 	jobsConfig, err := r.putJobConfig() // before the daemon's check and its unit: the check reads the config the daemon will run with
@@ -459,7 +446,7 @@ func (r *run) putJobConfig() (bool, error) {
 	if err != nil || url == "" {
 		return false, err
 	}
-	changed, err := writeIfChanged(r.h, r.l.JobConfig(), r.l.jobConfigText(url, r.opt.Target), 0o600)
+	changed, err := writeIfChanged(r.h, r.l.JobConfig(), r.l.jobConfigText(url), 0o600)
 	if err != nil || !changed {
 		return false, err
 	}

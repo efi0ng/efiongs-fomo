@@ -399,7 +399,9 @@ esac
 	r.rental = Rental{Deps: lease.Deps{Pool: r.pool, Clock: clock, Reader: func(context.Context, pool.PodAccess) (lease.Reading, error) {
 		return lease.Reading{Free: 16, Slowdown: 1}, nil
 	}},
-		KeyFile: s.pod.keyFile, Command: []string{os.Args[0], "pod"}, RunID: s.spec.RunID, By: "daemon", StageFile: r.landing,
+		KeyFile: s.pod.keyFile, Command: []string{os.Args[0], "pod"}, RunID: s.spec.RunID, By: "daemon",
+		// as on a product box: the job publishes each stage, and the daemon writes it into its record
+		Stage:   NewStages(time.Now, func(s StageState) bool { return WriteStage(r.landing, s) }),
 		Cistore: CistoreSpec{Program: store, Config: "cfg", Pod: s.spec.Cistore.Pod}}
 	r.prep = Prepared{Request: Request{Job: "job-1", Head: strings.Repeat("a", 40), Base: strings.Repeat("b", 40), Branch: "wip/x", PR: 42, Plan: "plan-x", Target: "main"},
 		Work: dir, Head: strings.Repeat("a", 40), Base: strings.Repeat("b", 40), StartScript: "echo start\n", Scope: Scope{Key: Full, Static: true}, Cap: 0.67, Key: []byte(deploySecret)}

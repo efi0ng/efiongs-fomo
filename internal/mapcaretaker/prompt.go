@@ -58,13 +58,7 @@ the pull request when your work is received and all your work on it is lost. The
 // MapPrompt is the first pass's prompt: the package's prompt with the word limit's text, the acceptance command and the
 // card after its last heading. acceptCommand is the command that runs the acceptance check, to the heredoc's start.
 func MapPrompt(root string, s Settings, card, acceptCommand string) (string, error) {
-	return MapPromptFrom(root, s, card, acceptCommand, nil)
-}
-
-// MapPromptFrom is MapPrompt for a rerun: with a dropped pull request, its primer comes before the card. Only the prompt carries it:
-// the settings, the card and every judgement are the clone's, at the new master.
-func MapPromptFrom(root string, s Settings, card, acceptCommand string, from *Dropped) (string, error) {
-	return mapPrompt(root, s, card, acceptCommand, from, func(cardPath string) (string, error) {
+	return mapPrompt(root, s, card, acceptCommand, nil, func(cardPath string) (string, error) {
 		counts, err := Counts(root, s, []string{cardPath})
 		if err != nil {
 			return "", err
@@ -73,8 +67,9 @@ func MapPromptFrom(root string, s Settings, card, acceptCommand string, from *Dr
 	})
 }
 
-// MapPromptUncounted is MapPromptFrom for a box where nothing of the project may run: in place of the card's count, the
-// pass is given the project's command to run where it works.
+// MapPromptUncounted is MapPrompt for a box where nothing of the project may run: in place of the card's count, the
+// pass is given the project's command to run where it works. A rerun's dropped pull request, from, has its primer before
+// the card; only the prompt carries it: the settings, the card and every judgement are the clone's.
 func MapPromptUncounted(root string, s Settings, card, acceptCommand string, from *Dropped) (string, error) {
 	return mapPrompt(root, s, card, acceptCommand, from, func(cardPath string) (string, error) {
 		return fmt.Sprintf(countYourself, s.WordLimitCommand+" "+cardPath), nil

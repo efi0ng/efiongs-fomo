@@ -23,8 +23,6 @@ func (r *run) serveOptions() string {
 	switch {
 	case !r.o.Serve:
 		return ""
-	case r.d.Box.Central == nil:
-		return "--serve takes a box file: a trial of a project's one box lands nothing."
 	case !r.trial:
 		return "--serve is for a box file's trial: the live box serves already."
 	}
@@ -36,7 +34,7 @@ func (r *run) serveOptions() string {
 func (r *run) servingRefusal(ctx context.Context, daemon bool) (string, error) {
 	central := r.d.Box // the box file's: no product box's yet
 	if r.o.Serve {
-		if why, err := r.loginsRefusal(ctx); why != "" || err != nil { // a project's own box, which the box file does not name
+		if why, err := r.loginsRefusal(ctx); why != "" || err != nil { // another box's, which the box file may not know
 			return why, err
 		}
 		up, err := r.d.Cloud.Droplets(ctx, central.Droplet.Name)

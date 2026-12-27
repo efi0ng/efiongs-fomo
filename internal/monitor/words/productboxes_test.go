@@ -239,10 +239,10 @@ func TestAProcessNameOfAnyKindMakesOneHoverLine(t *testing.T) {
 	r := memoryAt(time.Minute, 400, 100, 0.2)
 	r.Top = []sources.TopProcess{{Name: "two\nlines\r\u2028here", User: "a\nb", MB: 5}, {Name: "<b>&\"", User: strings.Repeat("u", 90), MB: 4}}
 	want := "two lines here · a b · 5 MB\n<b>&\" · " + strings.Repeat("u", 31) + "… · 4 MB"
-	oneBox := nowMemoryOf(decide(boxUp(memoryReadings(r))...))
+	central := nowMemoryOf(decideBox(boxUp(memoryReadings(r))...))
 	boxFile := decideBoxes(withBoxFile("sample-acme"), append(centralUp(), productDroplet("sample-acme", boxUpSince(time.Hour)),
 		boxReport(answered(map[string][]sources.MemoryReading{"sample-acme": {r}})))...)
-	for name, m := range map[string]*MemoryView{"the one-box Droplet": oneBox, "a product box": boxRow(t, boxFile, "sample-acme").Memory} {
+	for name, m := range map[string]*MemoryView{"the central Droplet": central, "a product box": boxRow(t, boxFile, "sample-acme").Memory} {
 		if m == nil || m.Hover != want {
 			t.Errorf("%s: %+v", name, m)
 		}

@@ -33,15 +33,14 @@ const (
 	Stopped  = "stopped"
 )
 
-// Machine is one rented machine of the Factory's. Project and Kind come from its name: the listed project whose pods begin that way and the
-// kind of pod (project.Pod's kinds).
+// Machine is one rented machine of the Factory's. Kind comes from its name: the kind of pod whose names begin that way (project.Pod's
+// kinds).
 type Machine struct {
 	Provider    string // "runpod" or "vastai"
 	ID          string
 	Name        string // what the provider calls it; the pool's rows join on it
 	Card        string
 	Status      string
-	Project     string
 	Kind        string
 	AgeS        *float64 // since it was created (RunPod) or last started (Vast.ai); nil when not known
 	CostPerHour float64  // while it runs
@@ -302,7 +301,7 @@ func (d ProviderDeps) client(provider, key string) providerClient {
 }
 
 // ReadMachines is every machine the provider lists, under each of the account's keys, each once: the Factory's, and the rest counted. A
-// machine is the Factory's when its name begins as a listed project's pods do; the rest keeps nothing of a machine but its price.
+// machine is the Factory's when its name begins as the Factory's pods do; the rest keeps nothing of a machine but its price.
 func ReadMachines(d ProviderDeps, provider string) (Machines, error) {
 	keys, err := d.keys(provider)
 	if err != nil {
@@ -321,7 +320,7 @@ func ReadMachines(d ProviderDeps, provider string) (Machines, error) {
 			}
 			seen[m.ID] = true
 			if name, ours := d.Pods.Of(m.Name); ours {
-				m.Project, m.Kind = name.Project, name.Kind
+				m.Kind = name.Kind
 				out.Machines = append(out.Machines, m)
 				continue
 			}

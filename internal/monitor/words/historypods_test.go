@@ -61,6 +61,10 @@ func TestASessionThatEndedWhileTheMonitorWasClosedShowsFromItsRecordWithEachFigu
 	if len(down.Rows) != 1 || down.Note != "Pods: can't tell" {
 		t.Errorf("the merge shows and the pods can't be told: %+v", down)
 	}
+	noProject := Decide([]sources.Result{failed("pod_records", "Pod records", "")}, now, 0, Setup{})
+	if got := noProject.Now.Today.Spend.Figure; got != "can't tell" {
+		t.Errorf("with the log store unreadable and no project read, today's spend: %q", got)
+	}
 }
 
 // reviewRecord is a review pod's record holding one lease.
@@ -107,6 +111,10 @@ func TestAReviewLinksToItsPullRequestAnAuditJoinsItsSweepAndAnEndedLeaseShowsUnt
 	if all := names(groupOf(in, FilterAll, now).Rows); len(all) != 6 || len(names(groupOf(in, FilterSweeps, now).Rows)) != 1 {
 		t.Errorf("the audit with a sweep is one row under All, and a sweep: %q", all)
 	}
+	unsure := inputs(ok("pod_records", "Pod records", sources.PodRecords{Records: []sources.PodLife{linked}}), sweepsOf()) // several products: no repository is certain
+	if got := groupOf(unsure, FilterPods, now).Rows; len(got) != 1 || got[0].URL != "" {
+		t.Errorf("a pull request number with no certain repository has no link: %+v", got)
+	}
 	waiting := caretaker("2026-11-25T11:00:00+00:00", "ok", fp(0.2))
 	waiting.Ended = "2026-11-25T11:05:00+00:00"
 	live := inputs(recordsOf(), sweepsOf(waiting), ok("pool", "Review pool", sources.Pool{Pods: []sources.PoolPod{{Name: "r7", Ended: []sources.EndedUse{{Plan: "map-caretaker", Cost: 0.2, Seen: at(11, 5)}}}}}))
@@ -119,7 +127,7 @@ func TestASessionRecordsCostIsItsMoneyEntriesAndOneWithPlanUseTooAnEstimateMarke
 	on, off := true, false
 	cost := func(spend map[string]sources.ModelSpend) HistoryCell {
 		l := sessionRecord("plan-5", "runpod", "claude", 10, at(9, 0), 0, spend)
-		return sessionEntry(inputs(), sample, l, now).row.ModelCost
+		return sessionEntry(l, now).row.ModelCost
 	}
 	if got := cost(map[string]sources.ModelSpend{"anthropic": {USD: 9, Plan: &on}, "openai": {USD: 1.5, Plan: &off}}); got.Text != "~$1.50 + ~$9.00 S" || strings.Contains(got.Hover, "isn't billed") {
 		t.Errorf("money and plan use: %+v", got)
@@ -132,7 +140,7 @@ func TestASessionRecordsCostIsItsMoneyEntriesAndOneWithPlanUseTooAnEstimateMarke
 	}
 	unreadable := sessionRecord("plan-6", "runpod", "claude", 10, at(9, 0), 0, nil)
 	unreadable.Body = &sources.PodBody{Harness: "claude", OnPlan: true}
-	if got := sessionEntry(inputs(), sample, unreadable, now).row.ModelCost; got.Text != "?" {
+	if got := sessionEntry(unreadable, now).row.ModelCost; got.Text != "?" {
 		t.Errorf("an unreadable claude pod is not all plan use: %+v", got)
 	}
 	if got := cost(map[string]sources.ModelSpend{"openai": {USD: 1, Unpriced: true, Plan: &off}}); got.Text != "~$1.00" || !strings.HasPrefix(got.Hover, "Partly known:") {
@@ -148,8 +156,8 @@ func TestASubscriptionRowShowsSOnceTheSubColumnAnsweringOnlyWhereTheModelCostCel
 	planOnly := map[string]sources.ModelSpend{"anthropic": {USD: 6.4, Plan: &on}}
 	both := map[string]sources.ModelSpend{"anthropic": {USD: 9, Plan: &on}, "openai": {USD: 1.5, Plan: &off}}
 	for name, row := range map[string]HistoryRow{
-		"pod, plan only": sessionEntry(inputs(), sample, sessionRecord("plan-5", "runpod", "claude", 10, at(9, 0), 0, planOnly), now).row,
-		"pod, mixed":     sessionEntry(inputs(), sample, sessionRecord("plan-5", "runpod", "claude", 10, at(9, 0), 0, both), now).row,
+		"pod, plan only": sessionEntry(sessionRecord("plan-5", "runpod", "claude", 10, at(9, 0), 0, planOnly), now).row,
+		"pod, mixed":     sessionEntry(sessionRecord("plan-5", "runpod", "claude", 10, at(9, 0), 0, both), now).row,
 		"account":        accountEntry(accountSession("claude", "c1", "", at(8, 0), at(9, 0), days{"2026-11-25": planOnly}), now).row,
 	} {
 		if sOf(row) != 1 || row.Sub.Text != "" {
@@ -158,7 +166,7 @@ func TestASubscriptionRowShowsSOnceTheSubColumnAnsweringOnlyWhereTheModelCostCel
 	}
 	unreadable := sessionRecord("plan-6", "runpod", "claude", 10, at(9, 0), 0, nil)
 	unreadable.Body = &sources.PodBody{Harness: "claude", OnPlan: true}
-	if row := sessionEntry(inputs(), sample, unreadable, now).row; row.ModelCost.Text != "?" || row.Sub.Text != "S" || row.Sub.Hover != subscription {
+	if row := sessionEntry(unreadable, now).row; row.ModelCost.Text != "?" || row.Sub.Text != "S" || row.Sub.Hover != subscription {
 		t.Errorf("a cell that is no S keeps the column's: %q %+v", row.ModelCost.Text, row.Sub)
 	}
 	lease := ranCells(HistoryRow{}, &sources.PodRan{Result: "ran", Harness: "claude", Model: "claude-opus-5", ModelUSD: 14.5})

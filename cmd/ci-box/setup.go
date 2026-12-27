@@ -42,21 +42,19 @@ func pinnedFetcher(box *cibox.Box, getenv func(string) string) (setup.Fetcher, e
 	return setup.Pinned{Source: launcher.Default(), Manifest: pin, Cache: cache, NatsPin: setup.DefaultNats}, nil
 }
 
-// setUpCommand is the Droplet's one-shot set-up, run as root from the release's own copy (the project's folder is the working folder).
+// setUpCommand is the box's one-shot set-up, run as root from the release's own copy.
 func setUpCommand(args []string, out io.Writer, d setUpDeps) error {
 	flags := flag.NewFlagSet("set-up", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	target := flags.String("target", "master", "the branch the daemon lands on")
 	trial := flags.Bool("trial", false, "a trial box: its daemon is never enabled")
-	config := flags.String("config", "", "the project's factory.toml (default: the nearest above the working folder)")
 	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
-		return usageError("set-up takes only --target, --trial and --config")
+		return usageError("set-up takes only --trial")
 	}
 	if d.Euid != 0 {
 		return errors.New("set-up is root's one-shot on the Droplet; it changes users, services and system files")
 	}
 	host := d.Host(out)
-	box, err := setUpBox(host, *config)
+	box, err := setUpBox(host)
 	if err != nil {
 		return err
 	}
@@ -64,7 +62,7 @@ func setUpCommand(args []string, out io.Writer, d setUpDeps) error {
 	if err != nil {
 		return err
 	}
-	opt := setup.Options{Target: *target, Trial: *trial, Caddy: setup.DefaultCaddy}
+	opt := setup.Options{Trial: *trial, Caddy: setup.DefaultCaddy}
 	if box.Product != nil {
 		err = setup.RunProduct(box, host, fetch, opt)
 	} else {
@@ -78,26 +76,22 @@ func setUpCommand(args []string, out io.Writer, d setUpDeps) error {
 	return nil
 }
 
-// setUpBox is the box this machine is: a product box by what its start wrote and its product's clone, a central
-// Droplet's own copy of its box file, which is all its set-up then reads, else the product's settings.
-func setUpBox(host setup.Host, config string) (*cibox.Box, error) {
+// setUpBox is the box this machine is: a product box by what its start wrote and its product's clone, else a central
+// Droplet by its own copy of its box file, which is all its set-up then reads. A machine with neither is left alone.
+func setUpBox(host setup.Host) (*cibox.Box, error) {
 	product, err := isProductBox(host)
 	switch {
 	case err != nil:
 		return nil, err
-	case product && config != "":
-		return nil, fmt.Errorf("this box has %s, which says what it is set up from: give no --config", cibox.ProductCopy)
 	case product:
 		return cibox.OpenProductBox(host.Read)
 	}
 	text, err := host.Read(cibox.BoxCopy)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return cibox.Load(config, ".")
+		return nil, fmt.Errorf("this box has neither %s (a central Droplet's) nor %s (a product box's), so nothing was changed", cibox.BoxCopy, cibox.ProductCopy)
 	case err != nil:
 		return nil, fmt.Errorf("%s is there but cannot be read: %w", cibox.BoxCopy, err)
-	case config != "":
-		return nil, fmt.Errorf("this box has %s, which is all its set-up reads: give no --config", cibox.BoxCopy)
 	}
 	return cibox.CentralBox(string(text), cibox.BoxCopy, cibox.CentralAppDir)
 }

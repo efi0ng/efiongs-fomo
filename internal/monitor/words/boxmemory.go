@@ -44,36 +44,24 @@ func newestFresh(readings []sources.MemoryReading, now time.Time) (sources.Memor
 	return readings[len(readings)-1], true
 }
 
-// freshMemory is the Droplet's newest reading where it is up and the reading is not older than three minutes; with a box
-// file only while the boxes' readings can be told from.
+// freshMemory is the Droplet's newest reading where it is up, the boxes' readings can be told from and it is not older than
+// three minutes. A Droplet is shown only where the box file names it (CentralBox).
 func freshMemory(in Inputs) (sources.MemoryReading, bool) {
-	if !in.BoxMemory.OK() || !in.Droplet.OK() || !in.Droplet.V.Up || in.CentralBox != "" && !in.boxesTold() {
+	if !in.Droplet.OK() || !in.Droplet.V.Up || !in.boxesTold() {
 		return sources.MemoryReading{}, false
 	}
-	return newestFresh(in.BoxMemory.V.Readings, in.Now)
+	return newestFresh(in.boxReadings().Central, in.Now)
 }
 
 func swapUsedMB(r sources.MemoryReading) float64 { return r.SwapTotalMB - r.SwapFreeMB }
 
-// boxOwner is whose memory the Droplet's graph is: the CI box's, or with a box file the central Droplet's by name.
-func boxOwner(in Inputs) string {
-	if in.CentralBox != "" {
-		return in.CentralBox + "'s"
-	}
-	return "The CI box's"
-}
-
-// memoryOf is nil while the box is not up or the first reading has not been asked for.
+// memoryOf is nil with no box file, while its Droplet is not up and while the first reading has not been asked for.
 func memoryOf(in Inputs) *MemoryView {
-	if in.BoxMemory.Pending || in.BoxMemory.Absent || !in.Droplet.OK() || !in.Droplet.V.Up {
+	if in.CentralBox == "" || in.Reports.Pending || !in.Droplet.OK() || !in.Droplet.V.Up {
 		return nil
 	}
-	var readings []sources.MemoryReading
-	if in.BoxMemory.OK() {
-		readings = in.BoxMemory.V.Readings
-	}
 	newest, ok := freshMemory(in)
-	return memoryView(readings, newest, ok, boxOwner(in), in.Now)
+	return memoryView(in.boxReadings().Central, newest, ok, in.CentralBox+"'s", in.Now)
 }
 
 // memoryView is one box's memory line and graph: the newest reading's figures where it is fresh, else "can't tell".
@@ -99,17 +87,13 @@ func memoryView(readings []sources.MemoryReading, r sources.MemoryReading, fresh
 	return view
 }
 
-// boxMemoryWarning is the Droplet's; with a box file it names it.
+// boxMemoryWarning is the central Droplet's.
 func boxMemoryWarning(in Inputs) []Warning {
 	r, ok := freshMemory(in)
 	if !ok {
 		return nil
 	}
-	name := "The CI box"
-	if in.CentralBox != "" {
-		name = in.CentralBox
-	}
-	return shortOfMemory(name, r)
+	return shortOfMemory(in.CentralBox, r)
 }
 
 // shortOfMemory is amber while a box's newest reading shows pressure of 10% or more or over 1 GB of swap in use, and goes with

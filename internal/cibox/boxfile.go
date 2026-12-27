@@ -37,7 +37,7 @@ type BoxFile struct {
 		Box      []string `toml:"box"`
 		Settable []string `toml:"settable"`
 	} `toml:"settings"`
-	// DevPod is what this computer's dev pods need in their machine file, as a product's settings file says it.
+	// DevPod is what this computer's dev pods need in their machine file.
 	DevPod *DevPod `toml:"dev_pod"`
 	// Text is the file as it goes to the box, with line feeds.
 	Text string `toml:"-" optional:"true"`
@@ -97,11 +97,13 @@ type BoxReviewRepo struct {
 	DeployKey string `toml:"deploy_key" optional:"true"`
 }
 
-// The tables and keys of a product's settings file that a central Droplet takes from the Factory.
+// The tables and keys a box file may not name: the Factory's own values, which a central Droplet takes.
 var (
 	factoryTables = []string{"users", "folders", "services", "programs", "pool", "daemon", "pc", "trial", "sweep", "job", "pages", "map_caretaker"}
 	factoryKeys   = []string{"droplet.label", "droplet.host_key", "secrets.bucket"}
 )
+
+var hostName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 
 var (
 	ownerName   = regexp.MustCompile(`^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`)
@@ -275,6 +277,43 @@ func (f *BoxFile) validateReview() error {
 		seen[strings.ToLower(r.Name)] = true
 		if r.DeployKey != "" {
 			deployKeys[path.Clean(r.DeployKey)] = true
+		}
+	}
+	return nil
+}
+
+// nonEmpty refuses an empty text, list or number that the file spells out, by the key's name. An optional key may be empty.
+func nonEmpty(v reflect.Value, key []string) error {
+	typ := v.Type()
+	for i := 0; i < typ.NumField(); i++ {
+		field, value := typ.Field(i), v.Field(i)
+		name, _, _ := strings.Cut(field.Tag.Get("toml"), ",")
+		k := append(append([]string{}, key...), name)
+		if value.Kind() == reflect.Pointer {
+			if value.IsNil() {
+				continue
+			}
+			value = value.Elem()
+		}
+		switch {
+		case value.Kind() == reflect.Struct:
+			if err := nonEmpty(value, k); err != nil {
+				return err
+			}
+		case value.Kind() == reflect.Slice && value.Type().Elem().Kind() == reflect.Struct:
+			if value.Len() == 0 {
+				return fmt.Errorf("%s is empty", strings.Join(k, "."))
+			}
+			for j := 0; j < value.Len(); j++ {
+				if err := nonEmpty(value.Index(j), k); err != nil {
+					return err
+				}
+			}
+		case field.Tag.Get("optional") == "true":
+		case value.Kind() == reflect.String && strings.TrimSpace(value.String()) == "",
+			value.Kind() == reflect.Slice && value.Len() == 0,
+			value.CanInt() && value.Int() <= 0:
+			return fmt.Errorf("%s is empty", strings.Join(k, "."))
 		}
 	}
 	return nil

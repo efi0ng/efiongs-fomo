@@ -4,14 +4,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/efi0ng/efiongs-fomo/internal/cibox/boxtest"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/cloud"
 )
 
 // A central box's status needs its box file alone: the log store's key names, the services and the job folders are the Factory's.
 func TestACentralTrialsStatusComesFromItsBoxFileAlone(t *testing.T) {
 	r := newRig(t)
-	r.deps.Box = boxtest.Central(t)
 	r.deps.Cloud = fakeCloud{droplets: []cloud.Droplet{up("factory-trial-t1")}}
 	r.deps.Tailnet = fakeTailnet{status: peers("factory-trial-t1")}
 	r.box.answers = []answer{

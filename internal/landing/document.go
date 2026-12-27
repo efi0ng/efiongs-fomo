@@ -40,7 +40,7 @@ func ExitStatus(outcome string) int {
 }
 
 // Document is the result of one run: the job's question, then what happened (a field not known is null). The daemon
-// reads it from <job id>.json, the PR comment from the last stdout line, and ci-logs keeps it as the job's record. Its
+// reads it from the record ci-logs keeps of the run, or from the job's end; the last stdout line says it too. Its
 // keys and their order are those the Python job wrote.
 type Document struct {
 	Outcome     string `json:"outcome"`

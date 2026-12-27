@@ -71,10 +71,10 @@ type pc struct {
 	denylist string
 }
 
-// newPC is a computer with a complete pool login (the log store's reports too) in its credentials folder, and the project's [dev_pod] table.
+// newPC is a computer with a complete pool login (the log store's reports too) in its credentials folder, and a box file with the [dev_pod] table.
 func newPC(t *testing.T, devPod string) *pc {
 	t.Helper()
-	b, err := cibox.Load(filepath.Join(boxtest.ProjectWith(t, boxtest.Text+devPod), "factory.toml"), ".")
+	b, err := cibox.CentralBox(boxtest.CentralText+devPod, "central.toml", t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestTheDevPodReaderAcceptsTheFileWithAndWithoutTheExtraText(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := bare.load(bareMachine); err != nil {
-		t.Errorf("a project with no [dev_pod]: %v", err)
+		t.Errorf("a box file with no [dev_pod]: %v", err)
 	}
 }
 

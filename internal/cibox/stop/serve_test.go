@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
-	"github.com/efi0ng/efiongs-fomo/internal/cibox/boxtest"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/cloud"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/stop"
 )
@@ -26,7 +25,6 @@ func TestAServingTrialsStopAsksForItsLandingAndStopsItsDaemon(t *testing.T) {
 	w.logins[folder] = &login{host: trialIP, pod: "factory-trialpods-t1-", landing: "factory-trialci-t1-"}
 	w.landings = []string{"running"}
 	deps := w.deps(folder)
-	deps.Box = boxtest.Central(t)
 	if err := stop.Run(context.Background(), deps, stop.Options{Name: serving}); err != stop.ErrRefused || w.has("delete-droplet 4002") || !w.has("landing-asked "+trialIP) {
 		t.Fatalf("a stop under a landing: %v, %v, %s", err, w.events, w.said())
 	}
@@ -34,7 +32,7 @@ func TestAServingTrialsStopAsksForItsLandingAndStopsItsDaemon(t *testing.T) {
 	if err := stop.Run(context.Background(), deps, stop.Options{Name: serving}); err != nil {
 		t.Fatal(err, w.said())
 	}
-	if !w.eventsIn("stop-file", "jobs-stop", "systemctl stop factory-daemon", "systemctl stop factory-pool", "sweep /creds/trials/"+serving, "delete-droplet 4002") ||
+	if !w.eventsIn("stop-file", "jobs-stop", "systemctl stop factory-daemon", "pool-stop", "sweep /creds/trials/"+serving, "delete-droplet 4002") ||
 		w.has("delete-droplet 4001") || !strings.Contains(w.said(), "stop --product") {
 		t.Errorf("a serving trial's stop: %v\n%s", w.events, w.said())
 	}

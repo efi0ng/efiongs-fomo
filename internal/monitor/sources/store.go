@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -14,7 +13,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/sigv4"
 )
 
-// A project's CI/CD bucket is read through the Factory's own bucket client (internal/s3), with the key names its log store config gives and the
+// The log store's bucket is read through the Factory's own bucket client (internal/s3), with the key names the box file's central Droplet holds and the
 // values the Monitor's secrets files hold: no value is kept, and none is put in a message. Only the two reading commands exist here.
 const (
 	ciLogsPrefix = "ci-logs/"
@@ -37,7 +36,7 @@ func ReadStore(s Store) Store {
 	}
 }
 
-// storeConfig is the project's log store config as far as the keys go: which key of the secrets files holds each setting.
+// storeConfig is a [keys] table: which key of the secrets files holds each setting of the log store.
 type storeConfig struct {
 	Keys struct {
 		Endpoint string `toml:"endpoint"`
@@ -47,11 +46,11 @@ type storeConfig struct {
 	} `toml:"keys"`
 }
 
-// RealStore reads the bucket the config file names (a project's log store config), with the values of the Monitor's secrets. The config and
-// the secrets are read afresh with each command, so a key written later is seen.
-func RealStore(config string, secrets Secrets) Store {
+// RealStore reads the bucket the [keys] table names (the box file's), with the values of the Monitor's secrets. The secrets are read afresh
+// with each command, so a key written later is seen.
+func RealStore(keys string, secrets Secrets) Store {
 	return func(args ...string) (int, string) {
-		client, err := openStore(config, secrets)
+		client, err := openStore(keys, secrets)
 		if err != nil {
 			return 2, err.Error()
 		}
@@ -79,14 +78,14 @@ func RealStore(config string, secrets Secrets) Store {
 	}
 }
 
-func openStore(config string, secrets Secrets) (*s3.Client, error) {
+func openStore(keys string, secrets Secrets) (*s3.Client, error) {
 	var cfg storeConfig
-	if _, err := toml.DecodeFile(config, &cfg); err != nil { // not strict: the file holds the broker's and the service's settings too
-		return nil, fmt.Errorf("the log store config %s can't be read", filepath.Base(config))
+	if _, err := toml.Decode(keys, &cfg); err != nil {
+		return nil, fmt.Errorf("the log store's key names can't be read")
 	}
 	k := cfg.Keys
 	if k.Endpoint == "" || k.Bucket == "" || k.KeyID == "" || k.Secret == "" {
-		return nil, fmt.Errorf("the log store config %s names no [keys]", filepath.Base(config))
+		return nil, fmt.Errorf("the log store's key names are not all given")
 	}
 	values, err := secrets()
 	if err != nil {

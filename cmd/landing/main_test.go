@@ -14,23 +14,39 @@ import (
 
 func noEnv(string) string { return "" }
 
-// Claim 5 (probe): a job asked to test with no request, or another branch's, is a wrong command line (2) and writes
-// nothing; so is a command nobody has and a command line without its folder.
-func TestAJobWithNoMatchingRequestOrNoFolderIsAUsageError(t *testing.T) {
-	dir := t.TempDir()
-	other := `{"job":"j1","try":1,"head":"` + strings.Repeat("a", 40) + `","base":"` + strings.Repeat("b", 40) + `","branch":"feat","pr":3,"plan":"p","target":"other","accept_flaky":false}`
-	if err := os.WriteFile(filepath.Join(dir, landing.RequestName), []byte(other), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	for _, args := range [][]string{{"test", "--dir", t.TempDir(), "--target", "main"}, {"test", "--dir", dir, "--target", "main"}, {"test", "--target", "main"},
-		{"suite", "--dir", dir}, {"run", "--dir", dir, "--target", "main"}, {"nonsense"}, {}} {
+// A job with no folder or no target, and a command nobody has, is a wrong command line (2) and writes nothing.
+func TestAJobWithNoFolderOrAnUnknownCommandIsAUsageError(t *testing.T) {
+	box := []string{"--box-jobs", "jobs.toml", "--factory", t.TempDir(), "--request-v=1"}
+	for _, args := range [][]string{append([]string{"test", "--target", "main"}, box...), append([]string{"suite", "--dir", t.TempDir()}, box...), {"nonsense"}, {}} {
 		var out, errs bytes.Buffer
 		if code := run(args, &out, &errs, noEnv); code != landing.ExitUsage || out.Len() != 0 || errs.Len() == 0 {
 			t.Errorf("%v: exit %d, out %q, errors %q", args, code, out.String(), errs.String())
 		}
 	}
-	entries, _ := os.ReadDir(dir)
-	if len(entries) != 1 {
+}
+
+// test, suite and a scheduled check run on a product box only: a command line without --box-jobs and --factory, or one
+// that would have run beside the daemon, is a wrong one (2), runs nothing and writes nothing.
+func TestAJobWithoutTheProductBoxsOptionsRunsNothing(t *testing.T) {
+	dir := t.TempDir()
+	request := `{"job":"j1","try":1,"head":"` + strings.Repeat("a", 40) + `","base":"` + strings.Repeat("b", 40) + `","branch":"feat","pr":3,"plan":"p","target":"main","accept_flaky":false}`
+	if err := os.WriteFile(filepath.Join(dir, landing.RequestName), []byte(request), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"test", "--dir", dir, "--target", "main"},
+		{"suite", "--dir", dir, "--target", "main"},
+		{"suite", "--dir", dir, "--target", "main", "--box-jobs", "jobs.toml", "--request-v=1"},
+		{"test", "--dir", dir, "--target", "main", "--factory", dir, "--request-v=1"},
+		{"scheduled-check", "downloads", "--dir", dir},
+		{"run", "--dir", dir, "--target", "main", "--suite"},
+	} {
+		var out, errs bytes.Buffer
+		if code := run(args, &out, &errs, noEnv); code != landing.ExitUsage || out.Len() != 0 || errs.Len() == 0 {
+			t.Errorf("%v: exit %d, out %q, errors %q", args, code, out.String(), errs.String())
+		}
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
 		t.Fatalf("the folder was written to: %v", entries)
 	}
 }
@@ -89,13 +105,16 @@ func TestTheSuiteAnswerHoldsTheResultOrTheReasonNothingRan(t *testing.T) {
 	}
 }
 
-// A result the daemon will not find is no counted test: the job does not end as a green one.
+// A suite answer the daemon will not find is no counted run: the job does not end as a green one.
 func TestAResultThatCannotBeWrittenIsNotAGreenEnd(t *testing.T) {
 	d := landing.NewDocument("p", "feat", "main", false, false, false, "2026-12-18T10:00:00Z")
 	d.Finish("tested", "tested")
 	var out, errs bytes.Buffer
-	missing := filepath.Join(t.TempDir(), "gone")
-	code := finish("test", options{dir: missing}, landing.Request{Job: "j1"}, d, time.Now(), &out, &errs)
+	taken := filepath.Join(t.TempDir(), "a-file") // no folder can be made in it
+	if err := os.WriteFile(taken, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code := finishSuite(options{dir: taken}, d, time.Now(), &out, &errs)
 	if code != landing.ExitStopped || !strings.Contains(errs.String(), "could not be written") || !strings.HasPrefix(out.String(), landing.ResultPrefix) {
 		t.Fatalf("exit %d, out %q, errors %q", code, out.String(), errs.String())
 	}
@@ -120,17 +139,15 @@ func TestTheDaemonCommandRefusesAWrongCommandLineAndCheckOfAnEmptyFolderWritesNo
 	}
 }
 
-func TestTestAndSuiteTakeTheLogPlaceAsAnOptionThatDefaultsToTheRootAndRunDoesNot(t *testing.T) {
+func TestTestAndSuiteTakeTheLogPlaceAsAnOptionThatDefaultsToTheRoot(t *testing.T) {
 	for _, command := range []string{"test", "suite"} {
-		o, err := parse(command, []string{"--dir", "d", "--target", "main"}, &bytes.Buffer{}, noEnv)
+		box := []string{"--dir", "d", "--target", "main", "--box-jobs", "j", "--factory", "f"}
+		o, err := parse(command, box, &bytes.Buffer{}, noEnv)
 		if err != nil || o.logPrefix != "." {
 			t.Errorf("%s: %q %v", command, o.logPrefix, err)
 		}
-		if o, err = parse(command, []string{"--dir", "d", "--target", "main", "--log-prefix", "proj"}, &bytes.Buffer{}, noEnv); err != nil || o.logPrefix != "proj" {
+		if o, err = parse(command, append(box, "--log-prefix", "proj"), &bytes.Buffer{}, noEnv); err != nil || o.logPrefix != "proj" {
 			t.Errorf("%s: %q %v", command, o.logPrefix, err)
 		}
-	}
-	if _, err := parse("run", []string{"--dir", "d", "--target", "main", "--log-prefix", "proj"}, &bytes.Buffer{}, noEnv); err == nil {
-		t.Errorf("run took --log-prefix")
 	}
 }

@@ -100,3 +100,15 @@ func readProduct(ctx context.Context, q start.ProductQuery) (start.ProductSource
 	}
 	return source, nil
 }
+
+// headBranch is the branch `git ls-remote --symref` says HEAD is, "" when it names none.
+func headBranch(lsRemote string) string {
+	for _, l := range strings.Split(lsRemote, "\n") {
+		if rest, ok := strings.CutPrefix(l, "ref: refs/heads/"); ok {
+			if name, _, ok := strings.Cut(rest, "\t"); ok {
+				return name
+			}
+		}
+	}
+	return ""
+}

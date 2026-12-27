@@ -9,14 +9,13 @@ import (
 	"testing"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
-	"github.com/efi0ng/efiongs-fomo/internal/cibox/boxtest"
 )
 
 // A command line that is not one of `settings set KEY=VALUE`, `secrets push` or the options is a bad command line (2), refused before any file is read.
 func TestTheFilesCommandsRefuseABadCommandLine(t *testing.T) {
-	config := filepath.Join(boxtest.Project(t), "factory.toml")
-	for _, args := range [][]string{{"settings"}, {"settings", "get"}, {"settings", "set", "--config", config}, {"settings", "set", "A=1", "B=2", "--config", config},
-		{"secrets", "pull"}, {"secrets", "push", "extra", "--config", config}, {"dev-pod-settings", "extra", "--config", config}} {
+	box := boxFile(t)
+	for _, args := range [][]string{{"settings"}, {"settings", "get"}, {"settings", "set", "--box", box}, {"settings", "set", "A=1", "B=2", "--box", box},
+		{"secrets", "pull"}, {"secrets", "push", "extra", "--box", box}, {"dev-pod-settings", "extra", "--box", box}} {
 		var out, errs bytes.Buffer
 		if code := run(args, &out, &errs); code != exitUsage || out.Len() != 0 || !strings.Contains(errs.String(), "usage:") {
 			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, out.String(), errs.String())
@@ -31,16 +30,17 @@ func TestDevPodSettingsWritesTheFileOrSaysWhyNot(t *testing.T) {
 		t.Setenv(name, home)
 	}
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "cfg"))
-	config := filepath.Join(boxtest.Project(t), "factory.toml")
+	box := boxFile(t)
 	machine := filepath.Join(t.TempDir(), "dev-pod.toml")
 	var out, errs bytes.Buffer
-	if code := run([]string{"dev-pod-settings", "--machine", machine, "--config", config}, &out, &errs); code != exitFailed || !strings.HasPrefix(out.String(), "dev-pod-settings: no pod pool login in ") {
+	if code := run([]string{"dev-pod-settings", "--machine", machine, "--box", box}, &out, &errs); code != exitFailed || !strings.HasPrefix(out.String(), "dev-pod-settings: no pod pool login in ") {
 		t.Errorf("without a login: exit %d, stdout %q, stderr %q", code, out.String(), errs.String())
 	}
 	if _, err := os.Stat(machine); err == nil {
 		t.Error("a file was written without a login")
 	}
-	folder := filepath.Join(cibox.LocalFolder(cibox.Where{Environ: os.Environ(), Home: home, GOOS: runtime.GOOS}), "example-ci")
+	// The older folder of a central Droplet's logins, which is used while it is there alone.
+	folder := filepath.Join(cibox.LocalFolder(cibox.Where{Environ: os.Environ(), Home: home, GOOS: runtime.GOOS}), cibox.DefaultPCFolder)
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -50,13 +50,13 @@ func TestDevPodSettingsWritesTheFileOrSaysWhyNot(t *testing.T) {
 		}
 	}
 	out.Reset()
-	if code := run([]string{"dev-pod-settings", "--machine", machine, "--config", config}, &out, &errs); code != 0 || out.String() != "dev-pod machine file: "+machine+"\n" {
+	if code := run([]string{"dev-pod-settings", "--machine", machine, "--box", box}, &out, &errs); code != 0 || out.String() != "dev-pod machine file: "+machine+"\n" {
 		t.Errorf("with a login: exit %d, stdout %q, stderr %q", code, out.String(), errs.String())
 	}
 	if text, err := os.ReadFile(machine); err != nil || !strings.Contains(string(text), `url = "nats://100.64.0.7:4222"`) {
 		t.Errorf("the file: %v %q", err, text)
 	}
-	// The word list is the file the global git configuration names, also through an include, and the project need not have a [dev_pod] table.
+	// The word list is the file the global git configuration names, also through an include, and the box file need not have a [dev_pod] table.
 	included := filepath.Join(home, "included.gitconfig")
 	global := filepath.Join(home, "global.gitconfig")
 	if err := os.WriteFile(included, []byte("[aft]\n\tdenylist = /lists/words.txt\n"), 0o600); err != nil {
@@ -67,7 +67,7 @@ func TestDevPodSettingsWritesTheFileOrSaysWhyNot(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("GIT_CONFIG_GLOBAL", global)
-	if code := run([]string{"dev-pod-settings", "--machine", machine, "--config", config}, &out, &errs); code != 0 {
+	if code := run([]string{"dev-pod-settings", "--machine", machine, "--box", box}, &out, &errs); code != 0 {
 		t.Fatalf("with a git setting: exit %d, stderr %q", code, errs.String())
 	}
 	if text, err := os.ReadFile(machine); err != nil || !strings.Contains(string(text), "/lists/words.txt") {

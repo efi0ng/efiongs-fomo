@@ -18,14 +18,14 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/pool/client"
 )
 
-// The central daemon's side of the projects whose test runs on a product box.
+// The central daemon's side of its projects' product boxes.
 
 // boxJobs is the job service of each product box the file's projects name, reached at the broker the daemon's job service
 // file names, with the daemon's job caller login. Nothing connects until a box is asked.
 func boxJobs(host daemon.Host) map[string]*daemon.BoxJobs {
 	boxes := map[string]*daemon.BoxJobs{}
 	for _, e := range host.Projects {
-		if e.Box == "" || boxes[e.Box] != nil {
+		if boxes[e.Box] != nil {
 			continue
 		}
 		boxes[e.Box] = &daemon.BoxJobs{Box: e.Box, Dial: func() (*nats.Conn, error) {
@@ -47,15 +47,12 @@ func asServices(boxes map[string]*daemon.BoxJobs) map[string]daemon.JobService {
 	return services
 }
 
-// boxSchedules are the schedules of a project whose product box runs its code: its suite when it has a [daemon.suite]
+// boxSchedules are the schedules of a project: its suite when it has a [daemon.suite]
 // table and each [[daemon.check]], on its box's kinds, beside those the daemon's file gives (the map caretaker's). The
 // daemon reads them from the project's copy because root, which writes the daemon's file, reads no product file; the
-// file holds their periods. One with no period there, or 0, is off. Without a box they are the file's alone.
+// file holds their periods. One with no period there, or 0, is off.
 func boxSchedules(e daemon.Entry, facts queue.Facts) []daemon.Schedule {
 	all := slices.Clone(e.Schedule)
-	if e.Box == "" {
-		return all
-	}
 	add := func(name, kind, task, setting string) {
 		all = append(all, daemon.Schedule{Name: name, Kind: kind, Days: e.Periods[setting], Task: task})
 	}
@@ -71,9 +68,6 @@ func boxSchedules(e daemon.Entry, facts queue.Facts) []daemon.Schedule {
 // onBox are the job service of a product box for the scheduler, by the name of each schedule that runs there.
 func onBox(e daemon.Entry, box *daemon.ProductBox, say func(string)) map[string]daemon.JobService {
 	on := map[string]daemon.JobService{}
-	if box == nil {
-		return on
-	}
 	remote := daemon.ScheduledJobs{Box: box.Jobs, Records: box.Records, LogPrefix: box.LogPrefix, Release: box.Release,
 		Dir: e.Dir, Folders: map[string]string{}, Say: say}
 	for _, sc := range e.Schedule {
@@ -89,7 +83,7 @@ func onBox(e daemon.Entry, box *daemon.ProductBox, say func(string)) map[string]
 	return on
 }
 
-// noteSchedules writes the schedules the daemon took for a project of a product box, for `ci-box status`.
+// noteSchedules writes the schedules the daemon took for a project, for `ci-box status`.
 func noteSchedules(dir string, schedules []daemon.Schedule) error {
 	data, err := json.Marshal(schedules)
 	if err != nil {
@@ -102,18 +96,15 @@ func noteSchedules(dir string, schedules []daemon.Schedule) error {
 	return os.WriteFile(path, data, 0o644)
 }
 
-// remoteBox is what the loop of e needs of its product box, nil when its test is a job beside the daemon.
+// remoteBox is what the loop of e needs of its product box.
 func remoteBox(host daemon.Host, e daemon.Entry, boxes map[string]*daemon.BoxJobs, gh *githubapp.Client) *daemon.ProductBox {
-	if e.Box == "" {
-		return nil
-	}
 	return &daemon.ProductBox{
 		Jobs: boxes[e.Box], LogPrefix: e.LogPrefix, Commits: gh.PullCommits,
-		// A box with a project has a log store: the daemon file's load refuses one without.
+		// The daemon file's load refuses a box with no log store.
 		Records: landing.Cistore{Program: host.LogStore.Program, Config: host.LogStore.Config, Secrets: host.LogStore.Secrets, Run: landing.ExecRunner},
 		// The release the daemon noted for the Factory's own folder: a product's copy is data and says nothing of it.
 		Release: func() string {
-			if host.Update == nil || host.Update.Release == "" {
+			if host.Update == nil {
 				return ""
 			}
 			return landing.FactoryRelease(host.Update.Release)

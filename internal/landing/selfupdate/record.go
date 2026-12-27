@@ -79,7 +79,7 @@ func (u *Updater) writeRecord(r Record) error {
 	if err := writeFile(filepath.Join(u.Dir, ToolsFile), data, 0o644); err != nil {
 		return err
 	}
-	if r.Package != nil { // what the daemon runs, for the pods it rents: the copies may hold a candidate
+	if r.Package != nil { // what the daemon runs, for the pods it rents: the folder may hold a candidate
 		if err := u.noteRunning(*r.Package); err != nil {
 			u.say("%v", err)
 		}
@@ -87,12 +87,10 @@ func (u *Updater) writeRecord(r Record) error {
 	return nil
 }
 
-// noteRunning writes the release the daemon runs into every copy, for the pods it rents; the first failure is returned.
+// noteRunning writes the release the daemon runs into the release folder, for the pods it rents.
 func (u *Updater) noteRunning(pkg string) error {
-	for _, p := range u.holders() {
-		if err := agentproject.NoteRunning(p.Checkout, pkg); err != nil {
-			return fmt.Errorf("could not note the running release in %s: %w", p.Checkout, err)
-		}
+	if err := agentproject.NoteRunning(u.Release, pkg); err != nil {
+		return fmt.Errorf("could not note the running release in %s: %w", u.Release, err)
 	}
 	return nil
 }
@@ -168,15 +166,6 @@ func placedPackage(checkout string) string {
 		return ""
 	}
 	return p.Package
-}
-
-// PlacedPackages is each project's placed package release, for `landing daemon check`.
-func PlacedPackages(checkouts []string) []string {
-	out := make([]string, len(checkouts))
-	for i, c := range checkouts {
-		out[i] = placedPackage(c)
-	}
-	return out
 }
 
 // FromFile names the note of where a project's release copy was before a move: "<repo> <commit>". It is written before the
