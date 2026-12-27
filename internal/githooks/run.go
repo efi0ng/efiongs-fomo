@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/efi0ng/efiongs-fomo/internal/githooks/scan"
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 )
 
@@ -16,6 +17,7 @@ type Machine struct {
 	Getenv       func(string) string
 	Home         func() (string, error)
 	GOOS, GOARCH string
+	LookPath     func(string) (string, error) // finds a program on the path
 }
 
 // IsEvent says whether the Factory places a hook for event.
@@ -54,9 +56,12 @@ func check(event string, args []string, dir string, m Machine, out *eventWriter)
 		return false
 	}
 	values := map[string]string{"main": c.main, "worktree": c.worktree}
+	// The Factory's scans come first; every part reports before the refusal.
+	scanner := scan.Scanner{Dir: c.worktree, PrivateTerms: t.PrivateTerms, NoreplyIdentity: t.NoreplyIdentity, LookPath: m.LookPath, Say: out.say}
 	switch event {
 	case preCommit:
-		return steps(c, t.PreCommit, values, out)
+		passed := scanner.Commit()
+		return steps(c, t.PreCommit, values, out) && passed
 	case commitMsg:
 		if len(args) == 0 {
 			out.say("refused: git named no message file; run the hook through git")
@@ -68,14 +73,38 @@ func check(event string, args []string, dir string, m Machine, out *eventWriter)
 			message = filepath.Join(c.worktree, message)
 		}
 		values["message"] = message
-		return steps(c, t.CommitMsg, values, out)
+		passed := scanner.Message(message)
+		return steps(c, t.CommitMsg, values, out) && passed
 	}
-	refs, err := pushedRefs(c, m.In)
+	return checkPush(c, t, scanner, values, m.In, out)
+}
+
+// checkPush scans what the push brings and runs the project's steps for each ref. A push that brings no new commit has
+// no scan and no step; an annotated tag it carries is still read, since its message is published too.
+func checkPush(c clone, t table, scanner scan.Scanner, values map[string]string, in io.Reader, out *eventWriter) bool {
+	refs, err := pushedRefs(c, in)
 	if err != nil {
-		out.say("refused: %v; run the push through git", err)
+		out.say("refused: %v", err)
 		return false
 	}
-	passed := true
+	var tips, tags []string
+	for _, ref := range refs {
+		if !slices.Contains(tips, ref.commit) {
+			tips = append(tips, ref.commit)
+		}
+		if ref.tag != "" {
+			tags = append(tags, ref.tag)
+		}
+	}
+	commits, err := scanner.NewCommits(tips)
+	if err != nil {
+		out.say("refused: cannot tell which commits are new: %v", err)
+		return false
+	}
+	passed := scanner.Push(tips, commits, tags)
+	if len(commits) == 0 {
+		return passed
+	}
 	for _, ref := range refs {
 		values["branch"], values["commit"] = ref.branch, ref.commit
 		passed = steps(c, t.PrePush, values, out) && passed

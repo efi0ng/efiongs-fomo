@@ -1,7 +1,10 @@
 // Package githooks places the Factory's git hooks in a clone and runs them. Every worktree of the clone shares the hook
 // files, and each uses the main checkout's launcher and [hooks] table, so an old branch is still checked. The Factory
-// knows no project: what a project wants checked is the commands in its own table.
+// knows no project: it scans for secrets, turns its other scans on where the table says, and runs the table's commands.
 //
+//	[hooks]
+//	private_terms = true
+//	noreply_identity = true
 //	[[hooks.pre_commit]]
 //	run = ["program", "{worktree}"]
 package githooks
@@ -19,9 +22,11 @@ import (
 
 // table is the [hooks] table of the main checkout's factory.toml.
 type table struct {
-	PreCommit []step `toml:"pre_commit"`
-	CommitMsg []step `toml:"commit_msg"`
-	PrePush   []step `toml:"pre_push"`
+	PrivateTerms    bool   `toml:"private_terms"`
+	NoreplyIdentity bool   `toml:"noreply_identity"`
+	PreCommit       []step `toml:"pre_commit"`
+	CommitMsg       []step `toml:"commit_msg"`
+	PrePush         []step `toml:"pre_push"`
 }
 
 // step is one command of the project's: an argument list (no shell), run in the worktree.

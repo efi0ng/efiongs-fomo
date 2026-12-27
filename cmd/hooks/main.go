@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -29,7 +30,7 @@ const (
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, githooks.Machine{
 		In: os.Stdin, Out: os.Stderr, Releases: launcher.Default(), Getenv: os.Getenv,
-		Home: os.UserHomeDir, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH,
+		Home: os.UserHomeDir, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, LookPath: exec.LookPath,
 	}))
 }
 

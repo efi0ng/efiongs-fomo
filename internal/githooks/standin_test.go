@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -26,6 +27,9 @@ const (
 )
 
 func TestMain(m *testing.M) {
+	if exe, _ := os.Executable(); strings.TrimSuffix(filepath.Base(exe), ".exe") == "gitleaks" {
+		os.Exit(standInGitleaks(os.Args[1:]))
+	}
 	if log := os.Getenv(logVar); log != "" {
 		os.Exit(standIn(log, os.Args[1:]))
 	}
@@ -55,7 +59,7 @@ func standIn(log string, args []string) int {
 }
 
 func machine(in io.Reader, out io.Writer, releases launcher.Source) githooks.Machine {
-	return githooks.Machine{In: in, Out: out, Releases: releases, Getenv: os.Getenv, Home: os.UserHomeDir, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}
+	return githooks.Machine{In: in, Out: out, Releases: releases, Getenv: os.Getenv, Home: os.UserHomeDir, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, LookPath: exec.LookPath}
 }
 
 // project is a main checkout whose factory.toml is settings, with a stand-in launcher and the log of the stand-ins.
@@ -77,6 +81,11 @@ func newProject(t *testing.T, settings string) project {
 	p.log = filepath.Join(p.Root, "runs.log")
 	t.Setenv(logVar, p.log)
 	t.Setenv(failVar, "")
+	for _, machines := range []string{"AFT_DENYLIST", "GITLEAKS_CONFIG", "GITLEAKS_CONFIG_TOML"} {
+		t.Setenv(machines, "")
+		os.Unsetenv(machines)
+	}
+	useGitleaks(t)
 	placeLauncher(t, p.Main)
 	return p
 }
