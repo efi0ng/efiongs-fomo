@@ -36,7 +36,8 @@ const (
 	// 2: agents.json carries primary_model, which the OpenCode plugin sets on build and plan.
 	// 3: PI's agents name the provider of PI's OpenAI login.
 	// 4: no .fomo/pi/agents.
-	LayoutVersion = 4
+	// 5: OpenCode's read-only agents may run the launcher's `map-check lookup`, not the package's tools.py.
+	LayoutVersion = 5
 )
 
 //go:embed opencode_plugin.js

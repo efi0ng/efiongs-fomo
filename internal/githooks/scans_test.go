@@ -221,11 +221,17 @@ func TestAPushReadsNamesContentMessagesAndIdentities(t *testing.T) {
 	}
 	t.Setenv("GIT_AUTHOR_EMAIL", "someone@example.com")
 	t.Setenv("GIT_COMMITTER_EMAIL", "1+zorblax@users.noreply.github.com")
+	// A submodule's path is a name too, whatever the machine says of showing submodules in a diff.
+	gitfixture.Git(t, repo, "update-index", "--add", "--cacheinfo", "160000,"+root+",quuxnard module")
+	if err := os.Mkdir(filepath.Join(repo, "quuxnard module"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitfixture.Git(t, repo, "config", "diff.ignoreSubmodules", "all")
 	other := commit(t, repo, "subject\n\n# quuxnard in the body", nil)
 	code, out = p.push(repo, other)
 	at := "commit " + other[:8]
 	says(t, code, 1, out, at+" author email is not a users.noreply.github.com address", at+" committer identity contains denylist term 'zorblax'",
-		at+" message contains denylist term 'quuxnard'")
+		at+" message contains denylist term 'quuxnard'", "file name 'quuxnard module' contains denylist term")
 }
 
 func TestAnAnnotatedTagIsReadAndARefToNoCommitIsRefused(t *testing.T) {
@@ -272,6 +278,7 @@ func TestAGitleaksThatIsMissingTooOldFailingOrUnreadableRefuses(t *testing.T) {
 		{name: "no version", version: "version is set by build process", want: 1, says: "does not say its version"},
 		{name: "failing", mode: "fails", want: 1, says: "gitleaks failed (exit 1)"},
 		{name: "unreadable report", mode: "garbage", want: 1, says: "report cannot be read"},
+		{name: "no report array", mode: "null", want: 1, says: "report cannot be read"},
 		{name: "a git error it passed over", mode: "git-error", want: 1, says: "gitleaks reported an error"},
 		{name: "newer", version: "v9.0.0"},
 	} {

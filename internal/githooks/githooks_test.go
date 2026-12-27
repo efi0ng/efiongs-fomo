@@ -4,12 +4,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/gitfixture"
 	"github.com/efi0ng/efiongs-fomo/internal/githooks"
+	"github.com/efi0ng/efiongs-fomo/internal/githooks/repo"
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 )
 
@@ -81,6 +83,10 @@ func TestWithoutALauncherACommitIsRefusedAndACheckoutGoesOn(t *testing.T) {
 	if err == nil || !strings.Contains(string(out), "pre-commit: refused: no launcher") {
 		t.Fatalf("commit: %v\n%s", err, out)
 	}
+	var said strings.Builder
+	if err := githooks.On(p.Main, &said); err != nil || !strings.Contains(said.String(), "hooks: warning: no launcher at ") {
+		t.Fatalf("on again: %v\n%s", err, said.String())
+	}
 	work := filepath.Join(p.Root, "work")
 	out, err = command.New("git", "-C", p.Main, "worktree", "add", "-b", "topic", work).CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "post-checkout: warning: no launcher") {
@@ -150,6 +156,39 @@ func TestASecondOnChangesNothingAndAChangedFactoryHookIsReplaced(t *testing.T) {
 	if err := githooks.On(p.Main, &out); err != nil || read() != first {
 		t.Fatalf("the hook was not put back: %v", err)
 	}
+	if runtime.GOOS == "windows" {
+		return // git reads no executable bit there
+	}
+	// git skips a hook that is not executable: it counts as off, a refused `on` leaves it, and `on` repairs it.
+	hook := filepath.Join(p.Main, ".git", "hooks", "pre-push")
+	if err := os.Chmod(hook, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := repo.Locate(p.Main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(mode os.FileMode, off bool) {
+		t.Helper()
+		info, err := os.Stat(hook)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := c.Off(); err != nil || got != off || info.Mode().Perm() != mode {
+			t.Errorf("mode %o and off %v (%v), want %o and %v", info.Mode().Perm(), got, err, mode, off)
+		}
+	}
+	check(0o644, true)
+	gitfixture.Git(t, p.Main, "config", "core.hooksPath", "elsewhere")
+	if err := githooks.On(p.Main, &out); err == nil {
+		t.Fatal("core.hooksPath was not refused")
+	}
+	gitfixture.Git(t, p.Main, "config", "--unset", "core.hooksPath")
+	check(0o644, true)
+	if err := githooks.On(p.Main, &out); err != nil {
+		t.Fatal(err)
+	}
+	check(0o755, false)
 }
 
 // Git's own variables, pointed at another repository, never reach the placing command; a file checkout places nothing.
@@ -159,6 +198,11 @@ func TestPlacingActsOnItsWorktreeAlone(t *testing.T) {
 	gitfixture.Git(t, p.Root, "init", decoy)
 	t.Setenv("GIT_DIR", filepath.Join(decoy, ".git"))
 	t.Setenv("GIT_WORK_TREE", decoy)
+	// What `git -c` and a configured environment give a hook.
+	for name, value := range map[string]string{"GIT_CONFIG": filepath.Join(decoy, "config"), "GIT_CONFIG_PARAMETERS": "'core.hooksPath'='elsewhere'",
+		"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": "elsewhere"} {
+		t.Setenv(name, value)
+	}
 	p.hook(p.Main, "post-checkout", "", launcher.Source{}, "a", "b", "0")
 	if got := p.runs(); got != nil {
 		t.Fatalf("a file checkout ran %v", got)
@@ -228,9 +272,12 @@ run = ["SELF", "three"]
 `)
 	self := strings.TrimSuffix(filepath.Base(p.self), ".exe")
 	t.Setenv(failVar, "|one|")
+	gitfixture.Write(t, p.Main, "leak.txt", fakeSecret()+"\n")
+	gitfixture.Git(t, p.Main, "add", "leak.txt")
 	code, out := p.hook(p.Main, "pre-commit", "", launcher.Source{})
 	want(t, p.runs(), ran(self, p.Main, "one"), ran(self, p.Main, "three"))
-	if code != 1 || strings.Count(out, "pre-commit: refused:") != 2 || !strings.Contains(out, `pre-commit: ran "three"`) {
+	// The scan and both failing steps each refuse, and the step after them still runs.
+	if code != 1 || strings.Count(out, "pre-commit: refused:") != 3 || !strings.Contains(out, "gitleaks: github-pat in 'leak.txt'") || !strings.Contains(out, `pre-commit: ran "three"`) {
 		t.Fatalf("status %d\n%s", code, out)
 	}
 }

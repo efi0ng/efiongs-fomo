@@ -45,6 +45,7 @@ func standIn(log string, args []string) int {
 	cwd, _ := os.Getwd()
 	line := fmt.Sprintf("%s|%s|%s|GIT_DIR=%s GIT_WORK_TREE=%s", strings.TrimSuffix(filepath.Base(exe), ".exe"), cwd,
 		strings.Join(args, " "), os.Getenv("GIT_DIR"), os.Getenv("GIT_WORK_TREE"))
+	line += configVariables()
 	f, err := os.OpenFile(log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return 4
@@ -56,6 +57,21 @@ func standIn(log string, args []string) int {
 		return 3
 	}
 	return 0
+}
+
+// configVariables names those of git's own variables for one repository's settings that this run was given.
+func configVariables() string {
+	out, err := exec.Command("git", "rev-parse", "--local-env-vars").Output()
+	if err != nil {
+		return " no list of git's variables"
+	}
+	var set string
+	for _, name := range append(strings.Fields(string(out)), "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0") {
+		if _, ok := os.LookupEnv(name); ok && strings.HasPrefix(name, "GIT_CONFIG") {
+			set += " " + name
+		}
+	}
+	return set
 }
 
 func machine(in io.Reader, out io.Writer, releases launcher.Source) githooks.Machine {

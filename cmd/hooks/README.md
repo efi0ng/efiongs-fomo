@@ -14,6 +14,8 @@ Run them through the launcher: `.fomo-bin/fomo hooks on`.
 
 `hooks on` writes `pre-commit`, `commit-msg`, `pre-push`, `post-checkout` and `post-merge` into the git folder every worktree of the clone shares. It is run once for a clone; `plan new`, `dev-pod up` and `dev-pod target setup` run it for a project with a `[hooks]` table. `fomo-agents install` never does: it only says when the hooks are off.
 
+A project with `[hooks]` also needs an `[agents]` table: placing the Factory's files is what puts the launcher the hooks run at `.fomo-bin/fomo`. Without a launcher `hooks on` says so, and every commit and push is refused.
+
 It refuses, and writes nothing, when `factory.toml` has no `[hooks]` table, when a hook file there is not the Factory's, or when `core.hooksPath` is set for the clone or a worktree (it names the command that removes it). It needs an ordinary clone, whose git folder is its `.git`.
 
 ## What each hook does
@@ -31,7 +33,7 @@ Every worktree runs the **main checkout's** launcher and `[hooks]` table, so an 
 
 ## The `[hooks]` table
 
-An empty table is enough for the secret scan and the placing. An unknown key is refused.
+Beside `[agents]`, an empty table is enough for the secret scan. An unknown key is refused.
 
 | Key | Meaning |
 |---|---|
@@ -69,10 +71,23 @@ run = ["go", "test", "./tables"]
 
 ## A bad release of the hooks
 
-The hooks run the tool of the suite the main checkout pins. In the main checkout, move the pin back:
+The hooks run the tool of the suite the main checkout pins. At once, in the main checkout, move the pin back:
 
 ```
 .fomo-bin/fomo pin <last good suite>
 ```
+
+This lasts only until the next branch checkout or merge there, which places the package again and its pin with it. To make it last, name the last good **package** release exactly in the main checkout's `factory.toml`, commit it, and place it:
+
+```toml
+[agents]
+package = "v1.2.3"   # the last package release that pins the good suite; `package` in .fomo/placed.json names the one placed now
+```
+
+```
+.fomo-bin/fomo fomo-agents install
+```
+
+The line holds while the branch checked out in the main checkout has it; take it out when a fixed release is out. A [Factory host](../fomo-agents/README.md#a-factory-host) does not read the project's `package`: there the same version is the host's, `.fomo-bin/fomo fomo-agents host set --package v1.2.3`, which holds for every project on the machine.
 
 Never `--no-verify`. This works only for a suite that already has `hooks`: a suite from before it refuses every commit. Removing the Factory's hook files from `.git/hooks` turns the hooks off, and is the owner's decision.

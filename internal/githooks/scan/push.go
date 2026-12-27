@@ -167,7 +167,7 @@ const header = "\x01"
 // log runs git log over exactly ids, whatever the machine's git settings say of how a diff looks.
 func (s Scanner) log(ids []string, merges string, read func(*bufio.Reader) error, args ...string) error {
 	all := append([]string{"-c", "core.quotePath=false", "-c", "log.showSignature=false", "log", "--stdin", "--no-walk",
-		"--root", merges, "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color", "--format=tformat:%x01%H"}, args...)
+		"--root", merges, "--no-renames", "--ignore-submodules=none", "--no-ext-diff", "--no-textconv", "--no-color", "--format=tformat:%x01%H"}, args...)
 	return s.git(strings.Join(ids, "\n")+"\n", read, all...)
 }
 

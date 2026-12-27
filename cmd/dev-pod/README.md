@@ -175,7 +175,7 @@ keep_hours      = 12                                           # a pod with an u
 
 A project file with `[commands] setup` is brought up as before: the command runs as the work user, then the harness's update (with `--latest`, `commands.update` instead), then the workflow package where a clone's `factory.toml` has an `[agents]` table. When a clone also declares `[account.setup]` for Linux, `up` says in one note that the hook was not run.
 
-Without the key the Factory sets the pod up itself, as the work user, in one `set-up` stage that has `setup_seconds` for everything, clones included:
+Without the key the Factory sets the pod up itself, as the work user, in one `set-up` stage that has `setup_seconds` for everything, clones included (and for the `hooks` stage after it, which turns the git hooks on):
 
 1. it clones each path of `repos`, in full, from `clone_from` (a repository name to `owner/name`, in the project's file) or, when that is left out, from the caller's own `origin` for the repository of that name; the first clone signs in with a read-only token for that one repository, sent as the command's input and never in a command line;
 2. the harness's update (with `--latest`, the project's update instead);

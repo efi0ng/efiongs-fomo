@@ -240,4 +240,22 @@ func TestTheHooksAreTurnedOnAfterEveryCloneSSetupHook(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "at hooks") || !strings.Contains(err.Error(), "core.hooksPath is set") || !strings.Contains(err.Error(), "was removed") {
 		t.Fatalf("the error is %v", err)
 	}
+
+	// setup_seconds bounds this stage too: once it is spent, no further clone's hooks are turned on.
+	r, d = hookRig(t)
+	r.cfg.SetupSeconds = 1
+	base := r.pod.on
+	r.pod.on = func(c call) (int, string, error) {
+		if strings.Contains(c.command, "|| cat") && strings.Contains(c.command, "/factory.toml") {
+			return 0, "[hooks]\n", nil
+		}
+		if strings.Contains(c.command, "hooks on") {
+			time.Sleep(1100 * time.Millisecond)
+		}
+		return base(c)
+	}
+	_, err = bringHooked(r, d)
+	if err == nil || !strings.Contains(err.Error(), "at hooks") || !strings.Contains(err.Error(), "ran past 1 s") || indexOf(workCalls(r), "hooks on", "/work/second") >= 0 {
+		t.Fatalf("the error is %v", err)
+	}
 }

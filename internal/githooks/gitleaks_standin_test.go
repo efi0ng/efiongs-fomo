@@ -18,7 +18,7 @@ import (
 // The test binary, run under the name gitleaks, stands in where no real one is installed, and for the failures a real
 // one cannot be made to give.
 const (
-	gitleaksMode    = "GITHOOKS_STANDIN_GITLEAKS" // "", "fails", "garbage" or "git-error"
+	gitleaksMode    = "GITHOOKS_STANDIN_GITLEAKS" // "", "fails", "garbage", "null" or "git-error"
 	gitleaksVersion = "GITHOOKS_STANDIN_VERSION"
 	// Set where the real gitleaks must be tried (the Linux test job): a missing one fails, and nothing stands in.
 	requireGitleaks = "FOMO_REQUIRE_GITLEAKS"
@@ -75,6 +75,9 @@ func standInGitleaks(args []string) int {
 		return 1
 	case "garbage":
 		fmt.Println("<html>", fakeSecret())
+		return 0
+	case "null":
+		fmt.Println("null")
 		return 0
 	case "git-error":
 		fmt.Fprintln(os.Stderr, "ERR [git] fatal: bad object near", fakeSecret())

@@ -6,8 +6,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/efi0ng/efiongs-fomo/internal/githooks/repo"
+	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 )
 
 // On turns the hooks on for the clone that holds dir: it writes the hook files into the git folder every worktree
@@ -28,7 +30,7 @@ func On(dir string, out io.Writer) error {
 	for _, file := range files {
 		problems = append(problems, fmt.Errorf("core.hooksPath is set in %s, so git would not run the hooks; remove it with: git config --file \"%s\" --unset-all core.hooksPath", file, file))
 	}
-	var missing []string
+	var missing, present []string
 	for _, event := range repo.Events {
 		path := filepath.Join(c.HooksDir(), event)
 		have, err := repo.ReadHook(path)
@@ -38,14 +40,17 @@ func On(dir string, out io.Writer) error {
 		case have != hookScript(event):
 			missing = append(missing, event)
 		default:
-			// A copied or restored clone can lose the executable bit, and git then skips the hook.
-			if err := os.Chmod(path, 0o755); err != nil {
-				return err
-			}
+			present = append(present, path)
 		}
 	}
 	if len(problems) > 0 {
 		return errors.Join(problems...)
+	}
+	// A copied or restored clone can lose the executable bit, and git then skips the hook.
+	for _, path := range present {
+		if err := os.Chmod(path, 0o755); err != nil {
+			return err
+		}
 	}
 	for _, event := range missing {
 		if err := writeHook(filepath.Join(c.HooksDir(), event), hookScript(event)); err != nil {
@@ -57,6 +62,10 @@ func On(dir string, out io.Writer) error {
 		state = "already on"
 	}
 	fmt.Fprintf(out, "hooks: %s in %s\n", state, c.HooksDir())
+	if _, err := os.Stat(filepath.Join(c.Main, launcher.BinDir, launcher.Name(runtime.GOOS))); err != nil {
+		fmt.Fprintf(out, "hooks: warning: no launcher at %s, so every commit and push is refused; run the first-download line in %s\n",
+			filepath.Join(c.Main, launcher.BinDir, "fomo"), c.Main)
+	}
 	return nil
 }
 

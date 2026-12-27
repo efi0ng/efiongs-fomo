@@ -16,18 +16,23 @@ import (
 	"github.com/efi0ng/efiongs-fomo/command"
 )
 
-// repositoryVariables are the ones that point git at a repository, its index or its objects. git sets some of them for
-// a hook; a git started for another folder must not inherit them, or it acts on the hook's repository.
+// repositoryVariables are the ones that hold for one repository alone (`git rev-parse --local-env-vars`, and the
+// namespace): where it, its index and its objects are, and the settings `git -c` gave. git sets some of them for a hook;
+// a git started for another folder must not inherit them, or it acts on the hook's repository or settings.
 var repositoryVariables = []string{
 	"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
 	"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_NAMESPACE", "GIT_IMPLICIT_WORK_TREE",
+	"GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_GRAFT_FILE", "GIT_NO_REPLACE_OBJECTS",
+	"GIT_REPLACE_REF_BASE", "GIT_SHALLOW_FILE",
 }
 
 // Environ is this process's environment without repositoryVariables.
 func Environ() []string {
 	return slices.DeleteFunc(os.Environ(), func(entry string) bool {
 		name, _, _ := strings.Cut(entry, "=")
-		return slices.Contains(repositoryVariables, strings.ToUpper(name))
+		name = strings.ToUpper(name)
+		// GIT_CONFIG_COUNT's settings are numbered.
+		return slices.Contains(repositoryVariables, name) || strings.HasPrefix(name, "GIT_CONFIG_KEY_") || strings.HasPrefix(name, "GIT_CONFIG_VALUE_")
 	})
 }
 
@@ -69,13 +74,14 @@ func Locate(dir string) (Clone, error) {
 
 // worktrees are the checkouts of the clone that are there on disk.
 func (c Clone) worktrees() ([]string, error) {
-	out, err := Git(c.Main, "worktree", "list", "--porcelain")
+	// -z: a folder's name may hold a newline.
+	out, err := Git(c.Main, "worktree", "list", "--porcelain", "-z")
 	if err != nil {
 		return nil, err
 	}
 	var folders []string
-	for _, line := range strings.Split(out, "\n") {
-		if folder, ok := strings.CutPrefix(strings.TrimRight(line, "\r"), "worktree "); ok {
+	for _, field := range strings.Split(out, "\x00") {
+		if folder, ok := strings.CutPrefix(field, "worktree "); ok {
 			if _, err := os.Stat(folder); err == nil {
 				folders = append(folders, filepath.FromSlash(folder))
 			}

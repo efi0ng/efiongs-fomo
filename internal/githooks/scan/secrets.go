@@ -91,7 +91,8 @@ func (s Scanner) leaks(path, what string) ([]finding, error) {
 		return nil, fmt.Errorf("gitleaks failed (exit %d), so nothing is known to be clean; %s", code, again)
 	}
 	var found []finding
-	if json.Unmarshal(out.Bytes(), &found) != nil || (code == leakExit && len(found) == 0) {
+	// A report is an array, empty when clean: `null` decodes without error and leaves found nil.
+	if json.Unmarshal(out.Bytes(), &found) != nil || found == nil || (code == leakExit && len(found) == 0) {
 		return nil, fmt.Errorf("gitleaks' report cannot be read; %s", again)
 	}
 	// gitleaks exits 0 after a git it ran has failed, and only says so here.

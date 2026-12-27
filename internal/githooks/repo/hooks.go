@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -46,15 +47,24 @@ func ReadHook(path string) (string, error) {
 	return "", fmt.Errorf("%s is in the way: it is not the Factory's hook; move what it does into [hooks] in factory.toml, then remove it", path)
 }
 
-// Off says whether git would not run one of the Factory's hooks in the clone: a hook file is not there, or
-// core.hooksPath points git elsewhere.
+// Off says whether git would not run one of the Factory's hooks in the clone: a hook file is not there or is not
+// executable, or core.hooksPath points git elsewhere.
 func (c Clone) Off() (bool, error) {
 	files, err := c.HooksPathFiles()
 	if err != nil || len(files) > 0 {
 		return len(files) > 0, err
 	}
 	for _, event := range Events {
-		if have, err := ReadHook(filepath.Join(c.HooksDir(), event)); have == "" || err != nil {
+		path := filepath.Join(c.HooksDir(), event)
+		if have, err := ReadHook(path); have == "" || err != nil {
+			return true, nil
+		}
+		// git skips a hook that is not executable; Windows has no such bit.
+		info, err := os.Stat(path)
+		if err != nil {
+			return false, err
+		}
+		if runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0 {
 			return true, nil
 		}
 	}
