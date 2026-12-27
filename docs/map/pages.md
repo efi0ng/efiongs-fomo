@@ -20,7 +20,7 @@ The Factory's pages client, one Go program with no Python: `pages publish FILE -
 Windows, Mac and Linux. The check workflow's `platform` job runs its tests on Windows and Mac, and the Linux job with `-race`.
 
 ## Used by
-Every project's sessions, as `fomo pages`, and the package's pages skill. [ci-box](ci-box.md)'s set-up reads the release clone's settings file `repository`, else the box's own setting its `[pages] repository_setting` names, for the box's pages pull; it does not use the machine lookup. Its status links host follows the lookup of `PAGES_BASE`.
+Every project's sessions, as `fomo pages`, and the package's pages skill. [ci-box](ci-box.md)'s set-up reads the release clone's settings file `repository`, else the box's own `PAGES_REPOSITORY` setting, for the box's pages pull; it does not use the machine lookup. Its status links host follows the lookup of `PAGES_BASE`.
 
 ## Touches
 The project's pages repository (a shallow clone and a push, in a temporary folder). It writes no project file.

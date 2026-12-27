@@ -24,7 +24,7 @@ paths:
 # central Droplet and product box
 
 ## What it is
-How two kinds of box work together when a box file ([ci-box](ci-box.md)) names a central Droplet. With no box file one project's box does both, as the [ci-box](ci-box.md), [landing daemon](landing-daemon.md) and [landing](landing.md) cards describe.
+How the two kinds of box of a box file ([ci-box](ci-box.md)) work together.
 
 * **Central Droplet:** the [landing daemon](landing-daemon.md) keeps every product's queue (gates, statuses, comments, branch updates, merges, releases, schedules, the [map caretaker](map-caretaker.md), the review desk) beside the pool, broker, log store, pages and needs-you. It starts and reads each product box's jobs over the broker.
 * **Product box**, one for each product: a [job service](job-runner.md) whose jobs run that product's code from its clone: the pull request test (scope, `before_pod`, `prose_only`, `pod_check`), the full suite and the `[[daemon.check]]` checks. The job leases its pod from the central pool. No daemon, broker, pool or log store of its own.
@@ -41,7 +41,7 @@ How two kinds of box work together when a box file ([ci-box](ci-box.md)) names a
 Both boxes are Linux. `ci-box start --product P` makes a product box, after the central Droplet is up; a central live `start` makes each one that is missing.
 
 ## Used by
-The landing daemon, for each project whose entry names a `box`.
+The landing daemon, for every project: each entry names a `box`.
 
 ## Touches
 The central broker ([pod-pool](pod-pool.md) `broker-config` gives each box an account of its own), [cistore](cistore.md), the pool, the product's repository over ssh.
