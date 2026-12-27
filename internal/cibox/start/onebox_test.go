@@ -57,7 +57,7 @@ func oneBoxWorld(t *testing.T) *world {
 
 // The one box's start reads its branch from the origin and its pool settings from the project; a central Droplet's asks
 // for neither.
-func TestTheOneBoxStartIsRefusedWithoutADefaultBranchOrPoolSettings(t *testing.T) {
+func TestTheOneBoxStartReadsItsBranchAndPoolSettings(t *testing.T) {
 	for name, c := range map[string]struct {
 		change func(w *world)
 		want   string
@@ -70,5 +70,19 @@ func TestTheOneBoxStartIsRefusedWithoutADefaultBranchOrPoolSettings(t *testing.T
 		if err := w.run(w.deps(), start.Options{}); !errors.Is(err, start.ErrRefused) || !strings.Contains(w.said(), c.want) || len(w.mutations()) > 0 {
 			t.Errorf("%s: %v, said %q, made %v", name, err, w.said(), w.mutations())
 		}
+	}
+
+	w := oneBoxWorld(t)
+	w.originHead = "main" // no --target: the origin's default branch is taken, said, and cloned from the settings' address
+	if err := w.run(w.deps(), start.Options{}); err != nil {
+		t.Fatal(err, w.said())
+	}
+	for _, line := range []string{"no --target given: using main, the default branch of " + originURL, "box cloned: abc1234 on main", "box ready on main: ssh root@" + boxIP} {
+		if !strings.Contains(w.said(), line) {
+			t.Errorf("no %q in\n%s", line, w.said())
+		}
+	}
+	if all := strings.Join(w.commands, "\n"); !strings.Contains(all, "REPO_URL="+w.box.Droplet.Repo+" ") {
+		t.Errorf("the box is not cloned from the settings' address %s:\n%s", w.box.Droplet.Repo, all)
 	}
 }

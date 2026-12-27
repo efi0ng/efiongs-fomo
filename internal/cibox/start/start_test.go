@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -177,6 +178,23 @@ func TestAFailureAtEachStageGivesTodaysWordsAndDestroysTheBox(t *testing.T) {
 				t.Error("the box did not leave the tailnet")
 			}
 		})
+	}
+}
+
+// A product box is cloned from its product's address; a clone that fails ends the start the same way.
+func TestAFailedCloneOfAProductBoxGivesTodaysWordsAndDestroysIt(t *testing.T) {
+	w, d, _, _ := productWorld(t, productSource(boxtest.ProductSettings))
+	w.failCommand["REF="] = remote.Result{Code: 128, Output: "fatal: no such ref"}
+	err := w.run(d, start.Options{Product: productBox})
+	if err == nil || !strings.Contains(err.Error(), "box setup failed (128)") {
+		t.Fatalf("error %v", err)
+	}
+	all := strings.Join(w.commands, "\n")
+	if !strings.Contains(all, "REPO_URL=git@github.com:acme/project.git ") || !strings.Contains(all, "tailscale logout") || !strings.Contains(w.said(), "start failed; destroying the box") {
+		t.Errorf("said %q, commands:\n%s", w.said(), all)
+	}
+	if !slices.Equal(w.callsOf("DeleteDroplet"), []string{"4001"}) || len(w.fws) != 0 {
+		t.Errorf("destroyed %v, firewalls left %v", w.callsOf("DeleteDroplet"), w.fws)
 	}
 }
 
