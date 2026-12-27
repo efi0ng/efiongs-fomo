@@ -232,8 +232,15 @@ func (r Result) modelWords() string {
 	return fmt.Sprintf("$%.2f", r.Cost.ModelUSD)
 }
 
-// Summary is a run in one line.
+// Summary is a run in one line, with what it ran on when that is not what was asked for.
 func (r Result) Summary() string {
+	if note := r.FallbackNote(); note != "" {
+		return r.summary() + "; " + note
+	}
+	return r.summary()
+}
+
+func (r Result) summary() string {
 	if r.Session != nil {
 		if !r.Ran {
 			return "review: session not run: " + r.NotRun

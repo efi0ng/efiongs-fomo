@@ -296,9 +296,10 @@ func (b *bringing) update(ctx context.Context) error {
 	return b.runUpdate(ctx)
 }
 
+// runUpdate brings the session's harness to the pinned version, or, with --latest, runs the project's update command.
 func (b *bringing) runUpdate(ctx context.Context) error {
 	if !b.q.Latest {
-		return nil
+		return b.pinHarness(ctx)
 	}
 	_, err := b.command(ctx, "the update", b.c.Commands.Update[b.q.Harness], b.limit(b.c.UpdateSeconds))
 	return err

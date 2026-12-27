@@ -135,7 +135,7 @@ func (b *bringing) limit(secs int) int {
 	return secs
 }
 
-// hookedSetup is the set-up stage of a project with no [commands] setup, all within setup_seconds: the clones, the update, the
+// hookedSetup is the set-up stage of a project with no [commands] setup, all within setup_seconds: the clones, the harness's update, the
 // workflow package, the git sign-in, the harness settings, then each clone's setup hook, in the order of repos, as the work user.
 func (b *bringing) hookedSetup(ctx context.Context) error {
 	limit := time.Duration(b.c.SetupSeconds) * time.Second

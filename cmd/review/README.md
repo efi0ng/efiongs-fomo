@@ -233,7 +233,7 @@ The result's `model_route` and the lease's `ran.route` name the route. A subscri
 JSON at `--result`, scrubbed of both keys: `plan`, `branch`, `head`, `run_id`, `model`, `trial`, `ran`, `not_run`,
 `harness` (`opencode`), `model_route` (`subscription` or `paid`; a subscription run's `cost.model_usd` is an estimate, not money), `record` (the folder on the records branch), `record_note` (set when the record came back empty or without the tool's own
 files, so zeros are not read as findings), `findings_note`, `published`, `publish_note`, `release_error` (the lease could
-not be released; the pod's cost is then its own time at its price, without the idle bound), `harness_version`;
+not be released; the pod's cost is then its own time at its price, without the idle bound), `harness_version` (the first line `commands.report` prints: the harness's version, or why another one than the wanted one ran);
 `counts` (`evidence_shown`, `evidence_gaps`, `correctness`, `confirmed`, `unconfirmed`, `push_back`); `confirmed` and
 `unconfirmed` (each finding, with the triage's evidence or why it is not confirmed); `tests` (`written`, `passed`,
 `failed`, `code_bugs`, `wrong`, `untriaged`, `wrong_rate`: wrong over written less untriaged, null when none judged);

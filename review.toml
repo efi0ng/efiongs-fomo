@@ -41,7 +41,7 @@ format = "gotest"
 [commands]
 # The pod image (images/pod) holds Go, Node, OpenCode and the Go libraries. setup and install use each when it is at the version
 # written here, and download it otherwise, as on an image without it; report says which. A download has 30 seconds to start and
-# 3 minutes to finish, and one that fails stops the review by name. curl has both limits itself; go mod download and npm have
+# 3 minutes to finish, and one that fails stops the review by name, but for another OpenCode where the pod has one. curl has both limits itself; go mod download and npm have
 # neither, so their service is asked first and the command runs under timeout.
 # setup: makes the work user, adds curl and xz-utils when the pod lacks them, links the image's Go or fetches the toolchain
 # go.mod asks for (the URL and SHA-256 are set here, not read from the reviewed clone, and checked before it is unpacked),
@@ -84,6 +84,9 @@ p="$(dirname "$REVIEW_ROOT")" && while [ "$p" != / ]; do chmod o+x "$p" || exit 
 # install: root gets fd and ripgrep when the pod lacks them, links the image's Node 24 or unpacks the pinned archive (checked
 # first), and installs OpenCode at the version in internal/devpod/pins/pins.toml (a test holds the two equal) unless the pod's
 # is that version; the work user needs nothing else. The image's OpenCode is the work user's to write, so only that user runs it.
+# Where the pod has an OpenCode of another version, the pinned one is installed beside it and takes its place only when it
+# prints its version; when that fails, the pod's runs and opencode-kept in the run's folder says which version and why.
+# That file is removed after the work user's OpenCode has run and written as root; check takes it only as root's own file.
 install = '''
 NODE24_VERSION=24.23.0 &&
 NODE24_URL=https://nodejs.org/dist/v24.23.0/node-v24.23.0-linux-x64.tar.xz &&
@@ -105,19 +108,28 @@ else
   echo "node $NODE24_VERSION: downloaded" >> "$REVIEW_ROOT/sources"
 fi &&
 { have="$(setpriv --reuid=agent --regid=agent --init-groups env -C / HOME=/home/agent opencode --version 2>/dev/null | awk '{print $NF}')" || have=; } &&
-if [ "${have#v}" = 2.6.7 ]; then
+have="${have#v}" && rm -rf "$REVIEW_ROOT/opencode-kept" "$REVIEW_ROOT/opencode" &&
+if [ "$have" = 2.6.7 ]; then
   echo "opencode 2.6.7: from the image" >> "$REVIEW_ROOT/sources"
-else
+elif [ -z "$have" ]; then
   { why="$({ curl -sS -o /dev/null --connect-timeout 30 --max-time 30 https://registry.npmjs.org/@opencode/cli/2.6.7 && timeout -k 10 180 npm install -g @opencode/cli@2.6.7 ; } 2>&1)" ||
     { echo "Error: the download of @opencode/cli@2.6.7 failed (30 s to start, 3 min to finish): $(grep -E '^(curl|npm error)' <<<"$why" | head -n 3 | tr '\n' ' ')"; false; }; } &&
   echo "opencode 2.6.7: downloaded" >> "$REVIEW_ROOT/sources"
+elif why="$({ curl -sS -o /dev/null --connect-timeout 30 --max-time 30 https://registry.npmjs.org/@opencode/cli/2.6.7 && timeout -s KILL 180 npm install -g --prefix "$REVIEW_ROOT/opencode" @opencode/cli@2.6.7 ; } 2>&1)" &&
+  got="$(setpriv --reuid=agent --regid=agent --init-groups env -C / HOME=/home/agent timeout -s KILL 20 "$REVIEW_ROOT/opencode/bin/opencode" --version 2>/dev/null | awk '{print $NF}')" &&
+  [ "${got#v}" = 2.6.7 ]; then
+  ln -sfn "$REVIEW_ROOT/opencode/bin/opencode" "$REVIEW_ROOT/node/bin/opencode" && echo "opencode 2.6.7: downloaded" >> "$REVIEW_ROOT/sources"
+else
+  reason="$(grep -E '^(curl|npm error)' <<<"$why" | head -n 3 | tr '\n' ' ')"
+  echo "opencode $have kept: opencode 2.6.7 could not be installed: ${reason:-it did not finish within 3 minutes, or does not print its version}" > "$REVIEW_ROOT/opencode-kept"
 fi
 '''
-# check: fails when opencode is not the pinned version, so a silent fallback stops before any model call.
-check = '''export PATH="$REVIEW_ROOT/node/bin:$PATH"; want=2.6.7; have="$(setpriv --reuid=agent --regid=agent --init-groups env -C / HOME=/home/agent opencode --version | awk '{print $NF}')" && have="${have#v}" && [ -n "$have" ] && { [ "$have" = "$want" ] || { echo "Error: installed opencode $have is not the pinned $want"; false; }; }'''
+# check: fails when opencode is not the pinned version, unless opencode-kept names exactly that version, so a silent
+# fallback stops before any model call; report prints that file's line first, and the result's harness_version is that line.
+check = '''export PATH="$REVIEW_ROOT/node/bin:$PATH"; want=2.6.7; kept=; f="$REVIEW_ROOT/opencode-kept"; [ -f "$f" ] && [ ! -L "$f" ] && [ -O "$f" ] && kept="$(cat "$f")"; have="$(setpriv --reuid=agent --regid=agent --init-groups env -C / HOME=/home/agent opencode --version | awk '{print $NF}')" && have="${have#v}" && [ -n "$have" ] && { [ "$have" = "$want" ] || case "$kept" in "opencode $have kept: opencode $want "*) echo "$kept" ;; *) echo "Error: installed opencode $have is not the pinned $want"; false ;; esac; }'''
 # run: the pass reads the model login from $REVIEW_MODEL_KEY_FILE. Both routes get a private data and config folder under $REVIEW_ROOT/keys (gone when the pass ends, stopped or not; a SIGKILL leaves it, and the run removes keys/ at its end), so no saved account or earlier state is used. On the subscription route the login becomes one entry for `opencode auth import` there (the entry file and the stored login go with the folder); on the paid route it is OPENAI_API_KEY, from the file, never on a command line. The project's settings, Claude Code's files and the self-update are off; subagents are allowed: their spend is read from the pass's database, in the folder `review` names in $REVIEW_PASS_DIR, and counts toward the cap. The title is fixed, because naming a session is a paid call nobody needs. An older `review` names no folder: this command then makes its own and denies subagents, as before.
 run = '''export PATH="$REVIEW_ROOT/go/bin:$REVIEW_ROOT/node/bin:$PATH" GOPATH="$REVIEW_ROOT/gopath" GOTOOLCHAIN=local GOENV=off GOPROXY=off CGO_ENABLED=0 OPENCODE_DISABLE_PROJECT_CONFIG=1 OPENCODE_DISABLE_CLAUDE_CODE=1 OPENCODE_DISABLE_AUTOUPDATE=1; d="$REVIEW_PASS_DIR"; if [ -z "$d" ]; then export OPENCODE_CONFIG_CONTENT='{"permission":{"task":"deny"}}'; d="$(mktemp -d -p "$REVIEW_ROOT/keys")" && trap 'rm -rf "$d"' EXIT || exit 1; fi; trap 'exit 143' HUP INT TERM && export XDG_DATA_HOME="$d/data" XDG_CONFIG_HOME="$d/config" && mkdir -m 700 "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" || exit 1; if [ "$REVIEW_MODEL_ROUTE" = subscription ]; then node -e 'const fs=require("fs");const a=fs.readFileSync(process.env.REVIEW_MODEL_KEY_FILE,"utf8").trim();fs.writeFileSync(process.argv[1],JSON.stringify([{id:"cred_review",integrationID:"openai",label:"review",active:true,value:{type:"oauth",methodID:"chatgpt-token-sharing",refresh:"unused",access:a,expires:Date.now()+864e5,metadata:{clientID:"unused",scopes:[]}}}]),{mode:0o600,flag:"wx"})' "$d/entry.json" && opencode auth import --standalone "$d/entry.json" >/dev/null && rm -f "$d/entry.json" || exit 1; else key="$(cat "$REVIEW_MODEL_KEY_FILE")" && [ -n "$key" ] || exit 1; export OPENAI_API_KEY="$key"; fi; opencode run --format json --auto --standalone --title review --model "openai/$REVIEW_MODEL#medium"'''
-report = '''export PATH="$REVIEW_ROOT/node/bin:$PATH"; opencode --version; echo "node $(node --version)"; echo "user $(id -un)"; echo "go $("$REVIEW_ROOT/go/bin/go" version)"; cat "$REVIEW_ROOT/sources"'''
+report = '''export PATH="$REVIEW_ROOT/node/bin:$PATH"; [ ! -f "$REVIEW_ROOT/opencode-kept" ] || cat "$REVIEW_ROOT/opencode-kept"; opencode --version; echo "node $(node --version)"; echo "user $(id -un)"; echo "go $("$REVIEW_ROOT/go/bin/go" version)"; cat "$REVIEW_ROOT/sources"'''
 
 [limits]
 setup_seconds = 840

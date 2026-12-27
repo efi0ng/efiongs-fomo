@@ -1,7 +1,8 @@
 #!/bin/bash
 # Inside the Factory's image, started by pod-image-review.sh: the review's commands (the files in /commands) as `review run`
 # runs them, setup, install and check as root in the clone, then the report and the catching tests' command as the work user.
-# Each of Go, the libraries, Node and OpenCode must come from the image, and the image's folders keep their owners.
+# Each of Go, the libraries, Node and OpenCode must come from the image, and the image's folders keep their owners. With
+# OTHER_WANTED, the commands ask for that OpenCode: the image's runs and the report's first line says so.
 set -euo pipefail
 export REVIEW_ROOT=/work/review/image
 mkdir -p "$REVIEW_ROOT"
@@ -18,7 +19,14 @@ bash -c "$(script check)"
 echo "== report"
 report=$(as_work_user "$(script report)")
 echo "$report"
-for source in 'go [0-9.]+' 'go libraries' 'node [0-9.]+' 'opencode [0-9.]+'; do
+sources=('go [0-9.]+' 'go libraries' 'node [0-9.]+')
+if [ -z "${OTHER_WANTED:-}" ]; then
+  sources+=('opencode [0-9.]+')
+else
+  head -n 1 <<<"$report" | grep -qE "^opencode [0-9.]+ kept: opencode $OTHER_WANTED could not be installed: " ||
+    { echo "FAIL the report does not start with the version kept in place of $OTHER_WANTED"; exit 1; }
+fi
+for source in "${sources[@]}"; do
   grep -qxE "$source: from the image" <<<"$report" || { echo "FAIL the report does not say '$source: from the image'"; exit 1; }
 done
 
