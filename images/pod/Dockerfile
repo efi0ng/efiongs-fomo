@@ -78,6 +78,9 @@ RUN set -eux; \
       "GITLEAKS_VERSION=$GITLEAKS_VERSION" "CISTORE_VERSION=$CISTORE_VERSION" "NEEDS_YOU_VERSION=$NEEDS_YOU_VERSION" \
       "PLAYWRIGHT_GO_VERSION=$PLAYWRIGHT_GO_VERSION" >> /opt/pod-image/versions.env
 
+# TRIAL (FOMO-452), reverted by the next commit: Claude Code in the base, which the layer check must refuse.
+RUN install-claude-code && su agent -c 'echo "trial: claude $(claude --version)"'
+
 # A filled module cache, not a file proxy: a proxy that answers for the checksum database becomes its only source, and newer
 # libraries then fail. The network stays the source of what the cache lacks.
 FROM base AS factory

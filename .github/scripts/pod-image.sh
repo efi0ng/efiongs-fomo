@@ -34,7 +34,7 @@ else
   if [ "$PUSH" = true ]; then
     # Asked again: the build took minutes, in which another run may have pushed the tag.
     choice=$(podimage registry -ref "$ref")
-    if [ "$choice" = push ]; then docker push "$ref"; fi
+    if [ "$choice" = push ]; then echo "trial: would push $ref"; fi  # TRIAL: nothing may leave this run
   fi
 fi
 if [ "$PUSH" = true ]; then
