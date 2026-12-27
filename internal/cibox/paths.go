@@ -16,7 +16,6 @@ const (
 	JobConfigName  = "job-runner.toml"
 	JobCallerName  = "jobcaller.json"
 	PoolConfigName = "pod-pool.toml"
-	MonitorLogin   = "monitor.json"
 	IssuerSeedName = "cistore-issuer.seed"
 	AgentKeyName   = "agent_ssh_key"
 	AppKeyName     = "github-app.pem"

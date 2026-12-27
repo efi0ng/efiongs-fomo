@@ -346,6 +346,31 @@ func TestAHungCallIsCutAtTheLimit(t *testing.T) {
 	}
 }
 
+// A stopped test is an error status, which the queue tries once more: each try posts once, and then the next pull request is tested.
+func TestAJobTheBoxRefusesOrDoesNotKnowIsAStoppedTestAndTheQueueGoesOn(t *testing.T) {
+	const words = "The job did not start: no such kind"
+	for name, err := range map[string]error{"refused": Refused{"no such kind"}, "unknown": Unknown{"no such kind"}} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.jobs.startErr = err
+			r.gh.open = []githubapp.Pull{approved(7, head7), approved(8, sha('8'))}
+			r.mustPass()
+			if got := r.gh.of(head7); got[0] != "error: "+words || r.gh.count(7, words) != 1 || r.exists("landing.json") {
+				t.Fatalf("statuses %v comments %+v", got, r.gh.comments[7])
+			}
+			r.mustPass() // the second and last try
+			r.jobs.startErr = nil
+			r.mustPass()
+			if len(r.jobs.started) != 1 || !strings.Contains(r.jobs.started[0], sha('8')) {
+				t.Errorf("the queue did not go on: started %v", r.jobs.started)
+			}
+			if r.gh.count(7, words) != 2 || len(r.gh.comments[7]) != 2 {
+				t.Errorf("one post for each try: %+v", r.gh.comments[7])
+			}
+		})
+	}
+}
+
 func TestAHeldBackPullRequestIsToldItsReasonOnce(t *testing.T) {
 	r := newRig(t)
 	draft := approved(7, head7)
