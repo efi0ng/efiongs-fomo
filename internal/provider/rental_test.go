@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -374,5 +375,38 @@ func TestAPodDroppedAtATimeLimitSaysWhereItWasAndItsLastStatus(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Claim: a repository's image is rented with that repository's registry credential or none, never the default dev
+// image's, and no other pod gets the credential.
+func TestARepositorysImageIsRentedWithItsOwnCredentialAlone(t *testing.T) {
+	cpu := pool.CPU{MaxPricePerHour: 0.20, DiskGB: 50, Flavours: []string{"cpu5c"}, VCPUs: 4, RAMGB: 8}
+	dev := pool.Dev{NamePrefix: "x-dev-", KeepFree: 1, CapHours: 12, Image: "dev-img", RegistryID: "default-cred"}
+	r, c := rental(t, "runpod", card{"card-a", 0.50}, card{"cpu5c", 0.035})
+	r.CPU, r.Dev = &cpu, &dev
+	for i, rented := range []struct {
+		sort            pool.Sort
+		image, registry string
+	}{
+		{pool.Sort{Dev: true, CPU: true, Image: "own-dev", Registry: "own-cred"}, "own-dev", "own-cred"},
+		{pool.Sort{Dev: true, CPU: true, Image: "own-public"}, "own-public", ""},
+		{pool.Sort{Image: "own-img"}, "own-img", ""},
+		{pool.Sort{CPU: true, Image: "own-img"}, "own-img", ""},
+		{pool.Sort{}, "img", ""},
+	} {
+		name := prefix + strconv.Itoa(i)
+		if rented.sort.Dev {
+			name = "x-dev-" + strconv.Itoa(i)
+		}
+		r.Config.Providers[0].Cards = []string{"card-a"}
+		if _, err := r.Rent(context.Background(), name, rented.sort); err != nil {
+			t.Fatal(err)
+		}
+		created, _, _ := c.snapshot()
+		var body struct{ Image, Registry string }
+		if err := json.Unmarshal([]byte(created[i]), &body); err != nil || body.Image != rented.image || body.Registry != rented.registry {
+			t.Errorf("%+v: created %s", rented.sort, created[i])
+		}
 	}
 }

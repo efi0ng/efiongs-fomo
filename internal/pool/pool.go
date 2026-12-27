@@ -47,8 +47,9 @@ type Pool struct {
 	pods    map[string]*pod
 	leases  map[string]*lease // by the hash of the lease id
 	waiters []*waiter         // arrival order
-	// lostFails holds the failure of a landing rental whose request had gone by then, by pull request, for its next request.
-	lostFails map[string]lostFail
+	// lostFails holds the failure of a landing rental whose request had gone by then, by repository and pull request, for
+	// its next request.
+	lostFails map[landingFor]lostFail
 
 	health map[string]*health // by provider name
 }
@@ -71,7 +72,7 @@ func Open(ctx context.Context, o Options) (*Pool, error) {
 	if p.log == nil {
 		p.log = slog.New(slog.DiscardHandler)
 	}
-	p.health, p.lostFails = map[string]*health{}, map[string]lostFail{}
+	p.health, p.lostFails = map[string]*health{}, map[landingFor]lostFail{}
 	for _, prov := range o.Providers {
 		p.byName[prov.Name()] = prov
 		p.health[prov.Name()] = &health{}

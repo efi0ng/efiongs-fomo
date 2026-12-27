@@ -211,7 +211,7 @@ func nonEmpty(v reflect.Value, key []string) error {
 				return err
 			}
 		case value.Kind() == reflect.Slice && value.Type().Elem().Kind() == reflect.Struct:
-			if value.Len() == 0 {
+			if value.Len() == 0 && field.Tag.Get("optional") != "true" {
 				return fmt.Errorf("%s is empty", strings.Join(k, "."))
 			}
 			for j := 0; j < value.Len(); j++ {

@@ -3,6 +3,7 @@ package cibox_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -44,6 +45,10 @@ func TestABoxFileRefusesByNameAConstantAnUnknownAMissingOrAnUnsafeKey(t *testing
 		"a key of two":      {change("name = \"acme/factory\"", "name = \"acme/factory\"\ndeploy_key = \".ssh/efiongs-fomo-ci-deploy\""), "GitHub lets a deploy key into one repository only"},
 		"a caretaker's id":  {strings.Replace(boxtest.CentralCaretakerText(), "\"CARETAKER_CLIENT_ID\", ", "", 1), "client_id_secret \"CARETAKER_CLIENT_ID\" is not in secrets.box"},
 		"the App's key":     {strings.Replace(boxtest.CentralCaretakerText(), "key_file_secret = \"CARETAKER_KEY_FILE\"", "key_file_secret = \"APP_KEY_FILE\"", 1), "names another App's key file"},
+		"a repo's twice":    {boxtest.CentralText + repositoryTable + repositoryTable, "repository \"acme/own\": is named twice"},
+		"a repo's image":    {boxtest.CentralText + strings.Replace(repositoryTable, "registry.example/own:1", "an image", 1), "repository \"acme/own\": image"},
+		"a repo's login":    {boxtest.CentralText + repositoryTable + "dev_registry_id = \"c\"\n", "dev_registry_id needs a dev_image"},
+		"a repo's CPU":      {boxtest.CentralText + repositoryTable + "review_cpu = true\n", "repository \"acme/own\": review_cpu needs CPU pods"},
 	} {
 		if _, err := cibox.ParseBoxFile(c.text, "central.toml"); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: error %v, want one naming %q", name, err, c.want)
@@ -140,5 +145,32 @@ func TestTheExampleBoxFileMakesABoxWithTheFactorysValues(t *testing.T) {
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+const repositoryTable = "[[pods.repository]]\nname = \"acme/own\"\nimage = \"registry.example/own:1\"\n"
+
+// The pool file a refresh writes keeps the repositories, as the pool reads them.
+func TestTheRefreshedPoolFileKeepsTheRepositories(t *testing.T) {
+	text := strings.Replace(boxtest.CentralText, "max_pods = 6", "max_pods = 6\ncpu_max_price_per_hour = 0.2", 1) + repositoryTable +
+		"dev_image = \"registry.example/own-dev:1\"\ndev_registry_id = \"cred\"\nreview_cpu = true\n" + strings.Replace(repositoryTable, "acme/own", "acme/two", 1)
+	box, err := cibox.CentralBox(text, "central.toml", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := pool.Config{Broker: pool.Broker{URL: "nats://100.64.0.1:4222"}, Rental: &pool.Rental{PublicKeys: []string{"ssh-ed25519 AAAA agent"}}}
+	refreshed, err := box.RefreshedPool(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "pod-pool.toml")
+	if err := os.WriteFile(file, []byte(refreshed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := pool.LoadConfig(file)
+	want := []pool.Repository{{Name: "acme/own", Image: "registry.example/own:1", DevImage: "registry.example/own-dev:1", DevRegistryID: "cred", ReviewCPU: true},
+		{Name: "acme/two", Image: "registry.example/own:1"}}
+	if err != nil || !slices.Equal(c.Repositories, want) {
+		t.Errorf("%v\n%s", err, refreshed)
 	}
 }

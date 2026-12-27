@@ -10,11 +10,13 @@ import (
 
 // waiter is a request that has not been granted yet.
 type waiter struct {
-	req      RequestIn
-	sort     Sort
-	deadline time.Time
-	pod      string       // a landing request: the pod being rented for it, once one is
-	done     chan outcome // holds the one outcome
+	req  RequestIn
+	sort Sort
+	// repository is the request's, normalised; own is the same when the pod has its image, else empty.
+	repository, own string
+	deadline        time.Time
+	pod             string       // a landing request: the pod being rented for it, once one is
+	done            chan outcome // holds the one outcome
 }
 
 // outcome is either a reply that ends the request, or a grant (the lease id and its hash).
@@ -48,6 +50,11 @@ func (p *Pool) Enqueue(in RequestIn) *Ticket {
 		// Where the pool can rent this request no CPU pod, it gets a card pod; the grant says which it is.
 		w.sort.CPU = in.CPU && p.rentsCPU(w.sort)
 	}
+	w.repository = oneLine(RepositoryName(in.Repository), 2*textMax)
+	table := p.cfg.repository(w.repository)
+	if in.Kind == "" && table != nil && table.ReviewCPU {
+		w.sort.CPU = true
+	}
 	t := &Ticket{p, w}
 	switch {
 	case versionError(in.V) != "":
@@ -63,6 +70,10 @@ func (p *Pool) Enqueue(in RequestIn) *Ticket {
 	case w.sort.CPU && p.cfg.CPU == nil:
 		w.done <- outcome{reply: refuse("this pool rents no CPU pods")}
 	default:
+		var own bool
+		if w.sort.Image, w.sort.Registry, own = p.cfg.imageFor(table, w.sort.Dev); own {
+			w.own = w.repository
+		}
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		if w.sort.Landing {
@@ -70,8 +81,9 @@ func (p *Pool) Enqueue(in RequestIn) *Ticket {
 				w.done <- outcome{reply: refuse("every provider that rents a landing pod is left out of this request (%s)", left)}
 				return t
 			}
-			if o, ok := p.lostFails[normalOrigin(in.Origin).For]; ok { // its rental failed between two rounds
-				delete(p.lostFails, normalOrigin(in.Origin).For)
+			key := landingFor{w.repository, normalOrigin(in.Origin).For}
+			if o, ok := p.lostFails[key]; ok { // its rental failed between two rounds
+				delete(p.lostFails, key)
 				w.done <- o.outcome
 				return t
 			}
@@ -186,10 +198,23 @@ func (p *Pool) dispatchLocked() {
 			starting[pd.sort()]++
 		}
 	}
+	// Removals in flight that no landing waits for will free places for these.
+	leaving := p.removingLocked() - p.unservedLandingsLocked()
 	for _, s := range order {
-		for need := waiting[s] - starting[s]; need > 0 && p.roomLocked(s) > 0; need-- {
+		need := waiting[s] - starting[s]
+		for ; need > 0 && p.roomLocked(s) > 0; need-- {
 			if p.startRentalLocked(s, nil) == "" {
 				return
+			}
+		}
+		// A review with no free place never waits out another image's idle pods: one is removed for it, once.
+		for ; !s.Dev && need > 0; need-- {
+			if leaving > 0 {
+				leaving--
+				continue
+			}
+			if !p.evictIdleLocked(func(pd *pod) bool { return pd.Image != s.Image }) {
+				break
 			}
 		}
 	}
@@ -232,7 +257,7 @@ func (p *Pool) grantableLocked(pd *pod) bool { return p.availableLocked(pd) && !
 
 // canServeLocked is whether one more request of that sort, behind those already waiting, gets a pod without waiting for
 // a release: an idle pod of its sort, a rental of its sort under way (a caller asking again in rounds finds the pod it
-// started), or room to rent one.
+// started), room to rent one, or for a review another image's pod that is idle or being removed to make room.
 func (p *Pool) canServeLocked(s Sort) bool {
 	if s.Landing {
 		return p.landingSupplyLocked() > p.unservedLandingsLocked()
@@ -244,7 +269,9 @@ func (p *Pool) canServeLocked(s Sort) bool {
 		}
 	}
 	for _, pd := range p.pods {
-		if pd.sort() == s && (!pd.ready || p.grantableLocked(pd)) {
+		otherImage := !s.Dev && !pd.dev() && !pd.landing() && pd.Image != s.Image &&
+			(p.grantableLocked(pd) || (pd.Removing && pd.Reason == WhyMadeRoom))
+		if (pd.sort() == s && (!pd.ready || p.grantableLocked(pd))) || otherImage {
 			supply++
 		}
 	}
@@ -281,7 +308,7 @@ func (p *Pool) grantLocked(w *waiter, pd *pod) {
 	hash := hashID(id)
 	origin := normalOrigin(w.req.Origin)
 	l := &lease{Plan: w.req.Plan, Branch: w.req.Branch, Run: w.req.Run, Pod: pd.Name, Granted: now,
-		Expires: now.Add(p.cfg.lease()), Price: pd.Machine.PricePerHour, Origin: &origin}
+		Expires: now.Add(p.cfg.lease()), Price: pd.Machine.PricePerHour, Origin: &origin, Repository: w.own}
 	p.leases[hash] = l
 	pd.Lease, pd.IdleSince = hash, time.Time{}
 	p.saveLease(hash, l)
@@ -299,12 +326,12 @@ func (p *Pool) startRentalLocked(s Sort, w *waiter) string {
 		return ""
 	}
 	name := p.cfg.prefixOf(s) + suffix
-	pd := &pod{Name: name, Started: p.now(), CPU: s.CPU}
+	pd := &pod{Name: name, Started: p.now(), CPU: s.CPU, Image: s.Image, Registry: s.Registry}
 	if s.Dev {
 		pd.Kind = KindDev
 	}
 	if w != nil {
-		pd.Kind, pd.For, w.pod = KindLanding, normalOrigin(w.req.Origin).For, name
+		pd.Kind, pd.For, pd.Repository, w.pod = KindLanding, normalOrigin(w.req.Origin).For, w.repository, name
 	}
 	p.pods[name] = pd
 	p.wg.Add(1)
@@ -401,7 +428,7 @@ func (p *Pool) failRentalLocked(s Sort, pd *pod, failed Provider, noStock bool) 
 		}
 	}
 	if s.Landing && failed != nil {
-		p.lostFails[pd.For] = lostFail{o, p.now()}
+		p.lostFails[landingFor{pd.Repository, pd.For}] = lostFail{o, p.now()}
 	}
 }
 

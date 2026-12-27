@@ -39,6 +39,15 @@ name = "runpod" # or "vast", which also takes launch_mode
 key_secret = "RUNPOD_API_KEY_FOR_POOL"
 cards = ["NVIDIA GeForce RTX 4090"]
 
+# A repository with images of its own; any other, and a request that names none, gets the images above. An idle pod is
+# never given to a request for another image. The repository need not be a product.
+[[pods.repository]]
+name = "example-owner/example-factory"         # letter case does not count
+image = "registry.example/factory-test:1"      # its tests', reviews' and landings' pods
+dev_image = "registry.example/factory-dev:1"   # left out: the dev_image above
+# dev_registry_id = "..."                      # the provider's credential, when this dev_image is private
+# review_cpu = true                            # its reviews run on CPU pods, never a card; needs cpu_max_price_per_hour
+
 # One per product whose queue the central Droplet keeps.
 [[product]]
 repo = "example-owner/example-product"

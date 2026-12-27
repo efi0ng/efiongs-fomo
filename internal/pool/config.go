@@ -27,6 +27,9 @@ type Config struct {
 	Dev *Dev `toml:"dev"`
 	// Landing is nil without its table: a landing request is still served, with no place kept for it.
 	Landing *Landing `toml:"landing"`
+	// Repositories are those with images of their own; any other repository, and a request that names none, gets the
+	// images above.
+	Repositories []Repository `toml:"repository,omitempty"`
 }
 
 // Broker is where the broker listens (broker-config) and how a client reaches it.
@@ -75,9 +78,11 @@ func (c Config) Validate() error {
 		}
 	}
 	if c.Landing != nil {
-		return c.validateLanding()
+		if err := c.validateLanding(); err != nil {
+			return err
+		}
 	}
-	return nil
+	return c.validateRepositories()
 }
 
 func (c Config) lease() time.Duration { return time.Duration(c.LeaseMinutes) * time.Minute }

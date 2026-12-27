@@ -3,6 +3,7 @@ package pool_test
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -22,7 +23,7 @@ func TestConfigIsReadAsGivenAndRefusedWhenUnsafe(t *testing.T) {
 		return pool.LoadConfig(path)
 	}
 	c, err := load(good)
-	if err != nil || c != (pool.Config{Prefix: "pool-", MaxPods: 2, LeaseMinutes: 25, IdleMinutes: 5, BackstopMinutes: 15,
+	if err != nil || !reflect.DeepEqual(c, pool.Config{Prefix: "pool-", MaxPods: 2, LeaseMinutes: 25, IdleMinutes: 5, BackstopMinutes: 15,
 		Broker: pool.Broker{Listen: "127.0.0.1:4222", StoreDir: "/data", URL: "nats://h:4222", CredentialsFile: "c.json"}}) {
 		t.Fatalf("%+v, %v", c, err)
 	}
