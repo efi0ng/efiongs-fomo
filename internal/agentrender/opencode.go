@@ -57,7 +57,7 @@ type OpenCodePermission struct {
 }
 
 // RenderOpenCode returns the agent in OpenCode 2's form. o.Model is "provider/model"; one that is not is an error.
-// The read-only bash allowlist is written for the launcher at each of o.MapLaunchers.
+// The read-only bash allowlist is written for each of launchers.
 func RenderOpenCode(text string, o Options, launchers ...string) (OpenCodeAgent, error) {
 	head, rest, ok := split(text)
 	if !ok {
