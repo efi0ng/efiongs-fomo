@@ -9,6 +9,7 @@ cat > "$RUNNER_TEMP/review.sh" <<'IN'
 set -euo pipefail
 export REVIEW_ROOT=/work/review/probe
 mkdir -p "$REVIEW_ROOT"; cp -a /src "$REVIEW_ROOT/repo"; cd "$REVIEW_ROOT/repo"
+[ ! -f /commands/want-go ] || sed -i "s/^go 1\.27\.5$/go $(cat /commands/want-go)/" go.mod
 script() { printf 'set -o pipefail; %s' "$(cat "/commands/$1")"; }
 as_work_user() { setpriv --reuid=agent --regid=agent --init-groups env HOME=/home/agent USER=agent bash -c "$1"; }
 for s in setup install check; do echo "== $s"; SECONDS=0; bash -c "$(script $s)"; echo "== $s took ${SECONDS}s"; done
@@ -32,6 +33,7 @@ sed -i 's/^GO_VERSION=1\.27\.5 /GO_VERSION=1.27.4 /; s/^GO_SHA256=[0-9a-f]* /GO_
 sed -i 's/24\.23\.0/24.22.0/g; s/^NODE24_SHA256=[0-9a-f]* /NODE24_SHA256=cc2f601cee82d9a5a233302fe307abc600727035fd7d2c3a3571755989e95008 /' "$other/install"
 sed -i 's/2\.6\.7/2.6.6/g' "$other/install" "$other/check"
 diff -r "$commands" "$other" || true
+echo 1.27.4 > "$other/want-go"   # as a branch that wants that Go would have it in go.mod
 run "$factory" "$other"
 
 echo "######## today's kind of image: plain Ubuntu with none of the tools, network on, the commands unchanged"
