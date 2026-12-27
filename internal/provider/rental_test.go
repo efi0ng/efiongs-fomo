@@ -1,6 +1,7 @@
 package provider_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -329,6 +330,48 @@ func TestALandingRentalKeepsTheRequestsCeilingCardOrderAndLeftOutProviders(t *te
 			}
 			if err := r.Remove(context.Background(), "x-land-9"); err != nil {
 				t.Errorf("a landing pod is not removed: %v", err)
+			}
+		})
+	}
+}
+
+// Claims: a pod dropped at a time limit leaves its location and the provider's last status in the log line and in the error
+// the pool's record keeps, or says that they were not reported; a read that never answers costs neither the drop, the
+// last answer before it nor the next try.
+func TestAPodDroppedAtATimeLimitSaysWhereItWasAndItsLastStatus(t *testing.T) {
+	for name, c := range map[string]struct {
+		kind  string
+		first fault
+		want  string
+	}{
+		"runpod":            {"runpod", fault{site: "EU-1", status: "STARTING"}, "the pod did not start in time (location EU-1, last status STARTING)"},
+		"vast":              {"vast", fault{site: "Sweden, SE", status: "loading"}, "the pod did not start in time (location Sweden, SE, last status loading)"},
+		"nothing reported":  {"vast", fault{}, "the pod did not start in time (location not reported, last status not reported)"},
+		"a read that hangs": {"runpod", fault{site: "EU-1", status: "PROVISIONING", hang: true}, "the pod did not start in time (location EU-1, last status PROVISIONING)"},
+		"not reachable":     {"runpod", fault{site: "EU-1", status: "RUNNING", deaf: true}, "the pod did not answer in time (location EU-1, last status RUNNING)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			for _, cards := range [][]card{{{"card-a", 0.5}}, {{"card-a", 0.5}, {"card-b", 0.6}}} {
+				first := c.first
+				r, cloud := rental(t, c.kind, cards...)
+				cloud.first = &first
+				var log bytes.Buffer
+				r.Log = slog.New(slog.NewTextHandler(&log, nil))
+				r.StartTimeout, r.ReadyTimeout = time.Second, time.Second
+				_, err := r.Rent(context.Background(), prefix+"1", pool.Sort{})
+				if len(cards) == 1 && (err == nil || err.Error() != c.want) {
+					t.Errorf("the only try ended with %v, want %q", err, c.want)
+				}
+				if len(cards) == 2 && err != nil {
+					t.Errorf("the next try did not come up: %v", err)
+				}
+				if !strings.Contains(log.String(), c.want) {
+					t.Errorf("the log lacks %q: %s", c.want, log.String())
+				}
+				if created, _, removed := cloud.snapshot(); len(created) != len(cards) || len(removed) != 1 {
+					t.Errorf("%d pods made and %v removed, want %d and the first", len(created), removed, len(cards))
+				}
 			}
 		})
 	}

@@ -152,7 +152,7 @@ func (r *Rental) rentOne(ctx context.Context, name string, o Offer, pl plan) (m 
 			r.Log.Error("cannot remove a pod that did not come up", "provider", r.Name(), "pod", name, "err", rerr)
 		}
 	}()
-	found, err := r.waitRunning(ctx, id, o)
+	found, seen, err := r.waitRunning(ctx, id, o)
 	if err != nil {
 		return m, err
 	}
@@ -161,7 +161,7 @@ func (r *Rental) rentOne(ctx context.Context, name string, o Offer, pl plan) (m 
 		return m, fmt.Errorf("the pod costs %.2f an hour, above the cap", found.Price)
 	}
 	target := found.Target
-	hostKey, err := r.waitReachable(ctx, target)
+	hostKey, err := r.waitReachable(ctx, target, seen)
 	if err != nil {
 		return m, err
 	}
@@ -174,26 +174,34 @@ func (r *Rental) rentOne(ctx context.Context, name string, o Offer, pl plan) (m 
 	return m, nil
 }
 
-// waitRunning polls until the provider says the pod runs with an SSH port.
-func (r *Rental) waitRunning(ctx context.Context, id string, o Offer) (*Found, error) {
+// late is the error of a pod dropped at a time limit, with where it was and its last status. They come from the polls
+// already made: asking again would hold up the drop.
+func late(what string, s Seen) error {
+	return fmt.Errorf("%s (location %s, last status %s)", what, cmp.Or(s.Site, "not reported"), cmp.Or(s.Status, "not reported"))
+}
+
+// waitRunning polls until the provider says the pod runs with an SSH port, and returns what it last said of the pod.
+func (r *Rental) waitRunning(ctx context.Context, id string, o Offer) (*Found, Seen, error) {
 	ctx, cancel := context.WithTimeout(ctx, r.StartTimeout)
 	defer cancel()
+	var last Seen
 	for {
-		f, err := r.API.Find(ctx, id, o)
-		if err != nil {
-			return nil, err
+		f, seen, err := r.API.Find(ctx, id, o)
+		last = Seen{Site: cmp.Or(seen.Site, last.Site), Status: cmp.Or(seen.Status, last.Status)}
+		if err != nil && ctx.Err() == nil {
+			return nil, last, err
 		}
-		if f != nil {
-			return f, nil
+		if err == nil && f != nil {
+			return f, last, nil
 		}
-		if err := pause(ctx, r.Poll); err != nil {
-			return nil, errors.New("the pod did not start in time")
+		if err := pause(ctx, r.Poll); err != nil { // also when the limit cut the read off
+			return nil, last, late("the pod did not start in time", last)
 		}
 	}
 }
 
 // waitReachable polls until the pod takes our key, and returns the host key it showed.
-func (r *Rental) waitReachable(ctx context.Context, t podssh.Target) (string, error) {
+func (r *Rental) waitReachable(ctx context.Context, t podssh.Target, seen Seen) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, r.ReadyTimeout)
 	defer cancel()
 	for {
@@ -202,7 +210,7 @@ func (r *Rental) waitReachable(ctx context.Context, t podssh.Target) (string, er
 			return key, nil
 		}
 		if err := pause(ctx, r.Poll); err != nil {
-			return "", errors.New("the pod did not answer in time")
+			return "", late("the pod did not answer in time", seen)
 		}
 	}
 }

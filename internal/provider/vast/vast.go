@@ -150,6 +150,7 @@ type instance struct {
 	ID     int                 `json:"id"`
 	Label  string              `json:"label"`
 	Status string              `json:"actual_status"`
+	Site   string              `json:"geolocation"`
 	IP     string              `json:"public_ipaddr"`
 	Price  float64             `json:"dph_total"`
 	Ports  map[string][]mapped `json:"ports"`
@@ -179,29 +180,30 @@ func (a *API) instances(ctx context.Context) ([]instance, error) {
 	}
 }
 
-func (a *API) Find(ctx context.Context, id string, _ provider.Offer) (*provider.Found, error) {
+func (a *API) Find(ctx context.Context, id string, _ provider.Offer) (*provider.Found, provider.Seen, error) {
 	all, err := a.instances(ctx)
 	if err != nil {
-		return nil, err
+		return nil, provider.Seen{}, err
 	}
 	for _, i := range all {
 		if strconv.Itoa(i.ID) != id {
 			continue
 		}
+		seen := provider.Seen{Site: i.Site, Status: i.Status}
 		if stopped[i.Status] {
-			return nil, fmt.Errorf("the rented instance stopped while starting (%s)", i.Status)
+			return nil, seen, fmt.Errorf("the rented instance stopped while starting (%s)", i.Status)
 		}
 		ports := i.Ports["22/tcp"]
 		if i.Status != "running" || i.IP == "" || len(ports) == 0 {
-			return nil, nil
+			return nil, seen, nil
 		}
 		port, err := strconv.Atoi(ports[0].HostPort)
 		if err != nil {
-			return nil, nil
+			return nil, seen, nil
 		}
-		return &provider.Found{Target: podssh.Target{Address: strings.TrimSpace(i.IP), Port: port, User: "root"}, Price: i.Price}, nil
+		return &provider.Found{Target: podssh.Target{Address: strings.TrimSpace(i.IP), Port: port, User: "root"}, Price: i.Price}, seen, nil
 	}
-	return nil, nil
+	return nil, provider.Seen{}, nil
 }
 
 func (a *API) List(ctx context.Context) ([]provider.Listed, error) {

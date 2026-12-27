@@ -139,26 +139,27 @@ func (p *pod) target() (podssh.Target, bool) {
 	return podssh.Target{}, false
 }
 
-func (a *API) Find(ctx context.Context, id string, o provider.Offer) (*provider.Found, error) {
+func (a *API) Find(ctx context.Context, id string, o provider.Offer) (*provider.Found, provider.Seen, error) {
 	var p pod
 	if _, err := a.c.Do(ctx, http.MethodGet, "/pods/"+url.PathEscape(id), nil, &p); err != nil {
-		return nil, err
+		return nil, provider.Seen{}, err
 	}
+	seen := provider.Seen{Site: p.DC, Status: p.Status}
 	switch p.Status {
 	case "ERROR", "EXITED", "TERMINATED":
-		return nil, fmt.Errorf("the rented pod stopped while starting (%s)", p.Status)
+		return nil, seen, fmt.Errorf("the rented pod stopped while starting (%s)", p.Status)
 	case "RUNNING":
 	default:
-		return nil, nil
+		return nil, seen, nil
 	}
 	target, ok := p.target()
 	if !ok {
-		return nil, nil
+		return nil, seen, nil
 	}
 	if p.Cloud != "SECURE" || !slices.Contains(o.Sites, p.DC) {
-		return nil, errors.New("the pod started outside what was asked (Secure Cloud, the offered sites)")
+		return nil, seen, errors.New("the pod started outside what was asked (Secure Cloud, the offered sites)")
 	}
-	return &provider.Found{Target: target, Price: p.Cost}, nil
+	return &provider.Found{Target: target, Price: p.Cost}, seen, nil
 }
 
 func (a *API) List(ctx context.Context) ([]provider.Listed, error) {
