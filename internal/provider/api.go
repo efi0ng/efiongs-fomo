@@ -49,6 +49,12 @@ type Found struct {
 	Price  float64 // dollars an hour as the provider charges it
 }
 
+// Seen is what the provider said of a pod when it was last asked; a field is empty when the provider did not say.
+type Seen struct {
+	Site   string // where the pod's machine is
+	Status string // in the provider's own word
+}
+
 // Listed is a pod of the account as the provider lists it.
 type Listed struct {
 	ID, Name string
@@ -66,8 +72,9 @@ type API interface {
 	SelfRemoval() string
 	Offers(ctx context.Context, w Want) ([]Offer, error)
 	Create(ctx context.Context, o Offer, s Spec) (id string, err error)
-	// Find is nil while the pod starts; an error when it stopped or is not what was asked for.
-	Find(ctx context.Context, id string, o Offer) (*Found, error)
+	// Find is nil while the pod starts; an error when it stopped or is not what was asked for. Seen is filled whenever
+	// the provider answered.
+	Find(ctx context.Context, id string, o Offer) (*Found, Seen, error)
 	List(ctx context.Context) ([]Listed, error)
 	// Remove removes a pod; one already gone is not an error.
 	Remove(ctx context.Context, id string) error

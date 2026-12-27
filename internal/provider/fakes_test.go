@@ -55,6 +55,16 @@ type cloud struct {
 	bodies   []string
 	keyPosts int // Vast.ai: public keys posted to an instance
 	page     int // Vast.ai: instances a page of the list; 0: all in one
+
+	first *fault // what the first pod it makes does instead of coming up; nil: it comes up
+}
+
+// fault is a pod that does not come up. The provider reports site and status for it, or null when empty.
+type fault struct {
+	site, status string
+	hang         bool // the provider answers one read of the pod and never the next
+	deaf         bool // the pod gets an SSH port on which nothing answers
+	reads        int
 }
 
 func newCloud(t *testing.T, kind string, ssh *sshtest.Server, cards ...card) *cloud {
@@ -71,6 +81,18 @@ func (c *cloud) handle(w http.ResponseWriter, r *http.Request) {
 	c.auths = append(c.auths, r.Header.Get("Authorization"))
 	c.bodies = append(c.bodies, string(body))
 	path := r.URL.Path
+	if f := c.first; f != nil && r.Method == "GET" && len(c.created) == 1 && len(c.removed) == 0 &&
+		(strings.HasPrefix(path, "/pods/") || path == "/v1/instances/") {
+		f.reads++
+		if f.hang && f.reads > 1 {
+			c.mu.Unlock()
+			<-r.Context().Done()
+			c.mu.Lock()
+			return
+		}
+		_ = json.NewEncoder(w).Encode(f.answer(c.kind))
+		return
+	}
 	reply := func(v any) { _ = json.NewEncoder(w).Encode(v) }
 	switch {
 	case c.kind == "runpod" && r.Method == "GET" && path == "/catalog/gpus":
@@ -161,6 +183,24 @@ func (c *cloud) handle(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, fmt.Sprintf("unexpected %s %s", r.Method, path), http.StatusNotFound)
 	}
+}
+
+// answer is a read of the pod, as that kind of provider gives it.
+func (f *fault) answer(kind string) map[string]any {
+	said := func(s string) any {
+		if s == "" {
+			return nil
+		}
+		return s
+	}
+	if kind == "vast" {
+		return map[string]any{"instances": []map[string]any{{"id": 700, "actual_status": said(f.status), "geolocation": said(f.site)}}}
+	}
+	pod := map[string]any{"id": "pod1", "status": said(f.status), "cloud": "SECURE", "dataCenterId": said(f.site), "cost": 0.5}
+	if f.deaf {
+		pod["ssh"] = map[string]any{"direct": map[string]any{"host": "127.0.0.1", "port": 1, "username": "root"}}
+	}
+	return pod
 }
 
 func (c *cloud) keysPosted() int {
