@@ -73,9 +73,8 @@ export GOPATH="$REVIEW_ROOT/gopath" GOTOOLCHAIN=local GOENV=off &&
 if GOPROXY=off "$REVIEW_ROOT/go/bin/go" mod download >/dev/null 2>&1; then
   echo "go libraries: from the image" >> "$REVIEW_ROOT/sources"
 else
-  { curl -sS -o /dev/null --connect-timeout 30 --max-time 30 https://proxy.golang.org/ &&
-    timeout -k 10 180 "$REVIEW_ROOT/go/bin/go" mod download ||
-    { echo "Error: the download of the Go libraries from proxy.golang.org failed (30 s to start, 3 min to finish)"; false; }; } &&
+  { why="$({ curl -sS -o /dev/null --connect-timeout 30 --max-time 30 https://proxy.golang.org/ && timeout -k 10 180 "$REVIEW_ROOT/go/bin/go" mod download; } 2>&1)" ||
+    { echo "Error: the download of the Go libraries failed (30 s to start, 3 min to finish): ${why##*$'\n'}"; false; }; } &&
   echo "go libraries: downloaded" >> "$REVIEW_ROOT/sources"
 fi &&
 { [ ! -d /opt/gomodcache ] || chown -R agent:agent /opt/gomodcache; } &&
@@ -109,9 +108,8 @@ fi &&
 if [ "${have#v}" = 2.6.7 ]; then
   echo "opencode 2.6.7: from the image" >> "$REVIEW_ROOT/sources"
 else
-  { curl -sS -o /dev/null --connect-timeout 30 --max-time 30 https://registry.npmjs.org/@opencode/cli/2.6.7 &&
-    timeout -k 10 180 npm install -g @opencode/cli@2.6.7 ||
-    { echo "Error: the download of @opencode/cli@2.6.7 from registry.npmjs.org failed (30 s to start, 3 min to finish)"; false; }; } &&
+  { why="$({ curl -sS -o /dev/null --connect-timeout 30 --max-time 30 https://registry.npmjs.org/@opencode/cli/2.6.7 && timeout -k 10 180 npm install -g @opencode/cli@2.6.7 ; } 2>&1)" ||
+    { echo "Error: the download of @opencode/cli@2.6.7 failed (30 s to start, 3 min to finish): $(grep -E '^(curl|npm error)' <<<"$why" | head -n 3 | tr '\n' ' ')"; false; }; } &&
   echo "opencode 2.6.7: downloaded" >> "$REVIEW_ROOT/sources"
 fi
 '''
