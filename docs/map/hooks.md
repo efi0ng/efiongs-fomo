@@ -26,17 +26,18 @@ Every project with a `[hooks]` table. This repository still runs its own `.githo
 
 ## Gotchas
 * The clone's git folder must be `<main>/.git`: the hook files find the main checkout from their own place.
-* Commit and push fail closed (no launcher, no table, an unreadable input, a tool that cannot run); `post-checkout` and `post-merge` only warn. A commit is refused when the main checkout's `factory.toml` has no `[hooks]` table.
+* Commit and push fail closed (no launcher, no `[hooks]` table in the main checkout, a pin without `hooks`, an unreadable input, a tool that cannot run); `post-checkout` and `post-merge` only warn.
 * A branch cannot try its own hook change by committing it: the main checkout's table is read.
 * "New" commits are those on no remote-tracking ref. An annotated tag's message and tagger are checked even with no new commit.
 * A term on a `#` line kept by `-m` or `-F` passes at commit and is refused at push.
 * With `noreply_identity`, an unpushed commit made by GitHub's web flow is refused.
 * A repository's own gitleaks settings and ignore file count.
+* gitleaks is the one on the path, with the hooks' own minimum (`scan.MinGitleaks`), apart from the pin in `internal/devpod/pins/pins.toml`.
+* The scans and the steps keep git's own variables (a commit of some files has its own `GIT_INDEX_FILE`); `repo.Git` and the placing clear them.
 * **A bad release:** move the pin back in the main checkout, `.fomo-bin/fomo pin <last good suite>`, whose pin every hook uses. It works only for a suite that has `hooks`: one from before it refuses every commit. Removing the Factory's hook files turns the hooks off, and is the owner's decision.
 
 ## Avoid
 * `--no-verify`, or a change to `core.hooksPath`, to get a commit through.
-* A project's name, rules or paths in this code: they are steps of its `[hooks]` table.
 
 ## Removed
 None known.
