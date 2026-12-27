@@ -51,7 +51,7 @@ The skills and agent definitions that drive the workflow live in [efiongs-fomo-a
 | `cmd/` | One folder per tool: its `main` package, `README.md`, `CHANGELOG.md` and `version.go`. |
 | `internal/` | The packages the tools share. |
 | `changes/` | Change files waiting for the next release (CONTRIBUTING.md). |
-| `images/agent/` | A Dockerfile for a pod image that holds the coding agents (its README). |
+| `images/pod/` | The pod image: the base a product builds on, and the Factory's form of it (its README). |
 | `.githooks/` | The commit hooks (below). |
 | `.github/` | The workflows (`check`, `release`) and the scripts they run, with those scripts' tests. |
 | `factory.toml`, `AGENTS.md` | This repository's own project settings and the rules for agents working on it. |
