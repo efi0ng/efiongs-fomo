@@ -22,8 +22,22 @@ switched=
 trap 'cd /; rm -rf "$cache"; [ -n "$switched" ] || rm -rf "$new"' EXIT
 cd "$cache" || kept "no temporary folder"
 PATH=$node:$PATH
-# bounded SECONDS COMMAND: at the limit the command's whole process group is killed, so nothing of it stays or can ignore it.
-bounded() { timeout -s KILL "$@" </dev/null >"$cache/log" 2>&1; }
+# bounded SECONDS COMMAND: at the limit the command's whole process group is killed, so nothing of it stays or can ignore it,
+# and the status is 137. Not timeout(1): the one of uutils, Ubuntu 26.04's, leaves the command's children running.
+bounded() {
+  local seconds=$1 pid watch status
+  shift
+  setsid "$@" </dev/null >"$cache/log" 2>&1 &
+  pid=$!
+  setsid bash -c "sleep $seconds; kill -KILL -- -$pid" </dev/null >/dev/null 2>&1 &
+  watch=$!
+  wait "$pid" 2>/dev/null
+  status=$?
+  # by pid too, for a command that ends before the watcher has its own group
+  kill -KILL -- "-$watch" 2>/dev/null || kill -KILL "$watch" 2>/dev/null
+  wait "$watch" 2>/dev/null
+  return "$status"
+}
 failure() { # failure STATUS SECONDS WHAT
   [ "$1" != 137 ] || kept "$3 within $2 s"
   kept "npm failed: $(grep -E '^npm (error|ERR!)' "$cache/log" | head -n 2 | tr '\n' ' ')"
