@@ -111,6 +111,10 @@ func InputsOf(results []sources.Result, setup Setup) Inputs {
 		Account: read[sources.Account](known, "account"), AccountKept: kept[sources.Account](known, "account"), Setup: setup,
 	}
 	in.ReportsKept = kept[sources.Reports](known, "reports")
+	// With no project read there is no spend source to say that the log store cannot be read: the pods' records say it.
+	if len(setup.Projects) == 0 && in.PodRecords.CantTell {
+		in.Spend = Reading[sources.SpendToday]{Label: in.Spend.Label, CantTell: true, Why: in.PodRecords.Why}
+	}
 	in.takeBoxes(known)
 	return in
 }

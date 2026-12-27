@@ -68,7 +68,7 @@ func TestOnlyTheMapCaretakersSweepRecordsJoinTheScheduledRunsInTheDaysSpend(t *t
 }
 
 // Claim: the day's spend says it lacks scheduled runs when a folder cannot be listed or a record of today or the day before cannot be
-// fetched, and not for an older record or one that is fetched and is no record.
+// fetched or decoded, and not for an older record or one that decodes and is no record of its kind.
 func TestTheDaysScheduledRecordsAreNotAllReadWhenOneOfTodayOrTheDayBeforeCannotBeFetched(t *testing.T) {
 	jobs := []string{"20261207-020000-a", "20261206-020000-b", "20261205-020000-c"}
 	list := ""
@@ -78,17 +78,19 @@ func TestTheDaysScheduledRecordsAreNotAllReadWhenOneOfTodayOrTheDayBeforeCannotB
 	job := func(id string) string { return "get ci-logs/scheduled/" + id + "/job.json" }
 	const sweep = "get ci-logs/sweeps/daily-map/20261207-110000.json"
 	for _, row := range []struct {
-		fails string
-		read  bool
-	}{{"", true}, {job(jobs[0]), false}, {job(jobs[1]), false}, {job(jobs[2]), true}, {sweep, false}, {"list ci-logs/scheduled/", false},
-		{"list ci-logs/sweeps/", false}} {
+		fails, garbled string
+		read           bool
+	}{{"", "", true}, {job(jobs[0]), "", false}, {job(jobs[1]), "", false}, {job(jobs[2]), "", true}, {sweep, "", false},
+		{"list ci-logs/scheduled/", "", false}, {"list ci-logs/sweeps/", "", false},
+		{"", job(jobs[0]), false}, {"", job(jobs[2]), true}, {"", sweep, false}} {
 		f := &fakeGit{answers: map[string]string{"list ci-logs/scheduled/": list, "list ci-logs/sweeps/": "ci-logs/sweeps/daily-map/20261207-110000.json\t9",
-			sweep: "no record"}, failing: map[string]bool{row.fails: true}}
+			sweep: "{}"}, failing: map[string]bool{row.fails: true}}
 		for _, id := range jobs {
-			f.answers[job(id)] = "no record"
+			f.answers[job(id)] = "{}"
 		}
+		f.answers[row.garbled] = "not json"
 		if _, read := SpendRecords(f.store)(time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)); read != row.read {
-			t.Errorf("failing %q: read %v, want %v", row.fails, read, row.read)
+			t.Errorf("failing %q, garbled %q: read %v, want %v", row.fails, row.garbled, read, row.read)
 		}
 	}
 }

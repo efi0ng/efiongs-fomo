@@ -778,6 +778,12 @@ func TestAFailedInstallLeavesTheReleaseFolderAndTheProgramAsTheyWere(t *testing.
 		t.Fatal("the kept copy of the tooling was left behind")
 	}
 	delete(r.fail, "install")
+	r.fail["install-late"] = "the launcher could not be placed"
+	r.later()
+	if r.update() || placedPackage(r.release) != "v1.0.0" {
+		t.Fatalf("an install that failed after its swap left %q", placedPackage(r.release))
+	}
+	delete(r.fail, "install-late")
 	r.later()
 	if !r.update() || r.programText() != "program v2.0.0" {
 		t.Fatalf("not tried again: %v", r.calls)

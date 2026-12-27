@@ -46,16 +46,28 @@ func (l boxLogs) of(repository string) Store {
 	return nil
 }
 
-// below is the store as a product's place in it: ci-logs/<rest> is read as ci-logs/<place>/<rest>.
+// below is the store as a product's place in it: ci-logs/<rest> is read as ci-logs/<place>/<rest>, and listed keys are given back
+// without the place, so a reader can tell its own records from those of a place nested below it.
 func below(store Store, place string) Store {
 	place = path.Clean(place)
 	if place == "." {
 		return store
 	}
+	root := ciLogsPrefix + place + "/"
 	return func(args ...string) (int, string) {
-		if len(args) == 2 {
-			args = []string{args[0], ciLogsPrefix + place + "/" + strings.TrimPrefix(args[1], ciLogsPrefix)}
+		if len(args) != 2 {
+			return store(args...)
 		}
-		return store(args...)
+		code, out := store(args[0], root+strings.TrimPrefix(args[1], ciLogsPrefix))
+		if code != 0 || args[0] != "list" {
+			return code, out
+		}
+		lines := strings.Split(out, "\n")
+		for i, line := range lines {
+			if rest, ok := strings.CutPrefix(line, root); ok {
+				lines[i] = ciLogsPrefix + rest
+			}
+		}
+		return code, strings.Join(lines, "\n")
 	}
 }

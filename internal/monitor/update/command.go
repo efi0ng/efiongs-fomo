@@ -18,6 +18,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/commands"
+	"github.com/efi0ng/efiongs-fomo/internal/monitor/project"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/settings"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/sources"
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
@@ -55,7 +56,8 @@ func Projects(s settings.Settings) ([]Project, error) {
 			skipped = append(skipped, fmt.Errorf("project %s is skipped: %w", p.Name, err))
 			continue
 		}
-		out = append(out, Project{Name: p.Name, Checkout: p.Checkout, Identity: p.Identity, Agents: agents})
+		_, unread := project.Read(p.Checkout, p.Landing != nil && *p.Landing)
+		out = append(out, Project{Name: p.Name, Checkout: p.Checkout, Identity: p.Identity, Agents: agents, NoButtons: unread != nil})
 	}
 	return out, errors.Join(skipped...)
 }

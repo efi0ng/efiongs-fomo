@@ -61,6 +61,10 @@ func TestASessionThatEndedWhileTheMonitorWasClosedShowsFromItsRecordWithEachFigu
 	if len(down.Rows) != 1 || down.Note != "Pods: can't tell" {
 		t.Errorf("the merge shows and the pods can't be told: %+v", down)
 	}
+	noProject := Decide([]sources.Result{failed("pod_records", "Pod records", "")}, now, 0, Setup{})
+	if got := noProject.Now.Today.Spend.Figure; got != "can't tell" {
+		t.Errorf("with the log store unreadable and no project read, today's spend: %q", got)
+	}
 }
 
 // reviewRecord is a review pod's record holding one lease.
@@ -106,6 +110,10 @@ func TestAReviewLinksToItsPullRequestAnAuditJoinsItsSweepAndAnEndedLeaseShowsUnt
 	}
 	if all := names(groupOf(in, FilterAll, now).Rows); len(all) != 6 || len(names(groupOf(in, FilterSweeps, now).Rows)) != 1 {
 		t.Errorf("the audit with a sweep is one row under All, and a sweep: %q", all)
+	}
+	unsure := inputs(ok("pod_records", "Pod records", sources.PodRecords{Records: []sources.PodLife{linked}}), sweepsOf()) // several products: no repository is certain
+	if got := groupOf(unsure, FilterPods, now).Rows; len(got) != 1 || got[0].URL != "" {
+		t.Errorf("a pull request number with no certain repository has no link: %+v", got)
 	}
 	waiting := caretaker("2026-11-25T11:00:00+00:00", "ok", fp(0.2))
 	waiting.Ended = "2026-11-25T11:05:00+00:00"

@@ -13,6 +13,8 @@ type Project struct {
 	Checkout string
 	Identity string // the project's FOMO_IDENTITY for its commands; "" keeps the Monitor's environment
 	Agents   bool   // has an [agents] table: it places the Factory's package
+	// NoButtons is that project.Read refuses the checkout, so no button of the Monitor runs from it.
+	NoButtons bool
 }
 
 // Update is one run of the updater. Everything outside the process is a field.

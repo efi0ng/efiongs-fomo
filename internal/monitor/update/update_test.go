@@ -725,7 +725,7 @@ func TestTheHiddenUpdateWritesTheDevPodSettingsOnlyOnAComputerThatNamesABoxFile(
 	}
 	checkout := filepath.ToSlash(t.TempDir())
 	file := filepath.Join(dir, "monitor.toml")
-	writeFile(t, filepath.Join(checkout, "factory.toml"), "")
+	writeFile(t, filepath.Join(checkout, "factory.toml"), "[plan]\nworktrees = \"../trees\"\nbase = \"main\"\n")
 	writeFile(t, file, "[[project]]\nname = \"a\"\nrepository = \"example-org/a\"\ncheckout = \""+checkout+"\"\nlanding = false\n")
 	run := func() string {
 		var out strings.Builder

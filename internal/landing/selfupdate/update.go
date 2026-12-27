@@ -3,6 +3,7 @@ package selfupdate
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -251,11 +252,26 @@ func (u *Updater) bring(ctx context.Context, rec Record) (outcome, string, strin
 	if err := keepTools(u.Release); err != nil {
 		return transient, "the Factory tooling of the release folder could not be kept for an undo: " + err.Error(), ""
 	}
-	defer func() { _ = os.RemoveAll(filepath.Join(u.Release, ".fomo") + toolsUndo) }()
+	stuck := false // the kept copy is the only good one and stays
+	defer func() {
+		if !stuck {
+			_ = os.RemoveAll(filepath.Join(u.Release, ".fomo") + toolsUndo)
+		}
+	}()
+	restore := func() {
+		if err := restoreTools(u.Release); err != nil {
+			stuck = true
+			u.say("the Factory tooling of the release folder could not be put back: %v", err)
+		}
+	}
+	before := u.placed()
 	// The folder is named, since it is no git repository and install finds only a repository by itself.
 	install := []string{filepath.Join(u.Release, launcher.BinDir, "fomo"), "fomo-agents", "install", u.Release}
 	if code, text := u.run(ctx, u.Limits.Install, u.Release, install...); code != 0 {
-		return transient, "the install failed in the Factory's release folder: " + why(text), "" // swapped whole or not at all
+		if u.placed() != before { // the package was swapped before the install failed (at the launcher)
+			restore()
+		}
+		return transient, "the install failed in the Factory's release folder: " + why(text), ""
 	}
 	placed := u.placed()
 	if placed == "" || placed == str(rec.Package) || (rec.PackageFailure != nil && rec.PackageFailure.Package == placed) {
@@ -269,12 +285,12 @@ func (u *Updater) bring(ctx context.Context, rec Record) (outcome, string, strin
 			return got, reason, placed
 		}
 	} else if running, err := u.Jobs.Running(ctx); err != nil || len(running) > 0 { // the install took a while
-		restoreTools(u.Release)
+		restore()
 		return transient, "a job runs, or the job service does not answer", placed
 	}
 	// takeBack is for a box with no program to keep it on its release: the old tooling is put back and set up again.
 	takeBack := func() {
-		restoreTools(u.Release)
+		restore()
 		if code, text := u.run(ctx, u.Limits.Setup, u.Dir, u.Setup...); code != 0 {
 			u.say("the set-up of the release that was there failed too (%d): %s", code, why(text))
 		}
@@ -284,7 +300,7 @@ func (u *Updater) bring(ctx context.Context, rec Record) (outcome, string, strin
 		if u.Program == "" {
 			takeBack()
 		} else { // the folder's launcher runs what it holds
-			restoreTools(u.Release)
+			restore()
 		}
 		return refused, reason, placed
 	}
@@ -351,21 +367,35 @@ const toolsUndo = ".undo"
 func keepTools(folder string) error {
 	dir := filepath.Join(folder, ".fomo")
 	undo := dir + toolsUndo
+	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+		return nil // a copy left behind with no .fomo may be the only one
+	}
 	if err := os.RemoveAll(undo); err != nil {
 		return err
-	}
-	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
-		return nil
 	}
 	return os.CopyFS(undo, os.DirFS(dir))
 }
 
-// restoreTools puts the folder's .fomo back to what keepTools kept (none when it had none). A failure is left as it is:
-// the next look installs again.
-func restoreTools(folder string) {
+// restoreTools puts the folder's .fomo back to what keepTools kept (none when it had none). When it cannot, the kept copy
+// is moved to .fomo.kept, which no later look writes over, and the error says where it is.
+func restoreTools(folder string) error {
 	dir := filepath.Join(folder, ".fomo")
-	_ = os.RemoveAll(dir)
-	_ = os.Rename(dir+toolsUndo, dir)
+	undo := dir + toolsUndo
+	if _, err := os.Stat(undo); errors.Is(err, os.ErrNotExist) {
+		return os.RemoveAll(dir)
+	}
+	err := os.RemoveAll(dir)
+	if err == nil {
+		err = os.Rename(undo, dir)
+	}
+	if err == nil {
+		return nil
+	}
+	kept := dir + ".kept"
+	if os.Rename(undo, kept) != nil {
+		kept = undo
+	}
+	return fmt.Errorf("%w; the earlier tooling is in %s", err, kept)
 }
 
 // placed is the package the release folder's .fomo holds.

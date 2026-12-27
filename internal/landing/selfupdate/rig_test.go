@@ -151,6 +151,9 @@ func (r *rig) exec(_ context.Context, dir string, argv ...string) (int, string) 
 	}
 	if step == "install" {
 		r.writePlaced(dir)
+		if text, ok := r.fail["install-late"]; ok { // the package is swapped, the launcher is not placed
+			return 1, text
+		}
 	}
 	return 0, ""
 }

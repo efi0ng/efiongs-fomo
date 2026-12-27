@@ -51,6 +51,8 @@ func TestEachProductsSweepsAndScheduledSpendCountForItsOwnProjectOnly(t *testing
 	logOf(f, "ci-logs/", "root-map", "0.25", "0.5")
 	logOf(f, "ci-logs/second/", "second-map", "2", "4")
 	logOf(f, "ci-logs/unlisted/", "unlisted-map", "64", "128")
+	// The listing is recursive: a product placed at "sweeps" has its records below the root product's sweeps folder.
+	f.answers["list ci-logs/sweeps/"] += "\nci-logs/sweeps/sweeps/root-map/" + now.Format("20060102") + "-010000.json\t9"
 	d := logDeps(t, "acme/app", "Acme/Other", "acme/plain")
 	d.Store = f.store
 	d.Central = &project.Box{Products: []project.Product{{Repository: "acme/app", LogPrefix: "."},

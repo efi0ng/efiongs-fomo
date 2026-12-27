@@ -3,6 +3,7 @@ package update
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/efi0ng/efiongs-fomo/internal/manifest"
@@ -49,7 +50,12 @@ func (u Update) projectParts() []error {
 		}
 	}
 	if u.BoxFile && len(u.Projects) > 0 {
-		p := u.Projects[0] // the first listed project's checkout is where the Droplet's buttons run from
+		// The checkout the Droplet's buttons run from: the first listed project the Monitor reads.
+		i := slices.IndexFunc(u.Projects, func(p Project) bool { return !p.NoButtons })
+		if i < 0 {
+			return append(failed, fmt.Errorf("the dev pod settings were not written: no listed project's settings can be read (monitor check says why)"))
+		}
+		p := u.Projects[i]
 		u.Say("Writing the dev pod settings")
 		if err := u.Tool(p, "ci-box", "dev-pod-settings"); err != nil {
 			failed = append(failed, fmt.Errorf("the dev pod settings were not written from %s: %w", p.Name, err))
