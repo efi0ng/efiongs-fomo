@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// Claim 6: a removal looks the machine up again, removes it only when its name begins as a listed project's pods do, and leaves any other
+// Claim 6: a removal looks the machine up again, removes it only when its name begins as the Factory's pods do, and leaves any other
 // machine of the account, or one no longer listed, alone, whichever key lists it.
 func TestARemovalLooksTheMachineUpAgainAndRefusesAnythingThatIsNotTheFactorys(t *testing.T) {
 	list := `{"pods": [` + strings.Join([]string{

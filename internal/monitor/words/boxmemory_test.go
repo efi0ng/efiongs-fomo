@@ -13,15 +13,21 @@ func memoryAt(ago time.Duration, free, swapUsed, load float64) sources.MemoryRea
 		Top: []sources.TopProcess{{Name: "pytest", User: "agent", MB: 921}, {Name: "nats", User: "ci", MB: 50}, {Name: "job", User: "ci", MB: 10}, {Name: "fourth", User: "ci", MB: 5}}}
 }
 
+// memoryReadings are the central Droplet's readings as the broker gives them, with the pods' reports.
+func memoryReadings(r ...sources.MemoryReading) sources.Result {
+	boxes := answered(nil)
+	boxes.Central = r
+	return boxReport(boxes)
+}
+
+// decideBox is what a computer whose box file is the Droplet's shows.
+func decideBox(changes ...sources.Result) View { return decideBoxes(withBoxFile(), changes...) }
+
 // boxUp is the box up with its merge and tooling answered, and these memory readings.
 func boxUp(memory sources.Result) []sources.Result {
 	return []sources.Result{
 		ok("droplet", "Droplet sample-ci", sources.Droplet{Up: true, UpSeconds: 5400, Place: "s-1vcpu-1gb · lon1"}),
 		ok("droplet_merge", "Droplet merge run", sources.DropletMerge{Up: true}), ok("droplet_tools", "Droplet tooling", sources.DropletTools{Up: true}), memory}
-}
-
-func memoryReadings(r ...sources.MemoryReading) sources.Result {
-	return ok("box_memory", "CI box memory", sources.BoxMemory{Readings: r})
 }
 
 // nowMemoryOf is the memory under the Now tab's Droplet row (the Merges tab has no place for it).
@@ -36,34 +42,34 @@ func nowMemoryOf(v View) *MemoryView {
 
 func TestTheNowTabHasTheMemoryLineOrCantTellAndNoneWhileTheBoxIsStopped(t *testing.T) {
 	fresh := memoryAt(30*time.Second, 412, 115, 0.42)
-	m := nowMemoryOf(decide(boxUp(memoryReadings(fresh))...))
+	m := nowMemoryOf(decideBox(boxUp(memoryReadings(fresh))...))
 	if m == nil || m.Words != "Memory 412 MB free · swap 115 MB · load 0.42" || m.Hover != "pytest · agent · 921 MB\nnats · ci · 50 MB\njob · ci · 10 MB" {
 		t.Errorf("fresh: %+v", m)
 	}
 	for name, readings := range map[string]sources.Result{"old": memoryReadings(memoryAt(4*time.Minute, 412, 115, 0.42)), "none": memoryReadings(),
-		"failed": failed("box_memory", "CI box memory", "")} {
-		if m := nowMemoryOf(decide(boxUp(readings)...)); m == nil || m.Words != "Memory: can't tell" || m.Hover != "" {
+		"failed": failed("reports", "Pod reports", "")} {
+		if m := nowMemoryOf(decideBox(boxUp(readings)...)); m == nil || m.Words != "Memory: can't tell" || m.Hover != "" {
 			t.Errorf("%s: %+v", name, m)
 		}
 	}
-	if m := nowMemoryOf(decide(boxUp(pending("box_memory", "CI box memory"))...)); m != nil {
+	if m := nowMemoryOf(decideBox(boxUp(pending("reports", "Pod reports"))...)); m != nil {
 		t.Errorf("not asked yet: %+v", m)
 	}
-	stopped := decide(ok("droplet", "Droplet sample-ci", sources.Droplet{}), memoryReadings(fresh))
+	stopped := decideBox(ok("droplet", "Droplet sample-ci", sources.Droplet{}), memoryReadings(fresh))
 	if nowMemoryOf(stopped) != nil || len(stopped.Warnings) != 0 {
 		t.Errorf("a stopped box: %+v %+v", nowMemoryOf(stopped), stopped.Warnings)
 	}
 	noSwap := fresh
 	noSwap.SwapTotalMB, noSwap.SwapFreeMB = 0, 0
-	if m := nowMemoryOf(decide(boxUp(memoryReadings(noSwap))...)); m == nil || !strings.Contains(m.Words, "swap none") || m.Graph.Swap != "" {
+	if m := nowMemoryOf(decideBox(boxUp(memoryReadings(noSwap))...)); m == nil || !strings.Contains(m.Words, "swap none") || m.Graph.Swap != "" {
 		t.Errorf("no swap: %+v", m)
 	}
 }
 
 func TestTheBoxIsShortOfMemoryAtTenPercentPressureOrOverAGigOfSwapAndClearsOnTheFirstReadingUnderBoth(t *testing.T) {
 	warned := func(r sources.MemoryReading) bool {
-		for _, w := range decide(boxUp(memoryReadings(r))...).Warnings {
-			if w.Title == "The CI box is short of memory." && w.Level == Amber {
+		for _, w := range decideBox(boxUp(memoryReadings(r))...).Warnings {
+			if w.Title == "sample-ci is short of memory." && w.Level == Amber {
 				return true
 			}
 		}
@@ -80,7 +86,7 @@ func TestTheBoxIsShortOfMemoryAtTenPercentPressureOrOverAGigOfSwapAndClearsOnThe
 	if warned(pressure(10, memoryAt(4*time.Minute, 400, 100, 0.2))) {
 		t.Error("an old reading warned")
 	}
-	r := decide(boxUp(memoryReadings(pressure(30, memoryAt(70*time.Second, 400, 100, 0.2)), calm))...)
+	r := decideBox(boxUp(memoryReadings(pressure(30, memoryAt(70*time.Second, 400, 100, 0.2)), calm))...)
 	if len(r.Warnings) != 0 {
 		t.Errorf("the first reading under both must clear it: %+v", r.Warnings)
 	}
@@ -97,8 +103,8 @@ func TestTheGraphJoinsOnlyReadingsAMinuteApartAndCapsLoadWithAMark(t *testing.T)
 }
 
 func TestAMemoryReadThatCannotTellLeavesTheMergeAndToolsWordsAsTheyWere(t *testing.T) {
-	without := decide(boxUp(memoryReadings(memoryAt(time.Second, 400, 100, 0.2)))...)
-	broken := decide(boxUp(failed("box_memory", "CI box memory", "the Droplet didn't answer"))...)
+	without := decideBox(boxUp(memoryReadings(memoryAt(time.Second, 400, 100, 0.2)))...)
+	broken := decideBox(boxUp(failed("reports", "Pod reports", "the Droplet didn't answer"))...)
 	rows := func(v View) []Row {
 		out := append(append([]Row{}, v.Merges.Runner.Rows...), v.Now.Merging.Rows...)
 		for i := range out {

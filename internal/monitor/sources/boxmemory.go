@@ -59,6 +59,3 @@ func ParseMemoryLine(line string) (MemoryReading, bool) {
 		r.SwapTotalMB >= 0 && r.SwapFreeMB >= 0 && r.SwapFreeMB <= r.SwapTotalMB && r.Load1 >= 0
 	return r, ok
 }
-
-// BoxMemory is the readings of the last 60 minutes, oldest first.
-type BoxMemory struct{ Readings []MemoryReading }

@@ -7,7 +7,14 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
+	"github.com/efi0ng/efiongs-fomo/internal/pool"
 )
+
+// Pod is a pod kind and the beginning of the names of its machines.
+type Pod struct {
+	Kind  string // "review", "session", "landing", or the same with "trial " before it
+	Begin string
+}
 
 // Product is one product of the box file: its landing queue on the central Droplet and its place in the log store.
 type Product struct {
@@ -54,3 +61,16 @@ func Central() (*Box, error) {
 // CentralPods are the beginnings of the names of a central Droplet's pods and its trials', which are the Factory's own
 // and no project's.
 func CentralPods(box *cibox.Box) []Pod { return podsOf(box.CentralPool(), box.Trial) }
+
+// podsOf are the beginnings a pool's settings and a box's trials give, in the order review, session, landing, then the
+// trials'.
+func podsOf(p pool.Config, trial cibox.Trial) []Pod {
+	pods := []Pod{{"review", p.Prefix}}
+	if p.Dev != nil {
+		pods = append(pods, Pod{"session", p.Dev.NamePrefix})
+	}
+	if p.Landing != nil {
+		pods = append(pods, Pod{"landing", p.Landing.NamePrefix})
+	}
+	return append(pods, Pod{"trial review", trial.PodPrefix}, Pod{"trial session", trial.DevPrefix}, Pod{"trial landing", trial.LandingPrefix})
+}

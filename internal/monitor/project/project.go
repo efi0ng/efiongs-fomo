@@ -11,19 +11,11 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/queue"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/release"
 	"github.com/efi0ng/efiongs-fomo/internal/planconf"
-	"github.com/efi0ng/efiongs-fomo/internal/pool"
 	"github.com/efi0ng/efiongs-fomo/internal/review/config"
 )
-
-// Pod is a pod kind and the beginning of the names of its machines.
-type Pod struct {
-	Kind  string // "review", "session", "landing", or the same with "trial " before it
-	Begin string
-}
 
 // Facts are what a project's checkout says. Empty where the project says nothing.
 type Facts struct {
@@ -35,7 +27,6 @@ type Facts struct {
 	ResultMarker string         // the name of the landing's result comment marker; with a landing only
 	Owner        string         // the login whose approval counts; with a landing only
 	Releases     []release.Line // the project's release lines ([[daemon.release]]); with a landing only
-	Pods         []Pod          // Read gives none: no project has pods of its own, the box file's pool's are Central's
 }
 
 // Read reads the facts of the project whose checkout is root. withLanding is whether the project lands through the Factory: only then
@@ -94,17 +85,4 @@ func readReviewSettings(root string, f *Facts) error {
 		f.LandingBot = s.GitHub.Logins[1]
 	}
 	return nil
-}
-
-// podsOf are the beginnings a pool's settings and a box's trials give, in the order review, session, landing, then the
-// trials'.
-func podsOf(p pool.Config, trial cibox.Trial) []Pod {
-	pods := []Pod{{"review", p.Prefix}}
-	if p.Dev != nil {
-		pods = append(pods, Pod{"session", p.Dev.NamePrefix})
-	}
-	if p.Landing != nil {
-		pods = append(pods, Pod{"landing", p.Landing.NamePrefix})
-	}
-	return append(pods, Pod{"trial review", trial.PodPrefix}, Pod{"trial session", trial.DevPrefix}, Pod{"trial landing", trial.LandingPrefix})
 }

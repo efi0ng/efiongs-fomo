@@ -68,7 +68,6 @@ type Inputs struct {
 	Droplet      Reading[sources.Droplet]
 	DropletMerge Reading[sources.DropletMerge]
 	DropletTools Reading[sources.DropletTools]
-	BoxMemory    Reading[sources.BoxMemory]
 	Activity     Reading[sources.Activity]
 	Spend        Reading[sources.SpendToday] // one total for every project
 	Merged       Reading[[]sources.MergedPullRequests]
@@ -100,10 +99,10 @@ func InputsOf(results []sources.Result, setup Setup) Inputs {
 	}
 	in := Inputs{
 		Droplet: readBox[sources.Droplet](known, "droplet"), DropletMerge: readBox[sources.DropletMerge](known, "droplet_merge"),
-		DropletTools: readBox[sources.DropletTools](known, "droplet_tools"), BoxMemory: readBox[sources.BoxMemory](known, "box_memory"),
-		Activity: read[sources.Activity](known, "activity"),
-		Spend:    oneSpend(readEach[sources.SpendToday](known, "spend", setup.Projects)),
-		Merged:   readEach[sources.MergedPullRequests](known, "merged", setup.Projects), Sweeps: readEach[sources.Sweeps](known, "sweeps", setup.Projects),
+		DropletTools: readBox[sources.DropletTools](known, "droplet_tools"),
+		Activity:     read[sources.Activity](known, "activity"),
+		Spend:        oneSpend(readEach[sources.SpendToday](known, "spend", setup.Projects)),
+		Merged:       readEach[sources.MergedPullRequests](known, "merged", setup.Projects), Sweeps: readEach[sources.Sweeps](known, "sweeps", setup.Projects),
 		PodRecords: readBox[sources.PodRecords](known, "pod_records"), Pulls: readEach[sources.PullRequests](known, "pulls", setup.Projects),
 		Releases: readEach[sources.Releases](known, "release", setup.Projects),
 		RunPod:   read[sources.Machines](known, "machines_runpod"), VastAI: read[sources.Machines](known, "machines_vastai"),

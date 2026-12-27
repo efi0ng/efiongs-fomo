@@ -198,7 +198,13 @@ func TestAPressHandsTheProjectsIdentityToSpawnAndAProjectWithNoneGetsNone(t *tes
 	c, started, _ := fake(t, map[string]words.Action{"stop:droplet": {ID: "stop:droplet", Label: "Stop"}, "drop:bolt-dev-1": {ID: "drop:bolt-dev-1", Label: "Drop"}})
 	r := sample("linux")
 	r.Identities = map[string]string{"acme": "agent-one"}
-	c.Command = r.Command
+	c.Command = func(id string) (Command, error) {
+		box := r
+		if strings.HasPrefix(id, "drop:") { // a drop runs from the box project's checkout: here one that names no identity
+			box.BoxProject = "bolt"
+		}
+		return box.Command(id)
+	}
 	for _, id := range []string{"stop:droplet", "drop:bolt-dev-1"} {
 		if got := c.Run(id); got != "" {
 			t.Fatalf("%s: %q", id, got)

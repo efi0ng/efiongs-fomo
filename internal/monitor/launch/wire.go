@@ -58,7 +58,6 @@ func wire(s settings.Settings, c Config, exe, logs, state string) wiring {
 		w.problems = append(w.problems, fmt.Sprintf("the box file is not read: %v", err))
 	}
 	deps.Central, deps.CentralErr = central, err
-	facts := map[string]project.Facts{}
 	for _, p := range s.Projects {
 		f, err := project.Read(p.Checkout, *p.Landing)
 		if err != nil {
@@ -66,7 +65,6 @@ func wire(s settings.Settings, c Config, exe, logs, state string) wiring {
 			continue
 		}
 		deps.Projects = append(deps.Projects, sources.Project{Project: p, Facts: f})
-		facts[p.Name] = f
 		w.commands.Checkouts[p.Name] = p.Checkout
 		if p.Identity != "" {
 			w.commands.Identities[p.Name] = p.Identity
@@ -86,7 +84,7 @@ func wire(s settings.Settings, c Config, exe, logs, state string) wiring {
 			w.setup.BoxProject, w.commands.BoxProject = w.setup.Projects[0], w.setup.Projects[0]
 		}
 	}
-	w.setup.Names = sources.PodNamesOf(facts).With(central)
+	w.setup.Names = sources.PodNamesOf(central)
 	w.commands.Names = w.setup.Names
 	// Windows runs every button; a Mac offers a project's where its checkout holds the launcher; Linux has no window, so no button.
 	w.setup.ReadOnly = runtime.GOOS != "windows" && runtime.GOOS != "darwin"

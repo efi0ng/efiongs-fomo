@@ -122,7 +122,7 @@ func (r Resolver) Launcher(project string) (string, bool) {
 	return filepath.Join(checkout, launcher.BinDir, launcher.Name(r.GOOS)), true
 }
 
-// owner is the project a button belongs to: the box's for the Droplet's buttons, the pod's for a drop. A removal belongs to none (see Runs).
+// owner is the project a button belongs to: the box's for the Droplet's buttons and for a drop of one of its pool's pods. A removal belongs to none (see Runs).
 func (r Resolver) owner(id string) (project string, err error) {
 	kind, rest, _ := strings.Cut(id, ":")
 	switch {
@@ -132,13 +132,10 @@ func (r Resolver) owner(id string) (project string, err error) {
 		}
 		return r.BoxProject, nil
 	case (kind == "drop" || kind == "drop_force") && words.ValidPodName(rest):
-		if name, ours := r.Names.Of(rest); ours {
-			if name.Project == "" { // the central pool's: dropped as the Droplet's buttons run, from the box project's checkout
-				return r.BoxProject, nil
-			}
-			return name.Project, nil
+		if _, ours := r.Names.Of(rest); ours { // the central pool's: dropped as the Droplet's buttons run, from the box project's checkout
+			return r.BoxProject, nil
 		}
-		return "", fmt.Errorf("%q is not a pod of a listed project", rest)
+		return "", fmt.Errorf("%q is not a pod of the Factory's", rest)
 	}
 	return "", fmt.Errorf("%q runs no command", id)
 }

@@ -49,10 +49,6 @@ type Deps struct {
 // Sources are every source of the Monitor with its pace, for the projects listed. Nothing is written anywhere.
 func Sources(d Deps) []Scheduled {
 	var all []Scheduled
-	facts := map[string]project.Facts{}
-	for _, p := range d.Projects {
-		facts[p.Name] = p.Facts
-	}
 	// Every box's health comes over the broker, in the answer the reports source asks for.
 	var box *project.Box
 	var health *BoxStore
@@ -60,7 +56,7 @@ func Sources(d Deps) []Scheduled {
 		box = centralOf(*c, d.Projects)
 		health = NewBoxStore(c.ProductBoxes, d.State, d.Now)
 	}
-	pods := PodNamesOf(facts).With(d.Central)
+	pods := PodNamesOf(d.Central)
 	all = append(all, Scheduled{Source: ActivitySource(d.Logs, d.Alive, d.Now), Pace: ActivityPace})
 	if box != nil {
 		b := Box{Tailnet: d.Tailnet, SSH: d.SSH, Facts: *box}

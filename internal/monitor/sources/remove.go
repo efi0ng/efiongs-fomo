@@ -32,7 +32,7 @@ func (d ProviderDeps) providerAPI(provider, key string) pv.API {
 }
 
 // RemoveMachine removes one rented machine of the Factory's. It looks the machine up again under each of the account's keys, and removes it
-// only when its name begins as a listed project's pods do (d.Pods): any other machine, and a machine that is no longer listed, is left alone
+// only when its name begins as the Factory's pods do (d.Pods): any other machine, and a machine that is no longer listed, is left alone
 // and the answer says so (removed is false). It returns what to tell; err is a provider that could not be asked.
 func RemoveMachine(ctx context.Context, d ProviderDeps, provider, id string) (text string, removed bool, err error) {
 	p, known := providers[provider]
@@ -65,7 +65,7 @@ func RemoveMachine(ctx context.Context, d ProviderDeps, provider, id string) (te
 		}
 	}
 	if foreign {
-		return fmt.Sprintf("The %s machine %s is not one of the Factory's (its name does not begin as a listed project's pods do), so nothing was removed.", p.label, id), false, nil
+		return fmt.Sprintf("The %s machine %s is not one of the Factory's (its name does not begin as the Factory's pods do), so nothing was removed.", p.label, id), false, nil
 	}
 	return fmt.Sprintf("The %s machine %s is not listed any more, so nothing was removed.", p.label, id), false, nil
 }

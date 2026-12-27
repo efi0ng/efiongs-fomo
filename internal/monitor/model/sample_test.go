@@ -30,9 +30,9 @@ const hostileMarkup = `<img src=x onerror="runAction('drop:sample-dev-2')">`
 func fp(x float64) *float64 { return &x }
 
 func sampleSetup() words.Setup {
-	facts := map[string]project.Facts{"app": {Pods: []project.Pod{{Kind: "review", Begin: "sample-ci-review-"}, {Kind: "session", Begin: "sample-dev-"},
-		{Kind: "landing", Begin: "sample-ci-landing-"}}}}
-	return words.Setup{Names: sources.PodNamesOf(facts), Projects: []string{"app"}, BoxProject: "app",
+	central := &project.Box{Pods: []project.Pod{{Kind: "review", Begin: "sample-ci-review-"}, {Kind: "session", Begin: "sample-dev-"},
+		{Kind: "landing", Begin: "sample-ci-landing-"}}}
+	return words.Setup{Names: sources.PodNamesOf(central), Projects: []string{"app"}, BoxProject: "app",
 		Factory: words.Factory{Monitor: words.Release{Tag: "v0.1.0", Newest: "v0.1.0"}, Packages: []words.PackageRelease{{Project: "app", Release: words.Release{Tag: "v2.3.2", Newest: "v2.3.2"}}}}}
 }
 
@@ -61,7 +61,7 @@ func sampleReadings(created time.Time, markup string) []sources.Result {
 		return open
 	}
 	pod := func(id string, age float64) sources.Machine {
-		return sources.Machine{Provider: "runpod", ID: id, Name: "sample-dev-" + id, Status: sources.Running, Project: "app", Kind: "session", AgeS: fp(age), CostPerHour: 0.13}
+		return sources.Machine{Provider: "runpod", ID: id, Name: "sample-dev-" + id, Status: sources.Running, Kind: "session", AgeS: fp(age), CostPerHour: 0.13}
 	}
 	lease := func(plan string, since int64) *sources.Lease { return &sources.Lease{Plan: plan, SinceS: since} }
 	body := func(work bool, idleS int64, unpushed bool, turn string, usd float64, detail ...string) *sources.PodBody {

@@ -20,10 +20,8 @@ func sample(goos string, present ...string) Resolver {
 	return Resolver{
 		Exe: filepath.Join(root, "monitor"), Settings: filepath.Join(root, "monitor.toml"), Logs: filepath.Join(root, "logs"),
 		Checkouts: map[string]string{"acme": acme, "bolt": bolt}, BoxProject: "acme", GOOS: goos, NeedLauncher: goos != "windows",
-		Names: sources.PodNamesOf(map[string]project.Facts{
-			"acme": {Pods: []project.Pod{{Kind: "session", Begin: "acme-dev-"}, {Kind: "landing", Begin: "acme-ci-"}}},
-			"bolt": {Pods: []project.Pod{{Kind: "session", Begin: "bolt-dev-"}}},
-		}),
+		Names: sources.PodNamesOf(&project.Box{Pods: []project.Pod{{Kind: "session", Begin: "acme-dev-"}, {Kind: "landing", Begin: "acme-ci-"},
+			{Kind: "session", Begin: "bolt-dev-"}}}),
 		Exists: func(path string) bool { return slices.Contains(present, path) },
 	}
 }
@@ -33,10 +31,10 @@ func launcherOf(project string) string {
 }
 
 // Claim 1: each button gives its exact command line, checkout and time limit; the Droplet's buttons run in the checkout of the project whose
-// box it is, a drop in the checkout of the project whose pod it is, and no command line carries a secret.
+// box it is, a drop of one of its pods there too, and no command line carries a secret.
 func TestEachButtonRunsItsExactCommandLineFromItsProjectsCheckoutWithItsLimit(t *testing.T) {
 	r := sample("linux")
-	acme, bolt := filepath.Join(string(filepath.Separator), "work", "acme"), filepath.Join(string(filepath.Separator), "work", "bolt")
+	acme := filepath.Join(string(filepath.Separator), "work", "acme")
 	exe, settingsFile, logs := r.Exe, r.Settings, r.Logs
 	for _, c := range []struct {
 		id      string
@@ -51,7 +49,7 @@ func TestEachButtonRunsItsExactCommandLineFromItsProjectsCheckoutWithItsLimit(t 
 		{"stop_now:droplet", launcherOf("acme"), []string{"ci-box", "stop", "--force"}, acme, 20 * time.Minute},
 		{"stop_start:droplet", exe, []string{"stop-start", "--logs", logs, "--launcher", launcherOf("acme")}, acme, 20 * time.Minute},
 		{"drop:acme-dev-ab12", launcherOf("acme"), []string{"dev-pod", "drop", "--json", "acme-dev-ab12"}, acme, 40 * time.Minute},
-		{"drop_force:bolt-dev-1", launcherOf("bolt"), []string{"dev-pod", "drop", "--json", "--force", "bolt-dev-1"}, bolt, 40 * time.Minute},
+		{"drop_force:bolt-dev-1", launcherOf("acme"), []string{"dev-pod", "drop", "--json", "--force", "bolt-dev-1"}, acme, 40 * time.Minute},
 		{"remove:runpod:p-1", exe, []string{"remove", "--settings", settingsFile, "runpod", "p-1"}, logs, 10 * time.Minute},
 		{"remove:vastai:123456", exe, []string{"remove", "--settings", settingsFile, "vastai", "123456"}, logs, 10 * time.Minute},
 	} {
@@ -94,11 +92,18 @@ func TestAMacRunsAButtonOnlyWithItsProjectsLauncherThereAndWindowsAlways(t *test
 	mac := sample("darwin", launcherOf("acme"))
 	for id, want := range map[string]bool{
 		"start:droplet": true, "stop_start:droplet": true, "stop_now:droplet": true,
-		"drop:acme-dev-1": true, "drop:bolt-dev-1": false, "drop_force:bolt-dev-1": false,
+		"drop:acme-dev-1": true, "drop:bolt-dev-1": true, "drop_force:bolt-dev-1": true,
 		"remove:runpod:p1": true, "signin:claude": false, "deploy:v1": false,
 	} {
 		if got := mac.Runs(id); got != want {
 			t.Errorf("the Mac with only acme's launcher runs %s: %v, want %v", id, got, want)
+		}
+	}
+	// A drop runs from the box project's checkout, so only its launcher counts.
+	other := sample("darwin", launcherOf("bolt"))
+	for _, id := range []string{"start:droplet", "drop:acme-dev-1", "drop:bolt-dev-1", "drop_force:bolt-dev-1"} {
+		if other.Runs(id) {
+			t.Errorf("a Mac with no launcher in the box project's checkout runs %s", id)
 		}
 	}
 	none := sample("darwin")
@@ -128,8 +133,10 @@ func TestEachButtonOfAProjectWithAnIdentityStartsWithItAndNoOtherDoes(t *testing
 			t.Errorf("%s: does not end its environment with the project's identity", id)
 		}
 	}
+	noIdentity := r
+	noIdentity.BoxProject = "bolt"
 	for _, id := range []string{"drop:bolt-dev-1", "remove:runpod:p", "update:auto"} {
-		c, err := r.Command(id)
+		c, err := noIdentity.Command(id)
 		if err != nil {
 			t.Fatal(err)
 		}

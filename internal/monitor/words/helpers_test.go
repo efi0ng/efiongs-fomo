@@ -25,8 +25,8 @@ func scoped(name string) string {
 
 // listed is the one project the tests list, with the beginnings of its pods' names.
 var listed = Setup{Projects: []string{sample}, BoxProject: sample, Factory: Factory{Monitor: Release{Tag: "v0.1.0"}},
-	Names: sources.PodNamesOf(map[string]project.Facts{sample: {Pods: []project.Pod{{Kind: "review", Begin: "sample-ci-review-"},
-		{Kind: "session", Begin: "sample-dev-"}, {Kind: "landing", Begin: "sample-ci-landing-"}}}})}
+	Names: sources.PodNamesOf(&project.Box{Pods: []project.Pod{{Kind: "review", Begin: "sample-ci-review-"},
+		{Kind: "session", Begin: "sample-dev-"}, {Kind: "landing", Begin: "sample-ci-landing-"}}})}
 
 func ok(name, label string, v any) sources.Result {
 	return sources.Result{Name: scoped(name), Label: label, Value: v}
@@ -88,7 +88,7 @@ func inputs(changes ...sources.Result) Inputs { return InputsOf(with(changes...)
 
 // machine is a landing machine unless the kind says another.
 func machine(kind, status string, age float64) sources.Machine {
-	return sources.Machine{Provider: "runpod", ID: "m1", Name: "sample-ci-landing-x", Card: "RTX 4090", Status: status, Project: sample, Kind: kind,
+	return sources.Machine{Provider: "runpod", ID: "m1", Name: "sample-ci-landing-x", Card: "RTX 4090", Status: status, Kind: kind,
 		AgeS: fp(age), CostPerHour: 0.69}
 }
 
