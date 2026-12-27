@@ -27,7 +27,7 @@ const (
 // from before; the second has no Droplet.
 func twoBoxes(t *testing.T) *upBox {
 	t.Helper()
-	w := centralWorld(t)
+	w := newWorld(t)
 	second := w.box.Central.Products[0]
 	second.Repo, second.Box, second.Tag, second.DeployKey, second.LogPrefix = "acme/other", otherBox, "tag:example-other", ".ssh/other_deploy", "other"
 	w.box.Central.Products = append(w.box.Central.Products, second)
@@ -124,7 +124,7 @@ func TestOnlyALiveCentralStartTouchesAProductBox(t *testing.T) {
 		w.values["APP_CLIENT_ID"] = "id-1"
 		d := w.deps()
 		if c.one {
-			w = newWorld(t)
+			w = oneBoxWorld(t)
 			d = w.deps()
 		} else if c.o.Name != "" {
 			d.Folder = w.trialDir

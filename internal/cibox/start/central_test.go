@@ -27,17 +27,6 @@ func (f taggedTailscale) NewKeyWith(_ context.Context, _ tsauth.Token, tag, _ st
 	return tsAuthKey, nil
 }
 
-// centralWorld is a computer with a box file and no project: not one file of a product's, and no default branch to ask for.
-func centralWorld(t *testing.T) *world {
-	t.Helper()
-	w := newWorld(t)
-	w.box = boxtest.Central(t)
-	w.root, w.originHead = w.box.Root, ""
-	w.values["RUNPOD_API_KEY_FOR_POOL"] = poolSecret
-	w.write(w.deployKey(), deployText)
-	return w
-}
-
 // boxCopyIsRootsAlone checks the box's copy of the box file: its text, root's, mode 600, in no folder of the daemon's user.
 func boxCopyIsRootsAlone(t *testing.T, w *world) {
 	t.Helper()
@@ -57,7 +46,7 @@ func boxCopyIsRootsAlone(t *testing.T, w *world) {
 }
 
 func TestACentralTrialStartNeedsOnlyItsBoxFile(t *testing.T) {
-	w := centralWorld(t)
+	w := newWorld(t)
 	var tags []string
 	d := w.deps()
 	d.Folder, d.Tailscale = w.trialDir, taggedTailscale{&tags}
@@ -111,7 +100,7 @@ func provisioning(t *testing.T, w *world) string {
 
 // A central Droplet's live start gives it the box file in place of a clone, and refuses a branch: there is no product's code to take.
 func TestACentralLiveStartClonesNothingAndTakesNoBranch(t *testing.T) {
-	w := centralWorld(t)
+	w := newWorld(t)
 	if err := w.run(w.deps(), start.Options{Target: "main"}); err != start.ErrRefused || len(w.mutations()) != 0 {
 		t.Fatalf("with --target: %v, said %q", err, w.said())
 	}
@@ -158,7 +147,7 @@ func caretakerBox(t *testing.T) *cibox.Box {
 // A box file refuses `stop --name` for a project's old box, so a central start that finds one says the command that
 // ends it.
 func TestARefusedCentralStartSaysHowToStopAProjectsOldBox(t *testing.T) {
-	w := centralWorld(t)
+	w := newWorld(t)
 	w.liveLogin, w.extraPeers = otherIP, []tailnet.Peer{peerAt("example-ci", otherIP)}
 	want := "stop that one first (ci-box stop --config <its project's factory.toml> --name example-ci)"
 	if err := w.run(w.deps(), start.Options{}); err != start.ErrRefused || !strings.Contains(w.said(), want) {

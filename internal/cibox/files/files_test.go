@@ -23,25 +23,11 @@ import (
 )
 
 const (
-	live  = "example-ci"
-	trial = "example-trial-t1"
-	ip    = "100.64.0.7"
+	live    = "example-factory"
+	trial   = "factory-trial-t1"
+	product = "example-product"
+	ip      = "100.64.0.7"
 )
-
-// poolTemplate is the project's pool settings, with the one provider key it names.
-const poolTemplate = `prefix = "example-pool-"
-
-[broker]
-url = "nats://@TAILNET_IP@:4222"
-credentials_file = "@CREDENTIALS_FILE@"
-
-[rental]
-public_keys = ["@AGENT_PUBLIC_KEY@"]
-
-[[rental.providers]]
-name = "one"
-key_env = "POOL_KEY"
-`
 
 // write is a file the box was given.
 type write struct {
@@ -156,24 +142,14 @@ type rig struct {
 	home   string
 }
 
-// newRig is a project whose settings allow its spend cap to be set, with a pages key, and a box with two settings of its own.
+// newRig is a central Droplet of a box file with a pages key, and a box with two settings of its own.
 func newRig(t *testing.T) *rig {
 	t.Helper()
-	text := strings.NewReplacer(`settable = ["READY_LIMIT"`, `settable = ["SPEND_CAP", "READY_LIMIT"`, `trial = ["POOL_KEY"]`, `trial = ["POOL_KEY", "BUCKET_NAME"]`).Replace(boxtest.Text)
-	b, err := cibox.Load(filepath.Join(boxtest.ProjectWith(t, text), "factory.toml"), ".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(b.Root, "tools/box"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(b.Root, b.Pool.Template), []byte(poolTemplate), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	b := boxtest.Central(t)
 	home := t.TempDir()
 	r := &rig{t: t, cibox: b, cap: 2.00, login: "example-bot[bot]", home: home}
 	r.box = &fakeBox{files: map[string]string{b.SettingsFile(): "OWNER=me\nREADY_LIMIT=300\n"}, jobs: `{"ok":true,"jobs":[]}`}
-	r.vals = values{"POOL_KEY": "sentinel-pool", "LOG_KEY": "sentinel-log", "APP_CLIENT_ID": "id-1", "BUCKET_NAME": "sentinel-bucket"}
+	r.vals = values{"RUNPOD_API_KEY_FOR_POOL": "sentinel-pool", "APP_CLIENT_ID": "id-1", "CI_STORE_BUCKET": "sentinel-bucket"}
 	for name, text := range map[string]string{"app.pem": "sentinel-app\r\n", "pages.key": "sentinel-pages\n"} {
 		if err := os.WriteFile(filepath.Join(home, name), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
@@ -183,9 +159,25 @@ func newRig(t *testing.T) *rig {
 	return r
 }
 
+// newProductRig is newRig on the box file's product box, whose product sets a ready limit and lets its spend cap be set.
+func newProductRig(t *testing.T) *rig {
+	t.Helper()
+	r := newRig(t)
+	central := r.cibox
+	central.Names.Settable = append(central.Names.Settable, "SPEND_CAP", "READY_LIMIT")
+	box := central.ProductBoxOf(central.Central.Products[0])
+	toml := strings.Replace(boxtest.ProductFactoryToml, "spend_default", "ready_key = \"READY_LIMIT\"\nspend_default", 1)
+	if err := box.ReadProduct(toml, boxtest.ProductSettings); err != nil {
+		t.Fatal(err)
+	}
+	r.cibox = box
+	r.box.files = map[string]string{box.SettingsFile(): "OWNER=me\nREADY_LIMIT=300\n"}
+	return r
+}
+
 func (r *rig) deps() files.Deps {
 	return files.Deps{
-		Box: r.cibox, Values: r.vals, Tailnet: onlineBox{[]string{live, trial}}, SSH: r.box, Out: &r.out,
+		Box: r.cibox, Values: r.vals, Tailnet: onlineBox{[]string{live, trial, product}}, SSH: r.box, Out: &r.out,
 		Ceiling:  func(context.Context) (float64, error) { return r.cap, r.capErr },
 		AppLogin: func(context.Context, string, string) (string, error) { return r.login, nil },
 	}
@@ -200,15 +192,15 @@ func (r *rig) said() string { return strings.TrimSpace(r.out.String()) }
 // A change is written whole with its owner and mode, keeps the box's other settings in their order, and says when the job takes it: at once when no job
 // runs, later when one does or the service does not answer; a schedule's period goes through the daemon's update; a once change goes to the other file.
 func TestASettingIsWrittenWholeAndTheLineSaysWhenItIsUsed(t *testing.T) {
-	r := newRig(t)
-	if err := r.set("READY_LIMIT=450", false, live); err != nil {
+	r := newProductRig(t)
+	if err := r.set("READY_LIMIT=450", false, product); err != nil {
 		t.Fatal(err)
 	}
 	w := r.box.writes[0]
-	if w.path != "/srv/box/settings.env" || w.owner != "ci" || w.mode != "600" || w.content != "OWNER=me\nREADY_LIMIT=450\n" {
+	if w.path != "/srv/factory/settings.env" || w.owner != "factory" || w.mode != "600" || w.content != "OWNER=me\nREADY_LIMIT=450\n" {
 		t.Errorf("wrote %+v", w)
 	}
-	want := "READY_LIMIT set in /srv/box/settings.env on example-ci; the job service restarted to take it"
+	want := "READY_LIMIT set in /srv/factory/settings.env on example-product; the job service restarted to take it"
 	if r.said() != want {
 		t.Errorf("said %q, want %q", r.said(), want)
 	}
@@ -221,52 +213,59 @@ func TestASettingIsWrittenWholeAndTheLineSaysWhenItIsUsed(t *testing.T) {
 		"a job runs":      {jobs: `{"ok":true,"jobs":[{"id":"j1","state":"running"}]}`, key: "READY_LIMIT", want: "(one runs): run the same command again once the box is idle"},
 		"no answer":       {jobs: `not json`, key: "READY_LIMIT", want: "(the service did not answer): run the same command again once the box is idle"},
 		"restart refused": {jobs: `{"ok":true,"jobs":[]}`, key: "READY_LIMIT", restart: 1, want: "the job service did not restart: run the same command again"},
-		"a period":        {jobs: `{"ok":true,"jobs":[]}`, key: "SWEEP_SUITE_DAYS", want: "the daemon uses the value after its next update"},
-		"once":            {jobs: `{"ok":true,"jobs":[]}`, key: "SPEND_CAP", once: true, want: "/srv/box/settings.once.env on example-ci; the next landing reads it, then it is gone"},
+		"once":            {jobs: `{"ok":true,"jobs":[]}`, key: "SPEND_CAP", once: true, want: "/srv/factory/settings.once.env on example-product; the next landing reads it, then it is gone"},
 	} {
-		r := newRig(t)
+		r := newProductRig(t)
 		r.box.jobs, r.box.restart = c.jobs, c.restart
-		value := "2"
-		if err := r.set(c.key+"="+value, c.once, live); err != nil || !strings.HasSuffix(r.said(), c.want) {
+		if err := r.set(c.key+"=2", c.once, product); err != nil || !strings.HasSuffix(r.said(), c.want) {
 			t.Errorf("%s: %v, said %q, want ending %q", name, err, r.said(), c.want)
 		}
 	}
+	period := newRig(t) // a schedule is the central daemon's
+	period.cibox.Names.Settable = append(period.cibox.Names.Settable, "SWEEP_SUITE_DAYS")
+	if err := period.set("SWEEP_SUITE_DAYS=2", false, live); err != nil || !strings.HasSuffix(period.said(), "the daemon uses the value after its next update") {
+		t.Errorf("a period: %v, said %q", err, period.said())
+	}
 }
 
-// What is refused is refused with one line and nothing written: a name that is no setting, a secret, a once change the project does not list, a value the file
-// cannot hold, and a spend cap above its approved ceiling, below the floor, not a number, or with no approved ceiling to read.
+// What is refused is refused with one line and nothing written: a name that is no setting, a secret, a once change the product box does not take, a value the file
+// cannot hold, and a spend cap above its approved ceiling, below the floor, not a number, or with no approved ceiling to read. A product box lists no
+// secret, so there a secret's name is no setting; the central Droplet says it is a secret.
 func TestASettingThatMayNotBeSetIsRefusedWithOneLineAndNothingIsWritten(t *testing.T) {
 	for name, c := range map[string]struct {
 		assignment, want string
-		once             bool
+		once, central    bool
 		capErr           error
 	}{
-		"not a setting": {"OTHER=1", "OTHER is not a setting", false, nil},
-		"a secret":      {"POOL_KEY=x", "POOL_KEY is a secret: `ci-box secrets push`", false, nil},
-		"no equals":     {"READY_LIMIT", "give the setting as KEY=VALUE", false, nil},
-		"not once":      {"READY_LIMIT=5", "cannot be set once", true, nil},
-		"over ceiling":  {"SPEND_CAP=2.50", "must be dollars from 0.10 to 2.00", false, nil},
-		"under floor":   {"SPEND_CAP=0.05", "must be dollars from 0.10 to 2.00", false, nil},
-		"not a number":  {"SPEND_CAP=lots", "must be dollars from 0.10 to 2.00", false, nil},
-		"no ceiling":    {"SPEND_CAP=0.50", "SPEND_CAP has no approved ceiling to read", false, errors.New("none")},
-		"line break":    {"READY_LIMIT=a\nb", "READY_LIMIT: the value has a line break", false, nil},
+		"not a setting": {assignment: "OTHER=1", want: "OTHER is not a setting"},
+		"a secret":      {assignment: "RUNPOD_API_KEY_FOR_POOL=x", want: "RUNPOD_API_KEY_FOR_POOL is a secret: `ci-box secrets push`", central: true},
+		"no equals":     {assignment: "READY_LIMIT", want: "give the setting as KEY=VALUE"},
+		"not once":      {assignment: "READY_LIMIT=5", want: "cannot be set once", once: true},
+		"over ceiling":  {assignment: "SPEND_CAP=2.50", want: "must be dollars from 0.10 to 2.00"},
+		"under floor":   {assignment: "SPEND_CAP=0.05", want: "must be dollars from 0.10 to 2.00"},
+		"not a number":  {assignment: "SPEND_CAP=lots", want: "must be dollars from 0.10 to 2.00"},
+		"no ceiling":    {assignment: "SPEND_CAP=0.50", want: "SPEND_CAP has no approved ceiling to read", capErr: errors.New("none")},
+		"line break":    {assignment: "READY_LIMIT=a\nb", want: "READY_LIMIT: the value has a line break"},
 	} {
-		r := newRig(t)
+		r, box := newProductRig(t), product
+		if c.central {
+			r, box = newRig(t), live
+		}
 		r.capErr = c.capErr
-		err := r.set(c.assignment, c.once, live)
+		err := r.set(c.assignment, c.once, box)
 		if !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), c.want) || strings.Count(r.said(), "\n") != 0 || len(r.box.writes) != 0 {
 			t.Errorf("%s: %v, said %q, writes %v", name, err, r.said(), r.box.writes)
 		}
 	}
 	for _, ceiling := range []float64{math.NaN(), math.Inf(1)} { // a ceiling that is no number bounds nothing
-		r := newRig(t)
+		r := newProductRig(t)
 		r.cap = ceiling
-		if err := r.set("SPEND_CAP=999999", false, live); !errors.Is(err, files.ErrRefused) || len(r.box.writes) != 0 {
+		if err := r.set("SPEND_CAP=999999", false, product); !errors.Is(err, files.ErrRefused) || len(r.box.writes) != 0 {
 			t.Errorf("ceiling %v: %v, writes %v", ceiling, err, r.box.writes)
 		}
 	}
-	r := newRig(t)
-	if err := r.set("SPEND_CAP=2.00", false, live); err != nil || len(r.box.writes) != 1 {
+	r := newProductRig(t)
+	if err := r.set("SPEND_CAP=2.00", false, product); err != nil || len(r.box.writes) != 1 {
 		t.Errorf("a cap at its ceiling: %v, writes %v", err, r.box.writes)
 	}
 }
@@ -274,26 +273,26 @@ func TestASettingThatMayNotBeSetIsRefusedWithOneLineAndNothingIsWritten(t *testi
 // Two changes at once never lose one: the second command's write finds the file changed since it was read, writes nothing and says so, so a change
 // reported as set is in the file.
 func TestTwoChangesAtOnceNeverLoseOneThatWasReportedAsSet(t *testing.T) {
-	r := newRig(t)
-	other := newRig(t)
+	r := newProductRig(t)
+	other := newProductRig(t)
 	other.box = r.box
 	r.box.beforeWrite = func() {
-		if err := other.set("PAGES_READER=you", false, live); err != nil {
+		if err := other.set("SPEND_CAP=1", false, product); err != nil {
 			t.Error(err, other.said())
 		}
 	}
-	err := r.set("READY_LIMIT=450", false, live)
+	err := r.set("READY_LIMIT=450", false, product)
 	if !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), "changed meanwhile; nothing was written, run it again") {
 		t.Errorf("%v, said %q", err, r.said())
 	}
-	if got := r.box.files[r.cibox.SettingsFile()]; got != "OWNER=me\nREADY_LIMIT=300\nPAGES_READER=you\n" {
+	if got := r.box.files[r.cibox.SettingsFile()]; got != "OWNER=me\nREADY_LIMIT=300\nSPEND_CAP=1\n" {
 		t.Errorf("the file holds %q", got)
 	}
 }
 
 func pushRig(t *testing.T) *rig {
 	r := newRig(t)
-	r.box.files[r.cibox.SecretsFile()] = "POOL_KEY=old\n"
+	r.box.files[r.cibox.SecretsFile()] = "RUNPOD_API_KEY_FOR_POOL=old\n"
 	return r
 }
 
@@ -312,17 +311,17 @@ func TestAPushSendsTheKeysFirstAndTheSecretsAndSaysNamesOnly(t *testing.T) {
 	for _, w := range r.box.writes {
 		paths = append(paths, w.path+" "+w.owner)
 	}
-	want := []string{"/srv/box/github-app.pem ci", "/srv/box/secrets.env ci", "/etc/pod-pool/pool.env ci", "/var/lib/pages/.ssh/pages_read pages"}
+	want := []string{"/srv/factory/github-app.pem factory", "/srv/factory/secrets.env factory", "/etc/pod-pool/pool.env factory", "/var/lib/pages/.ssh/pages_read pages"}
 	if strings.Join(paths, "|") != strings.Join(want, "|") {
 		t.Fatalf("wrote %v, want %v", paths, want)
 	}
-	if r.box.writes[0].content != "sentinel-app\n" || r.box.writes[1].content != "POOL_KEY=sentinel-pool\nLOG_KEY=sentinel-log\nAPP_KEY_FILE=/srv/box/github-app.pem\n" {
+	if r.box.writes[0].content != "sentinel-app\n" || r.box.writes[1].content != "APP_CLIENT_ID=id-1\nRUNPOD_API_KEY_FOR_POOL=sentinel-pool\nAPP_KEY_FILE=/srv/factory/github-app.pem\n" {
 		t.Errorf("contents %q", r.box.writes)
 	}
 	if strings.Contains(r.box.writes[1].content, "sentinel-pages") || strings.Contains(r.box.writes[1].content, "pages_read") {
 		t.Error("the pages key is in the secrets file")
 	}
-	if !strings.HasPrefix(r.said(), "/srv/box/secrets.env on example-ci rewritten with 3 keys: POOL_KEY, LOG_KEY, APP_KEY_FILE\n") || strings.Contains(r.said(), "sentinel") {
+	if !strings.HasPrefix(r.said(), "/srv/factory/secrets.env on example-factory rewritten with 3 keys: APP_CLIENT_ID, RUNPOD_API_KEY_FOR_POOL, APP_KEY_FILE\n") || strings.Contains(r.said(), "sentinel") {
 		t.Errorf("said %q", r.said())
 	}
 }
@@ -334,7 +333,7 @@ func TestAPushIsRefusedBeforeAnythingIsSent(t *testing.T) {
 		want   string
 	}{
 		"another App":  {func(r *rig) { r.login = "session[bot]" }, "signs in as session[bot]; the box's daemon must be example-bot[bot]"},
-		"missing":      {func(r *rig) { delete(r.vals, "POOL_KEY") }, "not sent, missing here: POOL_KEY"},
+		"missing":      {func(r *rig) { delete(r.vals, "RUNPOD_API_KEY_FOR_POOL") }, "not sent, missing here: RUNPOD_API_KEY_FOR_POOL"},
 		"no key file":  {func(r *rig) { r.vals["APP_KEY_FILE"] = "/nowhere/app.pem" }, "not sent, missing here: APP_KEY_FILE"},
 		"not the live": {func(r *rig) {}, "'other' is not a trial name"},
 	} {
@@ -355,36 +354,47 @@ func TestAPushThatFailsPartWayLeavesTheOldSecretsFileWhole(t *testing.T) {
 	r := pushRig(t)
 	r.box.failOn = map[string]int{r.cibox.SecretsFile(): 1}
 	err := r.push(live)
-	if !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), "the write of /srv/box/secrets.env failed (exit 1); the old file is as it was") {
+	if !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), "the write of /srv/factory/secrets.env failed (exit 1); the old file is as it was") {
 		t.Errorf("%v, said %q", err, r.said())
 	}
-	if r.box.files[r.cibox.SecretsFile()] != "POOL_KEY=old\n" {
+	if r.box.files[r.cibox.SecretsFile()] != "RUNPOD_API_KEY_FOR_POOL=old\n" {
 		t.Errorf("the secrets file holds %q", r.box.files[r.cibox.SecretsFile()])
 	}
 	r = pushRig(t)
 	r.box.failOn = map[string]int{r.cibox.AppKey(): 255}
-	if err := r.push(live); !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), "could not reach the box (ssh exit 255); nothing was changed") || r.box.files[r.cibox.SecretsFile()] != "POOL_KEY=old\n" {
+	if err := r.push(live); !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), "could not reach the box (ssh exit 255); nothing was changed") || r.box.files[r.cibox.SecretsFile()] != "RUNPOD_API_KEY_FOR_POOL=old\n" {
 		t.Errorf("%v, said %q", err, r.said())
 	}
 }
 
 // A push to a trial sends only its own secrets, to its secrets file: no GitHub, caretaker or pages key, however many of them this computer has.
 func TestAPushToATrialSendsNoGitHubCaretakerOrPagesKey(t *testing.T) {
-	r := pushRig(t)
-	delete(r.vals, "BUCKET_NAME")
+	caretaker := func(t *testing.T) *rig {
+		t.Helper()
+		r := pushRig(t)
+		b, err := cibox.CentralBox(boxtest.CentralCaretakerText(), "central.toml", t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.Secrets.Trial = append(b.Secrets.Trial, "CI_STORE_BUCKET")
+		r.cibox = b
+		return r
+	}
+	r := caretaker(t)
+	delete(r.vals, "CI_STORE_BUCKET")
 	r.vals["CARETAKER_KEY_FILE"] = r.vals["APP_KEY_FILE"]
 	if err := r.push(trial); err != nil {
 		t.Fatal(err)
 	}
-	if len(r.box.writes) != 2 || r.box.writes[0].path != "/srv/box/secrets.env" || r.box.writes[0].content != "POOL_KEY=sentinel-pool\n" || r.box.writes[1].path != "/etc/pod-pool/pool.env" {
+	if len(r.box.writes) != 2 || r.box.writes[0].path != "/srv/factory/secrets.env" || r.box.writes[0].content != "RUNPOD_API_KEY_FOR_POOL=sentinel-pool\n" || r.box.writes[1].path != "/etc/pod-pool/pool.env" {
 		t.Errorf("wrote %+v", r.box.writes)
 	}
-	if !strings.Contains(r.said(), "not set here, so not sent (cistore serve runs without them): BUCKET_NAME") || !strings.Contains(r.said(), "rewritten with 1 keys: POOL_KEY") || strings.Contains(r.said(), "sentinel") {
+	if !strings.Contains(r.said(), "not set here, so not sent (cistore serve runs without them): CI_STORE_BUCKET") || !strings.Contains(r.said(), "rewritten with 1 keys: RUNPOD_API_KEY_FOR_POOL") || strings.Contains(r.said(), "sentinel") {
 		t.Errorf("said %q", r.said())
 	}
-	r = pushRig(t)
-	delete(r.vals, "POOL_KEY")
-	if err := r.push(trial); !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), "not sent, missing here: POOL_KEY") || len(r.box.writes) != 0 {
+	r = caretaker(t)
+	delete(r.vals, "RUNPOD_API_KEY_FOR_POOL")
+	if err := r.push(trial); !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), "not sent, missing here: RUNPOD_API_KEY_FOR_POOL") || len(r.box.writes) != 0 {
 		t.Errorf("%v, said %q", err, r.said())
 	}
 }
@@ -403,19 +413,19 @@ func TestAPushRestartsThePoolOnlyWhenItsKeysFileChanged(t *testing.T) {
 				pool = &r.box.writes[i]
 			}
 		}
-		if pool == nil || pool.owner != "ci" || pool.mode != "600" || pool.content != "POOL_KEY=sentinel-pool\n" || strings.Contains(strings.Join(r.box.commands, "\n"), "sentinel") {
+		if pool == nil || pool.owner != "factory" || pool.mode != "600" || pool.content != "RUNPOD_API_KEY_FOR_POOL=sentinel-pool\n" || strings.Contains(strings.Join(r.box.commands, "\n"), "sentinel") {
 			t.Fatalf("%s: wrote %+v", name, r.box.writes)
 		}
-		if !strings.Contains(r.said(), "/etc/pod-pool/pool.env on "+name+" rewritten (POOL_KEY); example-pool restarted to take them") || strings.Contains(r.said(), "sentinel") {
+		if !strings.Contains(r.said(), "/etc/pod-pool/pool.env on "+name+" rewritten (RUNPOD_API_KEY_FOR_POOL); factory-pool restarted to take them") || strings.Contains(r.said(), "sentinel") {
 			t.Errorf("%s: said %q", name, r.said())
 		}
-		before, restarts := len(r.box.writes), countOf(r.box.commands, "try-restart example-pool")
+		before, restarts := len(r.box.writes), countOf(r.box.commands, "try-restart factory-pool")
 		r.out.Reset()
 		if err := r.push(name); err != nil {
 			t.Fatal(name, err)
 		}
-		after := countOf(r.box.commands, "try-restart example-pool")
-		if restarts != 1 || after != 1 || !strings.Contains(r.said(), "/etc/pod-pool/pool.env on "+name+" unchanged (POOL_KEY); the pool was not restarted") {
+		after := countOf(r.box.commands, "try-restart factory-pool")
+		if restarts != 1 || after != 1 || !strings.Contains(r.said(), "/etc/pod-pool/pool.env on "+name+" unchanged (RUNPOD_API_KEY_FOR_POOL); the pool was not restarted") {
 			t.Errorf("%s: restarts %d then %d, said %q", name, restarts, after, r.said())
 		}
 		for _, w := range r.box.writes[before:] {
@@ -448,7 +458,7 @@ func TestAFailedPoolKeysWriteOrRestartSaysThePoolRunsOnTheOldKeys(t *testing.T) 
 	r = pushRig(t)
 	r.box.restart = 5
 	err = r.push(live)
-	if !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), "the pool still runs on the old keys") || !strings.Contains(r.said(), "`systemctl try-restart example-pool`") || strings.Contains(r.said(), "sentinel") {
+	if !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), "the pool still runs on the old keys") || !strings.Contains(r.said(), "`systemctl try-restart factory-pool`") || strings.Contains(r.said(), "sentinel") {
 		t.Errorf("restart: %v, said %q", err, r.said())
 	}
 }
@@ -457,12 +467,21 @@ func TestAFailedPoolKeysWriteOrRestartSaysThePoolRunsOnTheOldKeys(t *testing.T) 
 // running is said so, not "restarted"; a missing keys file is made even when it holds nothing, so the service's EnvironmentFile is there; a read that fails
 // after the secrets were written does not say nothing was changed.
 func TestThePoolKeysFileIsMadeFromTheBoxsOwnKeysAndSaysWhatBecameOfThePool(t *testing.T) {
-	extra := poolTemplate + "\n[[rental.providers]]\nname = \"two\"\nkey_env = \"LOG_KEY\"\n"
-	for name, want := range map[string]string{live: "POOL_KEY=sentinel-pool\nLOG_KEY=sentinel-log\n", trial: "POOL_KEY=sentinel-pool\nLOG_KEY=sentinel-log\n"} {
+	two := func(t *testing.T) *rig {
+		t.Helper()
 		r := pushRig(t)
-		if err := os.WriteFile(filepath.Join(r.cibox.Root, r.cibox.Pool.Template), []byte(extra), 0o644); err != nil {
+		text := strings.Replace(boxtest.CentralText, "[[product]]", "[[pods.provider]]\nname = \"vast\"\nkey_secret = \"SECOND_POOL_KEY\"\ncards = [\"Example Card\"]\n\n[[product]]", 1)
+		text = strings.Replace(text, `box = ["APP_CLIENT_ID", `, `box = ["APP_CLIENT_ID", "SECOND_POOL_KEY", `, 1)
+		b, err := cibox.CentralBox(text, "central.toml", t.TempDir())
+		if err != nil {
 			t.Fatal(err)
 		}
+		r.cibox, r.vals["SECOND_POOL_KEY"] = b, "sentinel-second"
+		return r
+	}
+	want := "RUNPOD_API_KEY_FOR_POOL=sentinel-pool\nSECOND_POOL_KEY=sentinel-second\n"
+	for _, name := range []string{live, trial} {
+		r := two(t)
 		r.box.inactive = true
 		if err := r.push(name); err != nil {
 			t.Fatal(name, err)
@@ -470,14 +489,13 @@ func TestThePoolKeysFileIsMadeFromTheBoxsOwnKeysAndSaysWhatBecameOfThePool(t *te
 		if got := r.box.files["/etc/pod-pool/pool.env"]; got != want {
 			t.Errorf("%s: the pool's keys file holds %q, want %q", name, got, want)
 		}
-		if !strings.Contains(r.said(), "example-pool is not running, so it takes them when it starts") || strings.Contains(r.said(), "restarted") || countOf(r.box.commands, "try-restart") != 0 {
+		if !strings.Contains(r.said(), "factory-pool is not running, so it takes them when it starts") || strings.Contains(r.said(), "restarted") || countOf(r.box.commands, "try-restart") != 0 {
 			t.Errorf("%s: said %q", name, r.said())
 		}
 	}
 	r := pushRig(t)
-	if err := os.WriteFile(filepath.Join(r.cibox.Root, r.cibox.Pool.Template), []byte("prefix = \"example-pool-\"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	delete(r.vals, "RUNPOD_API_KEY_FOR_POOL")
+	r.cibox.Secrets.Required = nil // a box whose list does not require the provider's key, so this computer may hold none
 	if err := r.push(live); err != nil {
 		t.Fatal(err)
 	}
@@ -486,7 +504,7 @@ func TestThePoolKeysFileIsMadeFromTheBoxsOwnKeysAndSaysWhatBecameOfThePool(t *te
 	}
 	r = pushRig(t)
 	r.box.readErr = errors.New("connection reset")
-	if err := r.push(live); !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), "the pool still runs on the old keys") || strings.Contains(r.said(), "nothing was changed") || r.box.files[r.cibox.SecretsFile()] == "POOL_KEY=old\n" {
+	if err := r.push(live); !errors.Is(err, files.ErrRefused) || !strings.Contains(r.said(), "the pool still runs on the old keys") || strings.Contains(r.said(), "nothing was changed") || r.box.files[r.cibox.SecretsFile()] == "RUNPOD_API_KEY_FOR_POOL=old\n" {
 		t.Errorf("%v, said %q", err, r.said())
 	}
 }

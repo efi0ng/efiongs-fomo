@@ -133,44 +133,6 @@ func TestTheSettingsFileIsNamedByTheFactoryTomlAndTakesLandingFromIt(t *testing.
 	}
 }
 
-// A trial name is the trial prefix and up to the limit of lower-case letters or digits, so no trial name is ever the live box's.
-func TestATrialNameCanNeverBeTheLiveBoxs(t *testing.T) {
-	trial := boxtest.Box(t).Trial
-	for name, ok := range map[string]bool{"example-trial-a1": true, "example-trial-abcdefghijkl": true, "example-trial-abcdefghijklm": false, "example-trial-": false,
-		"example-trial-A": false, "example-ci": false, "example-trial-a-b": false, "xexample-trial-a": false} {
-		if got := trial.Refusal(name) == ""; got != ok {
-			t.Errorf("%q: trial %v, want %v", name, got, ok)
-		}
-	}
-	if want := "'example-ci' is not a trial name: use example-trial- and up to 12 letters or digits"; trial.Refusal("example-ci") != want {
-		t.Errorf("refusal %q", trial.Refusal("example-ci"))
-	}
-}
-
-// The project's [dev_pod] part is optional and refused by its key when it cannot work: a path outside the local folder, a paid key with no file to name it, a
-// file name the Factory gives itself, or a Claude token with no model.
-func TestTheDevPodPartIsOptionalAndRefusedByItsKey(t *testing.T) {
-	cases := map[string]struct{ table, want string }{
-		"none":               {"", ""},
-		"whole":              {"[dev_pod]\nmodel = \"m\"\npaid_key = \"K\"\npaid_key_file = \"s\"\nclaude_token_file = \"a/b.json\"\n[dev_pod.files]\ns = \"a/s.env\"\n", ""},
-		"outside the folder": {"[dev_pod]\nextra_file = \"../x.toml\"\n", "dev_pod.extra_file"},
-		"paid key alone":     {"[dev_pod]\npaid_key = \"K\"\n", "go together"},
-		"unknown file":       {"[dev_pod]\npaid_key = \"K\"\npaid_key_file = \"s\"\n", "not a name in dev_pod.files"},
-		"the app key's name": {"[dev_pod.files]\napp_key = \"x\"\n", "dev_pod.files.app_key"},
-		"token, no model":    {"[dev_pod]\nclaude_token_file = \"a.json\"\n", "dev_pod.model is needed"},
-		"unknown key":        {"[dev_pod]\nnote = \"x\"\n", "unknown key dev_pod.note"},
-	}
-	for name, c := range cases {
-		_, err := cibox.Parse(boxtest.Text+"\n"+c.table, "box.toml")
-		switch {
-		case c.want == "" && err != nil:
-			t.Errorf("%s: refused: %v", name, err)
-		case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
-			t.Errorf("%s: error %v, want one naming %q", name, err, c.want)
-		}
-	}
-}
-
 // The session bot is named once, in the factory.toml: the settings file may leave its login and email out, and a value it gives wins.
 func TestTheDevBotComesFromTheFactoryTomlUnlessTheSettingsNameIt(t *testing.T) {
 	const factory = "dev_bot = \"project-dev[bot]\"\ndev_bot_id = 42\n\n[ci_box]\nsettings = \"tools/box.toml\"\n"

@@ -18,7 +18,7 @@ func TestATrialThatServesIsGivenTheKeysOnlyWhileNoOtherDaemonServes(t *testing.T
 	const trial = "factory-trial-t1"
 	servingWorld := func(t *testing.T) (*world, start.Deps, start.Options) {
 		t.Helper()
-		w := centralWorld(t)
+		w := newWorld(t)
 		w.values["APP_CLIENT_ID"], w.values["RUNPOD_API_KEY_FOR_POOL"] = "id-1", poolSecret
 		var tags []string
 		d := w.deps()

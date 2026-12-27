@@ -18,7 +18,7 @@ func TestStopEndsTheBoxInOrderAndSaysWhatItDid(t *testing.T) {
 	if err := w.stop(w.live(), stop.Options{}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"landing-asked 100.64.0.7", "stop-file", "landing-asked 100.64.0.7", "jobs-stop", "pool-stop", "cistore-stop", "sweep /creds", "logout", "delete-droplet 4001", "delete-firewall fw-example-ci"}
+	want := []string{"landing-asked 100.64.0.7", "stop-file", "landing-asked 100.64.0.7", "jobs-stop", "pool-stop", "cistore-stop", "sweep /creds", "logout", "delete-droplet 4001", "delete-firewall fw-example-factory"}
 	if !w.eventsIn(want...) {
 		t.Errorf("events %q, want in order %q", w.events, want)
 	}
@@ -38,7 +38,7 @@ func TestStopDestroysOnlyTheDropletItSawAndKeepsTheFirewallANewerOneNeeds(t *tes
 	if err := w.stop(w.live(), stop.Options{Wait: true}); err != nil {
 		t.Fatal(err)
 	}
-	if !w.has("delete-droplet 4001") || w.has("delete-droplet 4002") || w.has("delete-firewall fw-example-ci") {
+	if !w.has("delete-droplet 4001") || w.has("delete-droplet 4002") || w.has("delete-firewall fw-example-factory") {
 		t.Errorf("events %q", w.events)
 	}
 	if !strings.Contains(w.said(), "left in DigitalOcean: 1 Droplets, 1 firewalls\n") {
@@ -101,7 +101,7 @@ func TestStopWaitWaitsForTheLandingAndSaysWhenItGivesUpOrTheBoxIsGone(t *testing
 	}
 }
 
-// A name that is neither the project's box nor a trial's is refused before anything is asked; no box says so and still prints the line the Monitor reads.
+// A name that is neither the central Droplet's nor a trial's is refused before anything is asked; no box says so and still prints the line the Monitor reads.
 func TestStopRefusesAnotherNameAndSaysWhenThereIsNothingToStop(t *testing.T) {
 	w := newWorld(t)
 	if err := w.stop(w.live(), stop.Options{Name: "someone-elses-box", Force: true}); !errors.Is(err, stop.ErrRefused) || !strings.Contains(w.said(), "is not a trial name") || len(w.events) != 0 {
@@ -109,7 +109,7 @@ func TestStopRefusesAnotherNameAndSaysWhenThereIsNothingToStop(t *testing.T) {
 	}
 	w = newWorld(t)
 	w.droplets, w.fws = nil, nil
-	if err := w.stop(w.live(), stop.Options{}); err != nil || w.said() != "example-ci: nothing to stop\nleft in DigitalOcean: 0 Droplets, 0 firewalls\n" {
+	if err := w.stop(w.live(), stop.Options{}); err != nil || w.said() != "example-factory: nothing to stop\nleft in DigitalOcean: 0 Droplets, 0 firewalls\n" {
 		t.Errorf("none: %v %q", err, w.said())
 	}
 }
@@ -122,13 +122,13 @@ func TestTheSweepRefusesAnEmptyPrefixAndAnotherBoxsPrefixesAndLogins(t *testing.
 		login login
 		words string
 	}{
-		{"empty pod prefix", false, login{host: liveIP, pod: "", landing: "example-landing-"}, "are not example-ci's"},
-		{"a landing prefix of another box", false, login{host: liveIP, pod: "example-pool-", landing: "example-other-landing-"}, "are not example-ci's"},
-		{"a trial's logins in the live folder", false, login{host: liveIP, pod: "example-trialpods-t1-", landing: "example-trialci-t1-"}, "are not example-ci's"},
-		{"another box's address", false, login{host: "100.64.0.99", pod: "example-pool-", landing: "example-landing-"}, "are for the box at 100.64.0.99"},
-		{"the live logins in a trial's folder", true, login{host: trialIP, pod: "example-pool-", landing: "example-landing-"}, "are not example-trial-t1's"},
-		{"a trial's logins with no landing prefix", true, login{host: trialIP, pod: "example-trialpods-t1-", landing: ""}, "are not example-trial-t1's"},
-		{"another trial's prefix", true, login{host: trialIP, pod: "example-trialpods-t2-", landing: "example-trialci-t1-"}, "are not example-trial-t1's"},
+		{"empty pod prefix", false, login{host: liveIP, pod: "", landing: "factory-ci-"}, "are not example-factory's"},
+		{"a landing prefix of another box", false, login{host: liveIP, pod: "factory-review-", landing: "factory-other-ci-"}, "are not example-factory's"},
+		{"a trial's logins in the live folder", false, login{host: liveIP, pod: "factory-trialpods-t1-", landing: "factory-trialci-t1-"}, "are not example-factory's"},
+		{"another box's address", false, login{host: "100.64.0.99", pod: "factory-review-", landing: "factory-ci-"}, "are for the box at 100.64.0.99"},
+		{"the live logins in a trial's folder", true, login{host: trialIP, pod: "factory-review-", landing: "factory-ci-"}, "are not factory-trial-t1's"},
+		{"a trial's logins with no landing prefix", true, login{host: trialIP, pod: "factory-trialpods-t1-", landing: ""}, "are not factory-trial-t1's"},
+		{"another trial's prefix", true, login{host: trialIP, pod: "factory-trialpods-t2-", landing: "factory-trialci-t1-"}, "are not factory-trial-t1's"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorld(t)
@@ -155,17 +155,20 @@ func TestTheSweepRefusesAnEmptyPrefixAndAnotherBoxsPrefixesAndLogins(t *testing.
 			}
 		})
 	}
-	w := newWorld(t) // a project whose own pod prefix would reach a trial's pods sweeps nothing
+	w := newWorld(t) // a box whose own pod prefix would reach a trial's pods sweeps nothing
 	w.ownLogins()
-	w.logins[w.live()].pod = "example-trial" // the saved logins agree with the project's, which is the fault
+	w.logins[w.live()].pod = "factory-trial" // the saved logins agree with the project's, which is the fault
 	d := w.deps(w.live())
-	d.Template = func() (string, error) { return strings.Replace(template, "example-pool-", "example-trial", 1), nil }
+	d.Template = func() (string, error) {
+		text, err := d.Box.PoolTemplate()
+		return strings.Replace(text, "factory-review-", "factory-trial", 1), err
+	}
 	if err := stop.Run(t.Context(), d, stop.Options{Force: true}); err != nil || w.has("sweep /creds") || !strings.Contains(w.said(), "reaches pods that are not the box's") {
 		t.Errorf("overlap: %v %q %q", err, w.events, w.said())
 	}
 }
 
-// A live box started before the project's settings had a landing table has saved logins with no landing prefix: they are the box's, and the sweep still
+// A live box started before its settings had a landing table has saved logins with no landing prefix: they are the box's, and the sweep still
 // goes, with the box's own landing prefix and reserve.
 func TestTheSweepGoesWithAnOlderSavedFileThatHasNoLandingPrefix(t *testing.T) {
 	w := newWorld(t)
@@ -174,7 +177,7 @@ func TestTheSweepGoesWithAnOlderSavedFileThatHasNoLandingPrefix(t *testing.T) {
 	if err := w.stop(w.live(), stop.Options{Force: true}); err != nil {
 		t.Fatal(err)
 	}
-	if !w.has("sweep /creds landing example-landing- reserve 1") || strings.Contains(w.said(), "pool sweep skipped") {
+	if !w.has("sweep /creds landing factory-ci- reserve 1") || strings.Contains(w.said(), "pool sweep skipped") {
 		t.Errorf("events %q output:\n%s", w.events, w.said())
 	}
 }
@@ -199,7 +202,7 @@ func TestStopOfOneBoxReachesNothingOfTheOther(t *testing.T) {
 		t.Errorf("events %q", w.events)
 	}
 	for _, e := range w.events {
-		if strings.Contains(e, "4001") || strings.Contains(e, "fw-example-ci") || e == "sweep /creds" || strings.HasPrefix(e, "stop-file") || strings.HasPrefix(e, "landing-asked") {
+		if strings.Contains(e, "4001") || strings.Contains(e, "fw-example-factory") || e == "sweep /creds" || strings.HasPrefix(e, "stop-file") || strings.HasPrefix(e, "landing-asked") {
 			t.Errorf("the trial's stop reached the live box: %q", e)
 		}
 	}
@@ -229,7 +232,7 @@ func TestAServiceThatDoesNotAnswerNeverKeepsTheDropletAlive(t *testing.T) {
 	if err := w.stop(w.live(), stop.Options{}); err != nil || !w.has("delete-droplet 4001") {
 		t.Fatalf("%v %q", err, w.events)
 	}
-	for _, line := range []string{"jobs still running after 150 s: job-1; the pool's sweep removes their pods\n", "the pool service did not stop (5: Failed to stop example-pool.service); sweeping anyway\n",
+	for _, line := range []string{"jobs still running after 150 s: job-1; the pool's sweep removes their pods\n", "the pool service did not stop (5: Failed to stop factory-pool.service); sweeping anyway\n",
 		"pool sweep failed (exit 1); look with `pod-pool list --provider`\n", "dev pods: can't tell (the pool does not answer)"} {
 		if !strings.Contains(w.said(), line) {
 			t.Errorf("output lacks %q:\n%s", line, w.said())
@@ -255,7 +258,7 @@ func TestAServiceThatDoesNotAnswerNeverKeepsTheDropletAlive(t *testing.T) {
 func TestATrialStopAsksNoLandingAndNamesTheDevPodsItLeaves(t *testing.T) {
 	w := newWorld(t)
 	w.ownLogins()
-	w.logins[w.trial()].devPods = []string{"example-trialdev-t1-a"}
+	w.logins[w.trial()].devPods = []string{"factory-trialdev-t1-a"}
 	w.droplets = []cloud.Droplet{w.droplet(trialName, 5001)}
 	w.landings = []string{"running"}
 	if err := w.stop(w.trial(), stop.Options{Name: trialName}); err != nil {
@@ -264,7 +267,7 @@ func TestATrialStopAsksNoLandingAndNamesTheDevPodsItLeaves(t *testing.T) {
 	if w.has("stop-file") || w.has("landing-asked 100.64.0.8") || !w.has("delete-droplet 5001") {
 		t.Errorf("events %q", w.events)
 	}
-	if !strings.Contains(w.said(), "dev pods left running: example-trialdev-t1-a;") {
+	if !strings.Contains(w.said(), "dev pods left running: factory-trialdev-t1-a;") {
 		t.Errorf("output:\n%s", w.said())
 	}
 }

@@ -19,7 +19,7 @@ const productBox = "example-product"
 // productWorld is a computer with a box file whose central Droplet is up, and the deps of a start of its product box.
 func productWorld(t *testing.T, source start.ProductSource) (w *world, d start.Deps, tags *[]string, asked *start.ProductQuery) {
 	t.Helper()
-	w = centralWorld(t)
+	w = newWorld(t)
 	w.droplets = []cloud.Droplet{{ID: 77, Name: "example-unrelated"}}
 	w.extraPeers = []tailnet.Peer{peerAt("example-factory", otherIP)}
 	tags, asked = &[]string{}, &start.ProductQuery{}
