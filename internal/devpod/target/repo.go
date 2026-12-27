@@ -3,10 +3,12 @@ package target
 import (
 	"context"
 	"fmt"
+	"path"
 	"path/filepath"
 	"strings"
 
 	"github.com/efi0ng/efiongs-fomo/command"
+	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 )
 
 // originName is the repository's name by its origin remote (the last part of the URL, without .git), "" when there is no
@@ -30,21 +32,11 @@ func OriginAddress(ctx context.Context, dir, repo string) string {
 	if err != nil {
 		return ""
 	}
-	url := strings.TrimRight(strings.TrimSpace(string(out)), "/\\")
-	var tail string
-	switch {
-	case strings.HasPrefix(url, "git@github.com:"):
-		tail = strings.TrimPrefix(url, "git@github.com:")
-	case strings.HasPrefix(url, "https://github.com/"):
-		tail = strings.TrimPrefix(url, "https://github.com/")
-	default:
+	address, err := githubapp.RepoFromRemote(string(out))
+	if err != nil || path.Base(address) != repo {
 		return ""
 	}
-	owner, name, ok := strings.Cut(strings.TrimSuffix(tail, ".git"), "/")
-	if !ok || owner == "" || name != repo || strings.Contains(name, "/") {
-		return ""
-	}
-	return owner + "/" + name
+	return address
 }
 
 // ProductOf is the product (the repository's root) the folder is in: the plan's own product when the folder is the plan's

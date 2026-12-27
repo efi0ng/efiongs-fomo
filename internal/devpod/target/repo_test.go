@@ -14,6 +14,7 @@ func TestTheCallersOriginIsTheAddressOfTheRepositoryItNames(t *testing.T) {
 		{"https://github.com/acme/widget.git", "widget", "acme/widget"},
 		{"git@github.com:acme/widget.git", "widget", "acme/widget"},
 		{"https://github.com/acme/widget", "widget", "acme/widget"},
+		{"ssh://git@github.com/acme/widget.git", "widget", "acme/widget"},
 		{"https://github.com/acme/widget.git", "other", ""},
 		{"https://example.invalid/acme/widget.git", "widget", ""},
 	} {

@@ -278,6 +278,27 @@ func TestOnlyThePoolsNoPodReplyIsNoPod(t *testing.T) {
 	}
 }
 
+// Claims: the request names the repository of repo_url, and a grant that does not name it gives one line while the
+// review runs; a grant that names it, or an address that is not GitHub's, gives none.
+func TestTheRequestNamesTheRepositoryAndAnUnnamedGrantIsOneLineAndTheRunGoesOn(t *testing.T) {
+	for name, c := range map[string]struct {
+		url, granted, request string
+		lines                 int
+	}{
+		"no image":   {url: "ssh://git@github.com/Acme/One.git", request: "Acme/One", lines: 1},
+		"its image":  {url: "https://github.com/Acme/One", granted: "acme/one", request: "Acme/One"},
+		"not GitHub": {url: "git@example.com:o/r.git"},
+	} {
+		r := newRig(t)
+		r.job.Config.Git.RepoURL, r.pool.repository = c.url, c.granted
+		code := run.Run(context.Background(), r.deps(), r.job)
+		lines := strings.Count(r.output(), "the pod has the pool's default image")
+		if code != run.ExitRan || r.pool.requests[0].Repository != c.request || lines != c.lines {
+			t.Errorf("%s: exit %d, asked for %q, %d lines:\n%s", name, code, r.pool.requests[0].Repository, lines, r.output())
+		}
+	}
+}
+
 // Claim: with refuse_if_full the pool is asked once, with the field set, and its "no pod" is final at once (exit 3,
 // "no pod" said, nothing leased) however much wait_minutes is left; without it the rounds go on (the test above).
 func TestRefuseIfFullMakesTheFirstNoPodFinal(t *testing.T) {

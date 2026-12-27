@@ -45,17 +45,18 @@ var (
 // that is given the pod's address, port, user and key path in its environment. See the usage text for the settings.
 func leaseCommand(args []string, _, errs io.Writer) error {
 	var (
-		credentials, plan, branch, run, forPR, by, key, reportPath, progressPath, reading, check *string
-		maxPrice, minFree, maxSlow                                                               *float64
-		ready, renting, capTime, renew, poll, grace                                              *time.Duration
-		failedStarts, removed                                                                    *int
-		cards, exclude                                                                           stringList
+		credentials, plan, branch, run, forPR, by, repository, key, reportPath, progressPath, reading, check *string
+		maxPrice, minFree, maxSlow                                                                           *float64
+		ready, renting, capTime, renew, poll, grace                                                          *time.Duration
+		failedStarts, removed                                                                                *int
+		cards, exclude                                                                                       stringList
 	)
 	flags, config, err := flagsFor("lease", args, errs, func(f *flag.FlagSet) {
 		credentials = f.String("credentials", "", "the broker login (default: broker.credentials_file)")
 		plan, branch = f.String("plan", "", "the plan the pod is for"), f.String("branch", "", "the branch the pod is for")
 		run, forPR = f.String("run", "", "the run's id, for the pool's record"), f.String("for", "", "the pull request the pod is for")
 		by = f.String("by", pool.OriginDaemon, "who asks: session, daemon or schedule")
+		repository = f.String("repository", "", "the repository the pod is for, owner/name: the pool gives it that repository's image")
 		maxPrice = f.Float64("max-price", 0, "the highest price an hour the rental may cost (0: the pool file's cap)")
 		f.Var(&cards, "card", "a card to try first, as the provider spells it (repeat for each, preferred first)")
 		f.Var(&exclude, "exclude-provider", "a provider to leave out (repeat for each)")
@@ -128,7 +129,7 @@ func leaseCommand(args []string, _, errs io.Writer) error {
 	machine, _ := os.Hostname()
 	report := lease.Run(ctx, lease.Deps{Pool: p, Clock: leaseClock, Reader: reader, Progress: progress}, lease.Settings{
 		Plan: *plan, Branch: *branch, Run: *run, By: *by, Machine: machine, For: *forPR,
-		MaxPricePerHour: *maxPrice, Cards: cards, ExcludeProviders: exclude,
+		MaxPricePerHour: *maxPrice, Cards: cards, ExcludeProviders: exclude, Repository: *repository,
 		Ready: *ready, Renting: *renting, MaxFailedStarts: *failedStarts, RemovedBeforeUse: *removed, Cap: *capTime,
 		Renew: *renew, Poll: *poll, Grace: *grace, MinFreeCPUs: *minFree, MaxSlowdown: *maxSlow,
 		KeyFile: *key, Check: strings.Fields(*check), Command: flags.Args(), Stdout: os.Stdout, Stderr: errs,

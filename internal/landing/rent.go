@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/agentproject"
+	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/lease"
 )
 
@@ -141,8 +142,9 @@ func (e Env) Rent(ctx context.Context, p Prepared, r Rental) (Leased, error) {
 	l := e.Settings.Limits
 	deps := r.Deps
 	deps.Progress = &leaseStages{stage: stage, say: e.Say, maxFailed: l.FailedMax, waited: map[string]bool{}}
+	repository, _ := githubapp.RepoFromRemote(origin) // "" for an origin that is not GitHub's
 	leased.Report = lease.Run(ctx, deps, lease.Settings{
-		Plan: p.Request.Plan, Branch: p.Request.Branch, Run: r.RunID, By: r.By, Machine: machine, For: forWords(p.Request),
+		Plan: p.Request.Plan, Branch: p.Request.Branch, Run: r.RunID, By: r.By, Machine: machine, For: forWords(p.Request), Repository: repository,
 		CPU: cpu, MaxPricePerHour: price, Cards: e.Settings.Cards, ExcludeProviders: e.Settings.ExcludeProviders,
 		Ready: ready, Renting: seconds(l.Renting), MaxFailedStarts: l.FailedMax, RemovedBeforeUse: l.Removed, Cap: seconds(l.PodCap),
 		Renew: seconds(l.Renew), Poll: seconds(l.Poll), Grace: seconds(l.Grace), MinFreeCPUs: l.MinFreeCPUs, MaxSlowdown: l.MaxSlowdown,

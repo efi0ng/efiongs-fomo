@@ -22,6 +22,16 @@ type Repository struct {
 // RepositoryName is a repository's name as the pool and its callers compare it: GitHub's names ignore letter case.
 func RepositoryName(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
 
+// DefaultImageLine is the line a caller prints when it named repository and the grant does not: the pod has the pool's
+// default image, as the pool's file gives the repository none or the pool predates repositories. "" when there is nothing
+// to say.
+func DefaultImageLine(repository string, grant Reply) string {
+	if repository == "" || grant.Repository == RepositoryName(repository) {
+		return ""
+	}
+	return "the pool named no image for " + repository + ": the pod has the pool's default image"
+}
+
 var (
 	ownerName = regexp.MustCompile(`^[a-z0-9._-]+/[a-z0-9._-]+$`)
 	imageRe   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@-]*$`)

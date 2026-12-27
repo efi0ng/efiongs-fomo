@@ -546,7 +546,12 @@ func TestTheScopesPodIsTheOneAskedForAndAnUnknownWordIsSaid(t *testing.T) {
 
 	r := newRent(t) // the grant is a card pod
 	r.prep.Scope.Pod = PodCPU
+	// The clone's origin names the repository the pod is asked for; this grant does not name it, which is said and no stop.
+	r.env.Git = func(context.Context, string, ...string) (int, string) { return 0, "https://github.com/acme/widget.git" }
 	if _, err := r.rent(context.Background()); err != nil || !strings.Contains(r.said(), "\nNo CPU pod: the pool rents none for this request; using a card pod.\n") {
 		t.Errorf("%v: said %q", err, r.said())
+	}
+	if asked := r.pool.asked(); asked[0].Repository != "acme/widget" || strings.Count(r.said(), "the pod has the pool's default image") != 1 {
+		t.Errorf("asked %+v, said %q", asked, r.said())
 	}
 }

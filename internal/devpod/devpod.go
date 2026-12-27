@@ -68,6 +68,9 @@ type Tokens interface {
 	Token(ctx context.Context, kind, job string) ([]byte, error)
 }
 
+// ToolsDir is where the agent image keeps the pinned harnesses, on a pod.
+const ToolsDir = "/opt/agent-tools"
+
 // Deps is everything a command reaches outside itself.
 type Deps struct {
 	Agent   Pool

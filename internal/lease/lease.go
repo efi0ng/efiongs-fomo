@@ -40,7 +40,8 @@ type Settings struct {
 	MaxPricePerHour   float64
 	Cards             []string
 	ExcludeProviders  []string
-	CPU               bool // ask for a CPU pod; where the pool gives none the run goes on with a card pod, and says so
+	CPU               bool   // ask for a CPU pod; where the pool gives none the run goes on with a card pod, and says so
+	Repository        string // the repository the pod is for, owner/name; "": none is named
 
 	Ready            time.Duration // a pod must be fit this long after it began to run
 	Renting          time.Duration // renting stops after this long in all
@@ -95,6 +96,7 @@ type run struct {
 	gaveUp  bool   // the pool gave up a rental during the last round
 	cpu     bool   // a CPU pod is asked for
 	refusal string // the words of an outright refusal during the last round
+	warned  bool   // the line about the pool's default image was printed
 }
 
 func (r *run) loop(ctx context.Context) {
@@ -111,7 +113,7 @@ func (r *run) loop(ctx context.Context) {
 		r.prog.say(event{Event: "waiting", Cards: r.s.Cards, FailedStarts: len(r.rep.FailedStarts)})
 		in := pool.RequestIn{V: pool.ProtocolVersion, Plan: r.s.Plan, Branch: r.s.Branch, Run: r.s.Run, Kind: pool.KindLanding,
 			CPU: r.cpu, Origin: &pool.Origin{By: r.s.By, Machine: r.s.Machine, For: r.s.For},
-			MaxPricePerHour: r.s.MaxPricePerHour, Cards: r.s.Cards, ExcludeProviders: slices.Clone(r.exclude)}
+			MaxPricePerHour: r.s.MaxPricePerHour, Cards: r.s.Cards, ExcludeProviders: slices.Clone(r.exclude), Repository: r.s.Repository}
 		r.refusal = ""
 		reply, outcome := rounds.Ask(ctx, watcher{r.d.Pool, r}, r.d.Clock, in, left, 0, func(m string) { r.say = m })
 		switch {
@@ -183,6 +185,10 @@ func (r *run) use(ctx context.Context, grant pool.Reply) bool {
 	pod := PodReport{Name: access.Name, Provider: access.Provider, Card: grant.Card, PricePerHour: grant.PricePerH}
 	if r.cpu && !grant.CPU {
 		r.cardPod("the pool rents none for this request")
+	}
+	if line := pool.DefaultImageLine(r.s.Repository, grant); line != "" && !r.warned && r.s.Stderr != nil {
+		r.warned = true
+		fmt.Fprintln(r.s.Stderr, "warning: "+line)
 	}
 	r.prog.say(event{Event: "running", Provider: access.Provider, Card: grant.Card, PricePerHour: grant.PricePerH, FailedStarts: len(r.rep.FailedStarts)})
 

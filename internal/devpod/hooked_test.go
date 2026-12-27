@@ -26,7 +26,8 @@ func workCalls(r *rig) []string {
 }
 
 // Claim 1: a project file with [commands] setup runs the same commands as origin/main's `up`, in the same order. The list is
-// written by hand from that code: the set-up, the update, then the read of the clone's factory.toml for the package.
+// written by hand from that code: the set-up, the update, the look for claude
+// that FOMO-454 added, then the read of the clone's factory.toml for the package.
 func TestAProjectWithCommandsSetupRunsTheSameCommandsAsBefore(t *testing.T) {
 	r := newRig()
 	if _, err := devpod.Bring(context.Background(), r.deps(), r.cfg, devpod.UpRequest{Plan: "p1", Harness: "claude", Latest: true, PublicKey: callerKey}); err != nil {
@@ -36,6 +37,7 @@ func TestAProjectWithCommandsSetupRunsTheSameCommandsAsBefore(t *testing.T) {
 	want := []string{
 		who + `bash -c 'cd "$HOME" && timeout -s INT 600 bash -c '\''setup-cmd'\'' 2>&1'`,
 		who + `bash -c 'cd "$HOME" && timeout -s INT 300 bash -c '\''update-claude'\'' 2>&1'`,
+		who + `bash -c 'cd "$HOME" && timeout -s INT 60 bash -c '\''PATH=/opt/agent-tools/bin:$PATH; command -v claude >/dev/null'\'' 2>&1'`,
 		who + `bash -c 'cd "$HOME" && timeout -s INT 60 bash -c '\''[ ! -f '\''\'\'''\''/home/agent/project/factory.toml'\''\'\'''\'' ] || cat '\''\'\'''\''/home/agent/project/factory.toml'\''\'\'''\'''\'' 2>&1'`,
 	}
 	if got := workCalls(r); strings.Join(got, "\n") != strings.Join(want, "\n") {
