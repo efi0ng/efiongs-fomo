@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/setup"
 	"github.com/efi0ng/efiongs-fomo/internal/jobs"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 )
@@ -33,7 +34,7 @@ func TestTheAuditsJobAndScheduleGiveTheExpectedJobAndDaemonFilesAndNothingElseCh
 	if err := plain.run(master); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{jobConfig, daemonFile} {
+	for _, path := range []string{oneBoxJobConfig, oneBoxDaemonFile} {
 		if text := plain.host.Text(path); strings.Contains(text, "map-caretaker") || strings.Contains(text, "args_match") {
 			t.Errorf("%s names the audit with no audit listed:\n%s", path, text)
 		}
@@ -59,9 +60,9 @@ func TestTheAuditsJobAndScheduleGiveTheExpectedJobAndDaemonFilesAndNothingElseCh
 		}
 		return file
 	}
-	cfg, err := jobs.LoadConfig(write("jobs.toml", w.host.Text(jobConfig)))
+	cfg, err := jobs.LoadConfig(write("jobs.toml", w.host.Text(oneBoxJobConfig)))
 	if err != nil {
-		t.Fatalf("the job service refuses its file: %v\n%s", err, w.host.Text(jobConfig))
+		t.Fatalf("the job service refuses its file: %v\n%s", err, w.host.Text(oneBoxJobConfig))
 	}
 	kind := cfg.Kinds["map-caretaker"]
 	want := "/usr/local/bin/map-caretaker run --dir /srv/box --target master --repo git@example.test:acme/project.git --settings tools/audit.toml --session tools/audit-session.toml " +
@@ -80,7 +81,7 @@ func TestTheAuditsJobAndScheduleGiveTheExpectedJobAndDaemonFilesAndNothingElseCh
 			t.Errorf("the job service takes %v", args)
 		}
 	}
-	f, err := daemon.LoadFile(write("example.toml", w.host.Text(daemonFile)))
+	f, err := daemon.LoadFile(write("example.toml", w.host.Text(oneBoxDaemonFile)))
 	if err != nil {
 		t.Fatalf("the daemon refuses its file: %v", err)
 	}
@@ -117,12 +118,10 @@ func jobsAllow(k jobs.Kind, args []string) (string, bool) {
 
 // A box file that lists the audit's job has the pinned audit program, or the set-up fails before the job file is written: the job would name a program the box lacks.
 func TestABoxListingTheAuditsJobFailsWithoutThePinnedProgram(t *testing.T) {
-	w := newWorld(t)
-	w.inUse()
-	w.withDaemon()
-	w.withAudit()
+	w := centralWorld(t, centralText()) // its first product has a map caretaker
+	w.started(t)
 	delete(w.fetch.Programs, "map-caretaker")
-	err := w.run(master)
+	err := w.run(setup.Options{})
 	if err == nil || !strings.Contains(err.Error(), "map-caretaker") {
 		t.Fatalf("the set-up went on without the audit program: %v", err)
 	}

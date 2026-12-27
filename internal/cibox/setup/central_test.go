@@ -50,13 +50,23 @@ func centralWorld(t *testing.T, text string) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pin, archive, _ := pinFor(t)
-	caddy, caddyArchive := caddyFor(t)
-	return &world{box: box, host: settest.New(), nats: pin, caddy: caddy, fetch: &settest.Fetch{
-		Archive: archive, CaddyArchive: caddyArchive, Fails: map[string]error{},
-		Programs: map[string][]byte{"pod-pool": []byte("pool v1"), "cistore": []byte("cistore v1"), "job-runner": []byte("jobs v1"), "needs-you": []byte("needs v1"),
-			"landing": []byte("landing v1"), "review": []byte("review v1"), "map-caretaker": []byte("caretaker v1"), "map-check": []byte("check v1")},
-	}}
+	w := baseWorld(t, box)
+	w.fetch.Programs["map-caretaker"], w.fetch.Programs["map-check"] = []byte("caretaker v1"), []byte("check v1")
+	return w
+}
+
+// centralUp is a central Droplet after its start, of the shared box file: one product, no caretaker.
+func centralUp(t *testing.T) *world {
+	t.Helper()
+	w := centralWorld(t, boxtest.CentralText)
+	w.started(t)
+	return w
+}
+
+// centralNew is that Droplet with nothing on it.
+func centralNew(t *testing.T) *world {
+	t.Helper()
+	return centralWorld(t, boxtest.CentralText)
 }
 
 // started puts on the box what a start puts there after the first set-up: the secrets, the settings, the App's key and the

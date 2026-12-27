@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,10 +19,10 @@ import (
 )
 
 const (
-	sudoers    = "/etc/sudoers.d/example-ci"
-	jobConfig  = "/srv/box/.config/example-ci/job-runner.toml"
-	daemonFile = "/etc/landing/daemons/example.toml"
-	startPath  = "/srv/box/bin/landing"
+	sudoers    = "/etc/sudoers.d/efiongs-fomo-ci"
+	jobConfig  = "/srv/factory/.config/efiongs-fomo-ci/job-runner.toml"
+	daemonFile = "/etc/landing/daemons/factory.toml"
+	startPath  = "/srv/factory/bin/landing"
 	landing    = "/usr/local/bin/landing"
 	review     = "/usr/local/bin/review"
 	natsBin    = "/usr/local/bin/nats-server"
@@ -30,7 +31,7 @@ const (
 	storeFile  = "/etc/pod-pool/cistore.toml"
 )
 
-var putBack = []string{sudoers, jobConfig, daemonFile, startPath, landing, review}
+var putBack = []string{sudoers, jobConfig, daemonFile, startPath, landing, review, poolFile}
 
 // A program whose sha-256 is not the pin's is never installed: not a pinned program, not the nats-server archive, and the one in place stays.
 func TestAProgramWhoseSha256IsWrongIsNeverInstalled(t *testing.T) {
@@ -48,8 +49,7 @@ func TestAProgramWhoseSha256IsWrongIsNeverInstalled(t *testing.T) {
 		t.Errorf("the cache keeps %v", kept)
 	}
 
-	w := newWorld(t)
-	w.inUse()
+	w := centralUp(t)
 	w.host.Files[natsBin] = &settest.File{Data: []byte("old nats")}
 	w.fetch.Archive = []byte("not the pinned archive")
 	if err := w.run(master); err == nil || !strings.Contains(err.Error(), "not the pinned") {
@@ -63,8 +63,7 @@ func TestAProgramWhoseSha256IsWrongIsNeverInstalled(t *testing.T) {
 // A sudo rule that visudo refuses never replaces the one there: the daemon's user neither loses nor gains a right.
 func TestASudoRuleThatVisudoRefusesNeverReplacesTheOneThere(t *testing.T) {
 	for _, there := range []bool{true, false} {
-		w := newWorld(t)
-		w.inUse()
+		w := centralUp(t)
 		if there {
 			w.host.Files[sudoers] = &settest.File{Data: []byte("# the old rule\n"), Mode: 0o440}
 		}
@@ -87,22 +86,33 @@ func TestASudoRuleThatVisudoRefusesNeverReplacesTheOneThere(t *testing.T) {
 	}
 }
 
-// The sudo rule lets the daemon's user start the one provisioning service as root and run the scope command as the scope user, and nothing else.
+// The sudo rule lets the daemon's user start the one provisioning service as root and, on a product box, run the scope command as the scope user, and nothing
+// else. A central Droplet runs no product's scope, so its rule is the first alone.
 func TestTheSudoRuleHasTheTwoThingsTheDaemonUserMayDo(t *testing.T) {
-	w := newWorld(t)
-	w.inUse()
-	if err := w.run(master); err != nil {
+	rules := func(w *world) []string {
+		var got []string
+		for _, line := range strings.Split(w.host.Text(sudoers), "\n") {
+			if line != "" && !strings.HasPrefix(line, "#") {
+				got = append(got, line)
+			}
+		}
+		return got
+	}
+	const provision = "factory ALL=(root) NOPASSWD: /usr/bin/systemctl start factory-provision.service"
+	product := productBoxWorld(t)
+	if err := setup.RunProduct(product.box, product.host, product.fetch, setup.Options{}); err != nil {
+		t.Fatal(err, product.host.Said())
+	}
+	want := []string{provision, "factory ALL=(scope) NOPASSWD: /usr/bin/scope --json *"}
+	if got := rules(product); !slices.Equal(got, want) {
+		t.Errorf("a product box's rules %q, want %q", got, want)
+	}
+	central := centralUp(t)
+	if err := central.run(setup.Options{}); err != nil {
 		t.Fatal(err)
 	}
-	var rules []string
-	for _, line := range strings.Split(w.host.Text(sudoers), "\n") {
-		if line != "" && !strings.HasPrefix(line, "#") {
-			rules = append(rules, line)
-		}
-	}
-	want := []string{"ci ALL=(root) NOPASSWD: /usr/bin/systemctl start example-provision.service", "ci ALL=(scope) NOPASSWD: /usr/bin/scope --json *"}
-	if strings.Join(rules, "\n") != strings.Join(want, "\n") {
-		t.Errorf("rules %q, want %q", rules, want)
+	if got := rules(central); !slices.Equal(got, []string{provision}) {
+		t.Errorf("a central Droplet's rules %q", got)
 	}
 }
 
@@ -110,27 +120,29 @@ func TestTheSudoRuleHasTheTwoThingsTheDaemonUserMayDo(t *testing.T) {
 // that was absent is removed. A step that fails and is only said (the swap) does not stop the set-up.
 func TestAFailureAtEachStageLeavesTheFilesOfThePutBackAsTheyWere(t *testing.T) {
 	prepare := func(built bool) *world {
-		w := newWorld(t)
 		if !built {
-			return w
+			return centralNew(t)
 		}
-		w.inUse()
-		if err := w.run(setup.Options{Target: "old"}); err != nil {
+		w := centralUp(t)
+		if err := w.run(setup.Options{}); err != nil {
 			t.Fatal(err)
 		}
-		w.host.Files[daemonFile] = &settest.File{Data: []byte("# the daemon's file\n"), Owner: "ci", Group: "ci", Mode: 0o640}
-		w.host.Files[sudoers].Owner, w.host.Files[sudoers].Mode = "root", 0o440
+		// What a later release or box file makes other than it is: each put-back file is rewritten.
+		w.host.Files[daemonFile] = &settest.File{Data: []byte("# the daemon's file\n"), Owner: "factory", Group: "factory", Mode: 0o640}
+		w.host.Files[poolFile].Owner, w.host.Files[poolFile].Group, w.host.Files[poolFile].Mode = "factory", "factory", 0o640
+		w.host.Files[sudoers] = &settest.File{Data: []byte("# the old rule\n"), Owner: "root", Group: "root", Mode: 0o440}
+		w.host.Files[jobConfig].Data = []byte("# the old jobs\n")
+		w.box.Central.Pods.MaxPods++
 		for name := range w.fetch.Programs {
 			w.fetch.Programs[name] = []byte(name + " v2")
 		}
-		w.box.Landing.ScopeCommand = []string{"/usr/bin/scope", "--json", "--repo", "."}
 		w.host.Events = nil
 		return w
 	}
 	for _, built := range []bool{true, false} {
 		counting := prepare(built)
 		counting.host.Counting = true
-		if err := counting.run(master); err != nil {
+		if err := counting.run(setup.Options{}); err != nil {
 			t.Fatal(err)
 		}
 		stages, exercised := counting.host.Counted, 0
@@ -138,7 +150,7 @@ func TestAFailureAtEachStageLeavesTheFilesOfThePutBackAsTheyWere(t *testing.T) {
 			w := prepare(built)
 			before := w.host.Snapshot(putBack...)
 			w.host.Counting, w.host.FailAt = true, k
-			err := w.run(master)
+			err := w.run(setup.Options{})
 			if err == nil {
 				continue
 			}
@@ -158,8 +170,7 @@ func TestAFailureAtEachStageLeavesTheFilesOfThePutBackAsTheyWere(t *testing.T) {
 // A file of the put-back list that is there and cannot be read fails the set-up before anything is changed: a put-back would delete it as absent.
 func TestAFileOfThePutBackThatCannotBeReadFailsTheSetUp(t *testing.T) {
 	for _, path := range putBack {
-		w := newWorld(t)
-		w.inUse()
+		w := centralUp(t)
 		w.host.Files[path] = &settest.File{Data: []byte("x")}
 		w.host.ReadFails[path] = errors.New("permission denied")
 		if err := w.run(master); err == nil || !strings.Contains(err.Error(), path) {
@@ -175,28 +186,27 @@ func TestAFileOfThePutBackThatCannotBeReadFailsTheSetUp(t *testing.T) {
 
 // Each service runs as its own user, never root: only the one-shot provisioning service, which is root's, names none.
 func TestEachServiceRunsAsItsOwnUserNeverRoot(t *testing.T) {
-	w := newWorld(t)
-	w.inUse()
-	if err := w.run(master); err != nil {
+	w := centralUp(t)
+	if err := w.run(setup.Options{}); err != nil {
 		t.Fatal(err)
 	}
-	users := map[string]string{"example-nats": "nats", "example-pool": "ci", "example-cistore": "ci", "example-jobs": "ci", "example-needs-you": "ci"}
+	users := map[string]string{"factory-nats": "nats", "factory-pool": "factory", "factory-cistore": "factory", "factory-jobs": "factory", "factory-needs-you": "factory", "factory-daemon": "factory"}
 	for service, user := range users {
 		text := w.host.Text("/etc/systemd/system/" + service + ".service")
 		if !regexp.MustCompile(`(?m)^User=`+user+`$`).MatchString(text) || strings.Contains(text, "User=root") {
 			t.Errorf("%s runs as %q in\n%s", service, user, text)
 		}
 	}
-	if text := w.host.Text("/etc/systemd/system/example-provision.service"); strings.Contains(text, "User=") {
+	if text := w.host.Text("/etc/systemd/system/factory-provision.service"); text == "" || strings.Contains(text, "User=") {
 		t.Errorf("the provisioning service names a user:\n%s", text)
 	}
 }
 
-// Every settings file the set-up writes is accepted by the reader of the program that gets it.
+// Every settings file the set-up writes is accepted by the reader of the program that gets it. A central Droplet's job service runs the review desk alone; a
+// product's test kinds are its product box's, whose file TestAProductBoxSetUpMakesItsJobsAndNoServiceOfTheCentralDroplets loads.
 func TestEachSettingsFileWrittenIsAcceptedByItsProgramsOwnReader(t *testing.T) {
-	w := newWorld(t)
-	w.inUse()
-	if err := w.run(master); err != nil {
+	w := centralUp(t)
+	if err := w.run(setup.Options{}); err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
@@ -209,10 +219,10 @@ func TestEachSettingsFileWrittenIsAcceptedByItsProgramsOwnReader(t *testing.T) {
 	}
 	if cfg, err := jobs.LoadConfig(keep(jobConfig)); err != nil {
 		t.Errorf("the job service refuses its file: %v\n%s", err, w.host.Text(jobConfig))
-	} else if len(cfg.Kinds) != 4 || cfg.Kinds["pr-test"].Command[1] != "test" || cfg.Kinds["review"].Command[1] != "answer" || cfg.Kinds["pr-test"].Dir != "/srv/box/project" {
+	} else if len(cfg.Kinds) != 1 || cfg.Kinds["review"].Command[1] != "answer" {
 		t.Errorf("the job kinds are %+v", cfg.Kinds)
 	}
-	if _, err := needsyou.LoadConfig(keep("/srv/box/.config/example-ci/needs-you.toml")); err != nil {
+	if _, err := needsyou.LoadConfig(keep("/srv/factory/.config/efiongs-fomo-ci/needs-you.toml")); err != nil {
 		t.Errorf("the needs-you service refuses its file: %v", err)
 	}
 	if _, err := pool.LoadConfig(keep(poolFile)); err != nil {
@@ -220,8 +230,9 @@ func TestEachSettingsFileWrittenIsAcceptedByItsProgramsOwnReader(t *testing.T) {
 	}
 }
 
-// On a box in use the pool file and the log store's file keep the box's own lines: only the limits and the key names change.
+// On a box in use the pool file and the log store's file keep the box's own lines: only the limits (the one box's) and the key names change.
 func TestOnABoxInUseThePoolAndStoreFilesKeepTheirOwnLines(t *testing.T) {
+	// The one box's pool file, whose limit lines the release's own set.
 	w := newWorld(t)
 	w.inUse()
 	if err := w.run(master); err != nil {
@@ -231,26 +242,60 @@ func TestOnABoxInUseThePoolAndStoreFilesKeepTheirOwnLines(t *testing.T) {
 	if got := w.host.Text(poolFile); got != wantPool {
 		t.Errorf("the pool file is\n%s\nwant\n%s", got, wantPool)
 	}
-	wantStore := releaseKeys + "\n" + "[broker]\nurl = \"nats://100.64.0.9:4222\"\ndriver_credentials = \"/etc/pod-pool/driver.json\"\n\n[serve]\nkinds = [\"runs\"]\n"
-	if got := w.host.Text(storeFile); got != wantStore {
-		t.Errorf("the store file is\n%s\nwant\n%s", got, wantStore)
+
+	// A central Droplet's store file takes the Factory's key names and keeps its own tables.
+	const keys = "[keys]\nendpoint = \"CI_STORE_ENDPOINT\"\nbucket = \"CI_STORE_BUCKET\"\nkey_id = \"CI_STORE_WRITE_KEY_ID\"\nsecret = \"CI_STORE_WRITE_SECRET\"\n"
+	const own = "[broker]\nurl = \"nats://100.64.0.9:4222\"\ndriver_credentials = \"/etc/pod-pool/driver.json\"\n\n[serve]\nkinds = [\"runs\"]\n"
+	const secrets = "APP_CLIENT_ID=id-1\nCI_STORE_ENDPOINT=e\nCI_STORE_BUCKET=b\nCI_STORE_WRITE_KEY_ID=i\n"
+	inUse := func(secrets string) *world {
+		w := centralUp(t)
+		w.host.Files[storeFile] = &settest.File{Data: []byte(boxStore), Owner: "factory", Group: "factory", Mode: 0o644}
+		w.host.Files["/srv/factory/secrets.env"].Data = []byte(secrets)
+		if err := w.run(setup.Options{}); err != nil {
+			t.Fatal(err)
+		}
+		return w
 	}
-	if f := w.host.Files[storeFile]; f.Owner != "ci" || f.Mode != 0o644 {
+	w = inUse(secrets + "CI_STORE_WRITE_SECRET=k\n")
+	if got, want := w.host.Text(storeFile), keys+"\n"+own; got != want {
+		t.Errorf("the store file is\n%s\nwant\n%s", got, want)
+	}
+	if f := w.host.Files[storeFile]; f.Owner != "factory" || f.Mode != 0o644 {
 		t.Errorf("the store file is %s:%s %o", f.Owner, f.Group, f.Mode)
 	}
 
 	// With a key name the secrets file lacks, the store file stays and the names missing are said.
-	w = newWorld(t)
-	w.inUse()
-	w.host.Files["/srv/box/secrets.env"].Data = []byte("BUCKET_NAME=b\n")
-	if err := w.run(master); err != nil {
-		t.Fatal(err)
-	}
+	w = inUse(secrets)
 	if got := w.host.Text(storeFile); got != boxStore {
 		t.Errorf("the store file changed to\n%s", got)
 	}
-	if said := strings.Join(w.host.Said(), "\n"); !strings.Contains(said, "lacks LOG_KEY") || strings.Contains(said, "=k") {
+	if said := strings.Join(w.host.Said(), "\n"); !strings.Contains(said, "lacks CI_STORE_WRITE_SECRET") || strings.Contains(said, "=k") {
 		t.Errorf("said %q", said)
+	}
+}
+
+// A central Droplet's pool file that the pool cannot read, or that has no broker address and agent key to keep, is said and left as it is, and the set-up
+// goes on.
+func TestAPoolFileACentralSetUpCannotReadIsSaidAndKept(t *testing.T) {
+	for name, change := range map[string]func(string) string{
+		"not TOML":       func(filled string) string { return filled + "max_pods = [\n" },
+		"an unknown key": func(filled string) string { return "stray = 1\n" + filled },
+		"no agent key kept": func(filled string) string {
+			return regexp.MustCompile(`(?m)^public_keys = .*\n`).ReplaceAllString(filled, "")
+		},
+	} {
+		w := centralUp(t)
+		broken := change(w.host.Text(poolFile))
+		w.host.Files[poolFile].Data = []byte(broken)
+		if err := w.run(setup.Options{}); err != nil {
+			t.Fatal(name, err)
+		}
+		if got := w.host.Text(poolFile); got != broken {
+			t.Errorf("%s: the pool file changed to\n%s", name, got)
+		}
+		if said := strings.Join(w.host.Said(), "\n"); !strings.Contains(said, "the pool settings were not updated") {
+			t.Errorf("%s: said %q", name, said)
+		}
 	}
 }
 
@@ -273,9 +318,8 @@ func TestAPoolFileWithAMissingLimitLineIsSaidAndKept(t *testing.T) {
 
 // Run twice on the same built host, the second run writes nothing and restarts nothing; a change restarts only the service whose program, file or unit it is.
 func TestOnlyAServiceWhoseFileOrProgramChangedRestarts(t *testing.T) {
-	w := newWorld(t)
-	w.inUse()
-	if err := w.run(master); err != nil {
+	w := centralUp(t)
+	if err := w.run(setup.Options{}); err != nil {
 		t.Fatal(err)
 	}
 	first := w.host.Commands()
@@ -292,7 +336,7 @@ func TestOnlyAServiceWhoseFileOrProgramChangedRestarts(t *testing.T) {
 		return got
 	}
 	w.host.Events = nil
-	if err := w.run(master); err != nil {
+	if err := w.run(setup.Options{}); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.host.Writes(); len(got) != 0 {
@@ -304,19 +348,19 @@ func TestOnlyAServiceWhoseFileOrProgramChangedRestarts(t *testing.T) {
 
 	w.host.Events = nil
 	w.fetch.Programs["cistore"] = []byte("cistore v2")
-	if err := w.run(master); err != nil {
+	if err := w.run(setup.Options{}); err != nil {
 		t.Fatal(err)
 	}
-	if got := restarted(); strings.Join(got, ",") != "example-cistore" {
+	if got := restarted(); strings.Join(got, ",") != "factory-cistore" {
 		t.Errorf("a new cistore restarted %v", got)
 	}
 
 	w.host.Events = nil
-	w.host.Files[poolFile].Data = []byte(boxPool)
-	if err := w.run(master); err != nil {
+	w.host.Files[poolFile].Data = []byte(strings.Replace(w.host.Text(poolFile), "max_pods = 6", "max_pods = 5", 1))
+	if err := w.run(setup.Options{}); err != nil {
 		t.Fatal(err)
 	}
-	if got := restarted(); strings.Join(got, ",") != "example-pool" {
+	if got := restarted(); strings.Join(got, ",") != "factory-pool" {
 		t.Errorf("new pool limits restarted %v", got)
 	}
 	if got := w.host.Writes(); strings.Join(got, ",") != poolFile {
@@ -336,14 +380,13 @@ func contains(list []string, want string) bool {
 // nats-server is replaced only when the one there is another program, by comparing it and never running it; a program that cannot be had is said and the old one stays, except
 // the pool, landing and review, whose lack fails the set-up.
 func TestProgramsAreReplacedOnlyWhenTheyDifferAndTheOnesThatMustBeThereFailTheSetUp(t *testing.T) {
-	w := newWorld(t)
-	w.inUse()
+	w := centralUp(t)
 	_, _, program := pinFor(t)
 	w.host.Files[natsBin] = &settest.File{Data: program}
 	w.host.Files["/usr/local/bin/cistore"] = &settest.File{Data: []byte("old cistore")}
 	w.fetch.Fails["cistore"] = errors.New("no pin yet")
 	w.fetch.Fails["needs-you"] = errors.New("no pin yet")
-	if err := w.run(master); err != nil {
+	if err := w.run(setup.Options{}); err != nil {
 		t.Fatal(err)
 	}
 	if contains(w.host.Writes(), natsBin) {
@@ -365,15 +408,15 @@ func TestProgramsAreReplacedOnlyWhenTheyDifferAndTheOnesThatMustBeThereFailTheSe
 	}
 
 	for _, name := range []string{"landing", "review", "pod-pool"} {
-		w := newWorld(t)
+		w := centralNew(t)
 		w.fetch.Fails[name] = errors.New("no pin yet")
-		if err := w.run(master); err == nil || !strings.Contains(err.Error(), name) {
+		if err := w.run(setup.Options{}); err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("%s: the set-up gave %v", name, err)
 		}
 	}
-	w = newWorld(t)
+	w = centralNew(t)
 	w.fetch.Fails["landing"] = errors.New("no pin yet")
-	_ = w.run(master)
+	_ = w.run(setup.Options{})
 	if w.host.Slept != 2 || len(w.fetch.Asked) != 3 {
 		t.Errorf("landing was tried %d times with %d waits", len(w.fetch.Asked), w.host.Slept)
 	}
@@ -381,9 +424,11 @@ func TestProgramsAreReplacedOnlyWhenTheyDifferAndTheOnesThatMustBeThereFailTheSe
 
 // A trial's landing daemon is never enabled, its pool records nothing, and it keeps its own short limits.
 func TestATrialsDaemonIsNeverEnabledAndItKeepsItsLimits(t *testing.T) {
-	w := newWorld(t)
-	w.inUse()
-	if err := w.run(setup.Options{Target: "master", Trial: true}); err != nil {
+	w := centralUp(t)
+	// A trial's short limits, which a live box's set-up would replace with the box file's.
+	short := strings.Replace(w.host.Text(poolFile), "max_pods = 6", "max_pods = 1", 1)
+	w.host.Files[poolFile].Data = []byte(short)
+	if err := w.run(setup.Options{Trial: true}); err != nil {
 		t.Fatal(err)
 	}
 	enabled := ""
@@ -392,16 +437,16 @@ func TestATrialsDaemonIsNeverEnabledAndItKeepsItsLimits(t *testing.T) {
 			enabled = c
 		}
 	}
-	if strings.Contains(enabled, "example-daemon") || !strings.Contains(enabled, "example-pool") {
+	if strings.Contains(enabled, "factory-daemon") || !strings.Contains(enabled, "factory-pool") {
 		t.Errorf("enabled: %q", enabled)
 	}
-	if got := w.host.Text(poolFile); got != boxPool {
+	if got := w.host.Text(poolFile); got != short {
 		t.Errorf("a trial's pool file changed to\n%s", got)
 	}
-	if text := w.host.Text("/etc/systemd/system/example-pool.service"); strings.Contains(text, "POD_POOL_RECORDS") {
+	if text := w.host.Text("/etc/systemd/system/factory-pool.service"); strings.Contains(text, "POD_POOL_RECORDS") {
 		t.Errorf("a trial's pool records its pods:\n%s", text)
 	}
-	if text := w.host.Text("/etc/systemd/system/example-provision.service"); !strings.Contains(text, "--trial") {
+	if text := w.host.Text("/etc/systemd/system/factory-provision.service"); !strings.Contains(text, "--trial") {
 		t.Errorf("the provisioning service does not say trial:\n%s", text)
 	}
 }
@@ -416,23 +461,21 @@ func TestTheSetUpRunsWithNoHomeAndItsServiceFileSetsOne(t *testing.T) {
 	if got, _ := setup.CacheRoot(func(k string) string { return env[k] }); got != "/var/cache/x" {
 		t.Errorf("AFT_CACHE gives %q", got)
 	}
-	w := newWorld(t)
-	w.inUse()
-	if err := w.run(master); err != nil {
+	w := centralUp(t)
+	if err := w.run(setup.Options{}); err != nil {
 		t.Fatal(err)
 	}
-	if text := w.host.Text("/etc/systemd/system/example-provision.service"); !strings.Contains(text, "\nEnvironment=HOME=/root\n") ||
-		!strings.Contains(text, "ExecStart=bash /srv/box/project/tools/box/provision.sh --target master\n") {
+	if text := w.host.Text("/etc/systemd/system/factory-provision.service"); !strings.Contains(text, "\nEnvironment=HOME=/root\n") ||
+		!strings.Contains(text, "ExecStart=/srv/factory/app/.fomo-bin/fomo ci-box provision\n") {
 		t.Errorf("the provisioning service is\n%s", text)
 	}
 }
 
 // The swap file is said and never fatal: a failed step is one said line, and a box already swapping only gets its fstab line, once.
 func TestTheSwapFileIsSaidAndNeverFatal(t *testing.T) {
-	w := newWorld(t)
-	w.inUse()
+	w := centralUp(t)
 	w.host.Answer = func(argv []string) (int, string, bool) { return 1, "no space", argv[0] == "fallocate" }
-	if err := w.run(master); err != nil {
+	if err := w.run(setup.Options{}); err != nil {
 		t.Fatal(err)
 	}
 	if said := strings.Join(w.host.Said(), "\n"); !strings.Contains(said, "swap was not set up (fallocate failed (1): no space); the next run tries again") {
@@ -442,14 +485,13 @@ func TestTheSwapFileIsSaidAndNeverFatal(t *testing.T) {
 		t.Error("fstab changed")
 	}
 
-	w = newWorld(t)
-	w.inUse()
+	w = centralUp(t)
 	w.host.Files["/etc/fstab"] = &settest.File{Data: []byte("UUID=1 / ext4 defaults 0 1")}
 	w.host.Answer = func(argv []string) (int, string, bool) {
 		return 0, "/swapfile\n", strings.Join(argv, " ") == "swapon --show=NAME --noheadings"
 	}
 	for i := 0; i < 2; i++ {
-		if err := w.run(master); err != nil {
+		if err := w.run(setup.Options{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -463,42 +505,54 @@ func TestTheSwapFileIsSaidAndNeverFatal(t *testing.T) {
 	}
 }
 
-// Users are added only when missing, with no login; files are handed over only when there, each with its mode.
+// Users are added only when missing, with no login; files are handed over only when there, each with its mode. A central Droplet adds the broker's and
+// the daemon's; the scope step's is a product box's.
 func TestUsersAreAddedOnlyWhenMissingAndOnlyFilesThereAreHandedOver(t *testing.T) {
-	w := newWorld(t)
-	w.host.Users["ci"] = true
-	w.host.Files["/srv/box/secrets.env"] = &settest.File{}
-	if err := w.run(master); err != nil {
+	w := centralNew(t)
+	w.host.Users["factory"] = true
+	w.host.Files["/srv/factory/secrets.env"] = &settest.File{}
+	if err := w.run(setup.Options{}); err != nil {
 		t.Fatal(err)
 	}
 	cmds := strings.Join(w.host.Commands(), "\n")
-	for _, want := range []string{"useradd --system --home-dir /var/lib/nats --shell /usr/sbin/nologin nats", "useradd --system --home-dir /var/lib/scope --shell /usr/sbin/nologin scope", "chmod 0600 /srv/box/secrets.env", "chmod 0711 /srv/box"} {
+	for _, want := range []string{"useradd --system --home-dir /var/lib/nats --shell /usr/sbin/nologin nats", "chmod 0600 /srv/factory/secrets.env", "chmod 0711 /srv/factory"} {
 		if !strings.Contains(cmds, want) {
 			t.Errorf("did not run %q", want)
 		}
 	}
-	if strings.Contains(cmds, "useradd --system --home-dir /srv/box --shell /usr/sbin/nologin ci") {
-		t.Error("added a user that was there")
+	if strings.Contains(cmds, "useradd --system --home-dir /srv/factory --shell /usr/sbin/nologin factory") || strings.Contains(cmds, "factory-scope") {
+		t.Error("added a user that was there, or a scope user")
 	}
-	if strings.Contains(cmds, "chmod 0600 /srv/box/github-app.pem") {
+	if strings.Contains(cmds, "chmod 0600 /srv/factory/github-app.pem") {
 		t.Error("handed over a key file that is not there")
+	}
+
+	product := productBoxWorld(t)
+	product.host.Users["factory"] = true
+	if err := setup.RunProduct(product.box, product.host, product.fetch, setup.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	cmds = strings.Join(product.host.Commands(), "\n")
+	if !strings.Contains(cmds, "useradd --system --home-dir /var/lib/factory-scope --shell /usr/sbin/nologin scope") ||
+		strings.Contains(cmds, "useradd --system --home-dir /srv/factory --shell /usr/sbin/nologin factory\n") {
+		t.Errorf("a product box's users:\n%s", cmds)
 	}
 }
 
 // The files a set-up leaves unmentioned are never in its writes: it changes no file it does not know.
 func TestTheSetUpWritesOnlyFilesItKnows(t *testing.T) {
-	w := newWorld(t)
-	w.inUse()
-	w.host.Files["/srv/box/landing.json"] = &settest.File{Data: []byte("{}")}
-	w.host.Files["/etc/example-deploy.sha256"] = &settest.File{Data: []byte("proof")}
-	if err := w.run(master); err != nil {
+	w := centralUp(t)
+	const proof = "/etc/efiongs-fomo/deploy/acme/project.sha256"
+	w.host.Files["/srv/factory/landing.json"] = &settest.File{Data: []byte("{}")}
+	w.host.Files[proof] = &settest.File{Data: []byte("proof")}
+	if err := w.run(setup.Options{}); err != nil {
 		t.Fatal(err)
 	}
-	if w.host.Text("/srv/box/landing.json") != "{}" || w.host.Text("/etc/example-deploy.sha256") != "proof" {
+	if w.host.Text("/srv/factory/landing.json") != "{}" || w.host.Text(proof) != "proof" {
 		t.Error("a file the set-up does not know changed")
 	}
 	for _, p := range w.host.Writes() {
-		if !strings.HasPrefix(p, "/etc/") && !strings.HasPrefix(p, "/usr/local/bin/") && !strings.HasPrefix(p, "/srv/box/") && !strings.HasPrefix(p, "/var/lib/scope/") {
+		if !strings.HasPrefix(p, "/etc/") && !strings.HasPrefix(p, "/usr/local/bin/") && !strings.HasPrefix(p, "/srv/factory/") {
 			t.Errorf("wrote %s", p)
 		}
 	}
@@ -506,14 +560,13 @@ func TestTheSetUpWritesOnlyFilesItKnows(t *testing.T) {
 
 // A failed set-up puts back a service file it changed with the owner and mode it had, not with default rights.
 func TestAFailedSetUpRestoresAChangedServiceFileWithItsOwnerAndMode(t *testing.T) {
-	w := newWorld(t)
-	w.inUse()
-	unit := "/etc/systemd/system/example-provision.service"
+	w := centralUp(t)
+	unit := "/etc/systemd/system/factory-provision.service"
 	w.host.Files[unit] = &settest.File{Data: []byte("old unit"), Owner: "ci", Group: "ci", Mode: 0o600}
 	w.host.Answer = func(argv []string) (int, string, bool) {
 		return 1, "injected enable failure", len(argv) > 1 && argv[0] == "systemctl" && argv[1] == "enable"
 	}
-	if err := w.run(master); err == nil || !strings.Contains(err.Error(), "injected enable failure") {
+	if err := w.run(setup.Options{}); err == nil || !strings.Contains(err.Error(), "injected enable failure") {
 		t.Fatalf("the set-up gave %v", err)
 	}
 	if got := w.host.Files[unit]; got == nil || string(got.Data) != "old unit" || got.Owner != "ci" || got.Group != "ci" || got.Mode != 0o600 {

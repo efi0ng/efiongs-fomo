@@ -7,6 +7,9 @@ import (
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/hex"
+	"fmt"
+	"sort"
+	"strings"
 	"testing"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
@@ -89,7 +92,7 @@ func caddyFor(t *testing.T) (setup.CaddyPin, []byte) {
 	return setup.CaddyPin{Version: "1.2.3", SHA512: hex.EncodeToString(sum[:]), Member: "caddy", ProgramSHA256: hex.EncodeToString(program256[:])}, archive.Bytes()
 }
 
-// world is a project's box, a fake host and the programs a release pins.
+// world is a box, a fake host and the programs a release pins.
 type world struct {
 	box   *cibox.Box
 	host  *settest.Host
@@ -97,6 +100,76 @@ type world struct {
 	nats  setup.NatsPin
 	caddy setup.CaddyPin
 }
+
+// baseWorld is a box, a fake host and the programs a release pins.
+func baseWorld(t *testing.T, box *cibox.Box) *world {
+	t.Helper()
+	pin, archive, _ := pinFor(t)
+	caddy, caddyArchive := caddyFor(t)
+	return &world{box: box, host: settest.New(), nats: pin, caddy: caddy, fetch: &settest.Fetch{
+		Archive: archive, CaddyArchive: caddyArchive, Fails: map[string]error{},
+		Programs: map[string][]byte{"pod-pool": []byte("pool v1"), "cistore": []byte("cistore v1"), "job-runner": []byte("jobs v1"), "needs-you": []byte("needs v1"), "landing": []byte("landing v1"), "review": []byte("review v1")},
+	}}
+}
+
+func (w *world) run(opt setup.Options) error {
+	opt.Caddy = w.caddy
+	return setup.Run(w.box, w.host, w.fetch, w.nats, opt)
+}
+
+// dump is everything a set-up did to the fake box, in order, then the files it leaves with their owner and mode: the box's texts and layout.
+func (w *world) dump() string {
+	var b strings.Builder
+	for _, e := range w.host.Events {
+		fmt.Fprintf(&b, "%s path=%s owner=%s group=%s mode=%o argv=%q\n%s\n--\n", e.Kind, e.Path, e.Owner, e.Group, e.Mode, e.Argv, e.Text)
+	}
+	names := make([]string, 0, len(w.host.Files))
+	for name := range w.host.Files {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		f := w.host.Files[name]
+		fmt.Fprintf(&b, "file %s %s:%s %o\n%s\n==\n", name, f.Owner, f.Group, f.Mode, f.Data)
+	}
+	return b.String()
+}
+
+func firstDifference(want, got string) string {
+	w, g := strings.Split(want, "\n"), strings.Split(got, "\n")
+	for i := 0; i < len(w) && i < len(g); i++ {
+		if w[i] != g[i] {
+			return fmt.Sprintf("line %d\nwant: %s\n got: %s", i+1, w[i], g[i])
+		}
+	}
+	return fmt.Sprintf("one is longer: %d lines against %d", len(w), len(g))
+}
+
+// What follows is the one box's, for the tests that go with it.
+
+const (
+	oneBoxJobConfig  = "/srv/box/.config/example-ci/job-runner.toml"
+	oneBoxDaemonFile = "/etc/landing/daemons/example.toml"
+	oneBoxStartPath  = "/srv/box/bin/landing"
+	oneBoxAppKey     = "/srv/box/github-app.pem"
+	oneBoxSecrets    = "/srv/box/secrets.env"
+	oneBoxSettings   = "/srv/box/settings.env"
+	oneBoxRepos      = `[[repo]]
+name = "acme/project"
+marker = "p-review"
+config = "tools/review.toml"
+template = "docs/review.md"
+
+[[repo]]
+name = "acme/other"
+marker = "o-review"
+config = "review.toml"
+template = "docs/review.md"
+template_from = "acme/project"
+`
+)
+
+var master = setup.Options{Target: "master"}
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
@@ -107,12 +180,7 @@ func newWorld(t *testing.T) *world {
 	box.Landing.BotLogin = "example-bot[bot]"
 	box.Landing.BotName = "example-bot[bot]"
 	box.Landing.BotEmail = "1+example-bot[bot]@users.noreply.example.test"
-	pin, archive, _ := pinFor(t)
-	caddy, caddyArchive := caddyFor(t)
-	w := &world{box: box, host: settest.New(), nats: pin, caddy: caddy, fetch: &settest.Fetch{
-		Archive: archive, CaddyArchive: caddyArchive, Fails: map[string]error{},
-		Programs: map[string][]byte{"pod-pool": []byte("pool v1"), "cistore": []byte("cistore v1"), "job-runner": []byte("jobs v1"), "needs-you": []byte("needs v1"), "landing": []byte("landing v1"), "review": []byte("review v1")},
-	}}
+	w := baseWorld(t, box)
 	w.release(releasePool, releaseKeys)
 	return w
 }
@@ -130,9 +198,10 @@ func (w *world) inUse() {
 	w.host.Files["/srv/box/secrets.env"] = &settest.File{Data: []byte("BUCKET_NAME=b\nLOG_KEY=k\n"), Owner: "ci", Group: "ci", Mode: 0o600}
 }
 
-func (w *world) run(opt setup.Options) error {
-	opt.Caddy = w.caddy
-	return setup.Run(w.box, w.host, w.fetch, w.nats, opt)
+// withDaemon gives the one box what its daemon needs: the App's client id and key, the project's list of review repositories and its periods.
+func (w *world) withDaemon() {
+	w.host.Files[oneBoxSecrets] = &settest.File{Data: []byte("BUCKET_NAME=b\nLOG_KEY=k\nAPP_CLIENT_ID=Iv1.example\n"), Owner: "ci", Group: "ci", Mode: 0o600}
+	w.host.Files[oneBoxAppKey] = &settest.File{Data: []byte("key"), Owner: "ci", Group: "ci", Mode: 0o600}
+	w.host.Files[oneBoxSettings] = &settest.File{Data: []byte("SWEEP_SUITE_DAYS=2\nSWEEP_CHECK_DAYS=0\n"), Owner: "ci", Group: "ci", Mode: 0o600}
+	w.host.Files["/srv/box/project/tools/review_repos.toml"] = &settest.File{Data: []byte(oneBoxRepos)}
 }
-
-var master = setup.Options{Target: "master"}
