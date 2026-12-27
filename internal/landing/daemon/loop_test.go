@@ -346,34 +346,6 @@ func TestAHungCallIsCutAtTheLimit(t *testing.T) {
 	}
 }
 
-func TestABoxWithoutAVerifiedKeyTestsNothing(t *testing.T) {
-	r := newRig(t)
-	r.settings.DeployKeyProof = filepath.Join(r.dir, "no-proof")
-	r.restart()
-	r.loop.Box = nil // only a test beside the daemon needs the daemon's own key
-	r.gh.open = []githubapp.Pull{approved(7, head7)}
-	r.mustPass()
-	if len(r.jobs.started) != 0 || r.exists("landing.json") || len(r.gh.statuses[head7]) != 0 || len(r.said) != 1 || r.said[0] != WaitingForKey {
-		t.Fatalf("started %v said %v", r.jobs.started, r.said)
-	}
-}
-
-func TestAJobThatCannotStartIsAStoppedTest(t *testing.T) {
-	r := newRig(t)
-	r.jobs.startErr = Refused{"no such kind"}
-	r.gh.open = []githubapp.Pull{approved(7, head7)}
-	r.mustPass()
-	if got := r.gh.of(head7); got[0] != "error: The job did not start: no such kind" || r.exists("landing.json") {
-		t.Fatalf("statuses %v", got)
-	}
-	r.jobs.startErr = NoAnswer{"timed out"}
-	r.gh.statuses[head7] = nil
-	r.mustPass()
-	if !r.exists("landing.json") || r.gh.of(head7)[0] != "pending: Testing on bbbbbbbb (try 1)" || !strings.Contains(strings.Join(r.said, "\n"), "No answer starting") {
-		t.Fatalf("statuses %v said %v", r.gh.of(head7), r.said)
-	}
-}
-
 func TestAHeldBackPullRequestIsToldItsReasonOnce(t *testing.T) {
 	r := newRig(t)
 	draft := approved(7, head7)

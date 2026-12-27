@@ -91,7 +91,7 @@ func boxSuite(o options, asked []string, out, errs io.Writer) int {
 	}
 	var runner landing.Job
 	if err == nil {
-		runner, err = newJob(o, "suite", say, box)
+		runner, err = newJob(o, say, box)
 	}
 	var doc landing.Document
 	if err != nil {
@@ -99,7 +99,7 @@ func boxSuite(o options, asked []string, out, errs io.Writer) int {
 	} else {
 		doc = runner.Suite(ctx, o.target, true)
 	}
-	code = finish("suite", o, landing.Request{}, doc, started, out, errs)
+	code = finishSuite(o, doc, started, out, errs)
 	box.answered(ctx, o, line, filepath.Join(o.dir, suiteFolder, check.AnswerName))
 	return code
 }

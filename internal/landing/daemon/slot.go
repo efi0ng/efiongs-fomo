@@ -19,8 +19,8 @@ import (
 
 // The slot is one pull request test, kept across passes and restarts by what already exists: the request file
 // landing.json, the pending status that names its base and try, and the job service's record. The order of a start is
-// the request file, then the pending status, then the job, so a restart finds the test wherever it stopped. A test on a
-// product box is the same slot (boxslot.go).
+// the request file, then the pending status, then the job, so a restart finds the test wherever it stopped. The job runs
+// on the project's product box (boxslot.go).
 
 var (
 	sha40   = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -42,9 +42,6 @@ type requestFile struct {
 }
 
 const poolKind = "pod"
-
-// WaitingForKey is what the loop says when the box has no verified deploy key: nothing is tested until it has one.
-const WaitingForKey = "PR tests require a box remade with the read-only deploy key"
 
 func (l *Loop) requestPath() string { return filepath.Join(l.Dir, landing.RequestName) }
 
@@ -120,44 +117,19 @@ func isoformat(t time.Time) string {
 	return t.Format("2006-01-02T15:04:05.000000-07:00")
 }
 
-func (l *Loop) resultPath(r landing.Request) string { return r.ResultPath(l.Dir) }
-
-// start asks for one test of the candidate against base: false when the box cannot test at all.
-func (l *Loop) start(ctx context.Context, c queue.Candidate, base string) (bool, error) {
-	if _, err := landing.VerifiedKey(l.Settings); err != nil && l.Box == nil { // a product box holds its own key and checks it
-		l.Say(WaitingForKey)
-		return false, nil
-	}
+// start asks the product box for one test of the candidate against base.
+func (l *Loop) start(ctx context.Context, c queue.Candidate, base string) error {
 	r, err := l.request(c, base, c.Tries()+1)
 	if err != nil {
-		return false, err
-	}
-	if err := os.Remove(l.resultPath(r)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return false, err
+		return err
 	}
 	if err := l.mark(r); err != nil {
-		return false, err
+		return err
 	}
 	if err := l.gh.PostStatus(ctx, r.Head, landing.StatusContext, "pending", pendingText(r), l.commitURL(base)); err != nil {
-		return false, err
+		return err
 	}
-	if l.Box != nil {
-		return true, l.ask(ctx, r)
-	}
-	_, err = l.Jobs.Start(ctx, r.Job, l.Kind)
-	var refused Refused
-	var unknown Unknown
-	var silent NoAnswer
-	switch {
-	case err == nil:
-	case errors.As(err, &refused), errors.As(err, &unknown):
-		return true, l.finish(ctx, r, stopped("The job did not start: "+err.Error(), r.Target, "stopped"))
-	case errors.As(err, &silent):
-		l.Say(fmt.Sprintf("No answer starting %s: %v", r.Job, err))
-	default:
-		return true, err
-	}
-	return true, nil
+	return l.ask(ctx, r)
 }
 
 // collect reads a request that occupies the slot and posts its result when the job has ended. It says whether a
@@ -188,7 +160,7 @@ func (l *Loop) collect(ctx context.Context) (bool, error) {
 		var silent NoAnswer
 		switch {
 		case errors.As(err, &unknown):
-			return true, l.clear(r)
+			return true, l.clear()
 		case err != nil && !errors.As(err, &silent):
 			return true, err
 		}
@@ -198,16 +170,9 @@ func (l *Loop) collect(ctx context.Context) (bool, error) {
 		if history[0].State == "pending" {
 			return true, errors.New("the newest pending status does not match the PR test request")
 		}
-		return true, l.clear(r)
+		return true, l.clear()
 	}
-	if l.Box != nil {
-		return true, l.collectBox(ctx, r)
-	}
-	result, ok, err := l.readJob(ctx, r)
-	if err != nil || !ok {
-		return true, err
-	}
-	return true, l.finish(ctx, r, result)
+	return true, l.collectBox(ctx, r)
 }
 
 // recover is a pending status with no request file (a replacement box): the status's text and link still name the job.
@@ -245,34 +210,6 @@ func (l *Loop) pendingKey(s githubapp.Status) (base string, try int, ok bool) {
 	return "", 0, false
 }
 
-// readJob is the job's result once it ended; false while it runs or the service cannot be asked. A job that ended
-// without a result that matches its exit code is a stopped one: only the job's own result counts.
-func (l *Loop) readJob(ctx context.Context, r landing.Request) (queue.Result, bool, error) {
-	run, err := l.Jobs.Get(ctx, r.Job)
-	var unknown Unknown
-	var silent NoAnswer
-	switch {
-	case errors.As(err, &unknown):
-		return stopped(err.Error(), r.Target, "stopped"), true, nil
-	case errors.As(err, &silent):
-		return queue.Result{}, false, nil
-	case err != nil:
-		return queue.Result{}, false, err
-	}
-	if run.State == "running" {
-		return queue.Result{}, false, nil
-	}
-	if run.State != "ended" || run.ID != r.Job || run.Kind != l.Kind {
-		return stopped(strings.TrimRight(fmt.Sprintf("The test job %s: %s", run.State, run.Error), ": "), r.Target, "stopped"), true, nil
-	}
-	if data, err := os.ReadFile(l.resultPath(r)); err == nil {
-		if result, err := queue.ParseResult(data); err == nil && result.ExitStatus != nil && run.ExitCode != nil && *result.ExitStatus == *run.ExitCode {
-			return result, true, nil
-		}
-	}
-	return stopped("The test job ended without a matching result", r.Target, "stopped"), true, nil
-}
-
 // stopped is the result of a job that gave none.
 func stopped(message, target, outcome string) queue.Result {
 	exit := landing.ExitStopped
@@ -280,8 +217,8 @@ func stopped(message, target, outcome string) queue.Result {
 		FailedTests: []string{}, FlakyAccepted: []string{}, FlakyExpired: []queue.Expired{}, RerunPassed: []string{}, RerunFailed: []string{}}
 }
 
-// finish posts a result: the comment, then the status, then the files go. A restart in between finds the comment by
-// its trailer and posts nothing twice, and a result's files stay until both are posted.
+// finish posts a result: the comment, then the status, then the note goes. A restart in between finds the comment by
+// its trailer and posts nothing twice, and the note stays until both are posted.
 func (l *Loop) finish(ctx context.Context, r landing.Request, result queue.Result) error {
 	state, reason := queue.ResultStatus(result, r.Head, r.Base)
 	result.ApprovedHead, result.TestStatus = &r.Head, state
@@ -292,14 +229,12 @@ func (l *Loop) finish(ctx context.Context, r landing.Request, result queue.Resul
 	if err := l.gh.PostStatus(ctx, r.Head, landing.StatusContext, state, reason, url); err != nil {
 		return err
 	}
-	return l.clear(r)
+	return l.clear()
 }
 
-func (l *Loop) clear(r landing.Request) error {
-	for _, path := range []string{l.requestPath(), l.resultPath(r)} {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
+func (l *Loop) clear() error {
+	if err := os.Remove(l.requestPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	return nil
 }

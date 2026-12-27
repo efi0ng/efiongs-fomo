@@ -88,7 +88,7 @@ func TestTheLoopWiringFollowsTheMovedCopyAndKeepsTheOldOnAFailedBuild(t *testing
 		t.Fatal(err)
 	}
 	w := &projectWiring{e: e, review: &daemon.CardReview{}}
-	w.loop = daemon.New(daemon.Project{Facts: facts, Settings: settings, Box: &daemon.ProductBox{}}, nil, nil, nil)
+	w.loop = daemon.New(daemon.Project{Facts: facts, Box: &daemon.ProductBox{}}, nil, nil)
 	w.loop.Say = func(s string) { said = append(said, s) }
 	w.sched = schedule.New(e.Schedule, ".", t.TempDir(), nil, nil)
 	if _, err := w.apply(facts, settings); err != nil {
@@ -102,7 +102,7 @@ func TestTheLoopWiringFollowsTheMovedCopyAndKeepsTheOldOnAFailedBuild(t *testing
 
 	gitfixture.Write(t, p.Main, "factory.toml", wiringTOML+wiringRelease)
 	gitfixture.Git(t, p.Main, "commit", "-am", "the product adds a release line")
-	moved, _, err := w.loop.Reload()
+	moved, err := w.loop.Reload()
 	if err != nil || len(moved.Releases) != 1 || w.loop.Hooks.Release == nil || w.sched.Tasks["watch"] == first {
 		t.Fatalf("after the move: %v, releases %d, release hook %v, task rebuilt %v", err, len(moved.Releases), w.loop.Hooks.Release != nil, w.sched.Tasks["watch"] != first)
 	}
@@ -111,7 +111,7 @@ func TestTheLoopWiringFollowsTheMovedCopyAndKeepsTheOldOnAFailedBuild(t *testing
 	gitfixture.Write(t, p.Main, "factory.toml", strings.Replace(wiringTOML, `name = "watch"`, `name = "full-suite"`, 1))
 	gitfixture.Git(t, p.Main, "commit", "-am", "the product renames its check to a folder of the daemon")
 	for range 2 {
-		if _, _, err := w.loop.Reload(); err == nil || !strings.Contains(err.Error(), "full-suite") {
+		if _, err := w.loop.Reload(); err == nil || !strings.Contains(err.Error(), "full-suite") {
 			t.Fatalf("a copy the schedule cannot be built from gave %v", err)
 		}
 	}

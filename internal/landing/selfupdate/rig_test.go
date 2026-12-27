@@ -212,15 +212,6 @@ func newRig(t *testing.T, checkouts ...string) *rig {
 	return r
 }
 
-// eachCopyHoldsTheRelease is a daemon with no release folder, each project's copy holding the release.
-func (r *rig) eachCopyHoldsTheRelease(copies ...string) {
-	r.up.Release = ""
-	for _, c := range copies {
-		r.placed[c] = "v1.0.0"
-		r.writePlaced(c)
-	}
-}
-
 func (r *rig) newestRelease(context.Context) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

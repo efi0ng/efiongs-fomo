@@ -185,7 +185,6 @@ func newBoxRig(t *testing.T) *boxRig {
 		return client.Connect(server.ClientURL(), filepath.Join(broker, brokerconf.CallerCred), "daemon")
 	}}
 	t.Cleanup(b.jobs.Close)
-	b.settings = landing.Settings{} // the daemon has no deploy key of its own to verify for a box's test
 	b.restart()
 	return b
 }
@@ -197,7 +196,7 @@ func (b *boxRig) restart() {
 			return []githubapp.Commit{{SHA: head7, Parents: []string{sha('9'), sha('b')}}}, nil
 		},
 	}}
-	l := New(p, b.gh, b.gh, nil)
+	l := New(p, b.gh, b.gh)
 	l.Now = func() time.Time { return b.now }
 	l.Say = func(s string) { b.said = append(b.said, s) }
 	l.Stopping = func() bool { return b.stop }
@@ -396,7 +395,7 @@ func TestAWaitForAProductBoxUsesNoTryAndARestartStartsNoSecondJob(t *testing.T) 
 
 	// A pull request not yet tested, with the box down: nothing is posted and no pass fails.
 	b.gh.open = []githubapp.Pull{approved(8, sha('d'))}
-	if err := b.loop.clear(landing.Request{}); err != nil {
+	if err := b.loop.clear(); err != nil {
 		t.Fatal(err)
 	}
 	b.mustPass()

@@ -33,18 +33,6 @@ func daemonOf(name string, checkouts ...string) daemon.File {
 	return f
 }
 
-// Projects that share a daemon but hold different Factory releases (a guard: the box's choice puts one in every copy): check names the one that needs its own daemon.
-func TestCheckNamesTheProjectThatNeedsADaemonOfItsOwn(t *testing.T) {
-	notes := releaseNotes([]daemon.File{
-		daemonOf("a", placed(t, "v2.1.0"), placed(t, "v2.1.0"), placed(t, "v2.2.0")),
-		daemonOf("b", placed(t, "v2.1.0"), placed(t, "v2.1.0")),
-		daemonOf("c", placed(t, "v1.0.0")),
-	})
-	if len(notes) != 1 || !strings.Contains(notes[0], "acme/p3 holds Factory release v2.2.0") || !strings.HasSuffix(notes[0], "acme/p3 needs its own daemon") {
-		t.Fatalf("notes %q", notes)
-	}
-}
-
 const twiceListed = "dir = \"/srv/d\"\n[jobs]\nrunner = \"/bin/job-runner\"\nconfig = \"/etc/jobs.toml\"\ncredentials = \"/etc/jobs.creds\"\n" +
 	"[logstore]\nprogram = \"/p\"\nconfig = \"/c\"\n" +
 	"\n[[project]]\nrepo = \"acme/widgets\"\ncheckout = \"/srv/w/release\"\ndir = \"/srv/w\"\nwork = \"/srv/w/work\"\njob_kind = \"w-test\"\nlog_prefix = \"w\"\nclient_id = \"Iv1.fake\"\nkey_file = \"/etc/w.pem\"\nbox = \"example-product\"\n"

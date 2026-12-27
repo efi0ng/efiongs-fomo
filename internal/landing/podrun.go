@@ -49,8 +49,7 @@ type Spec struct {
 	Environment    map[string]string `json:"environment"`
 	ReadingCommand string            `json:"reading_command"`
 	Out            string            `json:"out"`
-	StageFile      string            `json:"stage_file,omitempty"`
-	StageLines     bool              `json:"stage_lines,omitempty"` // the stages go to the job on stdout, not to a file
+	StageLines     bool              `json:"stage_lines,omitempty"` // the stages go to the job on stdout
 	Cistore        CistoreSpec       `json:"cistore"`
 	// HostPackage is the Factory package release the daemon runs: the pod is made a Factory host that takes it, as root, before the
 	// start script. "" leaves the pod on the Factory's range.

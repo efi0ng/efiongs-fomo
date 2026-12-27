@@ -39,3 +39,18 @@ func TestRunRefusesAThirdArgumentThatIsNotDigits(t *testing.T) {
 		t.Errorf("a fourth argument: %d %q", code, errs)
 	}
 }
+
+// The branch audited and the settings file come from the project's copy alone: run takes neither on its command line.
+func TestRunRefusesATargetOrASettingsFileOfItsOwn(t *testing.T) {
+	for _, flag := range []string{"--target", "--settings"} {
+		dir := t.TempDir()
+		code, _, errs := call(t, "", "run", "--dir", dir, "--project", t.TempDir(), flag, "main", "--repo", "r", "--session", "t.toml", "--secrets", "x.env",
+			"--client-id-secret", "ID", "--key-file-secret", "KEY", "--review", "/bin/false", "--pool-login", "/creds", "20261221-030000", "a.md")
+		if code != 2 || !strings.Contains(errs, "flag provided but not defined: -"+flag[2:]) {
+			t.Errorf("%s: %d %q", flag, code, errs)
+		}
+		if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+			t.Errorf("%s: wrote %v", flag, entries)
+		}
+	}
+}

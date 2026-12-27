@@ -64,7 +64,7 @@ var (
 func daemonOf(t *testing.T, log *said, builds map[string]func() (Wiring, error)) *Supervisor {
 	t.Helper()
 	host := Host{Dir: t.TempDir(), Projects: []Entry{repoA, repoB}}
-	return &Supervisor{Host: host, Say: log.say, Jobs: newJobs(), Boxes: map[string]JobService{productBoxName: newJobs()},
+	return &Supervisor{Host: host, Say: log.say, Boxes: map[string]JobService{productBoxName: newJobs()},
 		Build: func(_ context.Context, _ Host, e Entry) (Wiring, error) { return builds[e.Repo]() }}
 }
 

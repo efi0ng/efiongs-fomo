@@ -59,10 +59,10 @@ func scheduleTasks(host daemon.Host, e daemon.Entry, facts queue.Facts, store sc
 	return tasks, nil
 }
 
-// loginFolder is the folder whose `.env` names the daemon's own logins: the Factory's release folder where the daemon's
-// file names one (a central Droplet, whose projects' copies are only data), else the project's copy.
+// loginFolder is the folder whose `.env` names the daemon's own logins: the Factory's release folder that the daemon's
+// [update] table names (the projects' copies are only data), else, with no such table, the project's copy.
 func loginFolder(host daemon.Host, e daemon.Entry) string {
-	if host.Update != nil && host.Update.Release != "" {
+	if host.Update != nil {
 		return host.Update.Release
 	}
 	return e.Checkout

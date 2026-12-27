@@ -47,20 +47,18 @@ func TestTheLoopForcesAnUpdateRightAfterItSettlesAMerge(t *testing.T) {
 	}
 }
 
-// The loop reads its project's facts and settings again at the start of each pass, so a copy the daemon moved is used at
+// The loop reads its project's facts again at the start of each pass, so a copy the daemon moved is used at
 // once; a read that fails keeps what the loop has, and says so once.
-func TestTheLoopRereadsItsFactsAndSettingsAtEachPass(t *testing.T) {
+func TestTheLoopRereadsItsFactsAtEachPass(t *testing.T) {
 	r := newRig(t)
 	owner, bot := r.loop.Facts.Owner, r.loop.Facts.Markers.LandingBot
 	moved := r.loop.Facts
 	moved.Owner = "the-new-owner"
 	var fail error
-	r.loop.Reload = func() (queue.Facts, landing.Settings, error) {
-		return moved, landing.Settings{BotLogin: "moved-bot"}, fail
-	}
+	r.loop.Reload = func() (queue.Facts, error) { return moved, fail }
 	r.mustPass()
-	if r.loop.Facts.Owner != "the-new-owner" || r.loop.Facts.Markers.LandingBot != bot || r.loop.Settings.BotLogin != "moved-bot" {
-		t.Fatalf("the moved facts %q and settings %q were not taken on the next pass (was %q)", r.loop.Facts.Owner, r.loop.Settings.BotLogin, owner)
+	if r.loop.Facts.Owner != "the-new-owner" || r.loop.Facts.Markers.LandingBot != bot {
+		t.Fatalf("the moved facts %q were not taken on the next pass (was %q)", r.loop.Facts.Owner, owner)
 	}
 	fail = errors.New("factory.toml is half written")
 	moved.Owner = "never-taken"

@@ -60,7 +60,7 @@ func (u *Updater) findRelease(ctx context.Context) string {
 	}
 	running := str(rec.Package)
 	if running == "" {
-		running = u.placedFirst()
+		running = u.placed()
 	}
 	if tag == "" || running != "" && atLeast(running, tag) {
 		return ""

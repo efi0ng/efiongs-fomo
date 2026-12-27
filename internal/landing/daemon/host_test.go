@@ -43,6 +43,7 @@ func TestADaemonFileWithAnUnknownMissingOrEmptyKeyIsRefusedByName(t *testing.T) 
 		"empty project key":   {goodJobs + strings.Replace(projectToml("acme/widgets", "w"), `key_file = "/etc/w.pem"`, `key_file = ""`, 1), "key_file is empty"},
 		"missing jobs key":    {strings.Replace(goodJobs, "config = \"/etc/jobs.toml\"\n", "", 1) + projectToml("acme/widgets", "w"), "[jobs] config is missing"},
 		"no project":          {goodJobs, "lists no [[project]]"},
+		"no box":              {goodHost + cut(projectToml("acme/widgets", "w"), "box = \"w-box\"\n"), "[[project]] 1 (acme/widgets): box is missing"},
 		"empty logstore":      {goodJobs + "[logstore]\nprogram = \"\"\nconfig = \"/c\"\n" + projectToml("acme/widgets", "w"), "[logstore] needs program and config"},
 		"unknown logstore":    {goodJobs + "[logstore]\nprogram = \"/p\"\nconfig = \"/c\"\nbucket = \"b\"\n" + projectToml("acme/widgets", "w"), "unknown key logstore.bucket"},
 	} {

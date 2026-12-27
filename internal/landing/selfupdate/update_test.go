@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -354,25 +353,6 @@ func TestAProjectThatRunsNowAndFailsUnderTheNewProgramRefusesIt(t *testing.T) {
 	}
 	if pf, _ := r.record()["package_failure"].(map[string]any); !strings.Contains(pf["reason"].(string), "acme/p2") {
 		t.Fatalf("record %v", r.record())
-	}
-}
-
-// Projects whose copies hold different releases (a guard: the box's choice puts one in every copy): the daemon keeps the one it runs, says so, and records no failure.
-func TestProjectsPickingDifferentPackagesKeepTheRunningRelease(t *testing.T) {
-	o := newOrigin(t)
-	base := head(t, o.work)
-	a, b := o.clone(base), o.clone(base)
-	r := newRig(t, a, b)
-	r.eachCopyHoldsTheRelease(a, b)
-	said := r.said()
-	r.began()
-	r.newest, r.placed[a], r.placed[b] = "v2.0.0", "v2.0.0", "v3.0.0"
-	r.later()
-	if r.update() || r.called("fill") || r.programText() != "old program" || r.record()["package_failure"] != nil {
-		t.Fatalf("calls %v", r.calls)
-	}
-	if !slices.ContainsFunc(*said, func(s string) bool { return strings.Contains(s, "different Factory releases") }) {
-		t.Fatalf("said %v", *said)
 	}
 }
 
@@ -778,33 +758,6 @@ func TestAStartWithAJobRunningLeavesTheCutMoveToTheUpdate(t *testing.T) {
 	}
 }
 
-// A release whose install fails in a later copy leaves no earlier copy on it.
-func TestAFailedInstallInALaterCopyPutsTheEarlierCopiesBack(t *testing.T) {
-	o := newOrigin(t)
-	base := head(t, o.work)
-	a, b := o.clone(base), o.clone(base)
-	r := newRig(t, a, b)
-	r.eachCopyHoldsTheRelease(a, b)
-	r.began()
-	r.newest, r.placed[a], r.placed[b] = "v2.0.0", "v2.0.0", "v2.0.0"
-	r.up.Exec = func(ctx context.Context, dir string, argv ...string) (int, string) {
-		if dir == b && len(argv) > 2 && argv[1] == "fomo-agents" {
-			return 1, "the second install failed"
-		}
-		return r.exec(ctx, dir, argv...)
-	}
-	r.later()
-	if r.update() || r.swaps != 0 {
-		t.Fatal("a failed install swapped the program")
-	}
-	if got := placedPackage(a); got != "v1.0.0" {
-		t.Fatalf("the first copy holds %q after the failed install, want v1.0.0", got)
-	}
-	if _, err := os.Stat(filepath.Join(a, ".fomo"+toolsUndo)); err == nil {
-		t.Fatal("the kept copy of the tooling was left behind")
-	}
-}
-
 // A release whose install into the release folder fails changes neither the folder nor the daemon's program: no set-up
 // runs, nothing is recorded against the release, and it is tried again at the next look.
 func TestAFailedInstallLeavesTheReleaseFolderAndTheProgramAsTheyWere(t *testing.T) {
@@ -820,6 +773,9 @@ func TestAFailedInstallLeavesTheReleaseFolderAndTheProgramAsTheyWere(t *testing.
 	}
 	if got := placedPackage(r.release); got != "v1.0.0" || r.called("setup") || r.record()["package_failure"] != nil {
 		t.Fatalf("the folder holds %q, calls %v, record %v", got, r.calls, r.record())
+	}
+	if _, err := os.Stat(filepath.Join(r.release, ".fomo"+toolsUndo)); err == nil {
+		t.Fatal("the kept copy of the tooling was left behind")
 	}
 	delete(r.fail, "install")
 	r.later()

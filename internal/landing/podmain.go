@@ -47,11 +47,8 @@ func PodMain(ctx context.Context, args []string, getenv func(string) string, std
 	client.Timeout = 2 * time.Minute
 	pod := podssh.Pod{Client: client, Target: podssh.Target{Address: getenv("POD_ADDRESS"), Port: port, User: getenv("POD_USER")}, HostKey: getenv("POD_HOST_KEY")}
 	stage := NoStage
-	switch {
-	case spec.StageLines:
+	if spec.StageLines {
 		stage = stageLines(stdout)
-	case spec.StageFile != "":
-		stage = NewStageWriter(spec.StageFile, time.Now)
 	}
 	d := PodDeps{Sleep: Sleep, Stage: stage, Store: spec.Cistore.Store(),
 		Say: func(line string) { fmt.Fprintln(stdout, line) }}
