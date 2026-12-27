@@ -54,7 +54,7 @@ GO_URL=https://go.dev/dl/go$GO_VERSION.linux-amd64.tar.gz &&
 GO_SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 &&
 { id agent >/dev/null 2>&1 || useradd -m -s /bin/bash agent; } &&
 { { command -v curl && command -v xz; } >/dev/null ||
-  timeout -k 10 180 sh -c 'o="-o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"; apt-get $o update -qq && apt-get $o install -y -qq --no-install-recommends curl xz-utils >/dev/null' ||
+  timeout -k 10 180 sh -c 'o="-o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"; apt-get $o update -qq && apt-get $o install -y -qq --no-install-recommends ca-certificates curl xz-utils >/dev/null' ||
   { echo "Error: the download of curl and xz-utils by apt-get failed (30 s to start, 3 min to finish)"; false; }; } &&
 mkdir -p "$REVIEW_ROOT" &&
 if [ "$(GOTOOLCHAIN=local GOENV=off /usr/local/go/bin/go env GOVERSION 2>/dev/null)" = "go$GO_VERSION" ]; then
