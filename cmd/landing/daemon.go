@@ -53,7 +53,7 @@ gives none, come from the dev_bot and dev_bot_id of the repository's factory.tom
 "review answer --daemon-file FILE"; its progress command is run with the plan's slug as its last argument and prints the
 progress log's link on its first line (nothing: the plan has no entries).
 
-A daemon file with an [update] table follows its projects' release tags, then the Factory package, with
+A daemon file with an [update] table follows each project's target branch, then the Factory package, with
 these keys: program (the start path), setup (a command and its arguments), tools (more tools for the cache) and release
 (the folder that holds the Factory's release, the only one installed into). A swap ends
 the daemon with exit 75, so the service manager starts the new program.`
