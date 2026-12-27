@@ -89,13 +89,16 @@ func TestTheSuiteAnswerHoldsTheResultOrTheReasonNothingRan(t *testing.T) {
 	}
 }
 
-// A result the daemon will not find is no counted test: the job does not end as a green one.
+// A suite answer the daemon will not find is no counted run: the job does not end as a green one.
 func TestAResultThatCannotBeWrittenIsNotAGreenEnd(t *testing.T) {
 	d := landing.NewDocument("p", "feat", "main", false, false, false, "2026-12-18T10:00:00Z")
 	d.Finish("tested", "tested")
 	var out, errs bytes.Buffer
-	missing := filepath.Join(t.TempDir(), "gone")
-	code := finish("test", options{dir: missing}, landing.Request{Job: "j1"}, d, time.Now(), &out, &errs)
+	taken := filepath.Join(t.TempDir(), "a-file") // no folder can be made in it
+	if err := os.WriteFile(taken, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code := finish("suite", options{dir: taken}, landing.Request{}, d, time.Now(), &out, &errs)
 	if code != landing.ExitStopped || !strings.Contains(errs.String(), "could not be written") || !strings.HasPrefix(out.String(), landing.ResultPrefix) {
 		t.Fatalf("exit %d, out %q, errors %q", code, out.String(), errs.String())
 	}

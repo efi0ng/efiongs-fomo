@@ -16,7 +16,7 @@ import (
 // asked of GitHub.
 func TestAnswerNeedsADaemonFileWithAReviewsTable(t *testing.T) {
 	plain := filepath.Join(t.TempDir(), "d.toml")
-	text := "dir = \"/srv/d\"\n[jobs]\nrunner = \"/bin/r\"\nconfig = \"/etc/r.toml\"\ncredentials = \"/etc/c.json\"\n[[project]]\nrepo = \"acme/widgets\"\ncheckout = \"/srv/c\"\ndir = \"/srv/j\"\nwork = \"/srv/w\"\njob_kind = \"w-test\"\nlog_prefix = \"w\"\nclient_id = \"Iv1.x\"\nkey_file = \"/etc/k.pem\"\n"
+	text := "dir = \"/srv/d\"\n[jobs]\nrunner = \"/bin/r\"\nconfig = \"/etc/r.toml\"\ncredentials = \"/etc/c.json\"\n[[project]]\nrepo = \"acme/widgets\"\ncheckout = \"/srv/c\"\ndir = \"/srv/j\"\nwork = \"/srv/w\"\njob_kind = \"w-test\"\nlog_prefix = \"w\"\nclient_id = \"Iv1.x\"\nkey_file = \"/etc/k.pem\"\nbox = \"example-product\"\n[logstore]\nprogram = \"/p\"\nconfig = \"/c\"\n"
 	if err := os.WriteFile(plain, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestACentralDropletsReviewJobTakesItsOwnSecretsAndNoProductsKey(t *testing.
 		daemonFile: fmt.Sprintf("dir = %q\n[jobs]\nrunner = \"/bin/r\"\nconfig = \"/etc/r.toml\"\ncredentials = \"/etc/c.json\"\n[logstore]\nprogram = \"/bin/cistore\"\nconfig = \"/etc/s.toml\"\n"+
 			"[reviews]\nkind = \"review\"\ndir = %q\nprogress = [\"/bin/progress\", \"link\"]\n[[reviews.repo]]\nname = \"acme/private\"\nconfig = \"review.toml\"\ntemplate = \"docs/p.md\"\n"+
 			"client_id = \"Iv1.x\"\nkey_file = \"/etc/k.pem\"\ndeploy_key_file = \"/srv/keys/private\"\nssh_command = \"ssh -i /srv/keys/private\"\n"+
-			"[[project]]\nrepo = \"acme/widgets\"\ncheckout = \"/srv/c\"\ndir = \"/srv/j\"\nwork = \"/srv/w\"\njob_kind = \"w-test\"\nlog_prefix = \"w\"\nclient_id = \"Iv1.x\"\nkey_file = \"/etc/k.pem\"\n", home, home),
+			"[[project]]\nrepo = \"acme/widgets\"\ncheckout = \"/srv/c\"\ndir = \"/srv/j\"\nwork = \"/srv/w\"\njob_kind = \"w-test\"\nlog_prefix = \"w\"\nclient_id = \"Iv1.x\"\nkey_file = \"/etc/k.pem\"\nbox = \"example-product\"\n", home, home),
 	} {
 		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 			t.Fatal(err)

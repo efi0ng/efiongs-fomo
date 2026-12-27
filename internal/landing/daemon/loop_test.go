@@ -69,8 +69,8 @@ func TestAnApprovedPullRequestIsTestedMergedAndSettled(t *testing.T) {
 	if got := r.gh.statuses[head7][0].TargetURL; !strings.Contains(got, "#c1") {
 		t.Fatalf("the status does not link the comment: %q", got)
 	}
-	if r.exists("landing.json") || r.exists(job7+".json") {
-		t.Fatal("the files of a posted result stay")
+	if r.exists("landing.json") {
+		t.Fatal("the note of a posted result stays")
 	}
 
 	// GitHub merges it: the next pass settles it with a release, the one after leaves it.
@@ -160,13 +160,15 @@ func TestARestartAtAnyPointOfTheSlotStartsNoSecondTestAndLosesNoResult(t *testin
 		}
 		r.restart()
 		r.jobs.startErr = nil
-		r.mustPass() // the pending status has no job: its result is a stopped test, not a lost one
-		if got := r.gh.of(head7)[0]; !strings.HasPrefix(got, "error: ") || r.exists("landing.json") || len(r.jobs.started) != 0 {
-			t.Fatalf("statuses %v started %v", r.gh.of(head7), r.jobs.started)
+		r.mustPass() // the box has no record of the job: the try is waited for, not lost
+		if got := r.gh.of(head7); len(got) != 1 || !r.exists("landing.json") || len(r.jobs.started) != 0 {
+			t.Fatalf("statuses %v started %v", got, r.jobs.started)
 		}
+		r.now = r.now.Add(lastWait)
 		r.mustPass()
-		if len(r.jobs.started) != 1 || r.jobs.started[0] != "pr-test-"+head7+"-2" {
-			t.Fatalf("started %v", r.jobs.started)
+		r.mustPass()
+		if len(r.jobs.started) != 1 || r.jobs.started[0] != job7+"-w1" || pending(r) != 1 {
+			t.Fatalf("started %v, statuses %v", r.jobs.started, r.gh.of(head7))
 		}
 	})
 	t.Run("when the status read lags behind the post", func(t *testing.T) {
@@ -219,7 +221,7 @@ func TestARestartAtAnyPointOfTheSlotStartsNoSecondTestAndLosesNoResult(t *testin
 		r.jobs.end(job7, 0)
 		r.result(job7, counted(head7, sha('b')))
 		r.gh.fail["PostStatus:success"] = errCrash
-		if err := r.pass(); !errors.Is(err, errCrash) || !r.exists(job7+".json") {
+		if err := r.pass(); !errors.Is(err, errCrash) || !r.exists("landing.json") {
 			t.Fatalf("pass %v", err)
 		}
 		r.restart()
@@ -255,11 +257,11 @@ func TestAResultsFilesGoOnlyAfterItsCommentAndItsStatus(t *testing.T) {
 			if err := r.pass(); !errors.Is(err, errCrash) {
 				t.Fatalf("pass %v", err)
 			}
-			if !r.exists("landing.json") || !r.exists(job7+".json") {
-				t.Fatalf("the result's files went before %s was posted", op)
+			if !r.exists("landing.json") {
+				t.Fatalf("the slot's note went before %s was posted", op)
 			}
 			r.mustPass()
-			if r.exists("landing.json") || r.exists(job7+".json") || r.gh.statuses[head7][0].State != "success" {
+			if r.exists("landing.json") || r.gh.statuses[head7][0].State != "success" {
 				t.Fatalf("statuses %v", r.gh.of(head7))
 			}
 		})
@@ -348,6 +350,7 @@ func TestABoxWithoutAVerifiedKeyTestsNothing(t *testing.T) {
 	r := newRig(t)
 	r.settings.DeployKeyProof = filepath.Join(r.dir, "no-proof")
 	r.restart()
+	r.loop.Box = nil // only a test beside the daemon needs the daemon's own key
 	r.gh.open = []githubapp.Pull{approved(7, head7)}
 	r.mustPass()
 	if len(r.jobs.started) != 0 || r.exists("landing.json") || len(r.gh.statuses[head7]) != 0 || len(r.said) != 1 || r.said[0] != WaitingForKey {

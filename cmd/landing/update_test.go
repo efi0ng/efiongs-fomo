@@ -46,7 +46,8 @@ func TestCheckNamesTheProjectThatNeedsADaemonOfItsOwn(t *testing.T) {
 }
 
 const twiceListed = "dir = \"/srv/d\"\n[jobs]\nrunner = \"/bin/job-runner\"\nconfig = \"/etc/jobs.toml\"\ncredentials = \"/etc/jobs.creds\"\n" +
-	"\n[[project]]\nrepo = \"acme/widgets\"\ncheckout = \"/srv/w/release\"\ndir = \"/srv/w\"\nwork = \"/srv/w/work\"\njob_kind = \"w-test\"\nlog_prefix = \"w\"\nclient_id = \"Iv1.fake\"\nkey_file = \"/etc/w.pem\"\n"
+	"[logstore]\nprogram = \"/p\"\nconfig = \"/c\"\n" +
+	"\n[[project]]\nrepo = \"acme/widgets\"\ncheckout = \"/srv/w/release\"\ndir = \"/srv/w\"\nwork = \"/srv/w/work\"\njob_kind = \"w-test\"\nlog_prefix = \"w\"\nclient_id = \"Iv1.fake\"\nkey_file = \"/etc/w.pem\"\nbox = \"example-product\"\n"
 
 // A daemon file with a mistake the check refuses is never run, and the update's check of one project refuses it too:
 // two loops must not share a folder, a job kind or a place in the log store.
@@ -142,10 +143,15 @@ func TestReleaseTagsIsRefusedByName(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(checkout, "factory.toml"), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		e := daemon.Entry{Repo: "acme/widgets", Checkout: checkout, Dir: t.TempDir(), Work: t.TempDir(), JobKind: "w-test", LogPrefix: "w"}
-		w, err := projectBuilder(nil, nil, time.Minute, nil)(context.Background(), daemon.Host{}, e)
+		e := daemon.Entry{Repo: "acme/widgets", Checkout: checkout, Dir: t.TempDir(), Work: t.TempDir(), JobKind: "w-test", LogPrefix: "w", Box: "example-product"}
+		w, err := projectBuilder(nil, exampleBoxes(), time.Minute, nil)(context.Background(), daemon.Host{LogStore: &daemon.LogStore{}}, e)
 		if c.want == "" && (err != nil || len(w.Notes) > 0) || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
 			t.Errorf("%s: notes %q, error %v, want %q", name, w.Notes, err, c.want)
 		}
 	}
+}
+
+// exampleBoxes are the job services of the product box these tests' projects name; nothing connects to them.
+func exampleBoxes() map[string]*daemon.BoxJobs {
+	return map[string]*daemon.BoxJobs{"example-product": {Box: "example-product"}}
 }

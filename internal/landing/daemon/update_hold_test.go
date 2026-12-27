@@ -57,11 +57,11 @@ func TestRunningNamesOnlyTheProjectsThatRun(t *testing.T) {
 	}
 }
 
-const goodUpdate = "[update]\nprogram = \"/srv/d/landing\"\nsetup = [\"sudo\", \"-n\", \"setup-box\"]\ntools = [\"cistore\"]\n"
+const goodUpdate = "[update]\nrelease = \"/srv/d/app\"\nprogram = \"/srv/d/landing\"\nsetup = [\"sudo\", \"-n\", \"setup-box\"]\ntools = [\"cistore\"]\n"
 
 func TestTheUpdateTableIsOptionalButWholeWhenGiven(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "d.toml")
-	body := "dir = \"/srv/d\"\n" + goodJobs + projectToml("acme/widgets", "w")
+	body := "dir = \"/srv/d\"\n" + goodHost + projectToml("acme/widgets", "w")
 	for name, c := range map[string]struct{ table, want string }{
 		"missing setup":   {strings.Replace(goodUpdate, "setup = [\"sudo\", \"-n\", \"setup-box\"]\n", "", 1), "[update] setup is missing"},
 		"missing tools":   {strings.Replace(goodUpdate, "tools = [\"cistore\"]\n", "", 1), "[update] tools is missing"},

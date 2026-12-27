@@ -95,7 +95,7 @@ func TestATagMadeBeforeALaterLinesErrorStillCountsAsTheRelease(t *testing.T) {
 // The update's check of one project refuses a file that lists a project twice, as the check of the whole file does.
 func TestTheCheckOfOneProjectRefusesAFileThatListsAProjectTwice(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "d.toml")
-	write(t, path, "dir = \"/srv/d\"\n"+goodJobs+projectToml("acme/widgets", "w")+projectToml("acme/widgets", "w"))
+	write(t, path, "dir = \"/srv/d\"\n"+goodHost+projectToml("acme/widgets", "w")+projectToml("acme/widgets", "w"))
 	f, err := LoadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -117,9 +117,9 @@ func TestTheCheckOfOneProjectRefusesAFileThatListsAProjectTwice(t *testing.T) {
 func TestAFilesRefusalsTouchOnlyWhatItSharesWithAnotherFileOfTheFolder(t *testing.T) {
 	folder := t.TempDir()
 	for name, body := range map[string]string{
-		"a": "dir = \"/srv/a\"\n" + goodJobs + projectToml("acme/widgets", "w"),
-		"b": "dir = \"/srv/b\"\n" + goodJobs + projectToml("acme/widgets", "w") + strings.Replace(projectToml("acme/gears", "x"), "/srv/x", "/srv/c", 4), // widgets twice, a folder shared with c
-		"c": "dir = \"/srv/c\"\n" + goodJobs + projectToml("acme/gadgets", "g"),
+		"a": "dir = \"/srv/a\"\n" + goodHost + projectToml("acme/widgets", "w"),
+		"b": "dir = \"/srv/b\"\n" + goodHost + projectToml("acme/widgets", "w") + strings.Replace(projectToml("acme/gears", "x"), "/srv/x", "/srv/c", 4), // widgets twice, a folder shared with c
+		"c": "dir = \"/srv/c\"\n" + goodHost + projectToml("acme/gadgets", "g"),
 	} {
 		write(t, filepath.Join(folder, name+".toml"), body)
 	}
@@ -146,8 +146,8 @@ func TestAFilesRefusalsTouchOnlyWhatItSharesWithAnotherFileOfTheFolder(t *testin
 // A sibling file that does not load is named and left out: it stops neither the others nor this file's refusals.
 func TestABrokenSiblingFileIsSkippedAndNamed(t *testing.T) {
 	folder := t.TempDir()
-	write(t, filepath.Join(folder, "a.toml"), "dir = \"/srv/a\"\n"+goodJobs+projectToml("acme/widgets", "w"))
-	write(t, filepath.Join(folder, "b.toml"), "dir = \"/srv/b\"\n"+goodJobs+projectToml("acme/gadgets", "g"))
+	write(t, filepath.Join(folder, "a.toml"), "dir = \"/srv/a\"\n"+goodHost+projectToml("acme/widgets", "w"))
+	write(t, filepath.Join(folder, "b.toml"), "dir = \"/srv/b\"\n"+goodHost+projectToml("acme/gadgets", "g"))
 	write(t, filepath.Join(folder, "c.toml"), "dir = \"/srv/c\"\n[[project]\nhalf edited")
 	a, err := LoadFile(filepath.Join(folder, "a.toml"))
 	if err != nil {

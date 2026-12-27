@@ -12,7 +12,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/review/result"
 )
 
-// On a central Droplet (--project) the job holds every key, so nothing of the project runs there: the word limit's
+// On a central Droplet the job holds every key, so nothing of the project runs there: the word limit's
 // command is given to the pass to run on its pod, and a symlink the project tracks is checked out as a plain file,
 // never a way to a file of the box's.
 func TestOnACentralDropletTheJobRunsNothingOfTheProject(t *testing.T) {
@@ -30,9 +30,7 @@ func TestOnACentralDropletTheJobRunsNothingOfTheProject(t *testing.T) {
 	for _, args := range [][]string{{"add", "leak"}, {"commit", "-q", "-m", "link"}, {"push", "-q", "origin", "HEAD:refs/heads/master"}} {
 		gitfixture.Git(t, origin.Main, args...)
 	}
-	project := t.TempDir()
-	gitfixture.Write(t, project, "factory.toml", projectFactory+"\n[[daemon.caretaker]]\nname = \"map\"\nsettings = \"tools/audit.toml\"\npriority = \"low\"\n")
-	r.opts.Project, r.opts.Target, r.opts.Settings, r.opts.Repo = project, "", "", origin.Origin
+	r.opts.Repo = origin.Origin
 	r.realGit = job.ExecGit
 	var prompt string
 	r.review = func(r *rig, argv []string, _ func(string)) (int, error) {

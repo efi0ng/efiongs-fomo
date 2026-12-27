@@ -20,7 +20,7 @@ func reviewsToml(kind, dir string, repos ...string) string {
 // The [reviews] table: a bad one is refused by name and a sound one loads; a repository, a job kind or a folder two
 // daemons share is refused by `check`.
 func TestTheReviewsTableIsCheckedAndARepositoryOfTwoDaemonsIsRefused(t *testing.T) {
-	w := logStore + projectToml("acme/widgets", "w")
+	w := projectToml("acme/widgets", "w")
 	sound := reviewsToml("review", "/srv/rev", "acme/widgets", "acme/docs")
 	for name, c := range map[string]struct{ text, want string }{
 		"no repository":     {w + reviewsToml("review", "/srv/rev"), "[reviews] lists no [[reviews.repo]]"},
@@ -43,7 +43,7 @@ func TestTheReviewsTableIsCheckedAndARepositoryOfTwoDaemonsIsRefused(t *testing.
 	if r := loaded[0].Host.Reviews; r == nil || r.Marks["DEV_BOT"] != "x[bot]" || r.Kind != "review" || len(r.Repos) != 2 || r.Repos[1].TemplateFrom != "" || r.Progress[0] != "/bin/progress" {
 		t.Fatalf("a sound table: %+v", loaded[0].Host.Reviews)
 	}
-	g := logStore + projectToml("acme/gadgets", "g")
+	g := projectToml("acme/gadgets", "g")
 	got := strings.Join(Refusals(files(t, map[string]string{"a": w + sound, "b": g + reviewsToml("review", "/srv/rev", "ACME/docs")})), "\n")
 	for _, want := range []string{"review repository acme/docs is shared by a and b", "job kind review is shared by a: reviews and b: reviews"} {
 		if !strings.Contains(got, want) {
@@ -89,7 +89,7 @@ func TestTheDeskRunsWhenNoProjectCanAndTheDaemonEndsWithOneOnlyWhenNeitherCan(t 
 	var out bytes.Buffer
 	checked := Checker{Out: &out, Build: func(context.Context, Host, Entry) (Wiring, error) { return Wiring{Loop: newRig(t).loop}, nil },
 		Desk: func(context.Context, File) ([]string, bool) { return []string{"acme/docs: not answered: x"}, false }}
-	loaded := files(t, map[string]string{"a": logStore + projectToml("acme/widgets", "w") + reviewsToml("review", "/srv/rev", "acme/docs")})
+	loaded := files(t, map[string]string{"a": projectToml("acme/widgets", "w") + reviewsToml("review", "/srv/rev", "acme/docs")})
 	if code := checked.Check(context.Background(), loaded); code != 1 || !strings.Contains(out.String(), "review desk (daemon a): job kind review\n  acme/docs: not answered: x") {
 		t.Errorf("check exit %d: %s", code, out.String())
 	}
