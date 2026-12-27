@@ -59,7 +59,7 @@ GitHub as the project's App (`internal/githubapp`, statuses and comments with th
 * A change to leasing or result reading counts after the daemon's release, a pod script at its own landing.
 
 
-* A failed install of a Factory release is transient: said, and tried again at the next hourly look. A failed one leaves `.fomo/` at the newer package until the next install.
+* A failed install of a Factory release is transient: said, and tried again at the next hourly look. An install that fails after it placed the package puts the earlier one back (a put-back that fails keeps the earlier copy as `.fomo.kept` and says so). A release its own `daemon check` refuses leaves `.fomo/` at the newer package until the next install.
 * A status text over 140 characters and a refusal text over 300 are cut by characters, as GitHub's clients do.
 * A test of a release rig needs `git` and a local bare repository standing for GitHub; the rigs skip on Windows where noted.
 * With two landing lines, a tag made by the first is the landing's release even when a later line fails: the error is said, the comment gives the tag and the update is forced. A release reads its changelog and change files as Python read them as text (CRLF and CR end a line as LF does).
