@@ -89,12 +89,11 @@ type PodLife struct {
 // Session is whether the record is of a dev pod (a review pod's leases are rows of their own).
 func (l PodLife) Session() bool { return l.Kind == "session" }
 
-// PodRecords are one project's newest records, newest first, and the repository their pull requests are in.
+// PodRecords are the newest records of every product's pods, newest first: a record names no project.
 type PodRecords struct {
-	Project string
 	Records []PodLife
-	Repo    string
-	Unread  int // listed records whose reading failed: asked again next time; what they hold is not in Records
+	Repo    string // where a record's "PR #n" is: the product's repository when the box file has one product, else ""
+	Unread  int    // listed records whose reading failed: asked again next time; what they hold is not in Records
 }
 
 // readPodRecord is the record in text. understood is false when it is not a version 1 record the monitor can read: it may hold a use
@@ -122,12 +121,12 @@ func ProviderOfPool(name string) string {
 
 // PodRecordsSource reads the newest 100 records of ci-logs/pods/ (this month's folder, then each earlier month's until 100 are listed or
 // the first month records can exist), each once, newest first with a few reads at once. A folder that cannot be listed is "can't tell"; a record that cannot be read or understood
-// is counted unread (Unread), the one not understood without being read again. repository is the one the pull requests are in.
-func PodRecordsSource(project, repository string, store Store, now func() time.Time) Source {
+// is counted unread (Unread), the one not understood without being read again. repository is PodRecords.Repo.
+func PodRecordsSource(repository string, store Store, now func() time.Time) Source {
 	var mu sync.Mutex
 	kept := map[string]*PodLife{}    // by key; nil: read and left out
 	undecodable := map[string]bool{} // keys read and not understood: a bad record stays bad, so it is counted unread without a new read
-	return Named{N: SourceName("pod_records", project), L: "Pod records", Do: func() (any, error) {
+	return Named{N: "pod_records", L: "Pod records", Do: func() (any, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		keys, err := newestPodKeys(ReadStore(store), now())
@@ -135,7 +134,7 @@ func PodRecordsSource(project, repository string, store Store, now func() time.T
 			return PodRecords{}, err
 		}
 		fetchPodRecords(ReadStore(store), keys, kept, undecodable)
-		out := PodRecords{Project: project, Records: []PodLife{}, Repo: repository}
+		out := PodRecords{Records: []PodLife{}, Repo: repository}
 		current := map[string]bool{}
 		for _, k := range keys {
 			current[k] = true

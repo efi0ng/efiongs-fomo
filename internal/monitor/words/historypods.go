@@ -140,7 +140,7 @@ func subCell(modelCost HistoryCell) HistoryCell {
 }
 
 // sessionEntry is a session's row from its record.
-func sessionEntry(in Inputs, project string, l sources.PodLife, now time.Time) timelineEntry {
+func sessionEntry(l sources.PodLife, now time.Time) timelineEntry {
 	b := l.Body
 	name, origin, harness := l.Pod, sources.PodOrigin{}, ""
 	for i, u := range l.Uses {
@@ -173,7 +173,7 @@ func sessionEntry(in Inputs, project string, l sources.PodLife, now time.Time) t
 	if claude {
 		row.Sub = subCell(row.ModelCost)
 	}
-	return timelineEntry{at: l.Ended.UTC().Format(time.RFC3339), row: inProject(in, podHover(row, origin, l.Why), project), kinds: kindPod}
+	return timelineEntry{at: l.Ended.UTC().Format(time.RFC3339), row: podHover(row, origin, l.Why), kinds: kindPod}
 }
 
 // podUse is one lease of a review pod: from its record, or, until the record is read, from the pool's list of the pod still up.
@@ -184,7 +184,7 @@ type podUse struct {
 	live               bool      // from the pool's list: its record is not read yet
 	seen               time.Time // live: when it was first listed, which is its row's time
 	taken              bool      // a sweep's row has it
-	project, repo      string    // the listed project and its repository the record is of; empty for a use only the pool lists
+	repo               string    // where the record's "PR #n" is; "" when not known, as for a use only the pool lists
 }
 
 func (u *podUse) audit() bool { return sources.IsCaretakerPlan(u.use.Plan) }
@@ -197,15 +197,13 @@ func (u *podUse) independent() bool { return u.use.Trial || (!u.live && u.use.Or
 func podUsesOf(in Inputs, now time.Time) []*podUse {
 	var out []*podUse
 	recorded := map[string]bool{}
-	for _, p := range in.PodRecords.V {
-		for _, l := range p.Records {
-			recorded[l.Pod] = true
-			if l.Session() || strings.HasSuffix(l.Kind, "landing") { // a landing's pod is paid on its merge row (its cost counts once)
-				continue
-			}
-			for _, u := range l.Uses {
-				out = append(out, &podUse{pod: l.Pod, provider: l.Provider, why: l.Why, use: u, ended: l.Ended, project: p.Project, repo: p.Repo})
-			}
+	for _, l := range in.PodRecords.V.Records {
+		recorded[l.Pod] = true
+		if l.Session() || strings.HasSuffix(l.Kind, "landing") { // a landing's pod is paid on its merge row (its cost counts once)
+			continue
+		}
+		for _, u := range l.Uses {
+			out = append(out, &podUse{pod: l.Pod, provider: l.Provider, why: l.Why, use: u, ended: l.Ended, repo: in.PodRecords.V.Repo})
 		}
 	}
 	if in.Pool.OK() {
@@ -247,7 +245,7 @@ func useCells(row HistoryRow, u *podUse) HistoryRow {
 }
 
 // useEntry is a lease as a row of its own: a review, or a map caretaker pass no sweep's row has.
-func useEntry(in Inputs, u *podUse, now time.Time) timelineEntry {
+func useEntry(u *podUse, now time.Time) timelineEntry {
 	note, name := noteReview, u.use.Plan
 	if u.audit() {
 		note, name = noteAudit, "Map caretaker"
@@ -299,18 +297,18 @@ func useEntry(in Inputs, u *podUse, now time.Time) timelineEntry {
 	} else {
 		row = podHover(row, u.use.Origin, u.why)
 	}
-	return timelineEntry{at: end.UTC().Format(time.RFC3339), row: inProject(in, row, u.project), kinds: kindPod}
+	return timelineEntry{at: end.UTC().Format(time.RFC3339), row: row, kinds: kindPod}
 }
 
 // useEntries are the rows of the leases no sweep's row has taken. While a map caretaker pass's sweep is not joined to a record, the pool's
 // ended audit would show as a second row of the same run: it waits for the record.
-func useEntries(in Inputs, uses []*podUse, join *auditJoin, now time.Time) []timelineEntry {
+func useEntries(uses []*podUse, join *auditJoin, now time.Time) []timelineEntry {
 	var out []timelineEntry
 	for _, u := range uses {
 		if u.taken || (u.live && u.audit() && !u.use.Trial && join.hides(u)) {
 			continue
 		}
-		out = append(out, useEntry(in, u, now))
+		out = append(out, useEntry(u, now))
 	}
 	return out
 }

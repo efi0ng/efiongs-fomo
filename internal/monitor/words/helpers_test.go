@@ -12,7 +12,7 @@ var now = time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
 
 // projectKinds are the readings made for each listed project; the tests name them as the kind alone and the helpers scope them to the
 // one project the tests list.
-var projectKinds = map[string]bool{"pulls": true, "merged": true, "spend": true, "sweeps": true, "pod_records": true, "release": true}
+var projectKinds = map[string]bool{"pulls": true, "merged": true, "spend": true, "sweeps": true, "release": true}
 
 const sample = "app"
 
@@ -57,7 +57,7 @@ func quiet() map[string]sources.Result {
 		ok("release", "Newest release", sources.Releases{Project: sample}),
 		ok("activity", "Last command", sources.Activity{}),
 		ok("pool", "Review pool", sources.Pool{}),
-		ok("pod_records", "Pod records", sources.PodRecords{Project: sample, Repo: "example-org/sample-app"}),
+		ok("pod_records", "Pod records", sources.PodRecords{Repo: "example-org/sample-app"}),
 		{Name: "account", Label: "fomo-factory account", Absent: true}, // no feed record: no account
 	}
 	by := map[string]sources.Result{}

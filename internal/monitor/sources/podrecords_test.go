@@ -28,7 +28,7 @@ func TestTheNewest100PodRecordsAreReadAcrossTheMonthsBoundaryEachOnce(t *testing
 	f.answers["list ci-logs/pods/2026-12/"] = strings.Join(older, "\n")
 	f.answers["get ci-logs/pods/2027-01/20270128-100000-pod-d27.json"] = "{not json"
 	f.answers["get ci-logs/pods/2027-01/20270128-100000-pod-d55.json"] = podRecordText("pod-d55", "rental failed", "2027-01-28T10:00:00Z")
-	source := PodRecordsSource("acme", "o/r", f.store, func() time.Time { return time.Date(2027, 1, 11, 9, 0, 0, 0, time.UTC) })
+	source := PodRecordsSource("o/r", f.store, func() time.Time { return time.Date(2027, 1, 11, 9, 0, 0, 0, time.UTC) })
 	got, err := source.Read()
 	records := got.(PodRecords).Records
 	if err != nil || len(records) != 98 || got.(PodRecords).Repo != "o/r" { // 100 newest, two left out

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 	"github.com/efi0ng/efiongs-fomo/internal/manifest"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/settings"
@@ -88,7 +89,7 @@ func newRig(t *testing.T, running string, projects ...Project) *rig {
 }
 
 var (
-	both    = Project{Name: "alpha", Checkout: "/a", Agents: true, Box: true}
+	first   = Project{Name: "alpha", Checkout: "/a", Agents: true}
 	agents  = Project{Name: "beta", Checkout: "/b", Agents: true}
 	nothing = Project{Name: "gamma", Checkout: "/g"}
 )
@@ -96,17 +97,25 @@ var (
 // Claims 2 and a project without an [agents] table: the parts run in order and a project without the table is left alone; a failed part does
 // not stop the rest.
 func TestThePartsRunInOrderAProjectWithoutAgentsIsLeftAloneAndAFailedPartStopsNothing(t *testing.T) {
-	r := newRig(t, oldTag, nothing, both, agents)
+	r := newRig(t, oldTag, nothing, first, agents)
 	r.monitors[newTag] = "same" // nothing to swap: only the order is looked at
+	r.u.BoxFile = true
 	if err := r.u.Auto(); err != nil {
 		t.Fatal(err)
 	}
-	want := "alpha fomo-agents install|beta fomo-agents install|alpha ci-box dev-pod-settings"
+	want := "alpha fomo-agents install|beta fomo-agents install|gamma ci-box dev-pod-settings"
 	if got := strings.Join(r.calls, "|"); got != want {
-		t.Errorf("ran %q, want %q (gamma has no [agents] table and no [ci_box]: never touched)", got, want)
+		t.Errorf("ran %q, want %q (gamma has no [agents] table; the dev pod settings are written once, from the first listed)", got, want)
 	}
 
-	r = newRig(t, oldTag, both, agents)
+	r = newRig(t, oldTag, first, agents) // no box file: no dev pod settings
+	r.monitors[newTag] = "same"
+	if err := r.u.Auto(); err != nil || strings.Contains(strings.Join(r.calls, "|"), "ci-box") {
+		t.Errorf("with no box file: %v %v", err, r.calls)
+	}
+
+	r = newRig(t, oldTag, first, agents)
+	r.u.BoxFile = true
 	r.toolErr["alpha fomo-agents install"] = errors.New("exit status 1")
 	err := r.u.Auto()
 	if err == nil || !strings.Contains(err.Error(), "not placed in alpha") || len(r.calls) != 3 || len(r.swapped) != 1 {
@@ -449,7 +458,8 @@ func TestTheMonitorFollowsTheNewestReleaseAndNeverGoesDown(t *testing.T) {
 // Claims 4, 5, 7 and decisions 4, 11, 12: the Monitor step runs first, every part runs after a failed one, a running Monitor that refuses
 // monitor.toml or a factory.toml that cannot be read is named and stops nothing, and the run's failure names every part that failed.
 func TestTheMonitorRunsFirstAndEveryPartRunsAfterAFailure(t *testing.T) {
-	r := newRig(t, oldTag, both, agents)
+	r := newRig(t, oldTag, first, agents)
+	r.u.BoxFile = true
 	r.u.Swap = func(exe string) error { r.calls = append(r.calls, "swap"); return nil }
 	r.toolErr["alpha fomo-agents install"] = errors.New("one")
 	r.toolErr["alpha ci-box dev-pod-settings"] = errors.New("two")
@@ -459,7 +469,7 @@ func TestTheMonitorRunsFirstAndEveryPartRunsAfterAFailure(t *testing.T) {
 	if got := strings.Join(r.calls, "|"); got != want {
 		t.Errorf("ran %q, want %q", got, want)
 	}
-	for _, s := range []string{"placed in alpha", "one", "dev pod settings were not written for alpha", "two", "project gamma is skipped"} {
+	for _, s := range []string{"placed in alpha", "one", "dev pod settings were not written from alpha", "two", "project gamma is skipped"} {
 		if err == nil || !strings.Contains(err.Error(), s) {
 			t.Errorf("the failure %v does not name %q", err, s)
 		}
@@ -705,5 +715,43 @@ func TestNoProgramCacheIsNamedOnTheLastUpdateRowWithTheSettingsRefusal(t *testin
 	got := LoadState(dir).Failure
 	if code == 0 || !strings.Contains(got, "no place") || !strings.Contains(got, "unknown_key") {
 		t.Errorf("exit %d; Last update %q", code, got)
+	}
+}
+
+func TestTheHiddenUpdateWritesTheDevPodSettingsOnlyOnAComputerThatNamesABoxFile(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"HOME", "XDG_CONFIG_HOME", "AppData", "XDG_CACHE_HOME", "LocalAppData"} {
+		t.Setenv(name, dir)
+	}
+	checkout := filepath.ToSlash(t.TempDir())
+	file := filepath.Join(dir, "monitor.toml")
+	writeFile(t, filepath.Join(checkout, "factory.toml"), "")
+	writeFile(t, file, "[[project]]\nname = \"a\"\nrepository = \"example-org/a\"\ncheckout = \""+checkout+"\"\nlanding = false\n")
+	run := func() string {
+		var out strings.Builder
+		Run([]string{"--settings", file, "--state", t.TempDir()}, &out, settings.Env{Home: dir}, "")
+		return out.String()
+	}
+	const writing = "Writing the dev pod settings"
+	if got := run(); strings.Contains(got, writing) {
+		t.Errorf("with no machine file:\n%s", got)
+	}
+	machine, err := cibox.MachineFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, machine, "box_file = '"+filepath.Join(dir, "box.toml")+"'\n")
+	if got := run(); strings.Count(got, writing) != 1 {
+		t.Errorf("with a box file named:\n%s", got)
+	}
+}
+
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

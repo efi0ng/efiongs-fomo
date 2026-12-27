@@ -104,7 +104,7 @@ type Resolver struct {
 	Logs       string            // the command logs folder
 	Checkouts  map[string]string // each listed project's checkout, by the project's name
 	Names      sources.PodNames  // whose a pod is, by the beginning of its name
-	BoxProject string            // the project whose box settings name the Droplet
+	BoxProject string            // the project whose checkout the Droplet's buttons run from
 	Identities map[string]string // each listed project's identity, by the project's name; a project with none is not in it
 	GOOS       string            // the system's name, for the launcher's file name
 	// NeedLauncher is whether a button is offered only where its project's checkout holds the launcher (the Mac); on Windows a missing
@@ -128,7 +128,7 @@ func (r Resolver) owner(id string) (project string, err error) {
 	switch {
 	case rest == "droplet" && (kind == "start" || kind == "stop_start" || stopFlags[kind] != nil):
 		if r.BoxProject == "" {
-			return "", fmt.Errorf("no listed project's box settings name the Droplet")
+			return "", fmt.Errorf("the Droplet's buttons need the box file that names it and a listed project")
 		}
 		return r.BoxProject, nil
 	case (kind == "drop" || kind == "drop_force") && words.ValidPodName(rest):

@@ -303,26 +303,22 @@ func historyGroup(in Inputs, filter string, now time.Time) HistoryView {
 		}
 	}
 	if filter == FilterAll || filter == FilterPods {
-		unreadRecords := 0
-		for _, p := range in.PodRecords.V {
-			for _, l := range p.Records {
-				if l.Session() {
-					timeline = append(timeline, sessionEntry(in, p.Project, l, now))
-				}
+		for _, l := range in.PodRecords.V.Records {
+			if l.Session() {
+				timeline = append(timeline, sessionEntry(l, now))
 			}
-			unreadRecords += p.Unread
 		}
 		switch {
 		case in.PodRecords.OK():
-			if unreadRecords > 0 {
-				notes = append(notes, fmt.Sprintf("Pods: %d not read yet", unreadRecords))
+			if unread := in.PodRecords.V.Unread; unread > 0 {
+				notes = append(notes, fmt.Sprintf("Pods: %d not read yet", unread))
 			}
 		case filter == FilterPods:
 			notes = append(notes, unread(in.PodRecords))
 		case in.PodRecords.CantTell:
 			notes = append(notes, "Pods: "+unread(in.PodRecords))
 		}
-		timeline = append(timeline, useEntries(in, uses, join, now)...)
+		timeline = append(timeline, useEntries(uses, join, now)...)
 		timeline = append(timeline, accountEntries(in, now)...)
 		if a, present := accountNow(in); present && in.Account.CantTell && !a.Known {
 			notes = append(notes, "Account: "+unread(in.Account))

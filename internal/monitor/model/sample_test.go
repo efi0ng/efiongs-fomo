@@ -95,7 +95,7 @@ func sampleReadings(created time.Time, markup string) []sources.Result {
 				Cost: fp(0.55), Seconds: fp(335)}}}),
 		scoped("sweeps", "Sweeps", sources.Sweeps{Project: "app"}),
 		scoped("release", "Newest release", sources.Releases{Project: "app"}),
-		scoped("pod_records", "Pod records", sources.PodRecords{Project: "app", Repo: "example-org/sample-app"}),
+		ok("pod_records", "Pod records", sources.PodRecords{Repo: "example-org/sample-app"}),
 		ok("activity", "Last command", sources.Activity{}),
 		{Name: "account", Label: "fomo-factory account", Absent: true},
 	}

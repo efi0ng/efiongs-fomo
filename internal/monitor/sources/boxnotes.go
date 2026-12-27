@@ -15,7 +15,7 @@ import (
 // runs, else of the first that waits (the daemon's `retry_at`): a waiting one never hides another box's running test.
 func (b Box) noted(ip string) (running bool, record landingstage.Record, project string, known bool) {
 	var reads []string
-	for i, q := range b.Facts.Queues {
+	for i, q := range b.Facts.Products {
 		reads = append(reads, fmt.Sprintf("printf '%d '; cat %s 2>/dev/null; echo", i, remote.Quote(q.Note)))
 	}
 	code, out := b.ssh(ip, strings.Join(reads, "; "))
@@ -27,15 +27,15 @@ func (b Box) noted(ip string) (running bool, record landingstage.Record, project
 	for _, line := range strings.Split(out, "\n") {
 		number, note, _ := strings.Cut(line, " ")
 		i, err := strconv.Atoi(number)
-		if err != nil || i < 0 || i >= len(b.Facts.Queues) || strings.TrimSpace(note) == "" {
+		if err != nil || i < 0 || i >= len(b.Facts.Products) || strings.TrimSpace(note) == "" {
 			continue
 		}
 		record, _ = landingstage.Decode([]byte(note))
 		if record["retry_at"] == nil {
-			return true, record, b.Facts.Queues[i].Project, true
+			return true, record, b.Facts.Products[i].Project, true
 		}
 		if waits == nil {
-			waits, waiting = record, b.Facts.Queues[i].Project
+			waits, waiting = record, b.Facts.Products[i].Project
 		}
 	}
 	return waits != nil, waits, waiting, true

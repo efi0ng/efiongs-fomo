@@ -18,7 +18,7 @@ import (
 )
 
 // With a box file, the running landing is read from the central daemon's note of each product, in one ssh call to the
-// central Droplet and with no pgrep; a computer whose machine file names no box file reads as before.
+// central Droplet; a computer whose machine file names no box file has no central Droplet.
 func TestWithABoxFileTheLandingIsReadFromTheCentralDaemonsNotes(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
@@ -66,8 +66,8 @@ func TestWithABoxFileTheLandingIsReadFromTheCentralDaemonsNotes(t *testing.T) {
 	if !merge.Merging || merge.PullRequest == nil || merge.Step != expected.StepWords["landing-testing.json"] || merge.Project != "other" {
 		t.Errorf("merge %+v", merge)
 	}
-	if calls := strings.Join(f.calls, "\n"); strings.Contains(calls, "pgrep") || strings.Count(calls, "ssh root@") != 1 {
-		t.Errorf("one ssh call and no pgrep: %q", f.calls)
+	if calls := strings.Join(f.calls, "\n"); strings.Count(calls, "ssh root@") != 1 {
+		t.Errorf("one ssh call: %q", f.calls)
 	}
 	f.answers[last] = [2]string{"0", "0 \n1"}
 	if idle, err := ReadDropletMerge(box, expected.NowTime(t), &MergeWatch{}); err != nil || !idle.Up || idle.Merging || idle.Step != "" {
