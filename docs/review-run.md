@@ -44,6 +44,10 @@ At Shipping, once the steps are done, the checks pass and the head is pushed wit
 
 Set in `review.toml` and enforced by the tool: the model's spend is capped at $2.00 a run (both passes), the pod's cost at $0.50, no output for 15 minutes stops the run and removes its pod. A branch cannot raise them for its own run: the tool compares them with `origin/main`'s file, and a raise is a pull request the owner approves. The prompt's rules: tests only in `catch/` (package `catch`, in-process Go tests), about ten at most, each short and aimed at one finding; no commits, no pushes.
 
+## Tools on the pod
+
+The pod uses the Go, Node, OpenCode and Go libraries of the [pod image](../images/pod/README.md) where each is at the version `review.toml` names, and downloads it otherwise; the record's report says which. A download has 30 seconds to start and 3 minutes to finish, and one that fails stops the review by name. The `Pod image` workflow runs `setup`, `install`, `check` and `report` in the Factory's image with the network off, on a change to `review.toml`, `go.mod` or `go.sum` too.
+
 ## Review prompt template
 
 ```

@@ -159,6 +159,9 @@ func TestATagChangesWithEachOfItsTargetsInputsAndNotWithLineEndings(t *testing.T
 	if tag(crlf, tools, Base) != base || tag(crlf, tools, Factory) != factory {
 		t.Error("CRLF line endings change a tag")
 	}
+	if !Needed([]string{"review.toml"}) {
+		t.Error("a change to the review's settings does not start the workflow")
+	}
 	if Needed([]string{"README.md", "internal/review/run/run.go"}) {
 		t.Error("an unrelated change starts the workflow")
 	}

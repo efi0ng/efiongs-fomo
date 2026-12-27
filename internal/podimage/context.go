@@ -144,13 +144,15 @@ func (in Inputs) Write(dir string) error {
 	return nil
 }
 
-// What a change must touch for the workflow to look at the image: every input, and what decides the tag and the push.
+// What a change must touch for the workflow to look at the image: every input, what decides the tag and the push, and the
+// review's settings, whose commands the workflow runs in the image.
 var triggers = []string{
 	"images/pod/", "internal/podimage/", "internal/devpod/pins/", gostyleFile,
 	".github/workflows/pod-image.yml", ".github/scripts/pod-image.sh",
+	reviewFile, ".github/scripts/pod-image-review.sh", ".github/scripts/pod-image-review-run.sh",
 }
 
-// Needed reports whether one of the changed paths reaches the image.
+// Needed reports whether one of the changed paths reaches the workflow.
 func Needed(changed []string) bool {
 	inputs := slices.Concat(triggers, slices.Collect(maps.Values(baseFiles)), slices.Collect(maps.Values(factoryFiles)))
 	return slices.ContainsFunc(changed, func(p string) bool {

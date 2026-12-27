@@ -37,6 +37,8 @@ else
     if [ "$choice" = push ]; then docker push "$ref"; fi
   fi
 fi
+# The review's commands run in this one, built here or in the registry.
+[ "$target" != factory ] || echo "factory=$ref" >> "$GITHUB_OUTPUT"
 if [ "$PUSH" = true ]; then
   podimage size -ref "$ref"
   # The factory is built on the base that is in the registry.

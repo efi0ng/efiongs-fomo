@@ -39,18 +39,87 @@ command = '''export PATH="$REVIEW_ROOT/go/bin:$PATH" GOPATH="$REVIEW_ROOT/gopath
 format = "gotest"
 
 [commands]
-# setup: makes the work user, adds curl and xz-utils when the pod lacks them, fetches the Go toolchain go.mod asks for (the URL and
-# SHA-256 are set here, not read from the reviewed clone, and checked before it is unpacked), downloads the module's
-# dependencies, hands the run folder to the work user and makes the folders above it traversable.
-# Update GO_URL and GO_SHA256 with go.mod's `go` line (go.dev/dl, "SHA256 Checksum").
-setup = '''GO_URL=https://go.dev/dl/go1.27.5.linux-amd64.tar.gz; GO_SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91; { id agent >/dev/null 2>&1 || useradd -m -s /bin/bash agent; } && { { command -v curl && command -v xz; } >/dev/null || { apt-get update -qq && apt-get install -y -qq --no-install-recommends curl xz-utils >/dev/null; }; } && mkdir -p "$REVIEW_ROOT/go" && curl -fsSL "$GO_URL" -o "$REVIEW_ROOT/go.tar.gz" && echo "$GO_SHA256  $REVIEW_ROOT/go.tar.gz" | sha256sum -c - && tar -xz --no-same-owner -C "$REVIEW_ROOT/go" --strip-components=1 -f "$REVIEW_ROOT/go.tar.gz" && rm -f "$REVIEW_ROOT/go.tar.gz" && GOPATH="$REVIEW_ROOT/gopath" GOTOOLCHAIN=local GOENV=off "$REVIEW_ROOT/go/bin/go" mod download && chown -R agent:agent "$REVIEW_ROOT" && p="$(dirname "$REVIEW_ROOT")" && while [ "$p" != / ]; do chmod o+x "$p" || exit 1; p="$(dirname "$p")"; done'''
-# install: root installs fd and ripgrep, Node 24 (the image's, else the pinned archive checked before it is unpacked) and OpenCode at the version in internal/devpod/pins/pins.toml (a test holds the two equal); the work user needs nothing else.
-install = '''NODE24_URL=https://nodejs.org/dist/v24.23.0/node-v24.23.0-linux-x64.tar.xz; NODE24_SHA256=2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369; export PATH="$REVIEW_ROOT/node/bin:$PATH"; { { command -v fd && command -v rg; } >/dev/null || { apt-get install -y -qq --no-install-recommends fd-find ripgrep >/dev/null && ln -sf "$(command -v fdfind)" /usr/local/bin/fd; }; } && { { [ -x /opt/node24/bin/node ] && ln -sfn /opt/node24 "$REVIEW_ROOT/node"; } || { mkdir -p "$REVIEW_ROOT/node" && curl -fsSL "$NODE24_URL" -o "$REVIEW_ROOT/node24.tar.xz" && echo "$NODE24_SHA256  $REVIEW_ROOT/node24.tar.xz" | sha256sum -c - && tar -xJ --no-same-owner -C "$REVIEW_ROOT/node" --strip-components=1 -f "$REVIEW_ROOT/node24.tar.xz" && rm -f "$REVIEW_ROOT/node24.tar.xz"; }; } && npm install -g @opencode/cli@2.6.7'''
+# The pod image (images/pod) holds Go, Node, OpenCode and the Go libraries. setup and install use each when it is at the version
+# written here, and download it otherwise, as on an image without it; report says which. A download has 30 seconds to start and
+# 3 minutes to finish, and one that fails stops the review by name. curl has both limits itself; go mod download and npm have
+# neither, so their service is asked first and the command runs under timeout.
+# setup: makes the work user, adds curl and xz-utils when the pod lacks them, links the image's Go or fetches the toolchain
+# go.mod asks for (the URL and SHA-256 are set here, not read from the reviewed clone, and checked before it is unpacked),
+# gets the module's dependencies (none when the image's module cache holds them), hands the run folder to the work user (a
+# linked toolchain stays root's) and makes the folders above it traversable.
+# Update GO_VERSION and GO_SHA256 with go.mod's `go` line (go.dev/dl, "SHA256 Checksum"); a test holds them equal to the pins file.
+setup = '''
+GO_VERSION=1.27.5 &&
+GO_URL=https://go.dev/dl/go$GO_VERSION.linux-amd64.tar.gz &&
+GO_SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 &&
+{ id agent >/dev/null 2>&1 || useradd -m -s /bin/bash agent; } &&
+{ { command -v curl && command -v xz; } >/dev/null ||
+  timeout -k 10 180 sh -c 'o="-o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"; apt-get $o update -qq && apt-get $o install -y -qq --no-install-recommends curl xz-utils >/dev/null' ||
+  { echo "Error: the download of curl and xz-utils by apt-get failed (30 s to start, 3 min to finish)"; false; }; } &&
+mkdir -p "$REVIEW_ROOT" &&
+if [ "$(GOTOOLCHAIN=local GOENV=off /usr/local/go/bin/go env GOVERSION 2>/dev/null)" = "go$GO_VERSION" ]; then
+  ln -s /usr/local/go "$REVIEW_ROOT/go" && echo "go $GO_VERSION: from the image" > "$REVIEW_ROOT/sources"
+else
+  mkdir -p "$REVIEW_ROOT/go" &&
+  { curl -fsSL --connect-timeout 30 --speed-limit 1 --speed-time 30 --max-time 180 "$GO_URL" -o "$REVIEW_ROOT/go.tar.gz" ||
+    { echo "Error: the download of $GO_URL failed (30 s to start, 3 min to finish)"; false; }; } &&
+  echo "$GO_SHA256  $REVIEW_ROOT/go.tar.gz" | sha256sum -c - &&
+  tar -xz --no-same-owner -C "$REVIEW_ROOT/go" --strip-components=1 -f "$REVIEW_ROOT/go.tar.gz" &&
+  rm -f "$REVIEW_ROOT/go.tar.gz" &&
+  { [ ! -d /opt/gomodcache ] || echo GOMODCACHE=/opt/gomodcache >> "$REVIEW_ROOT/go/go.env"; } &&
+  echo "go $GO_VERSION: downloaded" > "$REVIEW_ROOT/sources"
+fi &&
+export GOPATH="$REVIEW_ROOT/gopath" GOTOOLCHAIN=local GOENV=off &&
+if GOPROXY=off "$REVIEW_ROOT/go/bin/go" mod download >/dev/null 2>&1; then
+  echo "go libraries: from the image" >> "$REVIEW_ROOT/sources"
+else
+  { curl -sS -o /dev/null --connect-timeout 30 --max-time 30 https://proxy.golang.org/ &&
+    timeout -k 10 180 "$REVIEW_ROOT/go/bin/go" mod download ||
+    { echo "Error: the download of the Go libraries from proxy.golang.org failed (30 s to start, 3 min to finish)"; false; }; } &&
+  echo "go libraries: downloaded" >> "$REVIEW_ROOT/sources"
+fi &&
+{ [ ! -d /opt/gomodcache ] || chown -R agent:agent /opt/gomodcache; } &&
+chown -R -h agent:agent "$REVIEW_ROOT" &&
+p="$(dirname "$REVIEW_ROOT")" && while [ "$p" != / ]; do chmod o+x "$p" || exit 1; p="$(dirname "$p")"; done
+'''
+# install: root gets fd and ripgrep when the pod lacks them, links the image's Node 24 or unpacks the pinned archive (checked
+# first), and installs OpenCode at the version in internal/devpod/pins/pins.toml (a test holds the two equal) unless the pod's
+# is that version; the work user needs nothing else. The image's OpenCode is the work user's to write, so only that user runs it.
+install = '''
+NODE24_VERSION=24.23.0 &&
+NODE24_URL=https://nodejs.org/dist/v24.23.0/node-v24.23.0-linux-x64.tar.xz &&
+NODE24_SHA256=2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369 &&
+export PATH="$REVIEW_ROOT/node/bin:$PATH" &&
+{ { command -v fd && command -v rg; } >/dev/null || {
+  { timeout -k 10 180 apt-get -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y -qq --no-install-recommends fd-find ripgrep >/dev/null ||
+    { echo "Error: the download of fd-find and ripgrep by apt-get failed (30 s to start, 3 min to finish)"; false; }; } &&
+  ln -sf "$(command -v fdfind)" /usr/local/bin/fd; }; } &&
+if [ "$(/opt/node24/bin/node --version 2>/dev/null)" = "v$NODE24_VERSION" ]; then
+  ln -sfn /opt/node24 "$REVIEW_ROOT/node" && echo "node $NODE24_VERSION: from the image" >> "$REVIEW_ROOT/sources"
+else
+  mkdir -p "$REVIEW_ROOT/node" &&
+  { curl -fsSL --connect-timeout 30 --speed-limit 1 --speed-time 30 --max-time 180 "$NODE24_URL" -o "$REVIEW_ROOT/node24.tar.xz" ||
+    { echo "Error: the download of $NODE24_URL failed (30 s to start, 3 min to finish)"; false; }; } &&
+  echo "$NODE24_SHA256  $REVIEW_ROOT/node24.tar.xz" | sha256sum -c - &&
+  tar -xJ --no-same-owner -C "$REVIEW_ROOT/node" --strip-components=1 -f "$REVIEW_ROOT/node24.tar.xz" &&
+  rm -f "$REVIEW_ROOT/node24.tar.xz" &&
+  echo "node $NODE24_VERSION: downloaded" >> "$REVIEW_ROOT/sources"
+fi &&
+{ have="$(setpriv --reuid=agent --regid=agent --init-groups env -C / HOME=/home/agent opencode --version 2>/dev/null | awk '{print $NF}')" || have=; } &&
+if [ "${have#v}" = 2.6.7 ]; then
+  echo "opencode 2.6.7: from the image" >> "$REVIEW_ROOT/sources"
+else
+  { curl -sS -o /dev/null --connect-timeout 30 --max-time 30 https://registry.npmjs.org/@opencode/cli/2.6.7 &&
+    timeout -k 10 180 npm install -g @opencode/cli@2.6.7 ||
+    { echo "Error: the download of @opencode/cli@2.6.7 from registry.npmjs.org failed (30 s to start, 3 min to finish)"; false; }; } &&
+  echo "opencode 2.6.7: downloaded" >> "$REVIEW_ROOT/sources"
+fi
+'''
 # check: fails when opencode is not the pinned version, so a silent fallback stops before any model call.
-check = '''export PATH="$REVIEW_ROOT/node/bin:$PATH"; want=2.6.7; have="$(opencode --version | awk '{print $NF}')" && have="${have#v}" && [ -n "$have" ] && { [ "$have" = "$want" ] || { echo "Error: installed opencode $have is not the pinned $want"; false; }; }'''
+check = '''export PATH="$REVIEW_ROOT/node/bin:$PATH"; want=2.6.7; have="$(setpriv --reuid=agent --regid=agent --init-groups env -C / HOME=/home/agent opencode --version | awk '{print $NF}')" && have="${have#v}" && [ -n "$have" ] && { [ "$have" = "$want" ] || { echo "Error: installed opencode $have is not the pinned $want"; false; }; }'''
 # run: the pass reads the model login from $REVIEW_MODEL_KEY_FILE. Both routes get a private data and config folder under $REVIEW_ROOT/keys (gone when the pass ends, stopped or not; a SIGKILL leaves it, and the run removes keys/ at its end), so no saved account or earlier state is used. On the subscription route the login becomes one entry for `opencode auth import` there (the entry file and the stored login go with the folder); on the paid route it is OPENAI_API_KEY, from the file, never on a command line. The project's settings, Claude Code's files and the self-update are off; subagents are allowed: their spend is read from the pass's database, in the folder `review` names in $REVIEW_PASS_DIR, and counts toward the cap. The title is fixed, because naming a session is a paid call nobody needs. An older `review` names no folder: this command then makes its own and denies subagents, as before.
 run = '''export PATH="$REVIEW_ROOT/go/bin:$REVIEW_ROOT/node/bin:$PATH" GOPATH="$REVIEW_ROOT/gopath" GOTOOLCHAIN=local GOENV=off GOPROXY=off CGO_ENABLED=0 OPENCODE_DISABLE_PROJECT_CONFIG=1 OPENCODE_DISABLE_CLAUDE_CODE=1 OPENCODE_DISABLE_AUTOUPDATE=1; d="$REVIEW_PASS_DIR"; if [ -z "$d" ]; then export OPENCODE_CONFIG_CONTENT='{"permission":{"task":"deny"}}'; d="$(mktemp -d -p "$REVIEW_ROOT/keys")" && trap 'rm -rf "$d"' EXIT || exit 1; fi; trap 'exit 143' HUP INT TERM && export XDG_DATA_HOME="$d/data" XDG_CONFIG_HOME="$d/config" && mkdir -m 700 "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" || exit 1; if [ "$REVIEW_MODEL_ROUTE" = subscription ]; then node -e 'const fs=require("fs");const a=fs.readFileSync(process.env.REVIEW_MODEL_KEY_FILE,"utf8").trim();fs.writeFileSync(process.argv[1],JSON.stringify([{id:"cred_review",integrationID:"openai",label:"review",active:true,value:{type:"oauth",methodID:"chatgpt-token-sharing",refresh:"unused",access:a,expires:Date.now()+864e5,metadata:{clientID:"unused",scopes:[]}}}]),{mode:0o600,flag:"wx"})' "$d/entry.json" && opencode auth import --standalone "$d/entry.json" >/dev/null && rm -f "$d/entry.json" || exit 1; else key="$(cat "$REVIEW_MODEL_KEY_FILE")" && [ -n "$key" ] || exit 1; export OPENAI_API_KEY="$key"; fi; opencode run --format json --auto --standalone --title review --model "openai/$REVIEW_MODEL#medium"'''
-report = '''export PATH="$REVIEW_ROOT/node/bin:$PATH"; opencode --version; echo "node $(node --version)"; echo "user $(id -un)"; echo "go $("$REVIEW_ROOT/go/bin/go" version)"'''
+report = '''export PATH="$REVIEW_ROOT/node/bin:$PATH"; opencode --version; echo "node $(node --version)"; echo "user $(id -un)"; echo "go $("$REVIEW_ROOT/go/bin/go" version)"; cat "$REVIEW_ROOT/sources"'''
 
 [limits]
 setup_seconds = 840
