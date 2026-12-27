@@ -24,6 +24,10 @@ permissions:
 
 jobs:
   full:
+    # packages: read is for its browser job, which pulls the pod image.
+    permissions:
+      contents: read
+      packages: read
     uses: ./.github/workflows/check-jobs.yml
     with:
       full: true
