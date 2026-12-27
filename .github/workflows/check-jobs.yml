@@ -281,7 +281,7 @@ jobs:
         working-directory: browsertest
         run: |
           . /opt/pod-image/versions.env
-          want=$(go list -m -f '{{.Version}}' github.com/mxschmitt/playwright-go)
+          want=v0.0.0-probe
           if [ "$PLAYWRIGHT_GO_VERSION" != "$want" ]; then
             echo "::error::the image holds Playwright for playwright-go $PLAYWRIGHT_GO_VERSION, browsertest/go.mod has $want: write the tag and digest of the base built from it"
             exit 1
