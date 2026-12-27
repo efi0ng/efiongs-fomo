@@ -1,11 +1,13 @@
-// Package pins is the one file of versions and checksums an account's set-up installs: Node, Claude Code, OpenCode, rg, fd, jq
-// and gitleaks, with the sha256 of each download for windows-amd64 and linux-amd64. A raise is a change to pins.toml.
+// Package pins is the one file of versions and checksums of what an account's set-up installs (Node, Claude Code, OpenCode, rg,
+// fd, jq and gitleaks, with the sha256 of each download for windows-amd64 and linux-amd64) and of what the Factory's pod image
+// holds, which adds the image-only tools (Go, cistore, needs-you; linux-amd64). A raise is a change to pins.toml.
 package pins
 
 import (
 	_ "embed"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -27,13 +29,15 @@ type Download struct {
 }
 
 // Tool is one pinned tool. Exactly one of Into (a runtime unpacked whole), Npm (a package installed from npm) and Program (a
-// program taken from the download into tools/bin) is set.
+// program taken from the download into tools/bin) is set. Image marks one only the pod image installs: it needs a download for
+// linux-amd64 alone.
 type Tool struct {
 	Name    string   `toml:"name"`
 	Version string   `toml:"version"`
 	Into    string   `toml:"into"`
 	Npm     string   `toml:"npm"`
 	Program string   `toml:"program"`
+	Image   bool     `toml:"image"`
 	Linux   Download `toml:"linux-amd64"`
 	Windows Download `toml:"windows-amd64"`
 }
@@ -53,8 +57,14 @@ func (t Tool) Download(platform string) (d Download, ok bool) {
 
 var sum = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// All is the pinned tools in install order, read from the embedded file.
-func All() ([]Tool, error) { return Parse(file) }
+// All is what an account's set-up installs, in install order, read from the embedded file.
+func All() ([]Tool, error) {
+	tools, err := Parse(file)
+	return slices.DeleteFunc(tools, func(t Tool) bool { return t.Image }), err
+}
+
+// Image is every tool of the embedded file, the image-only ones too: what the pod image is built from.
+func Image() ([]Tool, error) { return Parse(file) }
 
 // Parse reads a pin file and refuses a tool that is not exactly one of the three kinds, a download without a url or a
 // publisher's sum, and a name given twice.
@@ -81,7 +91,11 @@ func Parse(text string) ([]Tool, error) {
 			return nil, fmt.Errorf("the pin file: the tool %q needs a unique name, a version and one of into, npm and program", t.Name)
 		}
 		seen[t.Name] = true
-		for _, p := range []string{LinuxAMD64, WindowsAMD64} {
+		platforms := []string{LinuxAMD64, WindowsAMD64}
+		if t.Image {
+			platforms = platforms[:1]
+		}
+		for _, p := range platforms {
 			if d, ok := t.Download(p); ok && (d.URL == "" || !sum.MatchString(d.SHA256)) {
 				return nil, fmt.Errorf("the pin file: %s needs a url and a sha256 (64 hex digits) for %s", t.Name, p)
 			}

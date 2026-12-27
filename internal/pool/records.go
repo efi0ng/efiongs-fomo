@@ -22,7 +22,7 @@ const (
 	WhyNotPrepared  = "not prepared"  // its lease marker could not be written
 	WhyRentalFailed = "rental failed" // no provider could rent it
 	WhyGone         = "gone"          // it vanished from its provider and nobody knows why
-	WhyMadeRoom     = "made room"     // an idle pod removed so a landing could be rented
+	WhyMadeRoom     = "made room"     // an idle pod removed so a landing, or a review of another image, could be rented
 )
 
 // RecordVersion is the version of Record.

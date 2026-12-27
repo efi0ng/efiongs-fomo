@@ -32,6 +32,12 @@ type pod struct {
 	// For is the pull request a landing pod serves, kept so its record names it even when its rental failed.
 	For   string `json:"for,omitempty"`
 	Found bool   `json:"found,omitempty"`
+	// Image and Registry are what the pod was rented with. An older pool's record has none: Open gives it the default ones.
+	Image    string `json:"image,omitempty"`
+	Registry string `json:"registry,omitempty"`
+	// Repository is the one a landing pod was rented for (only its landings take the pod over), or the one whose review or
+	// dev pod this is, when it has a table.
+	Repository string `json:"repository,omitempty"`
 	// Pending marks a dev pod being rented, saved so a restart finds it: a record loaded still pending is marked for
 	// removal (the pod may exist at the provider).
 	Pending bool `json:"pending,omitempty"`
@@ -53,7 +59,9 @@ type pod struct {
 
 func (p *pod) dev() bool { return p.Kind == KindDev }
 
-func (p *pod) sort() Sort { return Sort{Dev: p.dev(), CPU: p.CPU, Landing: p.landing()} }
+func (p *pod) sort() Sort {
+	return Sort{Dev: p.dev(), CPU: p.CPU, Landing: p.landing(), Image: p.Image, Registry: p.Registry, Repository: p.Repository}
+}
 
 func (p *pod) status() string {
 	switch {
@@ -80,6 +88,8 @@ type lease struct {
 	Origin    *Origin   `json:"origin,omitempty"`
 	Ran       *Ran      `json:"ran,omitempty"`
 	Trial     bool      `json:"trial,omitempty"`
+	// Repository is what the grant names: the request's, when the pod has its image.
+	Repository string `json:"repository,omitempty"`
 }
 
 func (l *lease) held() bool { return l.Released.IsZero() }

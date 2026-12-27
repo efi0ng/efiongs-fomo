@@ -1,0 +1,122 @@
+name: Pod image
+
+# Builds, tests and pushes the pod image (images/pod) to ghcr.io/efi0ng/fomo-pod: on a push that changes one of its inputs, by
+# hand, and from check.yml on a pull request that changes one. It also runs review.toml's commands in the Factory's image,
+# with the network off, and so on a change to review.toml too. Which paths start it is internal/podimage's to say.
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+  workflow_call:
+    outputs:
+      passed:
+        description: "yes only when the images are built, checked and pushed and the review's commands run in them, or nothing to look at changed"
+        value: ${{ jobs.verdict.outputs.passed }}
+
+permissions:
+  contents: read
+
+jobs:
+  scope:
+    name: pod image scope
+    runs-on: ubuntu-latest
+    outputs:
+      needed: ${{ steps.decide.outputs.needed }}
+      base: ${{ steps.decide.outputs.base }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # A base that cannot be read (a new branch, a run by hand) says yes.
+      - name: Whether an input or the review's settings changed
+        id: decide
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          needed=yes
+          if [ -n "$BASE" ] && git fetch --no-tags --depth=1 origin "$BASE" && git diff -z --name-only --no-renames "$BASE" HEAD > "$RUNNER_TEMP/changed"; then
+            needed=$(go run ./internal/podimage needed "$RUNNER_TEMP/changed") || exit 1
+          fi
+          echo "the pod image is to be looked at: $needed"
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+          base=$(go run ./internal/podimage ref -target base)
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+
+  images:
+    name: build and push
+    needs: scope
+    if: needs.scope.outputs.needed == 'yes'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    # One run at a time builds a base tag, whatever its commit: the next waits, then finds it. The Factory's tag changes
+    # with the base's, so this covers both. Every waiting run queues (up to GitHub's 100): none is canceled, which would
+    # turn a required check red.
+    concurrency:
+      group: pod-image-${{ needs.scope.outputs.base }}
+      queue: max
+    env:
+      PUSH: ${{ github.event.pull_request.head.repo.fork != true }}
+      GHCR_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Sign in to the registry
+        if: env.PUSH == 'true'
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: The base image
+        id: base
+        run: bash .github/scripts/pod-image.sh base
+
+      - name: The Factory's image
+        id: factory
+        env:
+          BASE_REF: ${{ steps.base.outputs.base }}
+        run: bash .github/scripts/pod-image.sh factory "$BASE_REF"
+
+      # For a tag the registry holds: an image built here had them run before its push.
+      - name: The review's commands in the Factory's image, network off
+        if: steps.factory.outputs.factory != ''
+        env:
+          REF: ${{ steps.factory.outputs.factory }}
+        run: bash .github/scripts/pod-image-review.sh "$REF"
+
+  # A skipped job counts as a pass to GitHub, so this says what passes: the images green, or out of scope on purpose.
+  verdict:
+    name: pod image verdict
+    if: always()
+    needs: [scope, images]
+    runs-on: ubuntu-latest
+    outputs:
+      passed: ${{ steps.verdict.outputs.passed }}
+    steps:
+      - id: verdict
+        name: The images are there when they are needed
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          NEEDED: ${{ needs.scope.outputs.needed }}
+          IMAGES: ${{ needs.images.result }}
+        run: |
+          echo "scope=$SCOPE (needed: $NEEDED) images=$IMAGES"
+          test "$SCOPE" = success || exit 1
+          # Explicit exits: a failing test inside an || list does not stop a shell run with -e.
+          if test "$IMAGES" != success && ! { test "$NEEDED" = no && test "$IMAGES" = skipped; }; then
+            exit 1
+          fi
+          echo "passed=yes" >> "$GITHUB_OUTPUT"

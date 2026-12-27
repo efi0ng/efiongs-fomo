@@ -11,6 +11,8 @@ The pod comes from [`pod-pool`](../pod-pool): `review` requests a lease, renews 
 over SSH with the host key the grant gives, and releases it on every path. Nothing is rented before a request is
 granted and nothing is written when none is.
 
+The request names the repository of the config's `repo_url` as `owner/name` (none for an address that is not GitHub's), so the pool can give the pod that repository's image; a grant that does not name it gives one line, the pod has the pool's default image, and the run goes on.
+
 The request goes in rounds: each asks the pool to wait 60 s and has its own 90 s deadline (the broker refuses a reply
 later than its export's 2-minute window), and after a "no pod" reply the tool asks again until `wait_minutes` is used up.
 The pool keeps renting a pod it started and grants it to a later round, so no second pod is rented. Only the pool's own
@@ -231,7 +233,7 @@ The result's `model_route` and the lease's `ran.route` name the route. A subscri
 JSON at `--result`, scrubbed of both keys: `plan`, `branch`, `head`, `run_id`, `model`, `trial`, `ran`, `not_run`,
 `harness` (`opencode`), `model_route` (`subscription` or `paid`; a subscription run's `cost.model_usd` is an estimate, not money), `record` (the folder on the records branch), `record_note` (set when the record came back empty or without the tool's own
 files, so zeros are not read as findings), `findings_note`, `published`, `publish_note`, `release_error` (the lease could
-not be released; the pod's cost is then its own time at its price, without the idle bound), `harness_version`;
+not be released; the pod's cost is then its own time at its price, without the idle bound), `harness_version` (the first line `commands.report` prints: the harness's version, or why another one than the wanted one ran);
 `counts` (`evidence_shown`, `evidence_gaps`, `correctness`, `confirmed`, `unconfirmed`, `push_back`); `confirmed` and
 `unconfirmed` (each finding, with the triage's evidence or why it is not confirmed); `tests` (`written`, `passed`,
 `failed`, `code_bugs`, `wrong`, `untriaged`, `wrong_rate`: wrong over written less untriaged, null when none judged);

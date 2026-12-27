@@ -49,6 +49,9 @@ type RequestIn struct {
 	// Origin says where the request came from, for the pod's record. Optional, so the protocol version stays: a request
 	// without it, or with another "by", reads "unknown".
 	Origin *Origin `json:"origin,omitempty"`
+	// Repository is the repository the pod is for, owner/name: the pool picks the image its own file gives it. Optional, so
+	// the protocol version stays: without it, or one the file does not name, the pod has the default image.
+	Repository string `json:"repository,omitempty"`
 	// The landing fields, for kind "landing" only (origin.for names the pull request it serves, and is needed). All
 	// optional, so the protocol version stays: a pool that predates kind "landing" refuses the request. A landing is
 	// always given a new pod, never an idle one; the price is the highest an hour (0: the project's cap), Cards are
@@ -166,6 +169,9 @@ type Reply struct {
 	// a card to a dev or CPU request, and the caller sees it here.
 	Kind string `json:"kind,omitempty"`
 	CPU  bool   `json:"cpu,omitempty"`
+	// Repository, on a grant, is the request's repository (as RepositoryName gives it) when the pod has that repository's
+	// image, and empty when it has the default one (a pool that predates it leaves it out).
+	Repository string `json:"repository,omitempty"`
 	// Card and RunningSince, on a grant, are the pod's card and when it began to run (a pool that predates them leaves them out).
 	Card         string    `json:"card,omitempty"`
 	RunningSince time.Time `json:"running_since,omitzero"`

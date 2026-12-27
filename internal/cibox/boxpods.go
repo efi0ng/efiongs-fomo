@@ -32,6 +32,8 @@ type BoxPods struct {
 	MinVCPUs  int           `toml:"min_vcpus" optional:"true"`
 	MinRAMGB  int           `toml:"min_ram_gb" optional:"true"`
 	Providers []BoxProvider `toml:"provider"`
+	// Repositories are those with pod images of their own.
+	Repositories []pool.Repository `toml:"repository" optional:"true"`
 }
 
 // BoxProvider is one provider the pool rents from, in the order they are tried. KeySecret names the key, never holds it.
@@ -43,7 +45,6 @@ type BoxProvider struct {
 }
 
 var (
-	imageName   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@-]*$`)
 	cudaVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+$`)
 )
 
@@ -66,7 +67,7 @@ func (p *BoxPods) defaults(md toml.MetaData) {
 // validate refuses by name what the pool could not use; the relations between the counts are the pool's own to say.
 func (p BoxPods) validate(f *BoxFile) error {
 	for _, image := range [][2]string{{"pods.image", p.Image}, {"pods.dev_image", p.DevImage}} {
-		if !imageName.MatchString(image[1]) {
+		if !pool.ValidImage(image[1]) {
 			return fmt.Errorf("%s %q is not a container image", image[0], image[1])
 		}
 	}
@@ -124,6 +125,8 @@ func centralPoolConfig(f *BoxFile) pool.Config {
 		},
 		Dev:     &pool.Dev{NamePrefix: "factory-dev-", KeepFree: p.KeepFree, CapHours: 12, Image: p.DevImage, RegistryID: p.DevRegistryID},
 		Landing: &pool.Landing{Reserve: p.Reserve, NamePrefix: "factory-ci-"},
+
+		Repositories: p.Repositories,
 	}
 	for _, provider := range p.Providers {
 		c.Rental.Providers = append(c.Rental.Providers, pool.Endpoint{Name: provider.Name, KeyEnv: provider.KeySecret, Cards: provider.Cards, LaunchMode: provider.LaunchMode})

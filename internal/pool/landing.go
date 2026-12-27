@@ -78,6 +78,9 @@ func (p *Pool) rentsCPU(s Sort) bool {
 	return p.cfg.CPU != nil && slices.ContainsFunc(p.providers, func(prov Provider) bool { return prov.Rents(s) && !s.LeavesOut(prov.Name()) })
 }
 
+// landingFor names what a landing serves: a pull request of one repository ("PR #N" alone is many repositories').
+type landingFor struct{ repository, pr string }
+
 // lostFail is a landing rental's failure whose request had gone, kept for the same pull request's next request.
 type lostFail struct {
 	outcome outcome
@@ -87,14 +90,14 @@ type lostFail struct {
 // lostFailKeep is how long it waits: a caller asking in rounds is back within seconds.
 const lostFailKeep = 2 * time.Minute
 
-// orphanLocked is the landing pod of the request's pull request that no request waits for any more (its round ended, or
-// its caller came back): a rental under way or a ready pod of the request's kind, never one granted before. The next
+// orphanLocked is the landing pod of the request's repository and pull request that no request waits for any more (its round ended, or
+// its caller came back): a rental under way or a ready pod of the request's kind and image, never one granted before. The next
 // request takes it over, as a review's next round finds the pod it started.
 func (p *Pool) orphanLocked(w *waiter, owned map[string]bool) *pod {
 	forPR := normalOrigin(w.req.Origin).For
 	var found *pod
 	for _, pd := range p.pods {
-		if pd.landing() && pd.For == forPR && pd.CPU == w.sort.CPU && !owned[pd.Name] && !pd.Removing && pd.Lease == "" && pd.LastLease == "" && len(pd.Uses) == 0 &&
+		if pd.landing() && pd.For == forPR && pd.Repository == w.repository && pd.Image == w.sort.Image && pd.CPU == w.sort.CPU && !owned[pd.Name] && !pd.Removing && pd.Lease == "" && pd.LastLease == "" && len(pd.Uses) == 0 &&
 			(found == nil || pd.Started.Before(found.Started)) {
 			found = pd
 		}
@@ -140,7 +143,7 @@ func (p *Pool) dispatchLandingsLocked() {
 			}
 		}
 	}
-	for need := p.unservedLandingsLocked() - p.removingLocked(); need > 0 && p.evictIdleLocked(); need-- {
+	for need := p.unservedLandingsLocked() - p.removingLocked(); need > 0 && p.evictIdleLocked(func(*pod) bool { return true }); need-- {
 	}
 	for _, pd := range p.pods { // its request gave up, or the pool restarted: nobody has taken it
 		if pd.landing() && pd.ready && !pd.Removing && pd.Lease == "" && !owned[pd.Name] && !p.downLocked(pd.Provider) &&
@@ -174,7 +177,7 @@ func (p *Pool) removingLocked() int {
 	return n
 }
 
-// idleReviewsLocked is the idle pods a landing may take the place of, the longest idle first.
+// idleReviewsLocked is the idle pods that may be removed to make room, the longest idle first.
 func (p *Pool) idleReviewsLocked() []*pod {
 	var idle []*pod
 	for _, pd := range p.pods {
@@ -196,9 +199,10 @@ func (p *Pool) landingSupplyLocked() int {
 	return p.roomLocked(Sort{Landing: true}) + len(p.idleReviewsLocked()) + p.removingLocked()
 }
 
-// evictIdleLocked removes the review pod idle longest, so a landing can be rented in its place; false when none is idle.
-func (p *Pool) evictIdleLocked() bool {
-	idle := p.idleReviewsLocked()
+// evictIdleLocked removes the review pod idle longest of those that may go, so another pod can be rented in its place;
+// false when none is idle.
+func (p *Pool) evictIdleLocked(may func(*pod) bool) bool {
+	idle := slices.DeleteFunc(p.idleReviewsLocked(), func(pd *pod) bool { return !may(pd) })
 	if len(idle) == 0 {
 		return false
 	}

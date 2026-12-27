@@ -1,7 +1,7 @@
-# The versions and checksums of what an account's set-up installs, in install order (node first: the npm packages need it).
-# One place to raise a version: change the tool's `version` and the sha256 of each of its downloads, which must be the
-# publisher's own (its checksum list), and say so in the change file. {version} in a url is the tool's version.
-# Pods keep their versions in their image until the Factory has a base image that can read this file.
+# The versions and checksums of what an account's set-up installs, in install order (node first: the npm packages need it), and of what
+# the Factory's pod image holds (images/pod), which also installs the tools marked `image` (Linux only; no account installs them).
+# One place to raise a version: change the tool's `version` and the sha256 of each of its downloads, which must be the publisher's own
+# (its checksum list), and say so in the change file. {version} in a url is the tool's version.
 
 [[tool]]
 name = "node"
@@ -77,3 +77,34 @@ sha256 = "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
 [tool.windows-amd64]
 url = "https://github.com/gitleaks/gitleaks/releases/download/v{version}/gitleaks_{version}_windows_x64.zip"
 sha256 = "d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e"
+
+[[tool]]
+name = "go" # held equal to go.mod's `go` line by a test
+version = "1.27.5"
+image = true
+into = "go"
+
+[tool.linux-amd64]
+url = "https://go.dev/dl/go{version}.linux-amd64.tar.gz"
+sha256 = "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
+
+# The Factory's own programs, from the suite release the version names (sha256 as in its manifest.json).
+[[tool]]
+name = "cistore"
+version = "v0.20261227.1"
+image = true
+program = "cistore"
+
+[tool.linux-amd64]
+url = "https://github.com/efi0ng/efiongs-fomo/releases/download/{version}/cistore-linux-amd64"
+sha256 = "41af8c4c2838bd5502a96c7240c957a97b3f0097949265bf294a1e4c04f5e223"
+
+[[tool]]
+name = "needs-you"
+version = "v0.20261227.1"
+image = true
+program = "needs-you"
+
+[tool.linux-amd64]
+url = "https://github.com/efi0ng/efiongs-fomo/releases/download/{version}/needs-you-linux-amd64"
+sha256 = "968322659359c4d40307e8cdfe1e35594f133f132219e6b2ff2c922984da38b4"

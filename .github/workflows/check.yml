@@ -17,6 +17,10 @@ permissions:
 jobs:
   # Every job of the check is in check-jobs.yml.
   checks:
+    # packages: read is for its browser job, which pulls the pod image.
+    permissions:
+      contents: read
+      packages: read
     uses: ./.github/workflows/check-jobs.yml
     secrets: inherit
 
@@ -24,16 +28,33 @@ jobs:
   trial:
     uses: ./.github/workflows/trial.yml
 
-  # The one required status. The jobs workflow says in `passed` whether every job a merge needs passed; anything else, including a
-  # workflow that was cancelled or never ran, leaves it empty and fails here.
+  # The pod image, when the pull request changes an input of it (a push has pod-image.yml's own run).
+  image:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/pod-image.yml
+
+  # The one required status. The jobs workflow says in `passed` whether every job a merge needs passed, and the image workflow
+  # whether the images are there; anything else, including a workflow that was cancelled or never ran, leaves it empty and fails
+  # here. On a push the image job is skipped, and only then.
   check:
     if: always()
-    needs: checks
+    needs: [checks, image]
     runs-on: ubuntu-latest
     steps:
       - name: Everything required passed
         env:
           PASSED: ${{ needs.checks.outputs.passed }}
+          EVENT: ${{ github.event_name }}
+          IMAGE: ${{ needs.image.result }}
+          IMAGE_PASSED: ${{ needs.image.outputs.passed }}
         run: |
-          echo "passed=$PASSED"
+          echo "passed=$PASSED image=$IMAGE image_passed=$IMAGE_PASSED"
           test "$PASSED" = yes
+          if test "$EVENT" = pull_request; then
+            test "$IMAGE_PASSED" = yes
+          else
+            test "$IMAGE" = skipped
+          fi

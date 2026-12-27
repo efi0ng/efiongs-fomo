@@ -173,7 +173,7 @@ func (p *Pool) leaseReply(hash string, l *lease) Reply {
 	if l.held() {
 		pd := p.pods[l.Pod]
 		r.State, r.ExpiresS = "held", max(0, int64(l.Expires.Sub(now).Seconds()))
-		r.Kind, r.CPU = pd.Kind, pd.CPU
+		r.Kind, r.CPU, r.Repository = pd.Kind, pd.CPU, l.Repository
 		r.Card, r.RunningSince = pd.Machine.Card, pd.Ready
 		if !pd.Machine.RunningAt.IsZero() { // the ready limit and the cap count from the provider's "running"
 			r.RunningSince = pd.Machine.RunningAt

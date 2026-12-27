@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"path"
 	"strings"
 	"time"
@@ -84,23 +85,53 @@ func Bring(ctx context.Context, d Deps, c config.Config, q UpRequest) (Up, error
 	var last string
 	in := pool.RequestIn{V: pool.ProtocolVersion, Plan: q.Plan, Branch: q.Harness, Run: "dev-" + d.Clock.Now().UTC().Format("20060102-150405"),
 		Kind: pool.KindDev, CPU: !q.GPU, RefuseIfFull: true, Origin: q.Origin}
+	if len(c.Repos) > 0 {
+		in.Repository = cloneAddress(ctx, d, c, c.Repos[0])
+	}
 	reply, outcome := rounds.Ask(ctx, d.Agent, d.Clock, in, c.Wait(), 0, func(line string) { last = line })
 	if outcome != rounds.Granted {
 		return Up{}, errors.New(last)
 	}
 	b := &bringing{d: d, c: c, q: q, grant: reply, keys: keys, logins: lg, plan: plan}
+	if line := pool.DefaultImageLine(in.Repository, reply); line != "" {
+		b.warn("warning: %s", line)
+	}
 	if err := b.prepare(ctx); err != nil {
 		return Up{}, b.undo(ctx, err)
 	}
 	return b.finish(ctx)
 }
 
-// laterPackage is the workflow package stage of the project's own route; the hook route places it inside its set-up.
-func (b *bringing) laterPackage(ctx context.Context) error {
+// laterSetup is what the project's own route still does of the set-up after the update: the check for claude and the
+// workflow package. The hook route does both inside its set-up.
+func (b *bringing) laterSetup(ctx context.Context) error {
 	if b.hooked() {
 		return nil
 	}
+	if err := b.needClaude(ctx); err != nil {
+		return err
+	}
 	return b.agents(ctx)
+}
+
+// claudeCheck finds claude as the session's launcher would. It resolves the command rather than the name: in the Factory's
+// base image /usr/local/bin/claude is a link to nothing until install-claude-code has run.
+const claudeCheck = "PATH=" + ToolsDir + "/bin:$PATH; command -v claude >/dev/null"
+
+// needClaude refuses a Claude Code session on a pod without Claude Code. It comes after everything that may install it:
+// the project's set-up and --latest.
+func (b *bringing) needClaude(ctx context.Context) error {
+	if b.q.Harness != "claude" {
+		return nil
+	}
+	rc, err := b.d.Dial(AsPool, b.access()).Exec(ctx, b.asWork(claudeCheck, b.limit(60)), nil, io.Discard)
+	switch {
+	case err != nil:
+		return b.fail("the pod could not be used for the check of claude (%v)", err)
+	case rc != 0:
+		return b.fail("the pod has no Claude Code: run install-claude-code in the project's set-up or in its image")
+	}
+	return nil
 }
 
 func precheck(c config.Config, q UpRequest) error {
@@ -156,7 +187,7 @@ func (b *bringing) prepare(ctx context.Context) error {
 	steps := []struct {
 		name string
 		run  func(context.Context) error
-	}{{"login", b.login}, {"keys", b.keysStage}, {"secrets", b.secrets}, {"set-up", b.setup}, {"update", b.update}, {"set-up", b.laterPackage}, {"usage", b.usage}, {"report", b.report}, {"guard", b.guard}, {"confirm", b.confirm}, {"record", b.record}}
+	}{{"login", b.login}, {"keys", b.keysStage}, {"secrets", b.secrets}, {"set-up", b.setup}, {"update", b.update}, {"set-up", b.laterSetup}, {"usage", b.usage}, {"report", b.report}, {"guard", b.guard}, {"confirm", b.confirm}, {"record", b.record}}
 	for _, s := range steps {
 		b.stage = s.name
 		if err := s.run(ctx); err != nil {
@@ -265,9 +296,10 @@ func (b *bringing) update(ctx context.Context) error {
 	return b.runUpdate(ctx)
 }
 
+// runUpdate brings the session's harness to the pinned version, or, with --latest, runs the project's update command.
 func (b *bringing) runUpdate(ctx context.Context) error {
 	if !b.q.Latest {
-		return nil
+		return b.pinHarness(ctx)
 	}
 	_, err := b.command(ctx, "the update", b.c.Commands.Update[b.q.Harness], b.limit(b.c.UpdateSeconds))
 	return err

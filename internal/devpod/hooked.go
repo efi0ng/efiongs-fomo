@@ -58,10 +58,7 @@ func planHooked(ctx context.Context, d Deps, c config.Config) (hookPlan, error) 
 			return p, fmt.Errorf("repos: %s is directly in the work user's home folder (or above it), which holds the logins; a clone sits one level deeper, such as %s/work/%s", repo, home, path.Base(repo))
 		}
 		name := path.Base(repo)
-		addr := c.CloneFrom[name]
-		if addr == "" && d.PodSetup.Origin != nil {
-			addr = d.PodSetup.Origin(ctx, name)
-		}
+		addr := cloneAddress(ctx, d, c, repo)
 		if addr == "" {
 			return p, fmt.Errorf("the clone of %s has no known address: give clone_from for %s in the project's file (nothing was rented)", repo, name)
 		}
@@ -76,6 +73,16 @@ func planHooked(ctx context.Context, d Deps, c config.Config) (hookPlan, error) 
 		p.tokens[addr] = token
 	}
 	return p, nil
+}
+
+// cloneAddress is the "owner/name" of the clone at repo, a path on the pod: the project's clone_from, else the caller's own
+// origin of the repository of that name; "" when neither says.
+func cloneAddress(ctx context.Context, d Deps, c config.Config, repo string) string {
+	name := path.Base(repo)
+	if addr := c.CloneFrom[name]; addr != "" || d.PodSetup == nil || d.PodSetup.Origin == nil {
+		return addr
+	}
+	return d.PodSetup.Origin(ctx, name)
 }
 
 // secrets are the tokens, which no message may hold.
@@ -128,7 +135,7 @@ func (b *bringing) limit(secs int) int {
 	return secs
 }
 
-// hookedSetup is the set-up stage of a project with no [commands] setup, all within setup_seconds: the clones, the update, the
+// hookedSetup is the set-up stage of a project with no [commands] setup, all within setup_seconds: the clones, the harness's update, the
 // workflow package, the git sign-in, the harness settings, then each clone's setup hook, in the order of repos, as the work user.
 func (b *bringing) hookedSetup(ctx context.Context) error {
 	limit := time.Duration(b.c.SetupSeconds) * time.Second
@@ -171,7 +178,7 @@ func (b *bringing) hookedSteps(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
+	return b.needClaude(ctx)
 }
 
 // hookScript runs the clone's setup hook as a process of its own, in the clone, with no input and FOMO_PLACE=pod. A clone that

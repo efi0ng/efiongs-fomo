@@ -125,7 +125,7 @@ func (m Marker) Post(ctx context.Context, pr PR, number int, resultPath string) 
 // marker's fields are the cost and, of a run that ran, its counts: whatever reads the day's spend needs only its name.
 func (m Marker) Comment(r result.Result) string {
 	lines := []string{"**" + headline(r) + "**"}
-	for _, note := range append(podNotes(r), recordNote(r)) {
+	for _, note := range append(podNotes(r), recordNote(r), r.FallbackNote()) {
 		if note != "" {
 			lines = append(lines, "- "+note)
 		}

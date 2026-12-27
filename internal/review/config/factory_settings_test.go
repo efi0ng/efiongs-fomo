@@ -34,7 +34,7 @@ func TestTheFactorysReviewSettingsInstallTheVersionThePinsFileHolds(t *testing.T
 		if tool.Name != "opencode" {
 			continue
 		}
-		if want := tool.Npm + "@" + tool.Version; !slices.Contains(strings.Fields(c.Commands.Install), want) || !strings.Contains(c.Commands.Install, "npm install -g "+want) {
+		if want := tool.Npm + "@" + tool.Version; !slices.Contains(strings.Fields(c.Commands.Install), want) || !strings.Contains(c.Commands.Install, `npm install -g --prefix "$REVIEW_ROOT/opencode" `+want) {
 			t.Errorf("install does not hold the exact package %q", want)
 		}
 		if want := "want=" + tool.Version + ";"; !strings.Contains(c.Commands.Check, want) || strings.Contains(c.Commands.Check, "npm view") {
@@ -43,4 +43,34 @@ func TestTheFactorysReviewSettingsInstallTheVersionThePinsFileHolds(t *testing.T
 		return
 	}
 	t.Fatal("the pins file has no opencode")
+}
+
+// Claim 1: setup fetches, and takes from the image, the Go of the pins file, and install the same Node, so a raised pin that
+// review.toml does not follow is red here and not a review on the old version.
+func TestTheFactorysReviewSettingsNameTheGoAndNodeOfThePinsFile(t *testing.T) {
+	c, err := config.Load("../../../review.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools, err := pins.Image()
+	if err != nil {
+		t.Fatal(err)
+	}
+	version := map[string]pins.Tool{}
+	for _, tool := range tools {
+		version[tool.Name] = tool
+	}
+	gotool := version["go"]
+	d, _ := gotool.Download(pins.LinuxAMD64)
+	for _, want := range []string{"GO_VERSION=" + gotool.Version + " ", "GO_SHA256=" + d.SHA256 + " "} {
+		if !strings.Contains(c.Commands.Setup, want) {
+			t.Errorf("setup does not hold %q", want)
+		}
+	}
+	node := version["node"].Version
+	for _, want := range []string{"NODE24_VERSION=" + node + " ", "/dist/v" + node + "/node-v" + node + "-linux-x64.tar.xz "} {
+		if !strings.Contains(c.Commands.Install, want) {
+			t.Errorf("install does not hold %q", want)
+		}
+	}
 }

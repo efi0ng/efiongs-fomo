@@ -94,6 +94,7 @@ type fakePool struct {
 	onRequest   func(n int)  // called with the request's number, before it is answered
 	removed     bool         // the last release asked for the pod's removal
 	released    pool.LeaseIn // the last release
+	repository  string       // what the grant names
 }
 
 func (p *fakePool) Request(ctx context.Context, in pool.RequestIn) (pool.Reply, error) {
@@ -119,7 +120,7 @@ func (p *fakePool) Request(ctx context.Context, in pool.RequestIn) (pool.Reply, 
 		return pool.Reply{V: 1, NoPod: true, Full: p.full, Error: "no pod"}, nil
 	}
 	p.grantedAt = p.clock.Now()
-	return pool.Reply{V: 1, OK: true, Lease: "lease-1", PricePerH: podPrice,
+	return pool.Reply{V: 1, OK: true, Lease: "lease-1", PricePerH: podPrice, Repository: p.repository,
 		Pod: &pool.PodAccess{Name: "pool-1", Address: "192.0.2.1", Port: 22, User: "root", HostKey: "ssh-ed25519 AAAA"}}, nil
 }
 

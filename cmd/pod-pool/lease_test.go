@@ -21,12 +21,14 @@ const testLeaseID = "the-other-marker"
 // busyPool grants a pod to every request and counts the releases.
 type busyPool struct {
 	requests, releases int
+	repositories       []string
 	progress           string // the progress file: its lines at each request are kept in seen
 	seen               []int
 }
 
-func (p *busyPool) Request(_ context.Context, _ pool.RequestIn) (pool.Reply, error) {
+func (p *busyPool) Request(_ context.Context, in pool.RequestIn) (pool.Reply, error) {
 	p.requests++
+	p.repositories = append(p.repositories, in.Repository)
 	data, _ := os.ReadFile(p.progress)
 	p.seen = append(p.seen, strings.Count(string(data), "\n"))
 	return pool.Reply{V: 1, OK: true, Lease: testLeaseID, PricePerH: 1, RunningSince: time.Now(),
@@ -54,7 +56,8 @@ func leaseFiles(t *testing.T) (config, key, report, progress string) {
 }
 
 // Claim: with the settings left at their defaults the 5th failed start stops the run ("no pod", exit 5), every pod is
-// released, and neither the output, the report nor the progress file shows the lease id.
+// released, and neither the output, the report nor the progress file shows the lease id. Each request carries --repository,
+// and grants that do not name it give one line for the whole run.
 func TestTheFifthFailedStartStopsTheLeaseAndNothingShowsTheLeaseID(t *testing.T) {
 	config, key, report, progress := leaseFiles(t)
 	p := &busyPool{progress: progress}
@@ -68,13 +71,16 @@ func TestTheFifthFailedStartStopsTheLeaseAndNothingShowsTheLeaseID(t *testing.T)
 	t.Cleanup(func() { leasePool, leaseReader = oldPool, oldReader })
 
 	var out, errs bytes.Buffer
-	code := run([]string{"lease", "--config", config, "--plan", "p", "--branch", "b", "--for", "PR-1", "--cap", "1h",
+	code := run([]string{"lease", "--config", config, "--plan", "p", "--branch", "b", "--for", "PR-1", "--cap", "1h", "--repository", "acme/one",
 		"--key-file", key, "--report", report, "--progress", progress, "--", os.Args[0], "-test.run=NONE"}, &out, &errs)
 	if code != lease.ExitNoPod {
 		t.Fatalf("exit %d, want %d: %s", code, lease.ExitNoPod, errs.String())
 	}
 	if p.requests != 5 || p.releases != 5 {
 		t.Errorf("%d requests and %d releases, want 5 each", p.requests, p.releases)
+	}
+	if want := slices.Repeat([]string{"acme/one"}, 5); !slices.Equal(p.repositories, want) || strings.Count(errs.String(), "the pod has the pool's default image") != 1 {
+		t.Errorf("asked for %v, said:\n%s", p.repositories, errs.String())
 	}
 	// each event is in the file as it happens: before the 2nd request the 1st waiting, running, dropped and failed start
 	if want := []int{1, 5, 9, 13, 17}; !slices.Equal(p.seen, want) {

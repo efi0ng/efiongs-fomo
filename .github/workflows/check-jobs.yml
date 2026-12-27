@@ -255,40 +255,38 @@ jobs:
           echo "the browser tests run: $browser; the Mac tests run: $mac; every test fresh: $fresh"
           { echo "browser=$browser"; echo "fresh=$fresh"; echo "platforms=$platforms"; } >> "$GITHUB_OUTPUT"
 
-  # The Monitor's page in Chromium (the Windows window's engine) and WebKit (the Mac window's), from Microsoft's Playwright image.
-  # The image tag and the playwright-go version in browsertest/go.mod move together (Playwright 1.64.1): bump both in one change.
-  # The browsers are the image's; only the driver is fetched, and only on a cache miss. A test never downloads.
+  # The Monitor's page in Chromium (the Windows window's engine) and WebKit (the Mac window's), in the base of the pod image
+  # (images/pod): its Go, its Playwright driver and its browsers, so no driver or browser is installed and a test never downloads one.
+  # A change of Playwright's version is one pull request: the Pod image workflow builds the new base on the branch, then its tag
+  # and digest are written here; until then the first step fails. The image's other tools may lag.
   browser:
     needs: scope
     if: ${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.browser != 'no') }}
     runs-on: ubuntu-latest
+    # The job's own token pulls the image, private or public. A workflow that calls this one grants packages: read.
+    permissions:
+      contents: read
+      packages: read
     container:
-      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      image: ghcr.io/efi0ng/fomo-pod:1bed4d13c4121ee7@sha256:d1ed1236fdda445c1bb0e3bb88a7934e4fdc9ce813fc041b8503fb29aaec42d3
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache-dependency-path: browsertest/go.sum
-
-      - name: Keep the driver out of the checkout
-        run: echo "PLAYWRIGHT_DRIVER_PATH=$RUNNER_TEMP/playwright-driver" >> "$GITHUB_ENV"
-
-      - name: Restore the driver
-        id: driver
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/playwright-driver
-          key: playwright-driver-${{ hashFiles('browsertest/go.sum') }}
-
-      # The driver only (its own Node and the Playwright package), never a browser.
-      - name: Install the driver
-        if: steps.driver.outputs.cache-hit != 'true'
+      - name: The image's Playwright is browsertest/go.mod's
         working-directory: browsertest
-        run: go run github.com/mxschmitt/playwright-go/cmd/playwright --version
+        run: |
+          . /opt/pod-image/versions.env
+          want=$(go list -m -f '{{.Version}}' github.com/mxschmitt/playwright-go)
+          if [ "$PLAYWRIGHT_GO_VERSION" != "$want" ]; then
+            echo "::error::the image holds Playwright for playwright-go $PLAYWRIGHT_GO_VERSION, browsertest/go.mod has $want: write the tag and digest of the base built from it"
+            exit 1
+          fi
+          echo "playwright-go $want, Playwright $PLAYWRIGHT_VERSION"
 
       - name: Test the page
         working-directory: browsertest

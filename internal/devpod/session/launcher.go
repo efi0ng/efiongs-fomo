@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"strings"
 
+	"github.com/efi0ng/efiongs-fomo/internal/devpod"
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
 )
 
@@ -11,7 +12,7 @@ import (
 const (
 	LauncherPath = "/usr/local/bin/fomo-session"
 	// ToolsDir is where the agent image keeps the pinned harnesses; its bin folder goes first on the launcher's path.
-	ToolsDir = "/opt/agent-tools"
+	ToolsDir = devpod.ToolsDir
 	// PromptName is the first prompt's file under the work user's ~/.fomo; the launcher writes session-harness beside it.
 	PromptName = "session-prompt.txt"
 )

@@ -67,5 +67,8 @@ func (r *Rental) planFor(s pool.Sort) (plan, error) {
 		}
 		pl.image, pl.registry, pl.cap, pl.idle, pl.prefix = r.Dev.Image, r.Dev.RegistryID, time.Duration(r.Dev.CapHours)*time.Hour, devIdle, r.Dev.NamePrefix
 	}
+	if s.Image != "" { // the repository's own, with its own credential or none: never the default image's
+		pl.image, pl.registry = s.Image, s.Registry
+	}
 	return pl, nil
 }

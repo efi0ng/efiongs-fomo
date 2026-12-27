@@ -1,6 +1,9 @@
 package pins_test
 
 import (
+	"os"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -47,5 +50,33 @@ func TestAPinFileIsReadWithItsVersionInTheUrlAndRefusesAnUncheckedDownload(t *te
 		if _, err := pins.Parse(bad); err == nil {
 			t.Errorf("%s: a bad pin file was read", name)
 		}
+	}
+}
+
+// The Go the image installs is the one go.mod asks for, and the image's own tools reach no account's set-up.
+func TestGosPinIsGoModsAndNoAccountInstallsTheImagesOwnTools(t *testing.T) {
+	mod, err := os.ReadFile("../../../go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := regexp.MustCompile(`(?m)^go (\S+)`).FindStringSubmatch(string(mod))
+	image, err := pins.Image()
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(image, func(t pins.Tool) bool { return t.Name == "go" })
+	if line == nil || i < 0 || image[i].Version != line[1] {
+		t.Errorf("Go's pin is not go.mod's go line %v", line)
+	}
+	account, err := pins.All()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tool := range account {
+		names = append(names, tool.Name)
+	}
+	if got := strings.Join(names, " "); got != "node claude opencode rg fd jq gitleaks" {
+		t.Errorf("an account's set-up installs %q", got)
 	}
 }

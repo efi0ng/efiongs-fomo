@@ -89,6 +89,7 @@ const usage = `usage: pod-pool serve --config F [--credentials F]
        pod-pool sweep --config F
        pod-pool broker-config --config F --out DIR [--product-box NAME]...
        pod-pool lease --config F --plan P --branch B --for PR --cap D --key-file F --report F [settings] -- COMMAND...
+         lease: --repository owner/name asks for that repository's image
          lease exits 0 done, 1 COMMAND failed, 2 wrong command line, 3 cap, 4 stopped, 5 no pod, 6 the lease itself failed
        pod-pool --version`
 

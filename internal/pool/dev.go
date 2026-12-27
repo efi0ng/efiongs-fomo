@@ -12,13 +12,19 @@ import (
 const KindDev = "dev"
 
 // Sort is the sort of pod a request is for: a dev pod or a review pod (the pool's own kind), with or without a card.
-// An idle pod goes only to a request for its sort.
+// An idle pod goes only to a request for its sort, image and repository included.
 type Sort struct {
 	Dev     bool
 	CPU     bool // a CPU pod, no card
 	Landing bool // a landing pod: new for each request, never idle
 	// Terms are a landing request's own; set only on the sort a request carries into a rental, nil on a pod's sort.
 	Terms *LandingTerms
+	// Image is what the pod is rented from, and Registry the provider's credential for it, which only a dev pod's may have.
+	Image    string
+	Registry string
+	// Repository, on a review or dev pod's sort, is the repository whose pods these are: one with a table in the pool file
+	// has its own. "" is the pods every other request shares.
+	Repository string
 }
 
 // Wanted is what a rental of the sort looks for, as a "none on offer" says it.

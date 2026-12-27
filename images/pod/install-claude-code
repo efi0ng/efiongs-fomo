@@ -1,0 +1,27 @@
+#!/bin/bash
+# install-claude-code [VERSION]: puts Claude Code (the image's pinned version, or VERSION) in the work user's harness folder,
+# for a project's own image or set-up. Run it as root or as the work user. A published image must not hold the result:
+# Claude Code's licence gives no right to redistribute it.
+set -uo pipefail
+work_user=agent
+tools=/opt/agent-tools
+die() { echo "install-claude-code: $1" >&2; exit 1; }
+
+. /opt/pod-image/versions.env || die "no /opt/pod-image/versions.env: this is not the Factory's pod image"
+version=${1:-$CLAUDE_VERSION}
+if [ "$(id -un)" = "$work_user" ]; then
+  as_user=(env)
+elif [ "$(id -u)" = 0 ]; then
+  as_user=(setpriv "--reuid=$work_user" "--regid=$work_user" --init-groups env "HOME=/home/$work_user" "USER=$work_user")
+else
+  die "run it as root or as $work_user"
+fi
+
+# A cache of its own, removed again: an image keeps no npm cache.
+cache=$("${as_user[@]}" mktemp -d) || die "no temporary folder"
+trap '"${as_user[@]}" rm -rf "$cache"' EXIT
+cd "$cache" || die "cannot enter $cache"
+out=$("${as_user[@]}" npm install -g --prefix "$tools" --cache "$cache" --no-fund --no-audit "@anthropic-ai/claude-code@$version" 2>&1) ||
+  die "npm could not install @anthropic-ai/claude-code@$version: $(tail -n 5 <<<"$out")"
+got=$("${as_user[@]}" "$tools/bin/claude" --version 2>&1) || die "@anthropic-ai/claude-code@$version installed, but claude does not run: $(tail -n 5 <<<"$got")"
+echo "install-claude-code: $got"
