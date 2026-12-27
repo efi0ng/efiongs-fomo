@@ -23,7 +23,7 @@ trap 'cd /; rm -rf "$cache"; [ -n "$switched" ] || rm -rf "$new"' EXIT
 cd "$cache" || kept "no temporary folder"
 PATH=$node:$PATH
 # bounded SECONDS COMMAND: at the limit the command's whole process group is killed, so nothing of it stays or can ignore it,
-# and the status is 137. Not timeout(1): the one of uutils, Ubuntu 26.04's, leaves the command's children running.
+# and the status is 137. Not timeout(1): on GitHub's Ubuntu 26.04 runner it left the command's children running.
 bounded() {
   local seconds=$1 pid watch status
   shift
