@@ -72,8 +72,10 @@ func TestEachButtonRunsItsExactCommandLineFromItsProjectsCheckoutWithItsLimit(t 
 	}
 	noBox := r
 	noBox.BoxProject = ""
-	if got, err := noBox.Command("start:droplet"); err == nil {
-		t.Errorf("with no box listed the Droplet's Start runs %+v", got)
+	for _, id := range []string{"start:droplet", "drop:acme-dev-1", "drop_force:acme-dev-1"} {
+		if got, err := noBox.Command(id); err == nil {
+			t.Errorf("with no box project %s runs %+v", id, got)
+		}
 	}
 }
 
