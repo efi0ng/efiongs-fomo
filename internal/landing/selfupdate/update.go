@@ -262,7 +262,11 @@ func (u *Updater) bring(ctx context.Context, rec Record) (outcome, string, strin
 		}
 		installed = append(installed, p.Checkout)
 		bin := filepath.Join(p.Checkout, launcher.BinDir, "fomo")
-		if code, text := u.run(ctx, u.Limits.Install, p.Checkout, bin, "fomo-agents", "install"); code != 0 {
+		install := []string{bin, "fomo-agents", "install"}
+		if u.Release != "" { // named, since a release folder is no git repository and install finds only a repository by itself
+			install = append(install, u.Release)
+		}
+		if code, text := u.run(ctx, u.Limits.Install, p.Checkout, install...); code != 0 {
 			restoreTools(installed[:len(installed)-1]) // the failed copy was swapped whole or not at all; the earlier ones hold the candidate
 			return transient, "the install failed in " + p.Repo + ": " + why(text), ""
 		}
