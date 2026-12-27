@@ -39,8 +39,8 @@ name = "runpod" # or "vast", which also takes launch_mode
 key_secret = "RUNPOD_API_KEY_FOR_POOL"
 cards = ["NVIDIA GeForce RTX 4090"]
 
-# A repository with images of its own; any other, and a request that names none, gets the images above. An idle pod is
-# never given to a request for another image. The repository need not be a product.
+# A repository with images of its own has review pods of its own; any other, and a request that names none, gets the images
+# above and shares their pods. The repository need not be a product.
 [[pods.repository]]
 name = "example-owner/example-factory"         # letter case does not count
 image = "registry.example/factory-test:1"      # its tests', reviews' and landings' pods

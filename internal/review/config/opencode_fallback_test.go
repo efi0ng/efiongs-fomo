@@ -22,7 +22,7 @@ func opencodeRun(t *testing.T, image, npm, before string) (install, check, repor
 	if err != nil {
 		t.Fatal(err)
 	}
-	from := strings.Index(c.Commands.Install, `{ have="$(setpriv`)
+	from := strings.Index(c.Commands.Install, `{ out="$(setpriv`)
 	if from < 0 {
 		t.Fatal("install has no OpenCode part")
 	}
@@ -37,20 +37,28 @@ func opencodeRun(t *testing.T, image, npm, before string) (install, check, repor
 			t.Fatal(err)
 		}
 	}
-	stand(filepath.Join(root, "node/bin/node"), "echo v24\n")
+	imageNode := filepath.Join(dir, "image-node")
+	stand(filepath.Join(imageNode, "bin/node"), "echo v24\n")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(imageNode, filepath.Join(root, "node")); err != nil {
+		t.Fatal(err)
+	}
 	stand(filepath.Join(dir, "stand/setpriv"), `shift 3; exec "$@"`)
 	stand(filepath.Join(dir, "stand/curl"), `[ "$NPM" != no-registry ] || { echo "curl: (28) Connection timed out" >&2; exit 28; }`)
 	stand(filepath.Join(dir, "stand/npm"), `prefix=$REVIEW_ROOT/node
 [ "$3" != --prefix ] || prefix=$4
 [ "$NPM" != fail ] || { echo "npm error code ECONNRESET" >&2; exit 1; }
 v=2.6.7; [ "$NPM" != wrong ] || v=0.0.1
-mkdir -p "$prefix/bin"; printf '#!/bin/sh\necho "opencode v%s"\n' $v >"$prefix/bin/opencode"; chmod 755 "$prefix/bin/opencode"
+status=0; [ "$NPM" != exits ] || status=1
+mkdir -p "$prefix/bin"; printf '#!/bin/sh\necho "opencode v%s"\nexit %s\n' $v $status >"$prefix/bin/opencode"; chmod 755 "$prefix/bin/opencode"
 `)
 	if image != "" {
 		stand(filepath.Join(dir, "stand/opencode"), "echo 'opencode v"+image+"'\n")
 	}
 	sh := func(script string) (string, bool) {
-		cmd := exec.Command("bash", "-c", "set -o pipefail; "+script)
+		cmd := exec.Command("bash", "-c", script)
 		cmd.Env = []string{"PATH=" + root + "/node/bin:" + dir + "/stand:/usr/bin:/bin", "REVIEW_ROOT=" + root, "NPM=" + npm}
 		cmd.Dir = dir
 		out, err := cmd.CombinedOutput()
@@ -60,6 +68,9 @@ mkdir -p "$prefix/bin"; printf '#!/bin/sh\necho "opencode v%s"\n' $v >"$prefix/b
 		t.Fatal(out)
 	}
 	out, installed := sh(c.Commands.Install[from:])
+	if entries, err := os.ReadDir(filepath.Join(imageNode, "bin")); err != nil || len(entries) != 1 {
+		t.Errorf("image %q, npm %q: the install wrote into the image's Node: %v %v", image, npm, entries, err)
+	}
 	if !installed {
 		return out, "", "", false
 	}
@@ -79,6 +90,8 @@ func TestTheFactorysReviewInstallsTheWantedOpenCodeOrNamesTheOneItKept(t *testin
 		{"2.6.6", "no-registry", "opencode 2.6.6 kept: opencode 2.6.7 could not be installed: curl: (28) Connection timed out", ""},
 		{"2.6.6", "fail", "opencode 2.6.6 kept: opencode 2.6.7 could not be installed: npm error code ECONNRESET", ""},
 		{"2.6.6", "wrong", "opencode 2.6.6 kept: opencode 2.6.7 could not be installed: it did not finish", ""},
+		{"2.6.6", "exits", "opencode 2.6.6 kept: opencode 2.6.7 could not be installed: it did not finish", ""}, // though it prints the pin
+		{"", "", "opencode v2.6.7", "downloaded"},
 	} {
 		install, check, report, ok := opencodeRun(t, c.image, c.npm, "true")
 		first, _, _ := strings.Cut(report, "\n")
@@ -118,7 +131,7 @@ func TestTheFactorysReviewRefusesAnUnrecordedVersionAndAPodLeftWithNone(t *testi
 			t.Errorf("file %q: check passed or says %q", kept, out)
 		}
 	}
-	for _, npm := range []string{"no-registry", "fail"} {
+	for _, npm := range []string{"no-registry", "fail", "exits"} {
 		if install, _, _, ok := opencodeRun(t, "", npm, "true"); ok || !strings.Contains(install, "Error: the download of @opencode/cli@2.6.7 failed") {
 			t.Errorf("no OpenCode, npm %q: checked %v, %q", npm, ok, install)
 		}

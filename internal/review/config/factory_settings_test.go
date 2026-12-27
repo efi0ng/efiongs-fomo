@@ -34,7 +34,7 @@ func TestTheFactorysReviewSettingsInstallTheVersionThePinsFileHolds(t *testing.T
 		if tool.Name != "opencode" {
 			continue
 		}
-		if want := tool.Npm + "@" + tool.Version; !slices.Contains(strings.Fields(c.Commands.Install), want) || !strings.Contains(c.Commands.Install, "npm install -g "+want) {
+		if want := tool.Npm + "@" + tool.Version; !slices.Contains(strings.Fields(c.Commands.Install), want) || !strings.Contains(c.Commands.Install, `npm install -g --prefix "$REVIEW_ROOT/opencode" `+want) {
 			t.Errorf("install does not hold the exact package %q", want)
 		}
 		if want := "want=" + tool.Version + ";"; !strings.Contains(c.Commands.Check, want) || strings.Contains(c.Commands.Check, "npm view") {

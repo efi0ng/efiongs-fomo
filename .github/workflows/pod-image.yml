@@ -23,6 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       needed: ${{ steps.decide.outputs.needed }}
+      base: ${{ steps.decide.outputs.base }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,6 +46,8 @@ jobs:
           fi
           echo "the pod image is to be looked at: $needed"
           echo "needed=$needed" >> "$GITHUB_OUTPUT"
+          base=$(go run ./internal/podimage ref -target base)
+          echo "base=$base" >> "$GITHUB_OUTPUT"
 
   images:
     name: build and push
@@ -54,9 +57,12 @@ jobs:
     permissions:
       contents: read
       packages: write
-    # A push and a pull request of one commit would build the same tags: the second waits, then finds them.
+    # One run at a time builds a base tag, whatever its commit: the next waits, then finds it. The Factory's tag changes
+    # with the base's, so this covers both. Every waiting run queues (up to GitHub's 100): none is canceled, which would
+    # turn a required check red.
     concurrency:
-      group: pod-image-${{ github.event.pull_request.head.sha || github.sha }}
+      group: pod-image-${{ needs.scope.outputs.base }}
+      queue: max
     env:
       PUSH: ${{ github.event.pull_request.head.repo.fork != true }}
       GHCR_TOKEN: ${{ github.token }}
@@ -84,8 +90,9 @@ jobs:
           BASE_REF: ${{ steps.base.outputs.base }}
         run: bash .github/scripts/pod-image.sh factory "$BASE_REF"
 
-      # Also when nothing was built: it then runs in the image the registry holds.
+      # For a tag the registry holds: an image built here had them run before its push.
       - name: The review's commands in the Factory's image, network off
+        if: steps.factory.outputs.factory != ''
         env:
           REF: ${{ steps.factory.outputs.factory }}
         run: bash .github/scripts/pod-image-review.sh "$REF"

@@ -86,6 +86,11 @@ func Open(ctx context.Context, o Options) (*Pool, error) {
 		return nil, err
 	}
 	p.box, p.pods, p.leases = st.box, st.pods, st.leases
+	for _, pd := range p.pods {
+		if pd.Image == "" {
+			pd.Image, pd.Registry, _ = p.cfg.imageFor(nil, pd.dev())
+		}
+	}
 	for hash, l := range p.leases { // a held lease whose pod record is gone cannot be served
 		if l.held() && p.pods[l.Pod] == nil {
 			p.endLeaseLocked(hash, p.now())

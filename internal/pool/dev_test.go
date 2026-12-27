@@ -49,7 +49,7 @@ func TestARequestGetsOnlyAPodOfItsOwnSortAndNoOtherSortsFailure(t *testing.T) {
 	if !cpu.OK || cpu.Pod.Name == idle.Pod.Name || cpu.Kind != "" || !cpu.CPU || !review.OK || review.Pod.Name != idle.Pod.Name {
 		t.Fatalf("cpu %+v, review %+v", cpu, review)
 	}
-	want := []pool.Sort{{}, {Dev: true, CPU: true}, {CPU: true}}
+	want := []pool.Sort{{}, {Dev: true, CPU: true, Image: "dev-img"}, {CPU: true}}
 	if got := r.fake.SortsRented(); len(got) != 3 || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
 		t.Fatalf("sorts rented %v, want %v", got, want)
 	}

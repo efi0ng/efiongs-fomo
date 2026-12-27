@@ -8,7 +8,12 @@
 PATH=$tools/bin:$PATH
 # a harness the pod lacks is not installed here: a session of it is refused later
 command -v "$harness" >/dev/null 2>&1 || exit 0
-version() { timeout -s KILL 20 "$1" --version </dev/null 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*' | head -n 1; }
+# version PROGRAM: what it prints as its version; fails when the program exits unsuccessfully, whatever it printed
+version() {
+  local out
+  out=$(timeout -s KILL 20 "$1" --version </dev/null 2>/dev/null) || return 1
+  grep -oE '[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*' <<<"$out" | head -n 1
+}
 have=$(version "$harness")
 kept() { echo "warning: $harness was not updated to the pinned $want, the pod keeps ${have:-the version it has}: $1"; exit 0; }
 [ -n "$have" ] || kept "the pod's version cannot be read"
@@ -50,7 +55,7 @@ left=$((limit - (SECONDS - began)))
 rm -rf "$new"
 bounded "$left" npm install -g --prefix "$new" --cache "$cache" --no-fund --no-audit "$package@$want" ||
   failure $? "$left" "the download did not finish"
-got=$(version "$new/bin/$harness")
+got=$(version "$new/bin/$harness") || kept "the new version does not run (its --version fails)"
 [ "$got" = "$want" ] || kept "the new version does not run (it prints ${got:-nothing})"
 
 switch() { ln -sfn "$new/bin/$1" "$tools/bin/.$1.new" && mv -Tf "$tools/bin/.$1.new" "$tools/bin/$1"; }

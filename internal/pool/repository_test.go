@@ -14,7 +14,7 @@ import (
 )
 
 // repoConfig is a pool of 3 places, 1 kept for landings, with repositories acme/one and acme/two that have images of
-// their own and acme/plain whose image is the default one.
+// their own and acme/plain whose image is named as the default one.
 func repoConfig() pool.Config {
 	c := landingConfig()
 	c.CPU = &pool.CPU{MaxPricePerHour: 0.2, DiskGB: 40, Flavours: []string{"cpu5c"}, VCPUs: 4, RAMGB: 8}
@@ -22,7 +22,7 @@ func repoConfig() pool.Config {
 	c.Repositories = []pool.Repository{
 		{Name: "Acme/One", Image: "one-img", DevImage: "one-dev", DevRegistryID: "one-cred"},
 		{Name: "acme/two", Image: "two-img"},
-		{Name: "acme/plain", Image: "default-img"},
+		{Name: "acme/plain", Image: "default-img", DevImage: "default-dev"},
 	}
 	return c
 }
@@ -64,6 +64,39 @@ func TestAnotherRepositorysIdlePodsNeverServeOrHoldUpAReview(t *testing.T) {
 	r.tick(20 * time.Second)
 	if got := ticket.Wait(r.ctx); !got.OK || got.Pod.Name == b.Pod.Name || !slices.Equal(r.fake.Removed(), []string{a.Pod.Name}) {
 		t.Fatalf("the waiting review: %+v, removed %v", got, r.fake.Removed())
+	}
+}
+
+func TestAnIdlePodGoesOnlyToItsOwnRepositoryOrToThoseThatShare(t *testing.T) {
+	cfg := repoConfig()
+	cfg.MaxPods, cfg.Landing = 12, nil
+	cfg.Repositories[1].Image = "one-img"
+	r := newRig(t, cfg)
+	used := func(repository string) string {
+		got := r.send(repoIn(repository))
+		if !got.OK {
+			t.Fatalf("%q: %+v", repository, got)
+		}
+		r.release(got.Lease)
+		return got.Pod.Name
+	}
+	one, two, plain := used("acme/one"), used("acme/two"), used("acme/plain")
+	shared := used("acme/unknown")
+	r.open(cfg)
+	if one == two || plain == shared || used("acme/one") != one || used("acme/two") != two || used("acme/plain") != plain || used("") != shared {
+		t.Fatalf("pods: one %s, two %s, plain %s, shared %s", one, two, plain, shared)
+	}
+}
+
+func TestAChangedDefaultImageNeverServesAnOlderPodAfterARestart(t *testing.T) {
+	r := newRig(t, repoConfig())
+	old := r.send(repoIn(""))
+	r.release(old.Lease)
+	cfg := repoConfig()
+	cfg.Rental = &pool.Rental{Image: "newer-img"}
+	r.open(cfg)
+	if got := r.send(repoIn("")); !got.OK || got.Pod.Name == old.Pod.Name {
+		t.Fatalf("the old default's pod was served: %+v", got)
 	}
 }
 
@@ -133,12 +166,13 @@ func TestAGrantNamesTheRepositoryOnlyWhenThePodHasItsImage(t *testing.T) {
 	for _, c := range []struct {
 		repository, kind, named, image, registry string
 	}{
-		{"", "", "", "", ""},
-		{"acme/unknown", "", "", "", ""},
+		{"", "", "", "default-img", ""},
+		{"acme/unknown", "", "", "default-img", ""},
 		{"ACME/one", "", "acme/one", "one-img", ""},
-		{"acme/plain", "", "acme/plain", "", ""},
+		{"acme/plain", "", "acme/plain", "default-img", ""},
 		{"acme/one", pool.KindDev, "acme/one", "one-dev", "one-cred"},
-		{"acme/two", pool.KindDev, "", "", ""}, // no dev_image: the pool's dev pod
+		{"acme/two", pool.KindDev, "", "default-dev", "default-cred"}, // no dev_image: the pool's dev pod
+		{"acme/plain", pool.KindDev, "acme/plain", "default-dev", ""}, // named as the default: still its own credential, none
 		{"acme/one", pool.KindLanding, "acme/one", "one-img", ""},
 	} {
 		in := repoIn(c.repository)
@@ -169,8 +203,16 @@ func TestARestartKeepsEachPodsImageAndAnOlderRecordIsTheDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	var record map[string]any
-	if err := json.Unmarshal(entry.Value(), &record); err != nil || record["image"] != nil || record["repository"] != nil {
-		t.Fatalf("a default pod's record must read as an older pool wrote it: %s, %v", entry.Value(), err)
+	if err := json.Unmarshal(entry.Value(), &record); err != nil || record["image"] != "default-img" || record["repository"] != nil {
+		t.Fatalf("a shared pod's record holds the image it was rented from: %s, %v", entry.Value(), err)
+	}
+	delete(record, "image") // as an older pool saved it
+	older, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := kv.Put(r.ctx, "pod."+old.Pod.Name, older); err != nil {
+		t.Fatal(err)
 	}
 	r.open(repoConfig())
 	if got := r.send(repoIn("acme/unknown")); got.Pod.Name != old.Pod.Name {

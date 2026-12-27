@@ -34,8 +34,13 @@ func DefaultImageLine(repository string, grant Reply) string {
 
 var (
 	ownerName = regexp.MustCompile(`^[a-z0-9._-]+/[a-z0-9._-]+$`)
-	imageRe   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@-]*$`)
+	// [registry[:port]/]path[:tag][@digest]
+	imageRe = regexp.MustCompile(`^([A-Za-z0-9]+([.-]+[A-Za-z0-9]+)*(:[0-9]+)?/)?` +
+		namePart + `(/` + namePart + `)*` +
+		`(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(@(sha256:[0-9a-f]{64}|sha512:[0-9a-f]{128}))?$`)
 )
+
+const namePart = `[A-Za-z0-9]+(([._]|__|-+)[A-Za-z0-9]+)*`
 
 // ValidImage is whether a text can name a container image.
 func ValidImage(image string) bool { return imageRe.MatchString(image) }
@@ -77,24 +82,19 @@ func (c Config) repository(name string) *Repository {
 	return nil
 }
 
-// imageFor is the image a repository's pod is rented from, with its registry credential, both empty when that is what
-// the pool rents anyway; own is false when the repository gives no image for the pod, which then has the default one.
+// imageFor is the image a repository's pod is rented from, with the provider's registry credential for it. own is false
+// when the repository gives no image for the pod, which then has the pool's default one; so does a nil repository. A
+// repository's own image has its own credential or none, whatever its name.
 func (c Config) imageFor(r *Repository, dev bool) (image, registry string, own bool) {
-	if r == nil {
-		return "", "", false
+	switch {
+	case r != nil && !dev:
+		return r.Image, "", true
+	case r != nil && r.DevImage != "":
+		return r.DevImage, r.DevRegistryID, true
+	case dev && c.Dev != nil:
+		return c.Dev.Image, c.Dev.RegistryID, false
+	case !dev && c.Rental != nil:
+		return c.Rental.Image, "", false
 	}
-	image, standard, standardRegistry := r.Image, "", ""
-	if c.Rental != nil {
-		standard = c.Rental.Image
-	}
-	if dev {
-		image, registry, standard, standardRegistry = r.DevImage, r.DevRegistryID, c.Dev.Image, c.Dev.RegistryID
-	}
-	if image == "" {
-		return "", "", false
-	}
-	if image == standard && (registry == "" || registry == standardRegistry) {
-		return "", "", true
-	}
-	return image, registry, true
+	return "", "", false
 }

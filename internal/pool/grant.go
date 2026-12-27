@@ -74,6 +74,9 @@ func (p *Pool) Enqueue(in RequestIn) *Ticket {
 		if w.sort.Image, w.sort.Registry, own = p.cfg.imageFor(table, w.sort.Dev); own {
 			w.own = w.repository
 		}
+		if table != nil && !w.sort.Landing {
+			w.sort.Repository = w.repository
+		}
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		if w.sort.Landing {
@@ -207,13 +210,13 @@ func (p *Pool) dispatchLocked() {
 				return
 			}
 		}
-		// A review with no free place never waits out another image's idle pods: one is removed for it, once.
+		// A review with no free place never waits out idle pods it cannot use: one is removed for it, once.
 		for ; !s.Dev && need > 0; need-- {
 			if leaving > 0 {
 				leaving--
 				continue
 			}
-			if !p.evictIdleLocked(func(pd *pod) bool { return pd.Image != s.Image }) {
+			if !p.evictIdleLocked(func(pd *pod) bool { return pd.sort() != s }) {
 				break
 			}
 		}
@@ -257,7 +260,7 @@ func (p *Pool) grantableLocked(pd *pod) bool { return p.availableLocked(pd) && !
 
 // canServeLocked is whether one more request of that sort, behind those already waiting, gets a pod without waiting for
 // a release: an idle pod of its sort, a rental of its sort under way (a caller asking again in rounds finds the pod it
-// started), room to rent one, or for a review another image's pod that is idle or being removed to make room.
+// started), room to rent one, or for a review a pod it cannot use that is idle or being removed to make room.
 func (p *Pool) canServeLocked(s Sort) bool {
 	if s.Landing {
 		return p.landingSupplyLocked() > p.unservedLandingsLocked()
@@ -269,9 +272,9 @@ func (p *Pool) canServeLocked(s Sort) bool {
 		}
 	}
 	for _, pd := range p.pods {
-		otherImage := !s.Dev && !pd.dev() && !pd.landing() && pd.Image != s.Image &&
+		unusable := !s.Dev && !pd.dev() && !pd.landing() && pd.sort() != s &&
 			(p.grantableLocked(pd) || (pd.Removing && pd.Reason == WhyMadeRoom))
-		if (pd.sort() == s && (!pd.ready || p.grantableLocked(pd))) || otherImage {
+		if (pd.sort() == s && (!pd.ready || p.grantableLocked(pd))) || unusable {
 			supply++
 		}
 	}
@@ -326,7 +329,7 @@ func (p *Pool) startRentalLocked(s Sort, w *waiter) string {
 		return ""
 	}
 	name := p.cfg.prefixOf(s) + suffix
-	pd := &pod{Name: name, Started: p.now(), CPU: s.CPU, Image: s.Image, Registry: s.Registry}
+	pd := &pod{Name: name, Started: p.now(), CPU: s.CPU, Image: s.Image, Registry: s.Registry, Repository: s.Repository}
 	if s.Dev {
 		pd.Kind = KindDev
 	}

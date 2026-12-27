@@ -29,8 +29,9 @@ pkg=${1%@*}; want=${1##*@}
 mkdir -p "$prefix/lib/node_modules/$pkg/bin" "$prefix/bin"
 case $pkg in *claude*) names=claude; out="$want (Claude Code)" ;; *) names="opencode opencode2"; out="opencode v$want" ;; esac
 [ "$NPM" != wrong ] || out="opencode v0.0.1"
+status=0; [ "$NPM" != exits ] || status=1
 for name in $names; do
-  if [ "$NPM" = partial ]; then : >"$prefix/lib/node_modules/$pkg/bin/$name"; else printf '#!/bin/sh\necho "%s"\n' "$out" >"$prefix/lib/node_modules/$pkg/bin/$name"; fi
+  if [ "$NPM" = partial ]; then : >"$prefix/lib/node_modules/$pkg/bin/$name"; else printf '#!/bin/sh\necho "%s"\nexit %s\n' "$out" $status >"$prefix/lib/node_modules/$pkg/bin/$name"; fi
   chmod 755 "$prefix/lib/node_modules/$pkg/bin/$name"
   ln -s "../lib/node_modules/$pkg/bin/$name" "$prefix/bin/$name"
 done
@@ -133,7 +134,7 @@ func TestAPodsHarnessIsBroughtToThePinnedVersionAndAnEqualOneDownloadsNothing(t 
 	}
 }
 
-// Claims: a failed, partial, wrong or too slow new version, and a registry that does not answer, leave the old version
+// Claims: a failed, partial, wrong, unsuccessfully exiting or too slow new version, and a registry that does not answer, leave the old version
 // working, with one line; what hangs is killed with its children though it ignores signals. A pod without the harness gets none.
 func TestAHarnessUpdateThatDoesNotCompleteKeepsTheOldVersion(t *testing.T) {
 	for _, c := range []struct{ npm, say string }{
@@ -142,6 +143,7 @@ func TestAHarnessUpdateThatDoesNotCompleteKeepsTheOldVersion(t *testing.T) {
 		{"fail", "npm failed: npm error code ECONNRESET"},
 		{"partial", "does not run"},
 		{"wrong", "does not run (it prints 0.0.1)"},
+		{"exits", "does not run (its --version fails)"}, // though it prints the pin
 	} {
 		p := newPod(t, "", "2.6.7")
 		began := time.Now()
