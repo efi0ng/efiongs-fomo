@@ -7,8 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/BurntSushi/toml"
-
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
 	"github.com/efi0ng/efiongs-fomo/internal/jobs"
@@ -23,31 +21,6 @@ test -e %s && echo seed=yes || echo seed=no
 echo names
 grep -v '^#' %s 2>/dev/null | cut -d= -f1 -s
 `, b.Services.Cistore, b.Program("cistore"), b.IssuerSeed(), b.SecretsFile())
-}
-
-// keyNames are the names of the log store's keys, from the project's own file.
-func (d Deps) keyNames() (names []string, ok bool) {
-	var keys struct {
-		Keys struct {
-			Endpoint string `toml:"endpoint"`
-			Bucket   string `toml:"bucket"`
-			KeyID    string `toml:"key_id"`
-			Secret   string `toml:"secret"`
-		} `toml:"keys"`
-	}
-	data, err := d.Box.StoreKeys()
-	if err != nil {
-		return nil, false
-	}
-	if _, err := toml.Decode(data, &keys); err != nil {
-		return nil, false
-	}
-	for _, n := range []string{keys.Keys.Endpoint, keys.Keys.Bucket, keys.Keys.KeyID, keys.Keys.Secret} {
-		if n != "" {
-			names = append(names, n)
-		}
-	}
-	return names, true
 }
 
 // cistoreLines are the `serve` line (running, or why not) and the bucket key line (present, or the names missing).
@@ -67,12 +40,7 @@ func (d Deps) cistoreLines(ctx context.Context, ip string) []string {
 	for _, n := range strings.Split(names, "\n") {
 		have[strings.TrimSpace(n)] = true
 	}
-	keys, known := d.keyNames()
-	lines := CistoreLines(state, have, d.Box.Secrets.PodOAuth, keys, d.Box.Services.Cistore, d.CommandName)
-	if !known {
-		lines[1] = "bucket key: can't tell (the file of key names could not be read)"
-	}
-	return lines
+	return CistoreLines(state, have, d.Box.Secrets.PodOAuth, d.Box.Secrets.Bucket, d.Box.Services.Cistore, d.CommandName)
 }
 
 // CistoreLines are the two lines from the box's answer: its state words and the key names its secrets file holds.

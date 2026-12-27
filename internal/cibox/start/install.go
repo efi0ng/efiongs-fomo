@@ -54,7 +54,7 @@ func tailOf(output string) string {
 	return output
 }
 
-// putHostFile makes the daemon user a Factory host before the project's script places the package for it: no package line, so
+// putHostFile makes the daemon user a Factory host before the set-up places the package for it: no package line, so
 // the user takes the Factory's range. The set-up writes it again as the user's own (and keeps one that is there).
 func (r *run) putHostFile(ctx context.Context) error {
 	text, err := agentconf.Host{}.Text()
@@ -64,32 +64,16 @@ func (r *run) putHostFile(ctx context.Context) error {
 	return r.put(ctx, r.d.Box.HostFile(), []byte(text), 0o644)
 }
 
-// setUp runs the set-up (the project's own script from the clone, a central Droplet's provisioning) and says what the box
-// said when it fails.
+// setUp runs the box's provisioning over ssh and says what the box said when it fails.
 func (r *run) setUp(ctx context.Context, p plan, trial bool) error {
-	command, stdin := "", []byte(nil)
-	if r.d.Box.FactorySetUp() {
-		if err := r.put(ctx, path.Join(r.d.Box.Folders.App, "factory.toml"), []byte(cibox.CentralFactoryToml), 0o644); err != nil {
-			return err
-		}
-		command, stdin = "bash -s", []byte(centralSetUp(r.d.Box, trial, p.launcherURL, p.launcherSHA))
-	} else {
-		command = setUpCommand(r.d.Box, r.o.Target, trial)
+	if err := r.put(ctx, path.Join(r.d.Box.Folders.App, "factory.toml"), []byte(cibox.CentralFactoryToml), 0o644); err != nil {
+		return err
 	}
-	res, err := r.run(ctx, "set-up", command, stdin, provisionLimit)
+	res, err := r.run(ctx, "set-up", "bash -s", []byte(centralSetUp(r.d.Box, trial, p.launcherURL, p.launcherSHA)), provisionLimit)
 	if err != nil {
 		r.showTail(res.Output)
 	}
 	return err
-}
-
-// sendTree puts the tree of ref on a trial box.
-func (r *run) sendTree(ctx context.Context, ref string) error {
-	tree, err := r.d.Archive(ctx, ref)
-	if err != nil {
-		return fmt.Errorf("the tree of %s could not be archived", ref)
-	}
-	return r.unpack(ctx, r.d.Box.Folders.App, tree)
 }
 
 // unpack puts the files of a tar in dir on the box.
@@ -99,7 +83,7 @@ func (r *run) unpack(ctx context.Context, dir string, tree []byte) error {
 	return err
 }
 
-// clone clones the project into dir on a live box over the deploy key already there.
+// clone clones the product into dir on a live product box over the deploy key already there.
 func (r *run) clone(ctx context.Context, ref, dir string) error {
 	res, err := r.d.SSH.Run(ctx, r.ip, cloneCommand(r.d.Box, ref, dir), []byte(cloneScript), cloneLimit)
 	if err != nil {
@@ -120,19 +104,12 @@ func (r *run) clone(ctx context.Context, ref, dir string) error {
 	return nil
 }
 
-// install is the box's tree, then its set-up, then (a live box, or a trial that serves) the files it lives on: over Tailscale SSH. A plain trial box
-// has the tree of its ref sent instead of cloned, so it has no deploy key and no git host, and is given only the pool's keys. A central Droplet gets its
-// box file in place of a tree.
+// install is a central Droplet's box file, then its set-up, then (a live box, or a trial that serves) the files it lives on: over Tailscale SSH. A plain
+// trial box has no deploy key and is given only the pool's keys.
 func (r *run) install(ctx context.Context, p plan) error {
 	box := r.d.Box
 	if !r.keyed() {
-		var err error
-		if box.Central != nil {
-			err = r.putBoxFile(ctx)
-		} else {
-			err = r.sendTree(ctx, p.ref)
-		}
-		if err != nil {
+		if err := r.putBoxFile(ctx); err != nil {
 			return err
 		}
 		secrets, err := r.secrets(box.Secrets.Trial, false)
@@ -152,16 +129,10 @@ func (r *run) install(ctx context.Context, p plan) error {
 		}
 		return r.setUp(ctx, p, true)
 	}
-	err := r.putKeys(ctx, p)
-	if err != nil {
+	if err := r.putKeys(ctx, p); err != nil {
 		return err
 	}
-	if box.Central != nil {
-		err = r.putBoxFile(ctx)
-	} else {
-		err = r.clone(ctx, p.ref, box.Folders.App)
-	}
-	if err != nil {
+	if err := r.putBoxFile(ctx); err != nil {
 		return err
 	}
 	there, err := r.exists(ctx, box.SettingsFile()) // before the set-up makes an empty one
@@ -227,7 +198,7 @@ func (r *run) secrets(names []string, live bool) (string, error) {
 	return envfile.Dump(r.d.Box.SecretPairs(r.d.Values.Get, names, live))
 }
 
-// putLiveFiles puts what only the live box has: the clone's .env that names its two files, its secrets, its settings where it has none yet (they are
+// putLiveFiles puts what only the live box has: the release folder's .env that names its two files, its secrets, its settings where it has none yet (they are
 // the box's own source of truth), the GitHub App's key, the optional caretaker's and pages' keys, and starts the daemon last, once everything it reads is there.
 func (r *run) putLiveFiles(ctx context.Context, p plan, settingsThere bool) error {
 	box := r.d.Box

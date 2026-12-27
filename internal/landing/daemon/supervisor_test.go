@@ -56,15 +56,15 @@ func (s *said) has(part string) bool {
 }
 
 var (
-	repoA = Entry{Repo: "acme/widgets"}
-	repoB = Entry{Repo: "acme/gadgets"}
+	repoA = Entry{Repo: "acme/widgets", Box: productBoxName}
+	repoB = Entry{Repo: "acme/gadgets", Box: productBoxName}
 )
 
 // daemonOf is a supervisor over the projects: each is built by its function (a rig's loop, or a failure).
 func daemonOf(t *testing.T, log *said, builds map[string]func() (Wiring, error)) *Supervisor {
 	t.Helper()
 	host := Host{Dir: t.TempDir(), Projects: []Entry{repoA, repoB}}
-	return &Supervisor{Host: host, Say: log.say, Jobs: newJobs(),
+	return &Supervisor{Host: host, Say: log.say, Boxes: map[string]JobService{productBoxName: newJobs()},
 		Build: func(_ context.Context, _ Host, e Entry) (Wiring, error) { return builds[e.Repo]() }}
 }
 
@@ -208,9 +208,9 @@ func TestAHangingProjectWithATestInItsSlotLeavesTheOtherLanding(t *testing.T) {
 func TestAFailingProjectIsIdleOnceNoJobOfItRuns(t *testing.T) {
 	log := &said{}
 	sup := daemonOf(t, log, map[string]func() (Wiring, error){})
-	sup.Host.Projects = []Entry{{Repo: "acme/widgets", JobKind: "widgets-pr-test"}, {Repo: "acme/gadgets", JobKind: "gadgets-pr-test"}}
+	sup.Host.Projects = []Entry{{Repo: "acme/widgets", JobKind: "widgets-pr-test", Box: productBoxName}, {Repo: "acme/gadgets", JobKind: "gadgets-pr-test", Box: productBoxName}}
 	jobs := newJobs()
-	sup.Jobs = jobs
+	sup.Boxes = map[string]JobService{productBoxName: jobs}
 	jobs.jobs["a"] = Job{ID: "a", Kind: "something-else", State: "running"}
 	if idle, err := sup.Idle(context.Background()); err != nil || !idle {
 		t.Fatalf("no job of a project runs: idle %v, %v", idle, err)

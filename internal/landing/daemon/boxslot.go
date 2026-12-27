@@ -16,8 +16,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/landing/queue"
 )
 
-// The slot of a project whose test runs on a product box. It is slot.go's slot, but the request travels as the start's
-// arguments, the box's stage words are written into the note here, and the record is read from the log store. A box that
+// The slot's job on the project's product box. The request travels as the start's arguments, the box's stage words are written into the note here, and the record is read from the log store. A box that
 // cannot run the test yet (another release, its clone held, no answer) is waited for: the pending status stays, so no
 // try is used and nothing is posted, the note holds the slot, and the test is asked again with a new job id, later each
 // time. Whatever the box says is untrusted data.
@@ -64,9 +63,6 @@ func (l *Loop) waiting() bool {
 
 // hear writes the box's newest stage words into the note and gives the end it has heard of the slot's job.
 func (l *Loop) hear() *boxjob.End {
-	if l.Box == nil {
-		return nil
-	}
 	n, ok := l.note()
 	if !ok {
 		return nil
@@ -222,7 +218,7 @@ func (l *Loop) retry(ctx context.Context, n requestFile, r landing.Request) erro
 	}
 	if pr.State != "open" || pr.Head.SHA != r.Head || pr.Base.Ref != r.Target {
 		l.Say(fmt.Sprintf("PR #%d moved on while its test waited, so the wait ends", r.PR))
-		return l.clear(r)
+		return l.clear()
 	}
 	release, holding := l.hold()
 	if holding {
@@ -256,7 +252,7 @@ func (l *Loop) retry(ctx context.Context, n requestFile, r landing.Request) erro
 
 // boxResult is the result of a job that ran: what its end carries when the run never started or its record was not
 // saved, else the record in the run's folder of the log store. A missed end leaves the run id to the job service's
-// record of the arguments. Only a document that matches the job's exit status counts, as for a job beside the daemon.
+// record of the arguments. Only a document that matches the job's exit status counts, the job's own word of how it ended.
 func (l *Loop) boxResult(ctx context.Context, r landing.Request, run Job, end *boxjob.End) (queue.Result, error) {
 	var runID string
 	var data []byte

@@ -79,14 +79,16 @@ when = "landing"
 func TestTheLoopWiringFollowsTheMovedCopyAndKeepsTheOldOnAFailedBuild(t *testing.T) {
 	p := gitfixture.New(t, map[string]string{"factory.toml": wiringTOML}, nil)
 	var said []string
-	e := daemon.Entry{Repo: "o/r", Dir: t.TempDir(), Checkout: p.Main, Work: p.Main,
-		Schedule: []daemon.Schedule{{Name: "watch", Kind: "k", Days: 1, Task: "check:watch"}}}
+	// The product box's checks come from the copy; the daemon's file holds their periods. A check named like the suite's
+	// folder cannot be built.
+	e := daemon.Entry{Repo: "o/r", Dir: t.TempDir(), Checkout: p.Main, Work: p.Main, Box: "example-product",
+		Periods: map[string]int{"SWEEP_WATCH_DAYS": 1, "SWEEP_FULL_SUITE_DAYS": 1}}
 	facts, settings, err := loadProject(e.Checkout)
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := &projectWiring{e: e, review: &daemon.CardReview{}}
-	w.loop = daemon.New(daemon.Project{Facts: facts, Settings: settings}, nil, nil, nil)
+	w.loop = daemon.New(daemon.Project{Facts: facts, Box: &daemon.ProductBox{}}, nil, nil)
 	w.loop.Say = func(s string) { said = append(said, s) }
 	w.sched = schedule.New(e.Schedule, ".", t.TempDir(), nil, nil)
 	if _, err := w.apply(facts, settings); err != nil {
@@ -100,16 +102,16 @@ func TestTheLoopWiringFollowsTheMovedCopyAndKeepsTheOldOnAFailedBuild(t *testing
 
 	gitfixture.Write(t, p.Main, "factory.toml", wiringTOML+wiringRelease)
 	gitfixture.Git(t, p.Main, "commit", "-am", "the product adds a release line")
-	moved, _, err := w.loop.Reload()
+	moved, err := w.loop.Reload()
 	if err != nil || len(moved.Releases) != 1 || w.loop.Hooks.Release == nil || w.sched.Tasks["watch"] == first {
 		t.Fatalf("after the move: %v, releases %d, release hook %v, task rebuilt %v", err, len(moved.Releases), w.loop.Hooks.Release != nil, w.sched.Tasks["watch"] != first)
 	}
 	built := w.sched.Tasks["watch"]
 
-	gitfixture.Write(t, p.Main, "factory.toml", strings.Replace(wiringTOML, `name = "watch"`, `name = "gone"`, 1))
-	gitfixture.Git(t, p.Main, "commit", "-am", "the product renames the check the schedule runs")
+	gitfixture.Write(t, p.Main, "factory.toml", strings.Replace(wiringTOML, `name = "watch"`, `name = "full-suite"`, 1))
+	gitfixture.Git(t, p.Main, "commit", "-am", "the product renames its check to a folder of the daemon")
 	for range 2 {
-		if _, _, err := w.loop.Reload(); err == nil || !strings.Contains(err.Error(), "watch") {
+		if _, err := w.loop.Reload(); err == nil || !strings.Contains(err.Error(), "full-suite") {
 			t.Fatalf("a copy the schedule cannot be built from gave %v", err)
 		}
 	}

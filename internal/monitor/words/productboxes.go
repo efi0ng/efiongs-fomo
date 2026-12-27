@@ -21,13 +21,8 @@ type productBox struct {
 // source is what a product box's warnings are about, whose row takes their colour.
 func (p productBox) source() string { return "box:" + p.Name }
 
-// takeBoxes reads the box file's boxes. The central Droplet's readings are then the ones that came with the pods' reports.
+// takeBoxes reads the box file's product boxes.
 func (in *Inputs) takeBoxes(known map[string]sources.Result) {
-	if in.CentralBox == "" {
-		return
-	}
-	in.BoxMemory = Reading[sources.BoxMemory]{Label: in.Reports.Label, Pending: in.Reports.Pending,
-		V: sources.BoxMemory{Readings: in.boxReadings().Central}}
 	for _, name := range in.ProductBoxes {
 		in.Products = append(in.Products, productBox{name, read[sources.Droplet](known, sources.SourceName(sources.ProductDropletKind, name))})
 	}

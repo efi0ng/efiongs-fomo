@@ -28,9 +28,7 @@ type Rental struct {
 	LogPrefix  string // the project's place in ci-logs, which the pod's artifacts go under: "." or "" is its root
 	VerifyOnly bool   // a whole-suite run: its records go under scheduled/, and the pod ends "verified"
 	By         string // who asks the pool: session, daemon or schedule
-	StageFile  string // the daemon's landing.json; "": no stage is written
-	// Stage, on a box whose job publishes the stages itself, takes each one, the pod command's too; StageFile is then
-	// not used.
+	// Stage takes each stage of the run, the pod command's too, for the job to publish; nil: no stage is written.
 	Stage StageFunc
 	// HostPackage is the Factory release the pod is made to take, where whoever asked names it; nil: DaemonPackage.
 	HostPackage *string
@@ -97,12 +95,9 @@ func (e Env) Rent(ctx context.Context, p Prepared, r Rental) (Leased, error) {
 	if err := os.WriteFile(startFile, []byte(script), 0o600); err != nil {
 		return leased, stopped("the start script could not be written: %v", err)
 	}
-	stage, stageFile := NoStage, r.StageFile
-	switch {
-	case r.Stage != nil:
-		stage, stageFile = r.Stage, ""
-	case r.StageFile != "":
-		stage = NewStageWriter(r.StageFile, r.Now)
+	stage := StageFunc(NoStage)
+	if r.Stage != nil {
+		stage = r.Stage
 	}
 	var hostPackage string
 	if r.HostPackage != nil {
@@ -115,7 +110,7 @@ func (e Env) Rent(ctx context.Context, p Prepared, r Rental) (Leased, error) {
 		kind = "scheduled"
 	}
 	spec := Spec{RunID: r.RunID, LogKind: kind, DeployKey: deployFile, StartScript: startFile, StartName: startName, ScopeEnv: ScopeEnv(p.Scope),
-		Environment: e.StartEnvironment(p, r, origin), ReadingCommand: reading, Out: folder, StageFile: stageFile, StageLines: r.Stage != nil, Cistore: r.Cistore,
+		Environment: e.StartEnvironment(p, r, origin), ReadingCommand: reading, Out: folder, StageLines: r.Stage != nil, Cistore: r.Cistore,
 		HostPackage: hostPackage}
 	data, _ := json.Marshal(spec)
 	specFile := filepath.Join(folder, "spec.json")

@@ -22,21 +22,11 @@ import (
 )
 
 const (
-	liveName  = "example-ci"
-	trialName = "example-trial-t1"
+	liveName  = "example-factory"
+	trialName = "factory-trial-t1"
 	liveIP    = "100.64.0.7"
 	trialIP   = "100.64.0.8"
 )
-
-const template = `prefix = "example-pool-"
-
-[dev]
-name_prefix = "example-dev-"
-
-[landing]
-reserve = 1
-name_prefix = "example-landing-"
-`
 
 // login is this computer's saved pool login in one credentials folder.
 type login struct {
@@ -74,7 +64,7 @@ type world struct {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	w := &world{t: t, home: t.TempDir(), now: time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC), landings: []string{"idle"},
-		logins: map[string]*login{}, sweepRemoved: []string{"example-pool-1"}}
+		logins: map[string]*login{}, sweepRemoved: []string{"factory-review-1"}}
 	w.droplets = []cloud.Droplet{w.droplet(liveName, 4001)}
 	w.fws = []cloud.Firewall{{ID: "fw-" + liveName, Name: liveName}}
 	return w
@@ -89,8 +79,8 @@ func (w *world) trial() string { return filepath.Join(w.home, "creds", "trials",
 
 // ownLogin saves the live box's logins in its folder, and a trial's in its own.
 func (w *world) ownLogins() {
-	w.logins[w.live()] = &login{host: liveIP, pod: "example-pool-", landing: "example-landing-"}
-	w.logins[w.trial()] = &login{host: trialIP, pod: "example-trialpods-t1-", landing: "example-trialci-t1-"}
+	w.logins[w.live()] = &login{host: liveIP, pod: "factory-review-", landing: "factory-ci-"}
+	w.logins[w.trial()] = &login{host: trialIP, pod: "factory-trialpods-t1-", landing: "factory-trialci-t1-"}
 }
 
 func (w *world) event(format string, a ...any) {
@@ -98,12 +88,12 @@ func (w *world) event(format string, a ...any) {
 }
 
 func (w *world) deps(folder string) stop.Deps {
-	box := boxtest.Box(w.t)
+	box := boxtest.Central(w.t)
 	return stop.Deps{
 		Box: box, Cloud: (*fakeCloud)(w), Tailnet: (*fakeTailnet)(w), SSH: (*fakeSSH)(w),
 		Pool:     func(f string) stop.Pool { return fakePool{w: w, folder: f} },
 		Folder:   folder,
-		Template: func() (string, error) { return template, nil },
+		Template: box.PoolTemplate,
 		Sleep: func(ctx context.Context, d time.Duration) error {
 			w.now = w.now.Add(d)
 			if w.onSleep != nil {
@@ -256,10 +246,10 @@ func (s *fakeSSH) Run(_ context.Context, ip, command string, _ []byte, _ time.Du
 			}
 		}
 		return remote.Result{Output: w.jobsReply(running)}, nil
-	case command == "systemctl stop example-pool":
+	case command == "systemctl stop factory-pool":
 		w.event("pool-stop")
-		return remote.Result{Code: w.poolStopCode, Output: "Failed to stop example-pool.service"}, nil
-	case command == "systemctl stop example-cistore":
+		return remote.Result{Code: w.poolStopCode, Output: "Failed to stop factory-pool.service"}, nil
+	case command == "systemctl stop factory-cistore":
 		w.event("cistore-stop")
 	case strings.HasPrefix(command, "systemctl stop factory-"):
 		w.event("%s", command)

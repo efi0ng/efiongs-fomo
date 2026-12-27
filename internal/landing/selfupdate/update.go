@@ -3,11 +3,11 @@ package selfupdate
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
@@ -245,36 +245,35 @@ func (u *Updater) finish(ctx context.Context, rec Record, placed string) {
 	}
 }
 
-// bring is the order of a Factory release: the install in each checkout, the cache for the new pins, the new program's
-// check, the set-up, the replacing of the program. refused is the release's fault; transient is not. The package the
-// checkouts now hold is given back.
+// bring is the order of a Factory release: the install in the release folder, the cache for the new pin, the new
+// program's check, the set-up, the replacing of the program. refused is the release's fault; transient is not. The
+// package the folder now holds is given back.
 func (u *Updater) bring(ctx context.Context, rec Record) (outcome, string, string) {
-	var installed []string // the copies a later failure puts back
+	if err := keepTools(u.Release); err != nil {
+		return transient, "the Factory tooling of the release folder could not be kept for an undo: " + err.Error(), ""
+	}
+	stuck := false // the kept copy is the only good one and stays
 	defer func() {
-		for _, c := range installed {
-			_ = os.RemoveAll(c + toolsUndo)
+		if !stuck {
+			_ = os.RemoveAll(filepath.Join(u.Release, ".fomo") + toolsUndo)
 		}
 	}()
-	for _, p := range u.holders() {
-		if err := keepTools(p.Checkout); err != nil {
-			restoreTools(installed)
-			return transient, "the Factory tooling of " + p.Repo + " could not be kept for an undo: " + err.Error(), ""
-		}
-		installed = append(installed, p.Checkout)
-		bin := filepath.Join(p.Checkout, launcher.BinDir, "fomo")
-		install := []string{bin, "fomo-agents", "install"}
-		if u.Release != "" { // named, since a release folder is no git repository and install finds only a repository by itself
-			install = append(install, u.Release)
-		}
-		if code, text := u.run(ctx, u.Limits.Install, p.Checkout, install...); code != 0 {
-			restoreTools(installed[:len(installed)-1]) // the failed copy was swapped whole or not at all; the earlier ones hold the candidate
-			return transient, "the install failed in " + p.Repo + ": " + why(text), ""
+	restore := func() {
+		if err := restoreTools(u.Release); err != nil {
+			stuck = true
+			u.say("the Factory tooling of the release folder could not be put back: %v", err)
 		}
 	}
-	placed, differ := u.placed()
-	if differ != "" {
-		return transient, differ + "; the daemon keeps its release", placed
+	before := u.placed()
+	// The folder is named, since it is no git repository and install finds only a repository by itself.
+	install := []string{filepath.Join(u.Release, launcher.BinDir, "fomo"), "fomo-agents", "install", u.Release}
+	if code, text := u.run(ctx, u.Limits.Install, u.Release, install...); code != 0 {
+		if u.placed() != before { // the package was swapped before the install failed (at the launcher)
+			restore()
+		}
+		return transient, "the install failed in the Factory's release folder: " + why(text), ""
 	}
+	placed := u.placed()
 	if placed == "" || placed == str(rec.Package) || (rec.PackageFailure != nil && rec.PackageFailure.Package == placed) {
 		return nothing, "", placed
 	}
@@ -286,23 +285,22 @@ func (u *Updater) bring(ctx context.Context, rec Record) (outcome, string, strin
 			return got, reason, placed
 		}
 	} else if running, err := u.Jobs.Running(ctx); err != nil || len(running) > 0 { // the install took a while
-		restoreTools(installed)
+		restore()
 		return transient, "a job runs, or the job service does not answer", placed
 	}
 	// takeBack is for a box with no program to keep it on its release: the old tooling is put back and set up again.
 	takeBack := func() {
-		restoreTools(installed)
+		restore()
 		if code, text := u.run(ctx, u.Limits.Setup, u.Dir, u.Setup...); code != 0 {
 			u.say("the set-up of the release that was there failed too (%d): %s", code, why(text))
 		}
 	}
 	if code, text := u.run(ctx, u.Limits.Setup, u.Dir, u.Setup...); code != 0 {
 		reason := "set-up failed (" + strconv.Itoa(code) + "): " + why(text)
-		switch {
-		case u.Program == "":
+		if u.Program == "" {
 			takeBack()
-		case u.Release != "": // the Factory's own folder, whose launcher runs what it holds: a project's copy keeps the candidate
-			restoreTools(installed)
+		} else { // the folder's launcher runs what it holds
+			restore()
 		}
 		return refused, reason, placed
 	}
@@ -327,8 +325,7 @@ func (u *Updater) bring(ctx context.Context, rec Record) (outcome, string, strin
 // checked fills the cache for the placed release's pin and has the new program check every project that runs: the
 // program's path and done, else why the release is not taken.
 func (u *Updater) checked(ctx context.Context) (string, outcome, string) {
-	first := u.holders()[0].Checkout
-	pin, err := launcher.LoadPin(filepath.Join(first, filepath.FromSlash(launcher.PinFile)))
+	pin, err := launcher.LoadPin(filepath.Join(u.Release, filepath.FromSlash(launcher.PinFile)))
 	if err != nil {
 		return "", refused, err.Error()
 	}
@@ -362,64 +359,47 @@ func (u *Updater) restoreNote(rec Record) {
 	}
 }
 
-// toolsUndo is the suffix of the folder that keeps a copy's Factory tooling while a release is installed over it; it
+// toolsUndo is the suffix of the folder that keeps the release folder's Factory tooling while a release is installed over it; it
 // matches the exclude line /.fomo.* like the other notes beside .fomo.
 const toolsUndo = ".undo"
 
-// keepTools copies a checkout's .fomo aside, for restoreTools.
-func keepTools(checkout string) error {
-	dir := filepath.Join(checkout, ".fomo")
+// keepTools copies the folder's .fomo aside, for restoreTools.
+func keepTools(folder string) error {
+	dir := filepath.Join(folder, ".fomo")
 	undo := dir + toolsUndo
+	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+		return nil // a copy left behind with no .fomo may be the only one
+	}
 	if err := os.RemoveAll(undo); err != nil {
 		return err
-	}
-	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
-		return nil
 	}
 	return os.CopyFS(undo, os.DirFS(dir))
 }
 
-// restoreTools puts each checkout's .fomo back to what keepTools kept (none when it had none). A failure is left as it is:
-// the next look installs again.
-func restoreTools(checkouts []string) {
-	for _, c := range checkouts {
-		dir := filepath.Join(c, ".fomo")
-		_ = os.RemoveAll(dir)
-		_ = os.Rename(dir+toolsUndo, dir)
+// restoreTools puts the folder's .fomo back to what keepTools kept (none when it had none). When it cannot, the kept copy
+// is moved to .fomo.kept, which no later look writes over, and the error says where it is.
+func restoreTools(folder string) error {
+	dir := filepath.Join(folder, ".fomo")
+	undo := dir + toolsUndo
+	if _, err := os.Stat(undo); errors.Is(err, os.ErrNotExist) {
+		return os.RemoveAll(dir)
 	}
+	err := os.RemoveAll(dir)
+	if err == nil {
+		err = os.Rename(undo, dir)
+	}
+	if err == nil {
+		return nil
+	}
+	kept := dir + ".kept"
+	if os.Rename(undo, kept) != nil {
+		kept = undo
+	}
+	return fmt.Errorf("%w; the earlier tooling is in %s", err, kept)
 }
 
-// placed is the package every project's .fomo holds; differ names the projects when they hold different ones. The box's own choice
-// (the host file) gives every copy the same release, so a difference is only a guard: something has put a copy outside the choice.
-func (u *Updater) placed() (placed, differ string) {
-	seen := map[string][]string{}
-	var order []string
-	for _, p := range u.holders() {
-		pkg := placedPackage(p.Checkout)
-		if _, ok := seen[pkg]; !ok {
-			order = append(order, pkg)
-		}
-		seen[pkg] = append(seen[pkg], p.Repo)
-	}
-	if len(order) == 1 {
-		return order[0], ""
-	}
-	var parts []string
-	for _, pkg := range order {
-		parts = append(parts, strings.Join(seen[pkg], ", ")+" hold "+pkg)
-	}
-	return u.placedFirst(), "projects hold different Factory releases (" + strings.Join(parts, "; ") + "); the box's choice puts one release in every copy, so this is a guard"
-}
-
-func (u *Updater) placedFirst() string { return placedPackage(u.holders()[0].Checkout) }
-
-// holders are the folders that hold the Factory's release: the one named, else each project's copy.
-func (u *Updater) holders() []Project {
-	if u.Release != "" {
-		return []Project{{Repo: "the Factory's release folder", Checkout: u.Release}}
-	}
-	return u.Projects
-}
+// placed is the package the release folder's .fomo holds.
+func (u *Updater) placed() string { return placedPackage(u.Release) }
 
 // replace puts the new program at the start path: written whole and then renamed, so a service manager never starts half.
 func (u *Updater) replace(program string) error {

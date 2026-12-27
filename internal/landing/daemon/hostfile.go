@@ -19,23 +19,22 @@ import (
 // App (the client id and the path of the key file, never a key), its test job kind and its place in the log store.
 // What the project itself says (target, markers, owner, release lines) is in its own factory.toml.
 
-// Entry is one project of a daemon's file. Every key but box and schedule is required.
+// Entry is one project of a daemon's file. Every key but schedule and periods is required.
 type Entry struct {
 	Repo      string `toml:"repo"`       // owner/name
 	Checkout  string `toml:"checkout"`   // the installed release: its factory.toml holds the project's facts
-	Dir       string `toml:"dir"`        // the job's folder: landing.json, the results, the settling receipts
+	Dir       string `toml:"dir"`        // the job's folder: landing.json, the settling receipts
 	Work      string `toml:"work"`       // the daemon's clone, where it pushes from
 	JobKind   string `toml:"job_kind"`   // the job service's kind of this project's test
 	LogPrefix string `toml:"log_prefix"` // its place in the log store
 	ClientID  string `toml:"client_id"`  // the App's client id
 	KeyFile   string `toml:"key_file"`   // the path of the App's private key
 	// Box is the product box whose job service runs this project's test, reached over the broker on the box's subjects.
-	// Left out, the test is a job of the daemon's own job service.
-	Box string `toml:"box,omitempty" optional:"true"`
+	Box string `toml:"box"`
 	// Schedule is the project's timed jobs; none means nothing runs. A project with one needs the daemon's [logstore].
 	Schedule []Schedule `toml:"schedule"`
 	// Periods are the periods, in days, of the schedules a product box's project takes from its own factory.toml, by
-	// setting name (productschedules.go). Only a project with a box has any.
+	// setting name (productschedules.go).
 	Periods map[string]int `toml:"periods,omitempty"`
 }
 
@@ -92,9 +91,9 @@ type Update struct {
 	Program string   `toml:"program"` // the start path: the program the service manager starts, replaced by a copy the daemon's user can write
 	Setup   []string `toml:"setup"`   // the set-up command and its arguments, run as the daemon's user
 	Tools   []string `toml:"tools"`   // the tools besides landing whose pinned programs must be in the cache
-	// Release is the folder that holds the Factory's release, where its install runs: for a host whose projects' copies
-	// are only read, so nothing in them is ever run. Left out, each project's copy holds the release.
-	Release string `toml:"release,omitempty"`
+	// Release is the folder that holds the Factory's release, where its install runs: the projects' copies are only read,
+	// so nothing in them is ever run.
+	Release string `toml:"release"`
 }
 
 // Host is one daemon's file.
@@ -154,12 +153,12 @@ func LoadFile(path string) (File, error) {
 		return File{}, fmt.Errorf("%s: [logstore] needs program and config", path)
 	}
 	if u := host.Update; u != nil {
-		for _, k := range []string{"program", "setup", "tools"} {
+		for _, k := range []string{"program", "setup", "tools", "release"} {
 			if !md.IsDefined("update", k) {
 				return File{}, fmt.Errorf("%s: [update] %s is missing", path, k)
 			}
 		}
-		if md.IsDefined("update", "release") && strings.TrimSpace(u.Release) == "" {
+		if strings.TrimSpace(u.Release) == "" {
 			return File{}, fmt.Errorf("%s: [update] release is empty", path)
 		}
 		if strings.TrimSpace(u.Program) == "" || len(u.Setup) == 0 || strings.TrimSpace(u.Setup[0]) == "" {
@@ -194,24 +193,19 @@ func LoadFile(path string) (File, error) {
 		return File{}, fmt.Errorf("%s: [reviews] needs the daemon's [logstore]: the review jobs' records are kept there", path)
 	}
 	for n, entry := range host.Projects {
-		if err := checkBox(entry, raw.Project[n], host.LogStore != nil); err != nil {
+		if err := checkBox(entry, host.LogStore != nil); err != nil {
 			return File{}, fmt.Errorf("%s: [[project]] %d (%s): %w", path, n+1, entry.Repo, err)
 		}
-		if err := checkSchedules(entry, raw.Project[n]["schedule"], host.LogStore != nil); err != nil {
+		if err := checkSchedules(entry, raw.Project[n]["schedule"]); err != nil {
 			return File{}, fmt.Errorf("%s: [[project]] %d (%s): %w", path, n+1, entry.Repo, err)
 		}
 	}
 	return File{Path: path, Name: strings.TrimSuffix(filepath.Base(path), ".toml"), Host: host}, nil
 }
 
-// checkBox refuses a box key that names no box, a box with no log store to read its jobs' records from, and periods
-// without a box.
-func checkBox(entry Entry, raw map[string]any, haveStore bool) error {
-	switch _, named := raw["box"]; {
-	case !named && len(entry.Periods) > 0:
-		return fmt.Errorf("periods are a product box's: the project has no box")
-	case !named:
-		return nil
+// checkBox refuses a box key that names no box, and a box with no log store to read its jobs' records from.
+func checkBox(entry Entry, haveStore bool) error {
+	switch {
 	case !jobs.ValidBox(entry.Box):
 		return fmt.Errorf("box %q is not a host name (lower-case letters, digits and -)", entry.Box)
 	case !haveStore:
@@ -227,12 +221,9 @@ const maxKind = 55
 
 // checkSchedules refuses a schedule with a key missing, a name or kind that cannot be used, or one used twice; raw is
 // the table as the file wrote it, so a days of 0 is told from a days left out.
-func checkSchedules(entry Entry, raw any, haveStore bool) error {
+func checkSchedules(entry Entry, raw any) error {
 	if len(entry.Schedule) == 0 {
 		return nil
-	}
-	if !haveStore {
-		return fmt.Errorf("[[project.schedule]] needs the daemon's [logstore]: the records are kept there")
 	}
 	tables, _ := raw.([]map[string]any)
 	names, kinds := map[string]bool{}, map[string]bool{}

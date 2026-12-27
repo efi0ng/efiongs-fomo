@@ -22,13 +22,13 @@ func stopCommand(args []string, out io.Writer) error {
 	flags.SetOutput(io.Discard)
 	wait := flags.Bool("wait", false, "when a landing is running, wait for it to finish")
 	force := flags.Bool("force", false, "destroy the box whatever it is doing")
-	name := flags.String("name", "", "a trial box's own name (default: the project's Droplet)")
+	name := flags.String("name", "", "a trial box's own name (default: the box's)")
 	product := flags.String("product", "", "the box of this product of the box file (its box or repository)")
-	source := sourceFlags(flags)
+	file := boxFlag(flags)
 	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
-		return usageError("stop takes only --wait, --force, --product, --name, --box and --config")
+		return usageError("stop takes only --wait, --force, --product, --name and --box")
 	}
-	box, err := source.openFor(*product)
+	box, err := openBox(*file, *product)
 	if err != nil {
 		return err
 	}

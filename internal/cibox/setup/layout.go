@@ -32,7 +32,7 @@ const (
 	recordsFolder = "ci-logs/pods" // where the log store service keeps the pods' records in the bucket
 )
 
-// layout is the box's paths, from the project's settings.
+// layout is the box's paths, from its settings.
 type layout struct{ *cibox.Box }
 
 func (l layout) ci() string              { return l.Users.Daemon }
@@ -52,8 +52,6 @@ func (l layout) unit(service string) string {
 	return path.Join("/etc/systemd/system", service+".service")
 }
 func (l layout) provisionUnitName() string { return l.Services.Provision + ".service" }
-func (l layout) releasePoolConfig() string { return path.Join(l.Folders.App, l.Pool.Template) }
-func (l layout) releaseKeys() string       { return path.Join(l.Folders.App, l.PC.CistoreConfig) }
 
 // owned is a file or folder with the owner, group and mode the set-up gives it.
 type owned struct {
@@ -128,7 +126,7 @@ func (l layout) poolGroup() string {
 	return l.Users.Broker
 }
 
-// jobDir is the folder the jobs run in: the Factory's or project's release, a product box's the product's clone.
+// jobDir is the folder the jobs run in: the Factory's release, a product box's the product's clone.
 func (l layout) jobDir() string {
 	if l.Product != nil {
 		return l.Product.Dir

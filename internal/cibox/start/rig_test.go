@@ -20,14 +20,13 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/start"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/status"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
-	"github.com/efi0ng/efiongs-fomo/internal/landing"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 	"github.com/efi0ng/efiongs-fomo/internal/tsauth"
 )
 
 const (
-	liveName   = "example-ci"
-	trialName  = "example-trial-t1"
+	liveName   = "example-factory"
+	trialName  = "factory-trial-t1"
 	boxIP      = "100.64.0.7"
 	otherIP    = "100.64.0.99"
 	poolSecret = "sentinel-pool-key"
@@ -37,36 +36,7 @@ const (
 	tsAuthKey  = "tskey-auth-sentinel"
 	// launcherSum stands for the pinned launcher's sha256.
 	launcherSum = "0123abc"
-	// originURL is the project checkout's origin, unlike the settings' ssh address the Droplet clones from.
-	originURL = "https://example.test/acme/project.git"
 )
-
-const poolTemplate = `prefix = "example-pool-"
-max_pods = 9
-lease_minutes = 15
-idle_minutes = 5
-backstop_minutes = 15
-
-[broker]
-listen = "@TAILNET_IP@:4222"
-url = "nats://@TAILNET_IP@:4222"
-credentials_file = "@CREDENTIALS_FILE@"
-
-[rental]
-public_keys = ["@AGENT_PUBLIC_KEY@"]
-
-[[rental.providers]]
-name = "one"
-key_env = "POOL_KEY"
-cards = ["x"]
-
-[dev]
-name_prefix = "example-dev-"
-
-[landing]
-reserve = 1
-name_prefix = "example-landing-"
-`
 
 // call is one thing the fake world was asked to do.
 type call struct{ kind, arg string }
@@ -100,11 +70,11 @@ type world struct {
 	commands                    []string
 	inputs                      []string
 	failCommand                 map[string]remote.Result // a command holding the key fails as said
+	failInput                   map[string]remote.Result // as failCommand, for what a command is given to read
 	settingsThere               bool
 	centralServes               bool // the central Droplet a product box asks was started with --serve
 	oldPinnedPool               bool // no driver or owner login
 	appLogin                    string
-	originHead                  string // the default branch the fake origin reports; "" cannot be read
 	liveLogin                   string // the live folder's pool login names this tailnet address
 	listErr                     error
 	tcpOpen                     bool
@@ -118,20 +88,23 @@ type world struct {
 	listFailedProvider          bool
 }
 
+// newWorld is a computer with a box file and not one file of a product's.
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	b := boxtest.Box(t)
-	b.Landing = landing.Settings{BotLogin: "example-bot[bot]", DeployKey: "/srv/box/.ssh/deploy", DeployKeyProof: "/etc/box-deploy.sha256"}
+	b := boxtest.Central(t)
 	w := &world{t: t, box: b, root: b.Root, home: t.TempDir(), now: time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC), nextID: 4000,
-		ips: map[string]string{}, files: map[string]map[string][]byte{}, boxFiles: map[string][]byte{}, boxModes: map[string]string{}, failCommand: map[string]remote.Result{}, tcpOpen: true, appLogin: "example-bot[bot]", originHead: "master",
+		ips: map[string]string{}, files: map[string]map[string][]byte{}, boxFiles: map[string][]byte{}, boxModes: map[string]string{}, failCommand: map[string]remote.Result{}, failInput: map[string]remote.Result{}, tcpOpen: true, appLogin: "example-bot[bot]",
 		regionMs: map[string]time.Duration{"ams3": 40 * time.Millisecond, "nyc1": 90 * time.Millisecond, "fra1": 25 * time.Millisecond}}
 	w.liveDir, w.trialDir = filepath.Join(w.home, "creds"), filepath.Join(w.home, "creds", "trials", trialName)
-	w.write(filepath.Join(w.root, "tools/box/pod-pool.toml"), poolTemplate)
-	w.write(filepath.Join(w.root, "tools/cistore.toml"), "[keys]\nbucket = \"BUCKET_NAME\"\n")
 	w.write(w.deployKey(), deployText)
 	w.write(filepath.Join(w.home, "app.pem"), appKeyText)
-	w.values = map[string]string{"POOL_KEY": poolSecret, "LOG_KEY": logSecret, "APP_KEY_FILE": filepath.Join(w.home, "app.pem"), "APP_CLIENT_ID": "id-1", "OWNER": "owner-1"}
+	w.values = map[string]string{"RUNPOD_API_KEY_FOR_POOL": poolSecret, "CI_STORE_WRITE_SECRET": logSecret, "APP_KEY_FILE": filepath.Join(w.home, "app.pem"), "APP_CLIENT_ID": "id-1", "PAGES_READER": "reader@example.test"}
 	return w
+}
+
+// productUp has the box file's product box up and answering, so a live start gives it its logins and builds nothing more.
+func (w *world) productUp() {
+	w.droplets = append(w.droplets, cloud.Droplet{ID: 5, Name: productBox, Status: "active"})
 }
 
 func (w *world) write(path, text string) {
@@ -178,16 +151,6 @@ func (w *world) deps() start.Deps {
 		Box: w.box, Values: valuesOf(w.values), Cloud: (*fakeCloud)(w), Tailscale: fakeTailscale{}, Tailnet: (*fakeTailnet)(w), SSH: (*fakeSSH)(w),
 		Pool:       func(folder string) status.Pool { return fakePool{w: w, folder: folder} },
 		LiveFolder: w.liveDir, Folder: w.liveDir, Home: w.home,
-		Archive: func(_ context.Context, ref string) ([]byte, error) {
-			w.record("Archive", ref)
-			return []byte("TAR:" + ref), nil
-		},
-		DefaultBranch: func(context.Context) (string, string, error) {
-			if w.originHead == "" {
-				return "", originURL, errors.New("origin reports no default branch")
-			}
-			return w.originHead, originURL, nil
-		},
 		AppLogin:  func(context.Context, string, string) (string, error) { return w.appLogin, nil },
 		Preflight: func(context.Context) error { return nil },
 		Launcher:  func() (string, string, error) { return "https://example.test/fomo-linux-amd64", launcherSum, nil },
@@ -206,6 +169,11 @@ func (w *world) deps() start.Deps {
 	}
 }
 
+// failProvisioning has the script that provisions the box end as result says.
+func (w *world) failProvisioning(result remote.Result) {
+	w.failInput["ci-box provision"] = result
+}
+
 // deployKey is this computer's copy of the box's deploy key.
 func (w *world) deployKey() string {
 	return filepath.Join(w.home, filepath.FromSlash(w.box.PC.DeployKeyFile))
@@ -215,7 +183,7 @@ func (w *world) deployKey() string {
 func (w *world) trial() (start.Deps, start.Options) {
 	d := w.deps()
 	d.Folder = w.trialDir
-	return d, start.Options{Name: trialName, Ref: "feature"}
+	return d, start.Options{Name: trialName}
 }
 
 func (w *world) run(d start.Deps, o start.Options) error {
@@ -345,7 +313,7 @@ func (c *fakeCloud) Regions(context.Context) ([]cloud.Region, error) {
 type fakeTailscale struct{}
 
 func (fakeTailscale) Token(context.Context) (tsauth.Token, error) {
-	return tsauth.Token{Access: "access", Tags: []string{"tag:example-box"}}, nil
+	return tsauth.Token{Access: "access", Tags: []string{"tag:example-factory"}}, nil
 }
 
 func (fakeTailscale) NewKeyWith(context.Context, tsauth.Token, string, string, time.Duration) (string, error) {
@@ -412,7 +380,7 @@ func (s *fakeSSH) Run(ctx context.Context, ip, command string, stdin []byte, _ t
 	if w.cancelOn == "" && ctx.Err() != nil {
 		return remote.Result{}, ctx.Err()
 	}
-	if w.cancelOn != "" && strings.Contains(command, w.cancelOn) {
+	if w.cancelOn != "" && (strings.Contains(command, w.cancelOn) || strings.Contains(string(stdin), w.cancelOn)) {
 		w.cancel()
 		return remote.Result{}, context.Canceled
 	}
@@ -423,6 +391,11 @@ func (s *fakeSSH) Run(ctx context.Context, ip, command string, stdin []byte, _ t
 	}
 	for key, res := range w.failCommand {
 		if strings.Contains(command, key) {
+			return res, nil
+		}
+	}
+	for key, res := range w.failInput {
+		if strings.Contains(string(stdin), key) {
 			return res, nil
 		}
 	}

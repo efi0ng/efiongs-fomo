@@ -17,15 +17,18 @@ var folderPath = regexp.MustCompile(`/srv[\w/]*`)
 
 const goodJobs = "[jobs]\nrunner = \"/bin/job-runner\"\nconfig = \"/etc/jobs.toml\"\ncredentials = \"/etc/jobs.creds\"\n"
 
+// goodHost is what a file with a project needs beside it: the job service, and the log store a box's records are in.
+const goodHost = goodJobs + logStore
+
 func projectToml(repo, name string) string {
 	return "\n[[project]]\nrepo = \"" + repo + "\"\ncheckout = \"/srv/" + name + "/release\"\ndir = \"/srv/" + name + "\"\nwork = \"/srv/" + name + "/work\"\n" +
-		"job_kind = \"" + name + "-test\"\nlog_prefix = \"" + name + "\"\nclient_id = \"Iv1.fake\"\nkey_file = \"/etc/" + name + ".pem\"\n"
+		"job_kind = \"" + name + "-test\"\nlog_prefix = \"" + name + "\"\nclient_id = \"Iv1.fake\"\nkey_file = \"/etc/" + name + ".pem\"\nbox = \"" + name + "-box\"\n"
 }
 
 func daemonFile(t *testing.T, dir, name, dirKey, text string) string {
 	t.Helper()
 	path := filepath.Join(dir, name+".toml")
-	write(t, path, "dir = \""+dirKey+"\"\n"+goodJobs+text)
+	write(t, path, "dir = \""+dirKey+"\"\n"+goodHost+text)
 	return path
 }
 
@@ -40,6 +43,7 @@ func TestADaemonFileWithAnUnknownMissingOrEmptyKeyIsRefusedByName(t *testing.T) 
 		"empty project key":   {goodJobs + strings.Replace(projectToml("acme/widgets", "w"), `key_file = "/etc/w.pem"`, `key_file = ""`, 1), "key_file is empty"},
 		"missing jobs key":    {strings.Replace(goodJobs, "config = \"/etc/jobs.toml\"\n", "", 1) + projectToml("acme/widgets", "w"), "[jobs] config is missing"},
 		"no project":          {goodJobs, "lists no [[project]]"},
+		"no box":              {goodHost + cut(projectToml("acme/widgets", "w"), "box = \"w-box\"\n"), "[[project]] 1 (acme/widgets): box is missing"},
 		"empty logstore":      {goodJobs + "[logstore]\nprogram = \"\"\nconfig = \"/c\"\n" + projectToml("acme/widgets", "w"), "[logstore] needs program and config"},
 		"unknown logstore":    {goodJobs + "[logstore]\nprogram = \"/p\"\nconfig = \"/c\"\nbucket = \"b\"\n" + projectToml("acme/widgets", "w"), "unknown key logstore.bucket"},
 	} {
@@ -50,8 +54,8 @@ func TestADaemonFileWithAnUnknownMissingOrEmptyKeyIsRefusedByName(t *testing.T) 
 		}
 	}
 	path := filepath.Join(t.TempDir(), "d.toml")
-	write(t, path, "dir = \"/srv/d\"\n"+goodJobs+projectToml("acme/widgets", "w"))
-	if f, err := LoadFile(path); err != nil || f.Name != "d" || len(f.Host.Projects) != 1 || f.Host.LogStore != nil {
+	write(t, path, "dir = \"/srv/d\"\n"+goodHost+projectToml("acme/widgets", "w"))
+	if f, err := LoadFile(path); err != nil || f.Name != "d" || len(f.Host.Projects) != 1 || f.Host.Projects[0].Box != "w-box" {
 		t.Fatalf("a sound file: %+v, %v", f, err)
 	}
 	write(t, path, "dir = \"/srv/d\"\n"+goodJobs+"[logstore]\nprogram = \"/p\"\nconfig = \"/c\"\nsecrets = [\"/s\"]\n"+projectToml("acme/widgets", "w"))

@@ -118,12 +118,26 @@ func newRig(t *testing.T) *rig {
 	}
 	pem := write("app.pem", "-----BEGIN KEY-----\n"+pemLine+"\n-----END KEY-----\n")
 	secrets := write("secrets.env", "CLIENT_ID="+clientID+"\nKEY_FILE="+pem+"\nMODEL_KEY="+modelKey+"\n")
-	return &rig{t: t, dir: dir, env: map[string]string{}, files: map[string]string{
+	r := &rig{t: t, dir: dir, env: map[string]string{}, files: map[string]string{
 		"tools/audit.toml": auditSettings, "tools/session.toml": sessionSettings, "tools/map-prompt.md": "Audit the card.\n\n## Cards\n",
 		"tools/invariant-prompt.md": "Judge.\n\n## Cards\n", "docs/map/a.md": "# A\n", "docs/map/quality-profile.md": "# Q\n", "docs/map/principles.md": "# P\n"},
-		opts: job.Options{Dir: dir, RunID: runID, Card: "a.md", Target: "master", Repo: "git@example.test:acme/project.git", Settings: "tools/audit.toml",
+		opts: job.Options{Dir: dir, RunID: runID, Card: "a.md", Project: filepath.Join(dir, "project"), Repo: "git@example.test:acme/project.git",
 			Session: "tools/session.toml", SecretsFile: secrets, Names: job.Names{ClientID: "CLIENT_ID", KeyFile: "KEY_FILE", ModelKey: "MODEL_KEY"},
 			PodCapEnv: "POD_CAP", ModelCapEnv: "MODEL_CAP", Review: "/bin/review", PoolLogin: "/creds", DeployKey: write("deploy", deployText+"\n"), Program: "map-caretaker"}}
+	r.project("master")
+	return r
+}
+
+// project writes the factory.toml of the project's copy, whose base is the branch audited.
+func (r *rig) project(base string) {
+	r.t.Helper()
+	if err := os.MkdirAll(r.opts.Project, 0o755); err != nil {
+		r.t.Fatal(err)
+	}
+	text := strings.Replace(projectFactory, `base = "master"`, `base = "`+base+`"`, 1) + projectCaretaker
+	if err := os.WriteFile(filepath.Join(r.opts.Project, "factory.toml"), []byte(text), 0o600); err != nil {
+		r.t.Fatal(err)
+	}
 }
 
 func (r *rig) git(ctx context.Context, dir string, env []string, args ...string) (string, error) {
@@ -251,7 +265,7 @@ func TestAMissingKeyOrAnOpenProtectedListIsRefusedBeforeAPodIsLeased(t *testing.
 		"cannot publish": {func(r *rig) {
 			r.files["tools/session.toml"] = strings.Replace(sessionSettings, "MAP_CARETAKER_CLIENT_ID", "OTHER_ID", 1)
 		}, "the pod could not publish"},
-		"other base branch": {func(r *rig) { r.opts.Target = "main" }, `base_branch is "master", not the target "main"`},
+		"other base branch": {func(r *rig) { r.project("main") }, `base_branch is "master", not the target "main"`},
 		"head not fetched":  {func(r *rig) { r.fetchErr = errors.New("host unreachable") }, "head of master could not be fetched: git fetch: host unreachable"},
 	}
 	for name, c := range cases {
@@ -474,6 +488,8 @@ func TestATrialRunsSubmitIsToldItIsATrial(t *testing.T) {
 	}
 }
 
+const projectCaretaker = "\n[[daemon.caretaker]]\nname = \"map\"\nsettings = \"tools/audit.toml\"\npriority = \"low\"\n"
+
 // projectFactory is a project's factory.toml with no caretaker table.
 const projectFactory = `[plan]
 worktrees = "../w"
@@ -522,18 +538,14 @@ head_result_marker = "h"
 session_bot = "dev[bot]"
 `
 
-// Given a copy of the project in place of a branch and a settings file, the job takes both from the copy's factory.toml,
-// and refuses a copy that names no caretaker before anything is leased.
+// The job takes the branch and the settings file from the factory.toml of the project's copy, and refuses a copy that
+// names no caretaker before anything is leased.
 func TestAProjectCopyNamesTheBranchAndTheSettingsFile(t *testing.T) {
-	for name, caretaker := range map[string]string{
-		"named": "\n[[daemon.caretaker]]\nname = \"map\"\nsettings = \"tools/audit.toml\"\npriority = \"low\"\n", "none": "",
-	} {
+	for name, caretaker := range map[string]string{"named": projectCaretaker, "none": ""} {
 		r := newRig(t)
-		project := t.TempDir()
-		if err := os.WriteFile(filepath.Join(project, "factory.toml"), []byte(projectFactory+caretaker), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(r.opts.Project, "factory.toml"), []byte(projectFactory+caretaker), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		r.opts.Project, r.opts.Target, r.opts.Settings = project, "", ""
 		r.review = func(r *rig, argv []string, _ func(string)) (int, error) {
 			session(r, argv, result.Result{Ran: true}, nil)
 			return 0, nil

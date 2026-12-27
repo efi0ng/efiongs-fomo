@@ -73,7 +73,7 @@ func (r *run) applyProduct(units []unitFile, changed []bool) error {
 			return err
 		}
 	}
-	jobsChanged, err := writeIfChanged(h, r.l.JobConfig(), r.l.jobConfigText(box.Product.Broker, box.Product.Target), 0o600)
+	jobsChanged, err := writeIfChanged(h, r.l.JobConfig(), r.l.jobConfigText(box.Product.Broker), 0o600)
 	if err != nil {
 		return err
 	}
@@ -106,7 +106,7 @@ func (l layout) updateTimerName() string { return cibox.ProductUpdate + ".timer"
 func (l layout) productUnits(trial bool, program string) []unitFile {
 	s := l.Services
 	return []unitFile{
-		{l.unit(s.Jobs), l.jobsUnit()}, {l.unit(s.Provision), l.provisionUnit("", trial, program)},
+		{l.unit(s.Jobs), l.jobsUnit()}, {l.unit(s.Provision), l.provisionUnit(trial, program)},
 		{l.unit(s.Memory), l.memoryUnit()}, {l.memoryTimerPath(), l.memoryTimer()},
 		{l.unit(cibox.ProductUpdate), l.updateUnit()}, {path.Join("/etc/systemd/system", l.updateTimerName()), l.updateTimer()},
 	}

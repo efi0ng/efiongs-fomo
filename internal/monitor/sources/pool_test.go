@@ -151,16 +151,16 @@ func TestRowsOfAnEarlierBoxAreDroppedAndTheNewBoxIsSaid(t *testing.T) {
 	}
 }
 
-// acmePods are the beginnings of the pod names the project "acme" settings give.
-var acmePods = PodNamesOf(map[string]project.Facts{"acme": {Pods: []project.Pod{{Kind: "review", Begin: "acme-review-"}, {Kind: "session", Begin: "acme-session-"},
-	{Kind: "landing", Begin: "acme-ci-"}}}})
+// acmePods are the beginnings of a central Droplet's pod names.
+var acmePods = PodNamesOf(&project.Box{Pods: []project.Pod{{Kind: "review", Begin: "acme-review-"}, {Kind: "session", Begin: "acme-session-"},
+	{Kind: "landing", Begin: "acme-ci-"}}})
 
 func TestPoolRowsJoinTheProviderRowsByNameAndCostIsCountedOnceFromTheProvider(t *testing.T) {
 	pod := func(name string, price float64) Machine {
-		return Machine{Provider: "runpod", ID: "id-" + name, Name: name, Status: Running, Project: "acme", Kind: "review", CostPerHour: price}
+		return Machine{Provider: "runpod", ID: "id-" + name, Name: name, Status: Running, Kind: "review", CostPerHour: price}
 	}
 	machines := []Machine{pod("acme-review-aaa", 0.8), pod("acme-review-bbb", 0.5),
-		{Provider: "runpod", ID: "ci", Name: "acme-ci-1", Status: Running, Project: "acme", Kind: "landing", CostPerHour: 1.0}}
+		{Provider: "runpod", ID: "ci", Name: "acme-ci-1", Status: Running, Kind: "landing", CostPerHour: 1.0}}
 	answer := &Pool{Box: "a", Pods: []PoolPod{
 		{Name: "acme-review-aaa", CostPerHour: 9.99, Cost: 7, Lease: &Lease{Plan: "p"}}, // the pool's own price is never added
 		{Name: "acme-review-gone", CostPerHour: 9.99}}}
@@ -170,8 +170,8 @@ func TestPoolRowsJoinTheProviderRowsByNameAndCostIsCountedOnceFromTheProvider(t 
 	}
 	total := 0.0
 	for _, r := range rows {
-		if r.Project != "acme" || r.Kind != "review" {
-			t.Errorf("%s says %q of %q: a pool pod is its project's review pod, and gets no Remove button", r.Name, r.Kind, r.Project)
+		if r.Kind != "review" {
+			t.Errorf("%s says %q: a pool pod is a review pod, and gets no Remove button", r.Name, r.Kind)
 		}
 		total += r.CostPerHour()
 	}
@@ -188,7 +188,7 @@ func TestPoolRowsJoinTheProviderRowsByNameAndCostIsCountedOnceFromTheProvider(t 
 
 func TestALandingPodTheBrokerListsIsNotAPoolRowAsWellAsTheCIMachinesRow(t *testing.T) {
 	landing := "acme-ci-demo-ab12cd"
-	machines := []Machine{{Provider: "runpod", ID: "ci", Name: landing, Status: Running, Project: "acme", Kind: "landing", CostPerHour: 0.6}}
+	machines := []Machine{{Provider: "runpod", ID: "ci", Name: landing, Status: Running, Kind: "landing", CostPerHour: 0.6}}
 	rows := JoinPool(machines, &Pool{Box: "a", Pods: []PoolPod{{Name: landing, CostPerHour: 0.6}, {Name: "acme-review-aaa"}}}, acmePods)
 	if len(rows) != 1 || rows[0].Name != "acme-review-aaa" {
 		t.Errorf("the landing pod shows once, as the CI machine's row, so the pool adds only the review pod: %+v", rows)

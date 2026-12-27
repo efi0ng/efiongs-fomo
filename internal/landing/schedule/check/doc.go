@@ -1,8 +1,8 @@
 // Package check is a project's own scheduled check, as a Task of the scheduler: a command of the project's factory.toml
 // ([[daemon.check]]) that runs as a job, prints what it found, and an issue for each new set of findings.
 //
-// The job is `landing scheduled-check NAME --dir D`: it runs the command in the installed release and leaves its answer
-// in D/NAME/job.json (cleared at each run). The command prints one JSON object, {"summary": "...", "finding": {"key",
+// The job is `landing scheduled-check NAME` on the project's product box: it runs the command in the installed release and
+// leaves its answer in the check's folder NAME/job.json (cleared at each run). The command prints one JSON object, {"summary": "...", "finding": {"key",
 // "title", "text"}} with the finding left out or null when nothing was found; any other output or exit status is a
 // failed check. The daemon's Task reads the answer once the job has ended:
 //

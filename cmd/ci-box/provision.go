@@ -33,10 +33,7 @@ func provisionCommand(args []string, out io.Writer, d setUpDeps) error {
 		ok, err = setup.ProvisionProduct(host, cibox.TrialProgram, *trial)
 	} else {
 		var box *cibox.Box
-		box, err = setUpBox(host, "")
-		if err == nil && box.Central == nil {
-			err = errors.New("provision is for a central Droplet or a product box; a product's one box runs its own script")
-		}
+		box, err = setUpBox(host)
 		if err != nil {
 			return err
 		}

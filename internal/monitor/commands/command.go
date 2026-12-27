@@ -104,7 +104,7 @@ type Resolver struct {
 	Logs       string            // the command logs folder
 	Checkouts  map[string]string // each listed project's checkout, by the project's name
 	Names      sources.PodNames  // whose a pod is, by the beginning of its name
-	BoxProject string            // the project whose box settings name the Droplet
+	BoxProject string            // the project whose checkout the Droplet's buttons run from
 	Identities map[string]string // each listed project's identity, by the project's name; a project with none is not in it
 	GOOS       string            // the system's name, for the launcher's file name
 	// NeedLauncher is whether a button is offered only where its project's checkout holds the launcher (the Mac); on Windows a missing
@@ -122,23 +122,23 @@ func (r Resolver) Launcher(project string) (string, bool) {
 	return filepath.Join(checkout, launcher.BinDir, launcher.Name(r.GOOS)), true
 }
 
-// owner is the project a button belongs to: the box's for the Droplet's buttons, the pod's for a drop. A removal belongs to none (see Runs).
+// owner is the project a button belongs to: the box's for the Droplet's buttons and for a drop of one of its pool's pods. A removal belongs to none (see Runs).
 func (r Resolver) owner(id string) (project string, err error) {
 	kind, rest, _ := strings.Cut(id, ":")
 	switch {
 	case rest == "droplet" && (kind == "start" || kind == "stop_start" || stopFlags[kind] != nil):
 		if r.BoxProject == "" {
-			return "", fmt.Errorf("no listed project's box settings name the Droplet")
+			return "", fmt.Errorf("the Droplet's buttons need the box file that names it and a listed project")
 		}
 		return r.BoxProject, nil
 	case (kind == "drop" || kind == "drop_force") && words.ValidPodName(rest):
-		if name, ours := r.Names.Of(rest); ours {
-			if name.Project == "" { // the central pool's: dropped as the Droplet's buttons run, from the box project's checkout
-				return r.BoxProject, nil
+		if _, ours := r.Names.Of(rest); ours { // the central pool's: dropped as the Droplet's buttons run, from the box project's checkout
+			if r.BoxProject == "" {
+				return "", fmt.Errorf("a pod's Drop needs the box file that names the Droplet and a listed project")
 			}
-			return name.Project, nil
+			return r.BoxProject, nil
 		}
-		return "", fmt.Errorf("%q is not a pod of a listed project", rest)
+		return "", fmt.Errorf("%q is not a pod of the Factory's", rest)
 	}
 	return "", fmt.Errorf("%q runs no command", id)
 }

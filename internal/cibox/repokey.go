@@ -32,7 +32,7 @@ func (b *Box) ReviewKey(r BoxReviewRepo) (RepoKey, bool) {
 }
 
 // RepoKeys are the deploy keys a start puts on the box: on a central Droplet one for each product, the first of them the
-// box's own, then those of the review desk's other repositories; else the one the box's [landing] table places.
+// box's own, then those of the review desk's other repositories; on a product box the one its [landing] table places.
 func (b *Box) RepoKeys() []RepoKey {
 	if b.Central == nil {
 		return []RepoKey{{File: b.PC.DeployKeyFile, Key: b.Landing.DeployKey, Proof: b.Landing.DeployKeyProof}}

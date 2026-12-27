@@ -6,26 +6,14 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 )
 
-// settingsSource is where a command's settings come from: a central Droplet's box file or a product's factory.toml.
-type settingsSource struct{ box, config *string }
-
-func sourceFlags(flags *flag.FlagSet) settingsSource {
-	return settingsSource{
-		box:    flags.String("box", "", "a central Droplet's box file (default: the one this computer's ci-box file names)"),
-		config: flags.String("config", "", "a product's factory.toml, whatever box file this computer names (default: the nearest above the working folder)"),
-	}
+// boxFlag is --box, which every command that works on a box takes.
+func boxFlag(flags *flag.FlagSet) *string {
+	return flags.String("box", "", "a central Droplet's box file (default: the one this computer's ci-box file names)")
 }
 
-func (s settingsSource) open() (*cibox.Box, error) {
-	if *s.box != "" && *s.config != "" {
-		return nil, usageError("--box and --config name two different boxes: give one")
-	}
-	return cibox.Open(*s.box, *s.config, ".")
-}
-
-// openFor is open, or with a product the box of that product, which the box file lists.
-func (s settingsSource) openFor(product string) (*cibox.Box, error) {
-	box, err := s.open()
+// openBox is the box of the box file, or with a product the box of that product, which the box file lists.
+func openBox(file, product string) (*cibox.Box, error) {
+	box, err := cibox.Open(file, ".")
 	if err != nil || product == "" {
 		return box, err
 	}

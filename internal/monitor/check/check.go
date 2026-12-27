@@ -24,13 +24,12 @@ func Run(out, errs io.Writer, path string, env settings.Env) int {
 	}
 	fmt.Fprintf(out, "settings: %s\n", s.Path)
 	var mistakes []string
-	facts := make([]*project.Facts, len(s.Projects))
-	for i, p := range s.Projects {
-		mistakes = append(mistakes, checkProject(out, p, &facts[i])...)
+	for _, p := range s.Projects {
+		mistakes = append(mistakes, checkProject(out, p)...)
 	}
 	mistakes = append(mistakes, twice(s.Projects)...)
-	mistakes = append(mistakes, overlaps(s.Projects, facts)...)
 	mistakes = append(mistakes, general(out, s)...)
+	mistakes = append(mistakes, boxFile(out)...)
 	for _, m := range mistakes {
 		fmt.Fprintln(errs, "mistake:", m)
 	}
@@ -40,8 +39,8 @@ func Run(out, errs io.Writer, path string, env settings.Env) int {
 	return len(mistakes)
 }
 
-// checkProject prints one project and what is read for it. facts is left nil when its checkout cannot be read.
-func checkProject(out io.Writer, p settings.Project, facts **project.Facts) []string {
+// checkProject prints one project and what is read for it.
+func checkProject(out io.Writer, p settings.Project) []string {
 	landing := *p.Landing
 	fmt.Fprintf(out, "project %s (%s)\n  checkout: %s\n  landing: %s\n  identity: %s\n", p.Name, p.Repository, p.Checkout, yesNo(landing), identityWords(p.Identity))
 	if info, err := os.Stat(p.Checkout); err != nil || !info.IsDir() {
@@ -53,16 +52,9 @@ func checkProject(out io.Writer, p settings.Project, facts **project.Facts) []st
 		fmt.Fprintln(out, "  not read: see the mistake")
 		return []string{fmt.Sprintf("project %s: %v", p.Name, err)}
 	}
-	*facts = &f
 	fmt.Fprintf(out, "  reads: target branch %s\n", f.Target)
 	fmt.Fprintf(out, "  reads: bots %s\n", botWords(f))
 	fmt.Fprintf(out, "  reads: review marker %s\n", orNone(f.ReviewMarker))
-	if len(f.Pods) == 0 {
-		fmt.Fprintln(out, "  reads: no pods")
-	}
-	for _, pod := range f.Pods {
-		fmt.Fprintf(out, "  reads: %s pods begin %s\n", pod.Kind, pod.Begin)
-	}
 	return nil
 }
 
@@ -106,30 +98,20 @@ func sameFolder(a, b string) bool {
 	return errA == nil && errB == nil && os.SameFile(ia, ib)
 }
 
-// overlaps names two projects whose pod name beginnings overlap (one begins with the other), with each pair of beginnings: a machine
-// of one would be taken for the other's. A project's own beginnings are held apart by its own settings, and a project listed twice is
-// named by twice alone.
-func overlaps(projects []settings.Project, facts []*project.Facts) []string {
-	var found []string
-	for i, a := range facts {
-		for j, b := range facts[:i] {
-			if a == nil || b == nil || listedTwice(projects[i], projects[j]) != "" {
-				continue
-			}
-			var pairs []string
-			for _, pa := range a.Pods {
-				for _, pb := range b.Pods {
-					if strings.HasPrefix(pa.Begin, pb.Begin) || strings.HasPrefix(pb.Begin, pa.Begin) {
-						pairs = append(pairs, fmt.Sprintf("%s pods begin %s and %s pods begin %s", pb.Kind, pb.Begin, pa.Kind, pa.Begin))
-					}
-				}
-			}
-			if len(pairs) > 0 {
-				found = append(found, fmt.Sprintf("projects %s and %s have pod names that begin one another: %s", projects[j].Name, projects[i].Name, strings.Join(pairs, "; ")))
-			}
-		}
+// boxFile prints how the pods of the box file's central Droplet begin; a box file that cannot be read is a mistake.
+func boxFile(out io.Writer) []string {
+	central, err := project.Central()
+	switch {
+	case err != nil:
+		return []string{fmt.Sprintf("the box file is not read: %v", err)}
+	case central == nil:
+		fmt.Fprintln(out, "box file: none")
+		return nil
 	}
-	return found
+	for _, pod := range central.Pods {
+		fmt.Fprintf(out, "box file: %s pods begin %s\n", pod.Kind, pod.Begin)
+	}
+	return nil
 }
 
 // general prints the computer's own settings and reads what they name, without printing a value.

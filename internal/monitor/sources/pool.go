@@ -159,7 +159,6 @@ func readPool(d PoolDeps, lastBox string) (Pool, error) {
 // lists that the provider no longer does (or whose provider failed).
 type PoolRow struct {
 	Name    string
-	Project string
 	Kind    string // the pod's kind (a review's, a session's, or a trial's): none is ever offered a Remove button (the pool service and the pod's guard remove them)
 	Machine *Machine
 	Detail  *PoolPod
@@ -175,13 +174,13 @@ func (r PoolRow) CostPerHour() float64 {
 
 // JoinPool joins the pool's answer (nil when it can't be told) to the provider rows of the pool's pods (every kind but a landing's) by
 // name. Pods of the provider with no answer keep their row without detail. A landing's pod is the CI machine's row, never a pool row.
-// names say whose a pod the pool lists is when no provider row names it.
+// names say the kind of a pod the pool lists when no provider row names it.
 func JoinPool(machines []Machine, pool *Pool, names PodNames) []PoolRow {
 	var rows []PoolRow
 	byName := map[string]*PoolRow{}
 	for i := range machines {
 		if m := machines[i]; !m.Landing() {
-			rows = append(rows, PoolRow{Name: m.Name, Project: m.Project, Kind: m.Kind, Machine: &m})
+			rows = append(rows, PoolRow{Name: m.Name, Kind: m.Kind, Machine: &m})
 		}
 	}
 	for i := range rows {
@@ -203,7 +202,7 @@ func JoinPool(machines []Machine, pool *Pool, names PodNames) []PoolRow {
 		if !known {
 			name.Kind = "review" // the pool's own pod, whatever its name begins with
 		}
-		rows = append(rows, PoolRow{Name: p.Name, Project: name.Project, Kind: name.Kind, Detail: p})
+		rows = append(rows, PoolRow{Name: p.Name, Kind: name.Kind, Detail: p})
 	}
 	return rows
 }

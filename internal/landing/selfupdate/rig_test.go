@@ -87,6 +87,7 @@ type rig struct {
 	up      *Updater
 	dir     string // the daemon's folder
 	program string // the start path
+	release string // the folder that holds the Factory's release
 	calls   []string
 	fail    map[string]string // a step (install, fill, check, setup) to its failure text
 	placed  map[string]string // checkout to the package a fake install places there
@@ -150,6 +151,9 @@ func (r *rig) exec(_ context.Context, dir string, argv ...string) (int, string) 
 	}
 	if step == "install" {
 		r.writePlaced(dir)
+		if text, ok := r.fail["install-late"]; ok { // the package is swapped, the launcher is not placed
+			return 1, text
+		}
 	}
 	return 0, ""
 }
@@ -184,7 +188,8 @@ func (r *rig) fill(_ context.Context, pin *manifest.Manifest) (string, error) {
 	return path, os.WriteFile(path, []byte("program "+pin.Suite), 0o755)
 }
 
-// newRig makes an updater for the projects (one checkout each, in order), the start path holding "old program".
+// newRig makes an updater for the projects (one checkout each, in order), the start path holding "old program" and the
+// release folder holding v1.0.0.
 func newRig(t *testing.T, checkouts ...string) *rig {
 	t.Helper()
 	r := &rig{t: t, dir: t.TempDir(), fail: map[string]string{}, placed: map[string]string{}, newest: "v1.0.0", now: time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)}
@@ -202,9 +207,10 @@ func newRig(t *testing.T, checkouts ...string) *rig {
 		up.Projects = append(up.Projects, Project{Repo: repo, Checkout: c, Target: "main"})
 		up.Kinds = append(up.Kinds, fmt.Sprintf("p%d-test", i+1))
 		r.running = append(r.running, repo)
-		r.placed[c] = "v1.0.0"
-		r.writePlaced(c)
 	}
+	r.release = t.TempDir()
+	up.Release, r.placed[r.release] = r.release, "v1.0.0"
+	r.writePlaced(r.release)
 	r.up = up
 	return r
 }

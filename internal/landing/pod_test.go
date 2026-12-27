@@ -113,7 +113,7 @@ func TestStageWordsComeFromThePodsLinesAndTheLeasesEvents(t *testing.T) {
 func TestTheStageIsAddedToTheDaemonsRecordWholeAndNeverHalfWritten(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "landing.json")
 	now := time.Date(2026, 12, 4, 10, 2, 0, 0, time.UTC)
-	write := NewStageWriter(path, func() time.Time { return now })
+	write := NewStages(func() time.Time { return now }, func(s StageState) bool { return WriteStage(path, s) })
 	write(StageTesting, 1, false)
 	if _, err := os.Stat(path); err == nil {
 		t.Fatal("a record was made where the daemon wrote none")

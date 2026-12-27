@@ -3,7 +3,6 @@ package sources
 import (
 	"context"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -27,42 +26,37 @@ type Deps struct {
 	Projects []Project
 	Droplet  string // the CI box's name; "" reads no Droplet
 	// Central is the central Droplet of this computer's box file (project.Central), nil on a computer with none.
-	Central  *project.Box
-	Limits   Limits
-	Secrets  Secrets
-	HTTP     *http.Client
-	GitHub   string // GitHub's REST root unless a test sets it
-	Tailnet  tailnet.Reader
-	SSH      remote.Runner
-	Pool     PoolDeps
-	Logs     []LogDir // the folders of the buttons' command logs
-	Alive    func(int) bool
-	State    string // the Monitor's state folder, where the box's memory readings and the account's sessions are kept; "" keeps none
-	Accounts string // the folder of the feed records, where the fomo-factory account's is; "" on a computer that keeps none
-	Now      func() time.Time
-	Wait     func(time.Duration) // between two asks of a provider that says "too often"
-	// Store opens the project's log store; nil reads the real one through the project's own config. A project with no box settings has none.
-	Store func(Project) Store
+	Central *project.Box
+	// CentralErr is why the box file could not be read: what would be read through it then says "can't tell".
+	CentralErr error
+	Limits     Limits
+	Secrets    Secrets
+	HTTP       *http.Client
+	GitHub     string // GitHub's REST root unless a test sets it
+	Tailnet    tailnet.Reader
+	SSH        remote.Runner
+	Pool       PoolDeps
+	Logs       []LogDir // the folders of the buttons' command logs
+	Alive      func(int) bool
+	State      string // the Monitor's state folder, where the box's memory readings and the account's sessions are kept; "" keeps none
+	Accounts   string // the folder of the feed records, where the fomo-factory account's is; "" on a computer that keeps none
+	Now        func() time.Time
+	Wait       func(time.Duration) // between two asks of a provider that says "too often"
+	// Store is the log store's root; nil reads the real one with the box file's key names. A computer with no box file reads none.
+	Store Store
 }
 
 // Sources are every source of the Monitor with its pace, for the projects listed. Nothing is written anywhere.
 func Sources(d Deps) []Scheduled {
 	var all []Scheduled
-	facts := map[string]project.Facts{}
+	// Every box's health comes over the broker, in the answer the reports source asks for.
 	var box *project.Box
-	for _, p := range d.Projects {
-		facts[p.Name] = p.Facts
-		if b := p.Facts.Box; b != nil && b.Name == d.Droplet && box == nil {
-			box = b
-		}
-	}
-	// With a box file every box's health comes over the broker, in the answer the reports source asks for.
 	var health *BoxStore
 	if c := d.Central; c != nil && c.Name == d.Droplet {
 		box = centralOf(*c, d.Projects)
 		health = NewBoxStore(c.ProductBoxes, d.State, d.Now)
 	}
-	pods := PodNamesOf(facts).With(d.Central)
+	pods := PodNamesOf(d.Central)
 	all = append(all, Scheduled{Source: ActivitySource(d.Logs, d.Alive, d.Now), Pace: ActivityPace})
 	if box != nil {
 		b := Box{Tailnet: d.Tailnet, SSH: d.SSH, Facts: *box}
@@ -71,16 +65,16 @@ func Sources(d Deps) []Scheduled {
 			Scheduled{Source: DropletSource(do, box.Name, d.Now), Every: dropletEvery},
 			Scheduled{Source: DropletMergeSource(b, d.Now), Every: dropletSSHEvery},
 			Scheduled{Source: DropletToolsSource(b), Every: dropletSSHEvery})
-		if health == nil {
-			all = append(all, Scheduled{Source: BoxMemorySource(b, d.Now, d.State), Every: dropletSSHEvery})
-		} else {
-			for _, name := range box.ProductBoxes {
-				all = append(all, Scheduled{Source: ProductDropletSource(do, name, d.Now), Every: dropletEvery})
-			}
+		for _, name := range box.ProductBoxes {
+			all = append(all, Scheduled{Source: ProductDropletSource(do, name, d.Now), Every: dropletEvery})
 		}
 	}
+	logs := d.boxLogs()
 	for _, p := range d.Projects {
-		all = append(all, d.projectSources(p)...)
+		all = append(all, d.projectSources(p, logs.of(p.Repository))...)
+	}
+	if logs.root != nil {
+		all = append(all, Scheduled{Source: PodRecordsSource(logs.repo, logs.root, d.Now), Every: 5 * time.Minute})
 	}
 	providers := ProviderDeps{HTTP: d.HTTP, Secrets: d.Secrets, Now: d.Now, Pods: pods}
 	if d.Wait != nil {
@@ -93,34 +87,29 @@ func Sources(d Deps) []Scheduled {
 		Scheduled{Source: AccountSource(d.Pool, d.Accounts, d.State, d.Now), Every: reportsEvery})
 }
 
-// centralOf is the central Droplet with each queue's listed project named.
+// centralOf is the central Droplet with each product's listed project named.
 func centralOf(central project.Box, listed []Project) *project.Box {
-	queues := slices.Clone(central.Queues)
-	for i := range queues {
+	products := slices.Clone(central.Products)
+	for i := range products {
 		for _, p := range listed {
-			if strings.EqualFold(p.Repository, queues[i].Repository) {
-				queues[i].Project = p.Name
+			if strings.EqualFold(p.Repository, products[i].Repository) {
+				products[i].Project = p.Name
 			}
 		}
 	}
-	central.Queues = queues
+	central.Products = products
 	return &central
 }
 
-// projectSources are the readings of one project's repository and of its log store. A project's failure is its own: each source is its own
-// goroutine and its own "can't tell".
-func (d Deps) projectSources(p Project) []Scheduled {
+// projectSources are the readings of one project's repository and of its product's place in the log store (store, nil when it is no
+// product). A project's failure is its own: each source is its own goroutine and its own "can't tell".
+func (d Deps) projectSources(p Project, store Store) []Scheduled {
 	f := p.Facts
 	g := NewGitHub(Repo{Project: p.Name, Repository: p.Repository, Landing: p.Landing != nil && *p.Landing, Owner: f.Owner, Target: f.Target, DraftMark: f.DraftMarker,
 		Bots: results.Bots{Landing: f.LandingBot, Session: f.DevBot, Result: f.ResultMarker, Review: f.ReviewMarker}, Releases: f.Releases},
 		GitHubDeps{Secrets: d.Secrets, HTTP: d.HTTP, BaseURL: d.GitHub, Now: d.Now})
 	var scheduled func(time.Time) ([]results.Record, bool)
-	var store Store
-	if f.Box != nil && f.Box.CistoreConfig != "" {
-		store = RealStore(filepath.Join(p.Checkout, filepath.FromSlash(f.Box.CistoreConfig)), d.Secrets)
-		if d.Store != nil {
-			store = d.Store(p)
-		}
+	if store != nil {
 		scheduled = SpendRecords(store)
 	}
 	all := []Scheduled{
@@ -132,8 +121,7 @@ func (d Deps) projectSources(p Project) []Scheduled {
 		all = append(all, Scheduled{Source: ReleasesSource(g), Every: releaseEvery})
 	}
 	if store != nil {
-		all = append(all, Scheduled{Source: SweepsSource(p.Name, store), Every: 5 * time.Minute},
-			Scheduled{Source: PodRecordsSource(p.Name, p.Repository, store, d.Now), Every: 5 * time.Minute})
+		all = append(all, Scheduled{Source: SweepsSource(p.Name, store), Every: 5 * time.Minute})
 	}
 	return all
 }

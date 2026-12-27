@@ -21,7 +21,7 @@ func podLines(rows []PodRow) []string {
 
 func sessionPod(name string, age float64) sources.Machine {
 	return sources.Machine{Provider: "runpod", ID: name, Name: name, Card: "unknown card", Status: sources.Running,
-		Project: sample, Kind: "session", AgeS: fp(age), CostPerHour: 0.13}
+		Kind: "session", AgeS: fp(age), CostPerHour: 0.13}
 }
 
 func reviewPod(name string, age float64) sources.Machine {

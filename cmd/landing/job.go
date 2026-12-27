@@ -9,11 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
-	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
 	"github.com/efi0ng/efiongs-fomo/internal/lease"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
@@ -31,14 +28,11 @@ func (l *stringList) Set(v string) error { *l = append(*l, v); return nil }
 // options are what the three job commands are told; each infrastructure one may come from the environment, since the
 // job service starts a job with its own command line only.
 type options struct {
-	dir, target, release, logPrefix      string
-	poolConfig, credentials, podKey, by  string
-	cistore, cistoreConfig, podCistore   string
-	secrets                              stringList
-	suite, acceptFlaky                   bool
-	plan, branch, head, base, resultJSON string
-	boxJobs, factory                     string
-	pr                                   int
+	dir, target, release, logPrefix     string
+	poolConfig, credentials, podKey, by string
+	cistore, cistoreConfig, podCistore  string
+	secrets                             stringList
+	boxJobs, factory                    string
 }
 
 func parse(command string, args []string, errs io.Writer, getenv func(string) string) (options, error) {
@@ -56,21 +50,9 @@ func parse(command string, args []string, errs io.Writer, getenv func(string) st
 	f.StringVar(&o.podCistore, "pod-cistore", getenv("LANDING_POD_CISTORE"), "the log store's program as the pod runs it (default: --cistore)")
 	f.Var(&o.secrets, "cistore-secrets", "a file of the log store's secrets (repeat)")
 	f.StringVar(&o.by, "by", "", "who asks the pool: session, daemon or schedule")
-	if command != "run" {
-		f.StringVar(&o.logPrefix, "log-prefix", ".", "the project's place in the log store, where jobs/ and scheduled/ are written")
-		f.StringVar(&o.boxJobs, "box-jobs", "", "on a product box: the job service's file")
-		f.StringVar(&o.factory, "factory", "", "on a product box: the folder holding the box's Factory release")
-	}
-	if command == "run" {
-		f.BoolVar(&o.suite, "suite", false, "the whole suite of --target, not a pull request")
-		f.StringVar(&o.plan, "plan", "", "the plan the pull request belongs to")
-		f.StringVar(&o.branch, "branch", "", "the pull request's branch")
-		f.StringVar(&o.head, "head", "", "the pull request's head commit")
-		f.StringVar(&o.base, "base", "", "the target's commit to merge into")
-		f.IntVar(&o.pr, "pr", 0, "the pull request's number")
-		f.BoolVar(&o.acceptFlaky, "accept-flaky", false, "count a run failing only known-flaky tests as green")
-		f.StringVar(&o.resultJSON, "result-json", "", "where to write the result as JSON")
-	}
+	f.StringVar(&o.logPrefix, "log-prefix", ".", "the project's place in the log store, where jobs/ and scheduled/ are written")
+	f.StringVar(&o.boxJobs, "box-jobs", "", "the job service's file (needed)")
+	f.StringVar(&o.factory, "factory", "", "the folder holding the box's Factory release (needed)")
 	if err := f.Parse(args); err != nil {
 		return o, err
 	}
@@ -82,108 +64,55 @@ func parse(command string, args []string, errs io.Writer, getenv func(string) st
 	if f.NArg() > 0 {
 		return o, fmt.Errorf("unexpected argument %q", f.Arg(0))
 	}
-	if o.dir == "" || o.target == "" {
-		return o, fmt.Errorf("--dir and --target are needed")
-	}
-	if (o.boxJobs == "") != (o.factory == "") {
-		return o, fmt.Errorf("--box-jobs and --factory come together")
+	if o.dir == "" || o.target == "" || o.boxJobs == "" || o.factory == "" {
+		return o, fmt.Errorf("--dir, --target, --box-jobs and --factory are needed")
 	}
 	if o.by == "" {
-		o.by = map[string]string{"test": pool.OriginDaemon, "suite": pool.OriginSchedule, "run": pool.OriginSession}[command]
+		o.by = map[string]string{"test": pool.OriginDaemon, "suite": pool.OriginSchedule}[command]
 	}
 	return o, nil
 }
 
-// job is test, suite and run: the exit status is the document's (suite: 0 once its answer is written).
+// job is test and suite, jobs of a product box: the central daemon's request travels as arguments of its own.
 func job(command string, args []string, out, errs io.Writer, getenv func(string) string) int {
-	var asked []string // a product box's request travels as arguments of its own
-	if command != "run" {
-		args, asked = splitRequest(args)
-	}
+	args, asked := splitRequest(args)
 	o, err := parse(command, args, errs, getenv)
-	if err == nil && command != "run" && (len(asked) > 0) != (o.boxJobs != "") {
-		err = fmt.Errorf("a request's arguments and --box-jobs come together")
+	if err == nil && len(asked) == 0 {
+		err = fmt.Errorf("the request's arguments are needed: the central daemon sends them")
 	}
 	if err != nil {
 		fmt.Fprintf(errs, "landing %s: %v\n", command, err)
 		return landing.ExitUsage
 	}
-	if o.boxJobs != "" {
-		if command == "suite" {
-			return boxSuite(o, asked, out, errs)
-		}
-		return boxTest(o, asked, out, errs)
+	if command == "suite" {
+		return boxSuite(o, asked, out, errs)
 	}
-	var req landing.Request
-	if command == "test" {
-		var ok bool
-		if req, ok, err = landing.ReadRequest(o.dir); err != nil || !ok || req.Target != o.target {
-			if err == nil {
-				err = fmt.Errorf("no matching PR test request in %s", o.dir)
-			}
-			fmt.Fprintf(errs, "landing test: %v\n", err)
-			return landing.ExitUsage
-		}
-		_ = os.Remove(req.ResultPath(o.dir)) // an earlier run's answer is no answer to this one
-	}
-	if command == "run" && !o.suite {
-		req = landing.Request{Job: "by-hand", Plan: o.plan, Branch: o.branch, Target: o.target, Head: o.head, Base: o.base, PR: o.pr, AcceptFlaky: o.acceptFlaky}
-		if err := req.Check(); err != nil || o.plan == "" {
-			fmt.Fprintf(errs, "landing run: give --plan, --branch, --head and --base (full commit ids) or --suite: %v\n", err)
-			return landing.ExitUsage
-		}
-	}
-	ctx, stop := interrupt.Context()
-	defer stop()
-	say := func(line string) { fmt.Fprintln(out, line) }
-	started := time.Now().UTC()
-
-	var doc landing.Document
-	runner, err := newJob(o, command, say, nil)
-	switch {
-	case err != nil:
-		doc = unstarted(o, command, req, started, err)
-	case command == "suite" || o.suite:
-		doc = runner.Suite(ctx, o.target, command == "suite")
-	default:
-		doc = runner.Test(ctx, req)
-	}
-	return finish(command, o, req, doc, started, out, errs)
+	return boxTest(o, asked, out, errs)
 }
 
 // unstarted is the answer of a run whose settings or tools could not be had: stopped, in words.
 func unstarted(o options, command string, req landing.Request, started time.Time, err error) landing.Document {
-	d := landing.NewDocument(req.Plan, req.Branch, o.target, req.AcceptFlaky, command == "suite" || o.suite, command == "suite", started.Format("2006-01-02T15:04:05Z"))
-	if command == "suite" || o.suite {
+	suite := command == "suite"
+	d := landing.NewDocument(req.Plan, req.Branch, o.target, req.AcceptFlaky, suite, suite, started.Format("2006-01-02T15:04:05Z"))
+	if suite {
 		d.Plan, d.Branch, d.AcceptFlaky = landing.SuitePlan, o.target, true
 	}
 	d.Finish("stopped", err.Error())
 	return d
 }
 
-// finish writes the answer where each command leaves it, prints the result line last and gives the exit status.
-func finish(command string, o options, req landing.Request, doc landing.Document, started time.Time, out, errs io.Writer) int {
-	var wrote error
-	switch {
-	case command == "test":
-		wrote = os.WriteFile(req.ResultPath(o.dir), doc.Indented(), 0o644)
-	case command == "run" && o.resultJSON != "":
-		wrote = os.WriteFile(o.resultJSON, doc.Indented(), 0o644)
-	case command == "suite":
-		wrote = writeSuiteAnswer(o.dir, doc, started)
-	}
+// finishSuite leaves the suite's answer in the job's folder, prints the result line and gives the exit status.
+func finishSuite(o options, doc landing.Document, started time.Time, out, errs io.Writer) int {
+	wrote := writeSuiteAnswer(o.dir, doc, started)
 	if wrote != nil {
-		fmt.Fprintf(errs, "landing %s: the result could not be written: %v\n", command, wrote)
+		fmt.Fprintf(errs, "landing suite: the result could not be written: %v\n", wrote)
 	}
 	fmt.Fprintln(out, doc.Line())
 	if wrote != nil { // whoever asked finds no answer: never a green end
 		return landing.ExitStopped
 	}
-	if command == "suite" {
-		fmt.Fprintf(out, "full suite job: the landing job ended: %s\n", doc.Outcome)
-		return 0
-	}
-	return doc.ExitStatus
+	fmt.Fprintf(out, "full suite job: the landing job ended: %s\n", doc.Outcome)
+	return 0
 }
 
 // writeSuiteAnswer clears the job's folder and leaves result.json and job.json there: when it started, the head and
@@ -212,9 +141,9 @@ func writeSuiteAnswer(dir string, doc landing.Document, started time.Time) error
 	return os.WriteFile(filepath.Join(folder, "job.json"), append(data, '\n'), 0o644)
 }
 
-// newJob is the real job for the options: the settings, the host's tools and, when a pod is asked for, the pool. box is
-// nil except on a product box.
-func newJob(o options, command string, say func(string), box *productBox) (landing.Job, error) {
+// newJob is the real job for the options on the product box: the settings, the host's tools and, when a pod is asked
+// for, the pool.
+func newJob(o options, say func(string), box *productBox) (landing.Job, error) {
 	release, err := filepath.Abs(o.release)
 	if err != nil {
 		return landing.Job{}, err
@@ -223,7 +152,7 @@ func newJob(o options, command string, say func(string), box *productBox) (landi
 	if err != nil {
 		return landing.Job{}, err
 	}
-	env := landing.NewEnv(settings, release, o.dir, statusReader(release), say)
+	env := landing.NewEnv(settings, release, o.dir, nil, say)
 	rental := landing.Rental{
 		By: o.by, KeyFile: o.podKey,
 		Cistore: landing.CistoreSpec{Program: o.cistore, Config: o.cistoreConfig, Secrets: o.secrets, Pod: orElse(o.podCistore, o.cistore)},
@@ -231,12 +160,7 @@ func newJob(o options, command string, say func(string), box *productBox) (landi
 	if self, err := os.Executable(); err == nil {
 		rental.Command = []string{self, "pod"}
 	}
-	if command == "test" && box == nil {
-		rental.StageFile = filepath.Join(o.dir, landing.RequestName)
-	}
-	if box != nil {
-		box.apply(&env, &rental, o)
-	}
+	box.apply(&env, &rental, o)
 	j := landing.NewJob(env, rental, rental.Cistore.Store())
 	j.LogPrefix = o.logPrefix
 	j.Rent = func(ctx context.Context, p landing.Prepared, r landing.Rental) (landing.Leased, error) {
@@ -287,29 +211,4 @@ func leaseDeps(o options, env landing.Env) (lease.Deps, func(), error) {
 		return lease.Deps{}, nil, fmt.Errorf("the pod pool cannot be reached: %w", err)
 	}
 	return lease.Deps{Pool: p, Clock: client.RealClock{}, Reader: reader}, closePool, nil
-}
-
-// statusReader reads a commit's statuses as the App, made on first use: a run that needs none never asks for the App's login.
-func statusReader(release string) func(context.Context, string) ([]githubapp.Status, error) {
-	var once sync.Once
-	var c *githubapp.Client
-	var err error
-	return func(ctx context.Context, sha string) ([]githubapp.Status, error) {
-		once.Do(func() {
-			home, _ := os.UserHomeDir()
-			var s githubapp.Settings
-			if s, err = githubapp.LoadSettings(release, os.Environ(), home); err != nil {
-				return
-			}
-			var repo string
-			if repo, err = githubapp.OriginRepo(ctx, release); err != nil {
-				return
-			}
-			c = &githubapp.Client{ClientID: s.ClientID, KeyFile: s.KeyFile, Repo: repo, Permissions: githubapp.StatusRead}
-		})
-		if err != nil {
-			return nil, err
-		}
-		return c.Statuses(ctx, sha)
-	}
 }

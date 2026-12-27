@@ -1,5 +1,9 @@
 # review changelog
 
+## 1.3.0
+
+`review answer --daemon-file` refuses a daemon file with a project that names no `box`, or with an `[update]` table that names no `release`, as the landing daemon now does. The file a central Droplet's set-up writes has both.
+
 ## 1.2.2
 
 The usage text of `run` and `session` names `--asked-by session|daemon|schedule`, `--asked-for`, `--pool-login`, `--settings-from` and `--deploy-key-file`, which it left out.

@@ -47,20 +47,18 @@ func TestTheLoopForcesAnUpdateRightAfterItSettlesAMerge(t *testing.T) {
 	}
 }
 
-// The loop reads its project's facts and settings again at the start of each pass, so a copy the daemon moved is used at
+// The loop reads its project's facts again at the start of each pass, so a copy the daemon moved is used at
 // once; a read that fails keeps what the loop has, and says so once.
-func TestTheLoopRereadsItsFactsAndSettingsAtEachPass(t *testing.T) {
+func TestTheLoopRereadsItsFactsAtEachPass(t *testing.T) {
 	r := newRig(t)
 	owner, bot := r.loop.Facts.Owner, r.loop.Facts.Markers.LandingBot
 	moved := r.loop.Facts
 	moved.Owner = "the-new-owner"
 	var fail error
-	r.loop.Reload = func() (queue.Facts, landing.Settings, error) {
-		return moved, landing.Settings{BotLogin: "moved-bot"}, fail
-	}
+	r.loop.Reload = func() (queue.Facts, error) { return moved, fail }
 	r.mustPass()
-	if r.loop.Facts.Owner != "the-new-owner" || r.loop.Facts.Markers.LandingBot != bot || r.loop.Settings.BotLogin != "moved-bot" {
-		t.Fatalf("the moved facts %q and settings %q were not taken on the next pass (was %q)", r.loop.Facts.Owner, r.loop.Settings.BotLogin, owner)
+	if r.loop.Facts.Owner != "the-new-owner" || r.loop.Facts.Markers.LandingBot != bot {
+		t.Fatalf("the moved facts %q were not taken on the next pass (was %q)", r.loop.Facts.Owner, owner)
 	}
 	fail = errors.New("factory.toml is half written")
 	moved.Owner = "never-taken"
@@ -95,7 +93,7 @@ func TestATagMadeBeforeALaterLinesErrorStillCountsAsTheRelease(t *testing.T) {
 // The update's check of one project refuses a file that lists a project twice, as the check of the whole file does.
 func TestTheCheckOfOneProjectRefusesAFileThatListsAProjectTwice(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "d.toml")
-	write(t, path, "dir = \"/srv/d\"\n"+goodJobs+projectToml("acme/widgets", "w")+projectToml("acme/widgets", "w"))
+	write(t, path, "dir = \"/srv/d\"\n"+goodHost+projectToml("acme/widgets", "w")+projectToml("acme/widgets", "w"))
 	f, err := LoadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -117,9 +115,9 @@ func TestTheCheckOfOneProjectRefusesAFileThatListsAProjectTwice(t *testing.T) {
 func TestAFilesRefusalsTouchOnlyWhatItSharesWithAnotherFileOfTheFolder(t *testing.T) {
 	folder := t.TempDir()
 	for name, body := range map[string]string{
-		"a": "dir = \"/srv/a\"\n" + goodJobs + projectToml("acme/widgets", "w"),
-		"b": "dir = \"/srv/b\"\n" + goodJobs + projectToml("acme/widgets", "w") + strings.Replace(projectToml("acme/gears", "x"), "/srv/x", "/srv/c", 4), // widgets twice, a folder shared with c
-		"c": "dir = \"/srv/c\"\n" + goodJobs + projectToml("acme/gadgets", "g"),
+		"a": "dir = \"/srv/a\"\n" + goodHost + projectToml("acme/widgets", "w"),
+		"b": "dir = \"/srv/b\"\n" + goodHost + projectToml("acme/widgets", "w") + strings.Replace(projectToml("acme/gears", "x"), "/srv/x", "/srv/c", 4), // widgets twice, a folder shared with c
+		"c": "dir = \"/srv/c\"\n" + goodHost + projectToml("acme/gadgets", "g"),
 	} {
 		write(t, filepath.Join(folder, name+".toml"), body)
 	}
@@ -146,8 +144,8 @@ func TestAFilesRefusalsTouchOnlyWhatItSharesWithAnotherFileOfTheFolder(t *testin
 // A sibling file that does not load is named and left out: it stops neither the others nor this file's refusals.
 func TestABrokenSiblingFileIsSkippedAndNamed(t *testing.T) {
 	folder := t.TempDir()
-	write(t, filepath.Join(folder, "a.toml"), "dir = \"/srv/a\"\n"+goodJobs+projectToml("acme/widgets", "w"))
-	write(t, filepath.Join(folder, "b.toml"), "dir = \"/srv/b\"\n"+goodJobs+projectToml("acme/gadgets", "g"))
+	write(t, filepath.Join(folder, "a.toml"), "dir = \"/srv/a\"\n"+goodHost+projectToml("acme/widgets", "w"))
+	write(t, filepath.Join(folder, "b.toml"), "dir = \"/srv/b\"\n"+goodHost+projectToml("acme/gadgets", "g"))
 	write(t, filepath.Join(folder, "c.toml"), "dir = \"/srv/c\"\n[[project]\nhalf edited")
 	a, err := LoadFile(filepath.Join(folder, "a.toml"))
 	if err != nil {

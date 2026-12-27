@@ -139,21 +139,12 @@ func TestWithABoxFileNoSSHCallReadsHealthAndEachProductBoxIsFoundByItsNameAsTag(
 	d := Deps{Droplet: central.Name, Central: central, Tailnet: f, SSH: f, Now: time.Now, Secrets: secretsOf(nil)}
 	got := sshReads(d)
 	if slices.Contains(got, "box_memory") || strings.Contains(strings.Join(f.calls, "\n"), "journalctl") {
-		t.Errorf("with a box file health is asked over ssh: %q %q", got, f.calls)
+		t.Errorf("health is asked over ssh: %q %q", got, f.calls)
 	}
 	for _, name := range products {
 		if !slices.Contains(got, SourceName(ProductDropletKind, name)) {
 			t.Errorf("no reading of %s: %q", name, got)
 		}
-	}
-	// With none, the one-box Droplet keeps its ssh reading and has no product box.
-	facts := *central
-	facts.Queues, facts.ProductBoxes = nil, nil
-	d.Central, d.Projects = nil, []Project{{Facts: project.Facts{Box: &facts}}}
-	one := sshReads(d)
-	if !slices.Contains(one, "box_memory") || !strings.Contains(strings.Join(f.calls, "\n"), "journalctl") ||
-		slices.ContainsFunc(one, func(n string) bool { return strings.HasPrefix(n, ProductDropletKind) }) {
-		t.Errorf("one box: %q %q", one, f.calls)
 	}
 	var tags []string
 	source := ProductDropletSource(func() (Cloud, error) { return tagged{tags: &tags}, nil }, products[0], time.Now)

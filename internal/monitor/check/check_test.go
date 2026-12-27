@@ -11,7 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/boxtest"
+	"github.com/efi0ng/efiongs-fomo/internal/monitor/project"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/settings"
 )
 
@@ -75,31 +77,26 @@ func write(t *testing.T, path, text string) {
 	}
 }
 
-// checkout makes a project's folder. pods gives it a box settings file and a pool file whose names begin with prefix; landing gives
-// it the landing's tables.
-func checkout(t *testing.T, prefix string, pods, landing bool) string {
+// TestMain keeps every test off this computer's own box file.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "check")
+	if err != nil {
+		panic(err)
+	}
+	for _, name := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
+		os.Setenv(name, dir)
+	}
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+// checkout makes a project's folder; landing gives it the landing's tables. Its [ci_box] names a file that is not there: the
+// Monitor reads no [ci_box].
+func checkout(t *testing.T, prefix string, landing bool) string {
 	t.Helper()
 	dir := t.TempDir()
-	text := "dev_bot = \"" + prefix + "-eva[bot]\"\nlanding_bot = \"" + prefix + "-one[bot]\"\n"
-	if pods {
-		text += "[ci_box]\nsettings = \"tools/box.toml\"\n"
-		write(t, filepath.Join(dir, "tools", "box.toml"), strings.ReplaceAll(boxtest.Text, "example-", prefix+"-"))
-		write(t, filepath.Join(dir, "tools", "box", "pod-pool.toml"), fmt.Sprintf(`prefix = "%[1]s-review-"
-max_pods = 9
-lease_minutes = 15
-idle_minutes = 5
-backstop_minutes = 15
-[dev]
-name_prefix = "%[1]s-dev-"
-keep_free = 2
-cap_hours = 12
-image = "example.invalid/image:1"
-[landing]
-reserve = 1
-name_prefix = "%[1]s-ci-"
-`, prefix))
-	}
-	text += planTOML
+	text := "dev_bot = \"" + prefix + "-eva[bot]\"\nlanding_bot = \"" + prefix + "-one[bot]\"\n[ci_box]\nsettings = \"tools/gone.toml\"\n" + planTOML
 	if landing {
 		text += strings.ReplaceAll(landingTOML, "DEPLOYDIR", filepath.ToSlash(dir))
 	}
@@ -122,10 +119,10 @@ func run(t *testing.T, settingsText string) (code int, out, errs string) {
 
 // Claim 1: a settings file with one landing project and two without is accepted, and says what is read for each.
 func TestCheckAcceptsOneLandingProjectAndTwoWithout(t *testing.T) {
-	gamma := checkout(t, "gamma", false, false)
+	gamma := checkout(t, "gamma", false)
 	write(t, filepath.Join(gamma, "review.toml"), "[github]\nmarker = \"gamma-review\"\nlogins = [\"g-eva[bot]\", \"g-one[bot]\"]\n")
-	text := entry("alpha", checkout(t, "alpha", true, true), true) + "identity = \"agent-one\"\n" +
-		entry("beta", checkout(t, "beta", true, false), false) +
+	text := entry("alpha", checkout(t, "alpha", true), true) + "identity = \"agent-one\"\n" +
+		entry("beta", checkout(t, "beta", false), false) +
 		entry("gamma", gamma, false)
 	code, out, errs := run(t, text)
 	if code != 0 || errs != "" {
@@ -134,10 +131,9 @@ func TestCheckAcceptsOneLandingProjectAndTwoWithout(t *testing.T) {
 	for _, want := range []string{
 		"project alpha (example-org/alpha)", "landing: yes", "identity: agent-one", "identity: none", "reads: review marker acme-review",
 		"reads: bots sessions acme-dev[bot], landing acme-landing[bot]",
-		"reads: review pods begin alpha-review-", "reads: session pods begin alpha-dev-", "reads: landing pods begin alpha-ci-",
-		"reads: trial review pods begin alpha-trialpods-", "reads: trial session pods begin alpha-trialdev-", "reads: trial landing pods begin alpha-trialci-",
+		"box file: none",
 		"project beta (example-org/beta)", "landing: no", "reads: bots sessions beta-eva[bot], landing beta-one[bot]", "reads: review marker none",
-		"project gamma (example-org/gamma)", "reads: no pods", "reads: target branch main", "reads: review marker gamma-review",
+		"project gamma (example-org/gamma)", "reads: target branch main", "reads: review marker gamma-review",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the report lacks %q:\n%s", want, out)
@@ -147,13 +143,12 @@ func TestCheckAcceptsOneLandingProjectAndTwoWithout(t *testing.T) {
 
 // Claim 1: each mistake is named, with the projects it is about.
 func TestCheckNamesEachMistake(t *testing.T) {
-	alpha := checkout(t, "alpha", true, false)
+	alpha := checkout(t, "alpha", false)
 	text := entry("alpha", alpha, false) +
-		entry("alpha", checkout(t, "other", false, false), false) + // the same name
-		strings.Replace(entry("copy", checkout(t, "copy", false, false), false), "example-org/copy", "Example-Org/Alpha", 1) + // the same repository, in other case
+		entry("alpha", checkout(t, "other", false), false) + // the same name
+		strings.Replace(entry("copy", checkout(t, "copy", false), false), "example-org/copy", "Example-Org/Alpha", 1) + // the same repository, in other case
 		entry("again", alpha, false) + // the same checkout
-		entry("missing", filepath.Join(t.TempDir(), "nowhere"), false) +
-		entry("clash", checkout(t, "alpha-review", true, false), false) // pods begin "alpha-review-": the review pods of alpha begin "alpha-review-"
+		entry("missing", filepath.Join(t.TempDir(), "nowhere"), false)
 	code, _, errs := run(t, text)
 	if code == 0 {
 		t.Fatal("a file with mistakes was accepted")
@@ -163,11 +158,38 @@ func TestCheckNamesEachMistake(t *testing.T) {
 		"projects alpha and copy are both repository Example-Org/Alpha",
 		"projects alpha and again are both checkout " + alpha,
 		"project missing: the checkout ",
-		"projects alpha and clash have pod names that begin one another: review pods begin alpha-review- and review pods begin alpha-review-review-",
 	} {
 		if !strings.Contains(errs, want) {
 			t.Errorf("stderr lacks %q:\n%s", want, errs)
 		}
+	}
+}
+
+func TestCheckPrintsTheBoxFilesPodsOnceAndABoxFileItCannotReadIsAMistake(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
+		t.Setenv(name, dir)
+	}
+	boxFile := filepath.Join(dir, "central.toml")
+	machine, err := cibox.MachineFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, machine, "box_file = '"+boxFile+"'\n")
+	text := entry("alpha", checkout(t, "alpha", false), false) + entry("beta", checkout(t, "beta", false), false)
+	write(t, boxFile, boxtest.CentralText)
+	code, out, errs := run(t, text)
+	if code != 0 || errs != "" {
+		t.Fatalf("code %d, stderr %q", code, errs)
+	}
+	for _, pod := range project.CentralPods(boxtest.Central(t)) {
+		if line := fmt.Sprintf("box file: %s pods begin %s\n", pod.Kind, pod.Begin); strings.Count(out, line) != 1 {
+			t.Errorf("not once: %q in\n%s", line, out)
+		}
+	}
+	write(t, boxFile, "not a box file")
+	if code, _, errs = run(t, text); code != 1 || !strings.Contains(errs, "mistake: the box file is not read: ") {
+		t.Errorf("an unreadable box file: code %d, %q", code, errs)
 	}
 }
 
@@ -213,7 +235,7 @@ func TestCheckPrintsNoSecretAndWritesNothing(t *testing.T) {
 	logins := filepath.Join(home, "broker")
 	write(t, filepath.Join(logins, "monitor.json"), `{"user":"monitor","password":"value-marker-4"}`)
 	write(t, filepath.Join(logins, "pod-pool.toml"), "[broker]\nurl = \"nats://127.0.0.1:4222\"\n")
-	work := checkout(t, "alpha", true, false)
+	work := checkout(t, "alpha", false)
 	text := fmt.Sprintf("secrets_files = [%q, %q, %q]\nbroker_login_folder = %q\nlogin_folder = %q\ndroplet = \"sample-ci\"\n[daily_limits]\nspend_usd = 12.5\n",
 		good, secrets, filepath.Join(home, "absent.env"), logins, filepath.Join(home, "logins")) + entry("alpha", work, false)
 	before := snapshot(t, home) + snapshot(t, work)
@@ -237,7 +259,7 @@ func TestCheckPrintsNoSecretAndWritesNothing(t *testing.T) {
 // Claim 3: with none of the three keys, `monitor check` prints each Factory default with "(default)" and no mistake for a folder that is
 // not there; a key the file gives is printed without it.
 func TestCheckMarksEachDefaultPathAndNotAGivenOne(t *testing.T) {
-	text := entry("alpha", checkout(t, "alpha", false, false), false)
+	text := entry("alpha", checkout(t, "alpha", false), false)
 	code, out, errs := run(t, text)
 	if code != 0 || errs != "" {
 		t.Fatalf("code %d, stderr %q", code, errs)

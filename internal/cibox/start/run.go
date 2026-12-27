@@ -12,7 +12,6 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/cloud"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/status"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
-	"github.com/efi0ng/efiongs-fomo/internal/tsauth"
 )
 
 const (
@@ -52,30 +51,19 @@ func Run(ctx context.Context, d Deps, o Options) error {
 	if why := r.serveOptions(); why != "" {
 		return r.refused(why)
 	}
-	if d.Box.Central != nil {
-		var stop context.CancelFunc
-		ctx, stop = context.WithTimeout(ctx, startLimit)
-		defer stop()
-		why, err := r.servingRefusal(ctx, true)
-		if err != nil {
-			return err
-		}
-		if why != "" {
-			return r.refused(why)
-		}
-		central, why := centralOptions(d.Box, o)
-		if why != "" {
-			return r.refused(why)
-		}
-		o, r.o = central, central
-	} else if o.Target == "" {
-		branch, address, err := d.DefaultBranch(ctx)
-		if err != nil {
-			return r.refused("No --target given, and the default branch of " + address + " cannot be read: " + err.Error() + "; give --target.")
-		}
-		r.o.Target = branch
-		r.say("no --target given: using %s, the default branch of %s", branch, address)
+	ctx, stop := context.WithTimeout(ctx, startLimit)
+	defer stop()
+	why, err := r.servingRefusal(ctx, true)
+	if err != nil {
+		return err
 	}
+	if why != "" {
+		return r.refused(why)
+	}
+	if o, why = centralOptions(d.Box, o); why != "" {
+		return r.refused(why)
+	}
+	r.o = o
 	p, why, err := r.refuse(ctx)
 	if err != nil {
 		return err
@@ -84,7 +72,7 @@ func Run(ctx context.Context, d Deps, o Options) error {
 		return r.refused(why)
 	}
 	r.sayServing()
-	if err := r.create(ctx, p); err != nil || d.Box.Central == nil || r.trial {
+	if err := r.create(ctx, p); err != nil || r.trial {
 		return err
 	}
 	return r.products(ctx)
@@ -155,11 +143,7 @@ func (r *run) build(ctx context.Context, p plan) error {
 	if err != nil {
 		return err
 	}
-	tag, err := r.tag(tok)
-	if err != nil {
-		return err
-	}
-	authKey, err := d.Tailscale.NewKeyWith(ctx, tok, tag, name+" box", authKeyLife)
+	authKey, err := d.Tailscale.NewKeyWith(ctx, tok, r.tag(), name+" box", authKeyLife)
 	if err != nil {
 		return err
 	}
@@ -176,23 +160,19 @@ func (r *run) build(ctx context.Context, p plan) error {
 		}
 	}
 	on := ""
-	if !r.trial && d.Box.Central == nil {
+	if !r.trial && d.Box.Product != nil {
 		on = " on " + p.ref
 	}
 	r.say("box ready%s: ssh root@%s  (Droplet %d, $%s an hour)", on, peer.IP, droplet.ID, status.PriceText(size.PriceHourly))
 	return nil
 }
 
-// tag is the tailnet tag of the new box: a box file names a central Droplet's and each product box's, a product's one box
-// takes the OAuth client's one.
-func (r *run) tag(tok tsauth.Token) (string, error) {
+// tag is the tailnet tag of the new box, which the box file names for a central Droplet and for each product box.
+func (r *run) tag() string {
 	if p := r.d.Box.Product; p != nil {
-		return p.Tag, nil
+		return p.Tag
 	}
-	if c := r.d.Box.Central; c != nil {
-		return c.Droplet.Tag, nil
-	}
-	return tok.OneTag()
+	return r.d.Box.Central.Droplet.Tag
 }
 
 // failure is the error a failed start returns: an interrupt is said so, anything else is as it was.

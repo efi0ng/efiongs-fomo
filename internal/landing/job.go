@@ -29,7 +29,7 @@ const stoppedSaveLimit = 20 * time.Second
 // document. The functions are the real ones unless a test sets others.
 type Job struct {
 	Env    Env
-	Rental Rental // By, Deps, KeyFile, Command, Cistore and StageFile; the run's id is set here
+	Rental Rental // By, Deps, KeyFile, Command and Cistore; the run's id is set here
 	Store  Store  // ci-logs, for the job's record; nil: none is kept
 	// LogPrefix is the project's place in ci-logs for the job's record: "." or "" is its root.
 	LogPrefix string

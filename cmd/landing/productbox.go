@@ -102,7 +102,6 @@ func (b *productBox) environ(environ []string, o options, keep ...string) []stri
 func (b *productBox) apply(env *landing.Env, rental *landing.Rental, o options) {
 	env.Environ = b.environ(env.Environ, o, env.Settings.SpendKey, env.Settings.ReadyKey) // the box's settings.env, as the job service gave it
 	env.Factory = o.factory
-	env.Statuses = nil
 	release := b.release
 	if b.request != nil {
 		env.Statuses = b.request.Statuses(env.Settings.BotLogin)
@@ -196,7 +195,7 @@ func boxTest(o options, args []string, out, errs io.Writer) int {
 	}
 	var runner landing.Job
 	if err == nil {
-		runner, err = newJob(o, "test", say, box)
+		runner, err = newJob(o, say, box)
 	}
 	var doc landing.Document
 	if err != nil {

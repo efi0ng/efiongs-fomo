@@ -54,10 +54,14 @@ func TestEachWakeRuleFiresOnTheChangeItNamesAndOnlyThen(t *testing.T) {
 	// The window starts its scheduler with these: each names a source the monitor really has, for every project listed.
 	landing := true
 	one := Project{Project: settings.Project{Name: "acme", Repository: "acme/app", Landing: &landing},
-		Facts: project.Facts{Box: &project.Box{Name: "box", CistoreConfig: "ci/store.toml"}, Releases: nil}}
+		Facts: project.Facts{}}
 	two := Project{Project: settings.Project{Name: "bolt", Repository: "acme/bolt", Landing: &landing}, Facts: project.Facts{}}
 	names := map[string]bool{}
-	for _, s := range Sources(Deps{Projects: []Project{one, two}, Droplet: "box", Now: time.Now, Secrets: func() (map[string]string, error) { return nil, nil }}) {
+	central := &project.Box{Name: "box", Products: []project.Product{{Repository: "acme/app"}, {Repository: "acme/bolt", LogPrefix: "bolt"}}}
+	for _, s := range Sources(Deps{Projects: []Project{one, two}, Droplet: "box", Central: central, Now: time.Now, Secrets: func() (map[string]string, error) { return nil, nil }}) {
+		if names[s.Source.Name()] {
+			t.Errorf("%s is read twice", s.Source.Name())
+		}
 		names[s.Source.Name()] = true
 	}
 	afterACommand := map[string]bool{}

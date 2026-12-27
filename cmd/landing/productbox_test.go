@@ -328,7 +328,7 @@ func TestAProductBoxReadsAPodWithItsOwnFactoryReleasesPodCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, command := range []string{"test", "suite"} {
-		job, err := newJob(o, command, func(string) {}, box)
+		job, err := newJob(o, func(string) {}, box)
 		if err != nil {
 			t.Fatal(err)
 		}

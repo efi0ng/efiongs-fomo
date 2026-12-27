@@ -82,15 +82,11 @@ func useRun(ran *sources.PodRan) (run sources.ModelRun, ok bool) {
 func podModelRuns(in Inputs, now time.Time) (runs []sources.ModelRun, partial bool) {
 	day := now.UTC().Format("2006-01-02")
 	recorded := map[string]bool{}
-	if !in.PodRecords.OK() { // a project's records that cannot be read may hold a use of today
+	if !in.PodRecords.OK() { // records that cannot be read may hold a use of today
 		partial = true
 	}
-	var records []sources.PodLife
-	for _, p := range in.PodRecords.V {
-		partial = partial || p.Unread > 0 // a listed record not read yet may hold a use of today
-		records = append(records, p.Records...)
-	}
-	for _, l := range records {
+	partial = partial || in.PodRecords.V.Unread > 0 // as may a listed record not read yet
+	for _, l := range in.PodRecords.V.Records {
 		recorded[l.Pod] = true
 		if l.Session() {
 			if l.Ended.UTC().Format("2006-01-02") < day {

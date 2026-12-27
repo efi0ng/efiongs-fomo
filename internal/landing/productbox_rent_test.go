@@ -30,7 +30,7 @@ func TestAProductBoxsPodStagesReachTheJobAndItsPodCheckGetsNoLogin(t *testing.T)
 	var mu sync.Mutex
 	var stages []string
 	release := "v0.20261226.4"
-	r.rental.StageFile, r.rental.HostPackage = "", &release
+	r.rental.HostPackage = &release
 	r.rental.Stage = func(stage string, _ int, _ bool) { mu.Lock(); stages = append(stages, stage); mu.Unlock() }
 	r.pod.script = []string{"== merged into main", "tests/a.py::t PASSED [ 45%]", "== all done"}
 	r.pod.out["result.json"] = goodResult

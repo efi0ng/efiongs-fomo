@@ -69,8 +69,8 @@ func TestAnApprovedPullRequestIsTestedMergedAndSettled(t *testing.T) {
 	if got := r.gh.statuses[head7][0].TargetURL; !strings.Contains(got, "#c1") {
 		t.Fatalf("the status does not link the comment: %q", got)
 	}
-	if r.exists("landing.json") || r.exists(job7+".json") {
-		t.Fatal("the files of a posted result stay")
+	if r.exists("landing.json") {
+		t.Fatal("the note of a posted result stays")
 	}
 
 	// GitHub merges it: the next pass settles it with a release, the one after leaves it.
@@ -160,13 +160,15 @@ func TestARestartAtAnyPointOfTheSlotStartsNoSecondTestAndLosesNoResult(t *testin
 		}
 		r.restart()
 		r.jobs.startErr = nil
-		r.mustPass() // the pending status has no job: its result is a stopped test, not a lost one
-		if got := r.gh.of(head7)[0]; !strings.HasPrefix(got, "error: ") || r.exists("landing.json") || len(r.jobs.started) != 0 {
-			t.Fatalf("statuses %v started %v", r.gh.of(head7), r.jobs.started)
+		r.mustPass() // the box has no record of the job: the try is waited for, not lost
+		if got := r.gh.of(head7); len(got) != 1 || !r.exists("landing.json") || len(r.jobs.started) != 0 {
+			t.Fatalf("statuses %v started %v", got, r.jobs.started)
 		}
+		r.now = r.now.Add(lastWait)
 		r.mustPass()
-		if len(r.jobs.started) != 1 || r.jobs.started[0] != "pr-test-"+head7+"-2" {
-			t.Fatalf("started %v", r.jobs.started)
+		r.mustPass()
+		if len(r.jobs.started) != 1 || r.jobs.started[0] != job7+"-w1" || pending(r) != 1 {
+			t.Fatalf("started %v, statuses %v", r.jobs.started, r.gh.of(head7))
 		}
 	})
 	t.Run("when the status read lags behind the post", func(t *testing.T) {
@@ -219,7 +221,7 @@ func TestARestartAtAnyPointOfTheSlotStartsNoSecondTestAndLosesNoResult(t *testin
 		r.jobs.end(job7, 0)
 		r.result(job7, counted(head7, sha('b')))
 		r.gh.fail["PostStatus:success"] = errCrash
-		if err := r.pass(); !errors.Is(err, errCrash) || !r.exists(job7+".json") {
+		if err := r.pass(); !errors.Is(err, errCrash) || !r.exists("landing.json") {
 			t.Fatalf("pass %v", err)
 		}
 		r.restart()
@@ -255,11 +257,11 @@ func TestAResultsFilesGoOnlyAfterItsCommentAndItsStatus(t *testing.T) {
 			if err := r.pass(); !errors.Is(err, errCrash) {
 				t.Fatalf("pass %v", err)
 			}
-			if !r.exists("landing.json") || !r.exists(job7+".json") {
-				t.Fatalf("the result's files went before %s was posted", op)
+			if !r.exists("landing.json") {
+				t.Fatalf("the slot's note went before %s was posted", op)
 			}
 			r.mustPass()
-			if r.exists("landing.json") || r.exists(job7+".json") || r.gh.statuses[head7][0].State != "success" {
+			if r.exists("landing.json") || r.gh.statuses[head7][0].State != "success" {
 				t.Fatalf("statuses %v", r.gh.of(head7))
 			}
 		})
@@ -344,30 +346,28 @@ func TestAHungCallIsCutAtTheLimit(t *testing.T) {
 	}
 }
 
-func TestABoxWithoutAVerifiedKeyTestsNothing(t *testing.T) {
-	r := newRig(t)
-	r.settings.DeployKeyProof = filepath.Join(r.dir, "no-proof")
-	r.restart()
-	r.gh.open = []githubapp.Pull{approved(7, head7)}
-	r.mustPass()
-	if len(r.jobs.started) != 0 || r.exists("landing.json") || len(r.gh.statuses[head7]) != 0 || len(r.said) != 1 || r.said[0] != WaitingForKey {
-		t.Fatalf("started %v said %v", r.jobs.started, r.said)
-	}
-}
-
-func TestAJobThatCannotStartIsAStoppedTest(t *testing.T) {
-	r := newRig(t)
-	r.jobs.startErr = Refused{"no such kind"}
-	r.gh.open = []githubapp.Pull{approved(7, head7)}
-	r.mustPass()
-	if got := r.gh.of(head7); got[0] != "error: The job did not start: no such kind" || r.exists("landing.json") {
-		t.Fatalf("statuses %v", got)
-	}
-	r.jobs.startErr = NoAnswer{"timed out"}
-	r.gh.statuses[head7] = nil
-	r.mustPass()
-	if !r.exists("landing.json") || r.gh.of(head7)[0] != "pending: Testing on bbbbbbbb (try 1)" || !strings.Contains(strings.Join(r.said, "\n"), "No answer starting") {
-		t.Fatalf("statuses %v said %v", r.gh.of(head7), r.said)
+// A stopped test is an error status, which the queue tries once more: each try posts once, and then the next pull request is tested.
+func TestAJobTheBoxRefusesOrDoesNotKnowIsAStoppedTestAndTheQueueGoesOn(t *testing.T) {
+	const words = "The job did not start: no such kind"
+	for name, err := range map[string]error{"refused": Refused{"no such kind"}, "unknown": Unknown{"no such kind"}} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.jobs.startErr = err
+			r.gh.open = []githubapp.Pull{approved(7, head7), approved(8, sha('8'))}
+			r.mustPass()
+			if got := r.gh.of(head7); got[0] != "error: "+words || r.gh.count(7, words) != 1 || r.exists("landing.json") {
+				t.Fatalf("statuses %v comments %+v", got, r.gh.comments[7])
+			}
+			r.mustPass() // the second and last try
+			r.jobs.startErr = nil
+			r.mustPass()
+			if len(r.jobs.started) != 1 || !strings.Contains(r.jobs.started[0], sha('8')) {
+				t.Errorf("the queue did not go on: started %v", r.jobs.started)
+			}
+			if r.gh.count(7, words) != 2 || len(r.gh.comments[7]) != 2 {
+				t.Errorf("one post for each try: %+v", r.gh.comments[7])
+			}
+		})
 	}
 }
 

@@ -49,7 +49,7 @@ func kept[T any](known map[string]sources.Result, name string) T {
 type Setup struct {
 	Names      sources.PodNames // whose a rented machine or a pool pod is, by the beginning of its name
 	Projects   []string         // the listed projects, in the order of the settings
-	BoxProject string           // the project whose box settings name the Droplet; "" when none does
+	BoxProject string           // the project whose checkout the Droplet's buttons run from; "" when the Droplet is not the box file's
 	// CentralBox is the Droplet's name where this computer's box file is its own, and ProductBoxes that file's product boxes: every box's
 	// health then comes with the pods' reports.
 	CentralBox   string
@@ -68,12 +68,11 @@ type Inputs struct {
 	Droplet      Reading[sources.Droplet]
 	DropletMerge Reading[sources.DropletMerge]
 	DropletTools Reading[sources.DropletTools]
-	BoxMemory    Reading[sources.BoxMemory]
 	Activity     Reading[sources.Activity]
 	Spend        Reading[sources.SpendToday] // one total for every project
 	Merged       Reading[[]sources.MergedPullRequests]
 	Sweeps       Reading[[]sources.Sweeps]
-	PodRecords   Reading[[]sources.PodRecords]
+	PodRecords   Reading[sources.PodRecords] // one for every product: absent on a computer with no box file
 	Pulls        Reading[[]sources.PullRequests]
 	Releases     Reading[[]sources.Releases]
 	RunPod       Reading[sources.Machines]
@@ -100,11 +99,11 @@ func InputsOf(results []sources.Result, setup Setup) Inputs {
 	}
 	in := Inputs{
 		Droplet: readBox[sources.Droplet](known, "droplet"), DropletMerge: readBox[sources.DropletMerge](known, "droplet_merge"),
-		DropletTools: readBox[sources.DropletTools](known, "droplet_tools"), BoxMemory: readBox[sources.BoxMemory](known, "box_memory"),
-		Activity: read[sources.Activity](known, "activity"),
-		Spend:    oneSpend(readEach[sources.SpendToday](known, "spend", setup.Projects)),
-		Merged:   readEach[sources.MergedPullRequests](known, "merged", setup.Projects), Sweeps: readEach[sources.Sweeps](known, "sweeps", setup.Projects),
-		PodRecords: readEach[sources.PodRecords](known, "pod_records", setup.Projects), Pulls: readEach[sources.PullRequests](known, "pulls", setup.Projects),
+		DropletTools: readBox[sources.DropletTools](known, "droplet_tools"),
+		Activity:     read[sources.Activity](known, "activity"),
+		Spend:        oneSpend(readEach[sources.SpendToday](known, "spend", setup.Projects)),
+		Merged:       readEach[sources.MergedPullRequests](known, "merged", setup.Projects), Sweeps: readEach[sources.Sweeps](known, "sweeps", setup.Projects),
+		PodRecords: readBox[sources.PodRecords](known, "pod_records"), Pulls: readEach[sources.PullRequests](known, "pulls", setup.Projects),
 		Releases: readEach[sources.Releases](known, "release", setup.Projects),
 		RunPod:   read[sources.Machines](known, "machines_runpod"), VastAI: read[sources.Machines](known, "machines_vastai"),
 		BalanceRP: read[sources.Balance](known, "balance_runpod"), BalanceVast: read[sources.Balance](known, "balance_vastai"),
@@ -112,12 +111,16 @@ func InputsOf(results []sources.Result, setup Setup) Inputs {
 		Account: read[sources.Account](known, "account"), AccountKept: kept[sources.Account](known, "account"), Setup: setup,
 	}
 	in.ReportsKept = kept[sources.Reports](known, "reports")
+	// With no project read there is no spend source to say that the log store cannot be read: the pods' records say it.
+	if len(setup.Projects) == 0 && in.PodRecords.CantTell {
+		in.Spend = Reading[sources.SpendToday]{Label: in.Spend.Label, CantTell: true, Why: in.PodRecords.Why}
+	}
 	in.takeBoxes(known)
 	return in
 }
 
-// readBox is a reading of the Droplet: one no listed project's settings name is absent (nothing there to read), never "checking…" once
-// the readings are in.
+// readBox is a reading of a box: with no box file for it there is no source, and it is absent (nothing there to read), never "checking…"
+// once the readings are in.
 func readBox[T any](known map[string]sources.Result, name string) Reading[T] {
 	if _, listed := known[name]; !listed && len(known) > 0 {
 		return Reading[T]{Absent: true}

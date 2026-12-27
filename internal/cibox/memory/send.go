@@ -24,7 +24,7 @@ const sendLimit = 5 * time.Second
 // Sender sends a box's reading to the central broker.
 type Sender struct {
 	// CentralCopy and ProductCopy say which kind of box this is by being there; neither is read, as they are root's.
-	// A box with neither (a one-box Droplet) sends nothing.
+	// A box with neither sends nothing.
 	CentralCopy, ProductCopy string
 	Store                    string        // the box's cistore.toml: the broker's address and the driver login's file
 	Limit                    time.Duration // 0: sendLimit
