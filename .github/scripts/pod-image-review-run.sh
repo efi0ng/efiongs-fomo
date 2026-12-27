@@ -23,7 +23,7 @@ for source in 'go [0-9.]+' 'go libraries' 'node [0-9.]+' 'opencode [0-9.]+'; do
 done
 
 echo "== the catching tests' command, on a test that needs a library"
-as_work_user 'mkdir catch && printf "%s\n" "package catch" "import (\"testing\"; _ \"github.com/BurntSushi/toml\")" \
+as_work_user 'printf "%s\n" "package catch" "import (\"testing\"; _ \"github.com/BurntSushi/toml\")" \
   "func TestImage(t *testing.T) {}" > catch/image_test.go'
 as_work_user "$(script test)"
 
