@@ -15,7 +15,7 @@ as_work_user() { setpriv --reuid=agent --regid=agent --init-groups env HOME=/hom
 for s in setup install check; do echo "== $s"; SECONDS=0; bash -c "$(script $s)"; echo "== $s took ${SECONDS}s"; done
 echo "== report"; as_work_user "$(script report)"
 echo "== work user"
-as_work_user 'mkdir catch && printf "%s\n" "package catch" "import (\"testing\"; _ \"github.com/BurntSushi/toml\")" "func TestImage(t *testing.T) {}" > catch/image_test.go'
+as_work_user 'printf "%s\n" "package catch" "import (\"testing\"; _ \"github.com/BurntSushi/toml\")" "func TestImage(t *testing.T) {}" > catch/image_test.go'
 as_work_user "$(script test)"
 echo "== where"
 ls -ld "$REVIEW_ROOT/go" "$REVIEW_ROOT/node"
