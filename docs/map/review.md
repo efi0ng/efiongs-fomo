@@ -61,7 +61,6 @@ The pool's broker (requests, renews and releases a lease), the pod over SSH ([po
 * The `Pod image` workflow runs the file's setup, install, check, report and test commands in the Factory's image with the network off, so each must pass there.
 * `efiongs-fomo-agents`' `review.toml` follows the Factory's commands and tool versions by hand: an old version there only makes its reviews download that tool.
 * The Factory's one test entry is `catch/` (package `catch`, format `gotest`); caps and limits are the agreed ones ($2.00 model, $0.50 pod, `inactive_minutes` 15 over an 840 s longest limit).
-* **The gap:** from the Factory pull requests' landing until the Monitor answers `models.login` (a tools release the Monitor runs) and the CI box's broker is remade with `broker-config`, a Factory branch's review is `not run` (nothing answers, a switch never received is off) and its plan gets the challenger.
 * A later pass that meets the plan's limit stops that pass and the run never moves to the paid key; a subscription run needs no paid key held.
 * The login request is answered by every Monitor (plain subscribers, no queue group) and the first reply wins; a Monitor with no token answers only after a short wait, so a Monitor that holds one is heard first.
 * A config with `[model_login]` needs a `review` release that knows the table; an older `review` refuses it, so the agents package's `review.toml` moves its pin first.
