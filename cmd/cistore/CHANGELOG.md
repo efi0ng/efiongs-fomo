@@ -1,5 +1,9 @@
 # cistore changelog
 
+## 0.10.2
+
+A relative `SETTINGS_FILE` or `SECRETS_FILES` path written in a checkout's `.env` is now read from that checkout's folder, not from the folder the command runs in. Absolute paths and paths set in the environment are as before.
+
 ## 0.10.1
 
 * Reads a box file or pool file that has repository tables (`[[pods.repository]]`, `[[repository]]`). An older release refuses such a file.

@@ -1,5 +1,9 @@
 # dev-pod changelog
 
+## 2.5.1
+
+A relative `SETTINGS_FILE` or `SECRETS_FILES` path written in a checkout's `.env` is now read from that checkout's folder, not from the folder the command runs in. Absolute paths and paths set in the environment are as before.
+
 ## 2.5.0
 
 `up` and `target setup` turn the Factory's git hooks on (`hooks on`, by the clone's own launcher) in each clone whose `factory.toml` has a `[hooks]` table, after every project's set-up. A refusal removes the pod, or fails that product of the account.
