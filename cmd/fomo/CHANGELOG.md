@@ -1,5 +1,9 @@
 # fomo changelog
 
+## 0.3.3
+
+With no pin beside it, `fomo` names the first-download script of the newest release, not the old one-line command.
+
 ## 0.3.2
 
 No change in what it does: it imports packages that gained the Factory host file's place and reader (`machinedir.HostFiles`, `agentconf.ReadHost`).
