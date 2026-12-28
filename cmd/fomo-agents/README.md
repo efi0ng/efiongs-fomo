@@ -143,7 +143,7 @@ fomo-agents host show
 
 ## A fresh machine
 
-Download the suite's release asset `fomo-agents-<os>-<arch>` for the machine (`windows-amd64`, `linux-amd64` or `darwin-arm64`, the three the release builds) from `https://github.com/efi0ng/efiongs-fomo/releases`, check its SHA-256 against the entry for the tool and platform in the same release's `manifest.json`, and put it on the path. Where a project already has a `.fomo/`, its launcher (`.fomo-bin/fomo`, [cmd/fomo](../fomo/README.md)) runs the tool. A clone with none takes the package's joining guide's first-download line, which fetches `fomo` the same checked way and runs `fomo fomo-agents install`. `dev-pod up` does this on a pod, from its own suite's release.
+Download the suite's release asset `fomo-agents-<os>-<arch>` for the machine (`windows-amd64`, `linux-amd64` or `darwin-arm64`, the three the release builds) from `https://github.com/efi0ng/efiongs-fomo/releases`, check its SHA-256 against the entry for the tool and platform in the same release's `manifest.json`, and put it on the path. Where a project already has a `.fomo/`, its launcher (`.fomo-bin/fomo`, [cmd/fomo](../fomo/README.md)) runs the tool. A clone with none runs the first-download script each release publishes (`first-download.sh`, `first-download.ps1`; the package's [joining guide](https://github.com/efi0ng/efiongs-fomo-agents/blob/main/docs/joining.md) has the commands), which fetches `fomo` the same checked way and runs `fomo fomo-agents install`. `dev-pod up` does this on a pod, from its own suite's release.
 
 The Floor manager's place, on Windows, Mac and Linux alike:
 

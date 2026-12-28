@@ -63,7 +63,7 @@ func On(dir string, out io.Writer) error {
 	}
 	fmt.Fprintf(out, "hooks: %s in %s\n", state, c.HooksDir())
 	if _, err := os.Stat(filepath.Join(c.Main, launcher.BinDir, launcher.Name(runtime.GOOS))); err != nil {
-		fmt.Fprintf(out, "hooks: warning: no launcher at %s, so every commit and push is refused; run the first-download line in %s\n",
+		fmt.Fprintf(out, "hooks: warning: no launcher at %s, so every commit and push is refused; run the first-download script (first-download.sh or .ps1 of the newest efiongs-fomo release) in %s\n",
 			filepath.Join(c.Main, launcher.BinDir, "fomo"), c.Main)
 	}
 	return nil

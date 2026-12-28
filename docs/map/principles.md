@@ -46,7 +46,7 @@ None known.
     * Testing ahead of approval never gives unreviewed scripts a write credential.
   * **The Factory stands alone.** A project runs the Factory's tools by the Factory's own commands; it never wraps or re-exports them, and the Factory never names a project. A port may change the command people type; any other change in behaviour is agreed in its plan.
     * The Factory's tooling and a product's tooling are controlled apart; a product's choice never changes the Factory's tooling.
-  * **The Factory's code is Go.** No Python in `efiongs-fomo`: its `check` refuses any Python file. `efiongs-fomo-agents` follows once its Python is ported: the suite has the Go pages client and the package's `pages.py` is gone; until then its `tools.py`, its CI scripts and its tests (FOMO-110) are the Python that remains.
+  * **The Factory's code is Go.** No Python in `efiongs-fomo`: its `check` refuses any Python file. `efiongs-fomo-agents` has no Python file left either; its `check` does not refuse one yet.
   * **Portable on Windows, Mac and Linux.** All tooling stays usable on Windows, Mac and Linux. Parts are not portable yet; every new change is system-agnostic, or supports every system.
   * **Separate identities hold secrets.** Services and agents run as their own system users, never root.
     * A secret kept from agents is readable only by a deterministic service's identity, never an agent's; a key kept from an agent is used only by a service under another user, never by a program the agent runs; no setuid.

@@ -170,7 +170,7 @@ func runTool(tool string, args []string, errs io.Writer, e env) (int, error) {
 			return 0, err
 		}
 		if tool != bootstrapTool {
-			return 0, launcher.Refusal{Msg: fmt.Sprintf("fomo: no pin beside %s, so %s is not run: run `fomo %s install` (or the package's first-download line) first", e.exe, tool, bootstrapTool)}
+			return 0, launcher.Refusal{Msg: fmt.Sprintf("fomo: no pin beside %s, so %s is not run: run `fomo %s install` (or the newest efiongs-fomo release's first-download script) first", e.exe, tool, bootstrapTool)}
 		}
 		fmt.Fprintf(errs, "fomo: no pin beside %s; using the newest suite\n", e.exe)
 		if pin, _, err = e.src.Manifest("latest"); err != nil {
