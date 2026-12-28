@@ -1,5 +1,9 @@
 # monitor changelog
 
+## 0.11.1
+
+Rebuilt with the Linear client whose open filter leaves out Duplicate issues. Nothing else changes in this tool.
+
 ## 0.11.0
 
 The Droplet's Start and Stop run from the box file's folder, with the launcher there, and need no listed project that holds the Factory's package. They name the box file the window started with. They, and the update's two commands in that folder (a listed project or not), ignore any `FOMO_IDENTITY`, `SECRETS_FILES` and `SETTINGS_FILE` the Monitor inherited: the folder's `.env` names them. A pod's Drop is as before.

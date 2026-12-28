@@ -1,5 +1,9 @@
 # pm-check changelog
 
+## 0.2.6
+
+The lists of open issues now leave out Duplicate issues, as they do Done and Canceled.
+
 ## 0.2.5
 
 A relative `SETTINGS_FILE` or `SECRETS_FILES` path written in a checkout's `.env` is now read from that checkout's folder, not from the folder the command runs in. Absolute paths and paths set in the environment are as before.

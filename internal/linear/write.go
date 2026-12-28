@@ -2,6 +2,7 @@ package linear
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -195,7 +196,7 @@ func (c *Client) projectAndMilestone(parent, projectName, milestoneName string) 
 }
 
 // SetStatus sets an issue's status. The name is resolved before anything is written, so an unknown one changes
-// nothing. With withSteps the sub-issues that are not Done or Canceled go first, in the app's order, then the issue.
+// nothing. With withSteps the sub-issues that are not Done, Canceled or Duplicate go first, in the app's order, then the issue.
 func (c *Client) SetStatus(issue, status string, withSteps bool) (*Result, error) {
 	team, err := c.teamOfIssue(issue)
 	if err != nil {
@@ -218,7 +219,7 @@ func (c *Client) SetStatus(issue, status string, withSteps bool) (*Result, error
 		var steps []string
 		for _, s := range inAppOrder(nodes(node.Get("children"))) {
 			s := asObject(s)
-			if kind := text(asObject(s.Get("state")).Get("type")); kind != "completed" && kind != "canceled" {
+			if !slices.Contains(closedTypes, text(asObject(s.Get("state")).Get("type"))) {
 				steps = append(steps, text(s.Get("identifier")))
 			}
 		}

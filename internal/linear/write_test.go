@@ -56,7 +56,8 @@ func writeFake(t *testing.T) *fakeServer {
 			 {"identifier":"ABC-4","title":"d","priority":0,"prioritySortOrder":1,"state":{"name":"Todo","type":"unstarted"}},
 			 {"identifier":"ABC-3","title":"c","priority":2,"prioritySortOrder":1,"state":{"name":"Done","type":"completed"}},
 			 {"identifier":"ABC-2","title":"b","priority":2,"prioritySortOrder":2,"state":{"name":"Todo","type":"unstarted"}},
-			 {"identifier":"ABC-5","title":"e","priority":1,"prioritySortOrder":9,"state":{"name":"Todo","type":"unstarted"}}]}}}}`
+			 {"identifier":"ABC-5","title":"e","priority":1,"prioritySortOrder":9,"state":{"name":"Todo","type":"unstarted"}},
+			 {"identifier":"ABC-6","title":"f","priority":1,"prioritySortOrder":1,"state":{"name":"Duplicate","type":"duplicate"}}]}}}}`
 		case has("children(first: 100)"):
 			return 200, family
 		case has("issue(id: $id) { project { id name } projectMilestone"):
@@ -418,7 +419,7 @@ func TestStatusWithStepsMovesOpenStepsInAppOrderThenTheIssue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The Done step ABC-3 stays; the rest go Urgent first, then by the drag order, then No priority.
+	// The Done step ABC-3 and the Duplicate step ABC-6 stay; the rest go Urgent first, then by the drag order, then No priority.
 	want := "ABC-5 is now Done\nABC-2 is now Done\nABC-4 is now Done\nABC-1 is now Done"
 	if got.Text != want {
 		t.Errorf("text:\n%s", got.Text)

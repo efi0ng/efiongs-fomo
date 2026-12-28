@@ -117,7 +117,7 @@ var commands = []command{
 			fs.StringVar(&o.delegate, "delegate", "", "only issues delegated to "+whoHelp)
 			fs.StringVar(&o.project, "project", "", "only issues in this project (name in any case)")
 			fs.StringVar(&o.milestone, "milestone", "", "only issues in this milestone of --project (name in any case)")
-			fs.BoolVar(&o.open, "open", false, "leave out issues that are Done or Canceled")
+			fs.BoolVar(&o.open, "open", false, "leave out issues that are Done, Canceled or Duplicate")
 			fs.BoolVar(&o.allPages, "all-pages", false, "read every page, not only the first 100 issues")
 			fs.BoolVar(&o.full, "full", false, "add description, url, createdAt, the status type and the first 50 comment bodies "+
 				"of each issue (shown by --json; 50 issues a page)")
@@ -156,7 +156,7 @@ var commands = []command{
 		}},
 	{name: "status", help: "set an issue's status", args: []string{"ISSUE", "STATUS"},
 		flags: func(fs *flag.FlagSet, o *options) {
-			fs.BoolVar(&o.withSteps, "with-steps", false, "also set its sub-issues that are not Done or Canceled, then the issue")
+			fs.BoolVar(&o.withSteps, "with-steps", false, "also set its sub-issues that are not Done, Canceled or Duplicate, then the issue")
 		},
 		run: func(c *linear.Client, o *options, a []string, env *linear.Env) (*linear.Result, error) {
 			return c.SetStatus(a[0], a[1], o.withSteps)

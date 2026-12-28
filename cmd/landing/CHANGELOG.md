@@ -1,5 +1,9 @@
 # landing changelog
 
+## 1.6.3
+
+The scheduled tasks no longer count a Duplicate issue as open when they look for an issue to comment on.
+
 ## 1.6.2
 
 A relative `SETTINGS_FILE` or `SECRETS_FILES` path written in a checkout's `.env` is now read from that checkout's folder, not from the folder the command runs in. Absolute paths and paths set in the environment are as before.

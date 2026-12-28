@@ -1,5 +1,9 @@
 # ci-box changelog
 
+## 1.7.1
+
+Rebuilt with the Linear client whose open filter leaves out Duplicate issues. Nothing else changes in this tool.
+
 ## 1.7.0
 
 The box's folder is now the one its box file is in, whatever folder `ci-box` runs in: the pin there names the Factory's programs, the `.env` there this computer's files, and the log store's program and the global git setting for the denylist (`aft.denylist`, a conditional include too) are read from there. No checkout gives them any more.
