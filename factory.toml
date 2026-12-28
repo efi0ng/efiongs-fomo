@@ -40,6 +40,7 @@ mkdir -p "$HOME/.spool/progress" "${TMPDIR:-/tmp}/efiongs-fomo" "$HOME/.config/n
 printf 'source = "pod.dev"\nstate_dir = "%s"\n' "$HOME/.cache/needs-you" > "$HOME/.config/needs-you/pod.toml" &&
 git config --global aft.denylist "$HOME/.config/efiongs-fomo/denylist.txt"
 '''
+windows = "exit 0" # nothing to do there; with no line every set-up of a Windows account warns
 
 # gofmt and the pinned staticcheck, as the check workflow runs them, so a session learns before GitHub does.
 [[plan.submit]]
