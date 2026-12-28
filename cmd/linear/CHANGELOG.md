@@ -1,5 +1,9 @@
 # linear changelog
 
+## 0.5.4
+
+`list --open` now leaves out Duplicate issues, as it does Done and Canceled. `status --with-steps` no longer moves a Duplicate sub-issue. `file-advisories` no longer counts a Duplicate issue as open.
+
 ## 0.5.3
 
 A relative `SETTINGS_FILE` or `SECRETS_FILES` path written in a checkout's `.env` is now read from that checkout's folder, not from the folder the command runs in. Absolute paths and paths set in the environment are as before.
