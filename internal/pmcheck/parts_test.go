@@ -108,7 +108,7 @@ func TestListsOfOneTeamAndLabelAreSharedAndComplete(t *testing.T) {
 		t.Errorf("%d requests, want 9", len(filters))
 	}
 	for _, f := range filters {
-		if !strings.Contains(fmt.Sprint(f["state"]), "completed canceled") {
+		if !strings.Contains(fmt.Sprint(f["state"]), "completed canceled duplicate") {
 			t.Errorf("a list that is not open only: %v", f)
 		}
 	}
