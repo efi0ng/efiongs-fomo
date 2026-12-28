@@ -1,5 +1,9 @@
 # plan changelog
 
+## 0.4.0
+
+`new` turns the Factory's git hooks on in the main checkout when its `factory.toml` has a `[hooks]` table, and makes nothing when that is refused.
+
 ## 0.3.0
 
 `plan new` and `plan submit` print a warning, last, when the project's main checkout has changed or untracked files, commits not on `origin/<base>`, or another branch checked out. It names the files and says what to do; it never changes the exit code or stops the command.

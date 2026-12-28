@@ -1,5 +1,9 @@
 # dev-pod changelog
 
+## 2.5.0
+
+`up` and `target setup` turn the Factory's git hooks on (`hooks on`, by the clone's own launcher) in each clone whose `factory.toml` has a `[hooks]` table, after every project's set-up. A refusal removes the pod, or fails that product of the account.
+
 ## 2.4.0
 
 * The pin file also holds Go, cistore and needs-you, marked `image`: only the pod image (`images/pod`) installs them. An account's set-up installs the same tools as before.

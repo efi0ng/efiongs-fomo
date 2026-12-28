@@ -1,5 +1,9 @@
 # landing changelog
 
+## 1.6.1
+
+Rebuilt: a package it imports changed (OpenCode's read-only agents may run `.fomo-bin/fomo map-check lookup` in place of the package's `tools.py`).
+
 ## 1.6.0
 
 * Reads a box file or pool file that has repository tables (`[[pods.repository]]`, `[[repository]]`). An older release refuses such a file.
