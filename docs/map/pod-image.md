@@ -17,7 +17,7 @@ The Factory's public image for its pods, `ghcr.io/efi0ng/fomo-pod`, in two forms
 * `install-claude-code`: adds Claude Code in a private image or a project's set-up. Until it has run, `/usr/local/bin/claude` is a link to nothing.
 * `smoke.sh`: each form's test, run with the network off, in a login by ssh. Products run it in their own images too.
 * `internal/podimage`: a tag (a hash of the form's inputs), the build context, the registry's answer, the layer check and which changes start the workflow.
-* The `Pod image` workflow builds, tests, checks and pushes, and runs [review](review.md)'s commands in the Factory's form, in a new image before its push. A tag the registry holds is not built again.
+* The `Pod image` workflow builds, tests, checks and pushes, and runs [review](review.md)'s commands in the Factory's form, in a new image before its push. A tag the registry holds is not built again, only held to the workflow's own Python and OpenCode checks.
 
 ## Runs on
 GitHub Actions; the image on a rented pod ([pod-pool](pod-pool.md)) or a container, Linux amd64.
@@ -32,6 +32,7 @@ The GitHub container registry, the downloads pinned in `internal/devpod/pins/pin
 * The package is public: a push to any branch that changes an input publishes a new public image.
 * Accepted: the registry has no conditional push, so only the workflow's queue (100 waiting, then canceled) keeps two runs from pushing one tag.
 * The harness's update in [dev-pod](dev-pod.md) and `npm install -g` work because `/opt/agent-tools` is the work user's; an update of OpenCode there brings back the spare programs the image drops.
+* The image keeps only OpenCode's AVX2 build: on a processor without AVX2 it does not run, and a review downloads OpenCode.
 * Each harness's own updating is turned off by a file, not a Dockerfile `ENV`, which neither a login nor a command run over ssh sees.
 * A product's image must hold no ssh host key in any layer: remove one in the same `RUN` that makes it.
 
