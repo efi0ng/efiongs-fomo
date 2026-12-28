@@ -271,3 +271,24 @@ func TestATrialStopAsksNoLandingAndNamesTheDevPodsItLeaves(t *testing.T) {
 		t.Errorf("output:\n%s", w.said())
 	}
 }
+
+// Without the pin the sweep has no program, and rented pods would stay running: a plain stop leaves the box as it is, and
+// a forced one destroys it and says the pods were not swept.
+func TestAStopWithNoPinIsRefusedUnlessForced(t *testing.T) {
+	w := newWorld(t)
+	w.ownLogins()
+	w.unpinned = errors.New("no Factory pin in /box: run `fomo-agents install` there")
+	err := w.stop(w.live(), stop.Options{})
+	if !errors.Is(err, stop.ErrRefused) || !strings.Contains(w.said(), w.unpinned.Error()) {
+		t.Fatalf("err %v, output %q", err, w.said())
+	}
+	if len(w.events) != 0 || len(w.droplets) != 1 {
+		t.Errorf("a refused stop touched the box: %q", w.events)
+	}
+	if err := w.stop(w.live(), stop.Options{Force: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !w.has("delete-droplet 4001") || w.has("sweep /creds") || !strings.Contains(w.said(), "pool pods not swept: "+w.unpinned.Error()) {
+		t.Errorf("events %q, output %q", w.events, w.said())
+	}
+}

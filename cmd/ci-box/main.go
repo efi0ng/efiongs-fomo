@@ -1,6 +1,8 @@
 // ci-box builds, sets up, stops and checks a CI Droplet: the server that tests and lands pull requests.
 // A central Droplet's facts are in its box file, a product box's in that and its product's own two files; this program
 // names no project.
+// On this computer the box's folder is its box file's: the pin there names the Factory's programs and the .env there this
+// computer's files, so the current folder changes nothing.
 // Exit 0 done, 1 a refusal or a failure, 2 a bad command line.
 package main
 
@@ -23,7 +25,6 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/status"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
 	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
-	"github.com/efi0ng/efiongs-fomo/internal/pages"
 )
 
 const usage = `usage: ci-box start [--region R] [--size S] [--name NAME [--program FILE] [--serve]] [--box FILE]
@@ -40,7 +41,8 @@ const usage = `usage: ci-box start [--region R] [--size S] [--name NAME [--progr
        ci-box box push [--name NAME] [--box FILE]
        ci-box dev-pod-settings [--machine FILE] [--box FILE]
        ci-box memory
-       ci-box --version`
+       ci-box --version
+The box file's folder gives the pin (fomo-agents install) and the .env, whatever folder ci-box runs in.`
 
 const (
 	exitFailed = 1
@@ -157,7 +159,7 @@ func statusCommand(args []string, out io.Writer) error {
 		}}},
 		Pool:        live.PoolLogin{Folder: logins, File: cibox.PoolConfigName},
 		TCP:         live.TCP,
-		LinksHost:   func() string { return linksHost(box.Root) },
+		LinksHost:   func() string { return linksHost(computer) },
 		Now:         time.Now,
 		Out:         out,
 		Serving:     serves,
@@ -166,13 +168,9 @@ func statusCommand(args []string, out io.Writer) error {
 	return status.Run(ctx, deps, *name)
 }
 
-// linksHost is the tailnet name the pages' links use: the host of the pages client's base address, "" when unknown.
-func linksHost(root string) string {
-	s, err := pages.Load(root)
-	if err != nil {
-		return ""
-	}
-	_, after, _ := strings.Cut(s.Base, "://")
+// linksHost is the tailnet name the pages' links use: the host of this computer's PAGES_BASE, "" when unknown.
+func linksHost(computer *cibox.Computer) string {
+	_, after, _ := strings.Cut(computer.Get("PAGES_BASE"), "://")
 	host, _, _ := strings.Cut(after, "/")
 	return host
 }

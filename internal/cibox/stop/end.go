@@ -208,28 +208,42 @@ func contains(list []string, s string) bool {
 	return false
 }
 
+// sweepLogins says whether the stop sweeps: the box is one with a pool and this computer has a saved login that is this
+// box's. why says what is wrong with a saved login that is not.
+func (r *run) sweepLogins(ip string) (want poolfile.Prefixes, sweeps bool, why string) {
+	if r.product {
+		return want, false, ""
+	}
+	login := r.d.Pool(r.d.Folder)
+	host, has := login.Login()
+	if !has { // a box that never had a pool, or one this computer did not make
+		return want, false, ""
+	}
+	want, why = r.loginsAreTheBoxs(login, host, ip)
+	return want, why == "", why
+}
+
 // endPool stops the pool's service, waits for it to be inactive (no new pod after the sweep), stops the log store's, and removes every pod of the pool
 // through the providers from this computer, only with logins that are this box's.
 func (r *run) endPool(ctx context.Context, ip string) {
 	login := r.d.Pool(r.d.Folder)
-	host, has := login.Login()
-	why := ""
-	var want poolfile.Prefixes
-	if has {
-		want, why = r.loginsAreTheBoxs(login, host, ip)
-	}
-	if has && why == "" {
+	want, sweeps, why := r.sweepLogins(ip)
+	if sweeps {
 		r.sayDevPods(ctx, login)
 	}
 	if ip != "" {
 		r.stopService(ctx, ip, r.d.Box.Services.Pool, "the pool service", "; sweeping anyway")
 		r.stopService(ctx, ip, r.d.Box.Services.Cistore, "cistore serve", "")
 	}
-	if !has { // a box that never had a pool, or one this computer did not make
-		return
-	}
 	if why != "" {
 		r.say("pool sweep skipped: %s; look with `pod-pool list --provider`", why)
+		return
+	}
+	if !sweeps {
+		return
+	}
+	if err := r.d.Pinned(); err != nil {
+		r.say("pool pods not swept: %v; look with `pod-pool list --provider`", err)
 		return
 	}
 	removed, err := login.Sweep(ctx, want.Landing, want.Reserve)

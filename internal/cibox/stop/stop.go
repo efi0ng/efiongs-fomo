@@ -60,9 +60,11 @@ type Deps struct {
 	Folder string
 	// Template is the box's pool settings as text: the live box's pod prefixes are the ones it gives.
 	Template func() (string, error)
-	Sleep    func(ctx context.Context, d time.Duration) error
-	Now      func() time.Time
-	Out      io.Writer
+	// Pinned is nil when the box's folder has the pin, which names the program the sweep runs.
+	Pinned func() error
+	Sleep  func(ctx context.Context, d time.Duration) error
+	Now    func() time.Time
+	Out    io.Writer
 }
 
 // Options are the command line.
@@ -111,6 +113,18 @@ func Run(ctx context.Context, d Deps, o Options) error {
 		if st, err := d.Tailnet.Status(ctx); err == nil { // a tailnet that cannot be read is a box that cannot be asked
 			if found, ok := st.Find(o.Name); ok {
 				peer = &found
+			}
+		}
+	}
+	if seen != nil && !o.Force { // before the box is touched: without the sweep its rented pods would stay running
+		ip := ""
+		if peer != nil {
+			ip = peer.IP
+		}
+		if _, sweeps, _ := r.sweepLogins(ip); sweeps {
+			if err := d.Pinned(); err != nil {
+				r.say("%v (or use --force to destroy the box without sweeping its pool's pods)", err)
+				return ErrRefused
 			}
 		}
 	}
