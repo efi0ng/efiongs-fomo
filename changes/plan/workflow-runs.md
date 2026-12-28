@@ -1,2 +1,0 @@
-MINOR
-New: `plan runs [--branch BRANCH | --commit COMMIT] [--repo OWNER/NAME] [--lines N]` shows a branch's or a commit's GitHub Actions runs, each with its status or conclusion, and for a failed one the failed step and the end of its log. It works without `gh` and only reads, with a token of `actions: read` and `metadata: read`. The App needs the Actions: Read-only permission, accepted on its installation.

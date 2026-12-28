@@ -1,5 +1,9 @@
 # pages changelog
 
+## 0.2.2
+
+No change in what it does: the shared GitHub package gained a read of workflow runs for `plan runs`.
+
 ## 0.2.1
 
 A relative `SETTINGS_FILE` or `SECRETS_FILES` path written in a checkout's `.env` is now read from that checkout's folder, not from the folder the command runs in. Absolute paths and paths set in the environment are as before.

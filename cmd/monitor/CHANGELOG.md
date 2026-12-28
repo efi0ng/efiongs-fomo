@@ -1,5 +1,9 @@
 # monitor changelog
 
+## 0.11.3
+
+No change in what it does: the shared GitHub package gained a read of workflow runs for `plan runs`.
+
 ## 0.11.2
 
 The placing code it shares lets OpenCode's read-only agents run `map-check lookup` by `.fomo-bin/fomo.exe` too.

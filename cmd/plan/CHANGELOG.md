@@ -1,5 +1,9 @@
 # plan changelog
 
+## 0.5.0
+
+New: `plan runs [--branch BRANCH | --commit COMMIT] [--repo OWNER/NAME] [--lines N]` shows a branch's or a commit's GitHub Actions runs, each with its status or conclusion, and for a failed one the failed step and the end of its log. It works without `gh` and only reads, with a token of `actions: read` and `metadata: read`. The App needs the Actions: Read-only permission, accepted on its installation.
+
 ## 0.4.1
 
 A relative `SETTINGS_FILE` or `SECRETS_FILES` path written in a checkout's `.env` is now read from that checkout's folder, not from the folder the command runs in. Absolute paths and paths set in the environment are as before.
