@@ -81,7 +81,7 @@ git config aft.denylist /path/to/denylist.txt
 .fomo-bin/fomo hooks on
 ```
 
-(`AFT_DENYLIST` in the environment works instead of `aft.denylist`.) A clone that still has `core.hooksPath` set runs `git config --unset core.hooksPath` first.
+The hooks need git 2.36 or newer. (`AFT_DENYLIST` in the environment works instead of `aft.denylist`.) A clone that still has `core.hooksPath` set runs `git config --unset core.hooksPath` first.
 
 Do not bypass the hooks with `--no-verify`.
 

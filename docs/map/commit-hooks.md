@@ -1,6 +1,7 @@
 ---
 paths:
   - .github/scripts
+  - factory.toml
 ---
 # Commit hooks and the denylist
 
