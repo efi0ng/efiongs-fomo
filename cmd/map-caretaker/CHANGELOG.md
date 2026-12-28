@@ -1,5 +1,9 @@
 # map-caretaker changelog
 
+## 0.4.5
+
+The placing code it shares lets OpenCode's read-only agents run `map-check lookup` by `.fomo-bin/fomo.exe` too.
+
 ## 0.4.4
 
 Rebuilt with the Linear client whose open filter leaves out Duplicate issues. Nothing else changes in this tool.

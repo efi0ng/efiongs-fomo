@@ -1,5 +1,9 @@
 # fomo-agents changelog
 
+## 2.3.2
+
+OpenCode's read-only agents may run `map-check lookup` by the Windows launcher name, `.fomo-bin/fomo.exe`, too. An installed project's `.fomo` is placed again (layout 6).
+
 ## 2.3.1
 
 A relative `SETTINGS_FILE` or `SECRETS_FILES` path written in a checkout's `.env` is now read from that checkout's folder, not from the folder the command runs in. Absolute paths and paths set in the environment are as before.

@@ -1,5 +1,9 @@
 # review changelog
 
+## 1.4.4
+
+The placing code it shares lets OpenCode's read-only agents run `map-check lookup` by `.fomo-bin/fomo.exe` too.
+
 ## 1.4.3
 
 Rebuilt with the Linear client whose open filter leaves out Duplicate issues. Nothing else changes in this tool.

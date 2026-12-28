@@ -1,5 +1,9 @@
 # ci-box changelog
 
+## 1.7.2
+
+The placing code it shares lets OpenCode's read-only agents run `map-check lookup` by `.fomo-bin/fomo.exe` too.
+
 ## 1.7.1
 
 Rebuilt with the Linear client whose open filter leaves out Duplicate issues. Nothing else changes in this tool.

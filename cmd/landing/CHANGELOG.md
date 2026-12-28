@@ -1,5 +1,9 @@
 # landing changelog
 
+## 1.6.4
+
+The placing code it shares lets OpenCode's read-only agents run `map-check lookup` by `.fomo-bin/fomo.exe` too.
+
 ## 1.6.3
 
 The scheduled tasks no longer count a Duplicate issue as open when they look for an issue to comment on.
