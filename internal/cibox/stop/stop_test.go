@@ -90,7 +90,7 @@ func TestStopWaitWaitsForTheLandingAndSaysWhenItGivesUpOrTheBoxIsGone(t *testing
 	w = newWorld(t)
 	w.landings = []string{"running"}
 	err := w.stop(w.live(), stop.Options{Wait: true})
-	if !errors.Is(err, stop.ErrRefused) || w.has("delete-droplet 4001") || !strings.Contains(w.said(), "did not happen within 60 minutes; nothing was destroyed\n") {
+	if !errors.Is(err, stop.ErrRefused) || w.has("delete-droplet 4001") || !w.has("stop-file-removed") || !strings.Contains(w.said(), "did not happen within 60 minutes; nothing was destroyed\n") {
 		t.Errorf("timeout: %v %q %q", err, w.events, w.said())
 	}
 	w = newWorld(t)

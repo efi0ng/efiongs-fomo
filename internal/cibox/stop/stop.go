@@ -238,6 +238,9 @@ func (r *run) waitForLanding(ctx context.Context, seen *cloud.Droplet, peer *tai
 			return false, nil
 		}
 		if r.d.Now().After(deadline) {
+			if !r.product {
+				r.takeBack(ctx, peer.IP)
+			}
 			r.say("the %s finishing did not happen within %d minutes; nothing was destroyed", r.work(), int(waitLimit/time.Minute))
 			return true, ErrRefused
 		}
