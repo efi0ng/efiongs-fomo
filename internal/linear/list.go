@@ -16,13 +16,16 @@ type ListOptions struct {
 	Delegate  string
 	Project   string
 	Milestone string
-	// OpenOnly leaves out issues that are Done or Canceled (by status type, not name).
+	// OpenOnly leaves out issues that are Done, Canceled or Duplicate (by status type, not name).
 	OpenOnly bool
 	// AllPages follows the cursor until the last page.
 	AllPages bool
 	// Full adds description, url, createdAt, the status type and the first 50 comment bodies of each issue.
 	Full bool
 }
+
+// closedTypes are Linear's types of a status that ends an issue: Done, Canceled and Duplicate.
+var closedTypes = []string{"completed", "canceled", "duplicate"}
 
 const (
 	listFields = `identifier title state { name%s } labels { nodes { name } } projectMilestone { name }`
@@ -46,7 +49,7 @@ func (o ListOptions) filter(c *Client, env *Env) (map[string]any, error) {
 		state["name"] = map[string]any{"eqIgnoreCase": o.Status}
 	}
 	if o.OpenOnly {
-		state["type"] = map[string]any{"nin": []string{"completed", "canceled"}}
+		state["type"] = map[string]any{"nin": closedTypes}
 	}
 	if len(state) > 0 {
 		flt["state"] = state

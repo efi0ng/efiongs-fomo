@@ -32,7 +32,7 @@ type Issue struct {
 // Tracker is the issue tracker as the task files with it. What it files into (team, labels, status, priority) is its
 // own. Each call is made under the daemon's 30-second limit.
 type Tracker interface {
-	// Open are the team's issues that are neither done nor canceled.
+	// Open are the team's issues that are not done, canceled or duplicate.
 	Open(ctx context.Context) ([]Issue, error)
 	// Create files a new issue and gives its identifier.
 	Create(ctx context.Context, title, text string) (string, error)
