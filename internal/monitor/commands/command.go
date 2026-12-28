@@ -107,8 +107,8 @@ type Resolver struct {
 	BoxProject string            // the project whose checkout the Droplet's buttons run from
 	Identities map[string]string // each listed project's identity, by the project's name; a project with none is not in it
 	GOOS       string            // the system's name, for the launcher's file name
-	// NeedLauncher is whether a button is offered only where its project's checkout holds the launcher (the Mac); on Windows a missing
-	// launcher shows when the command fails, in its log.
+	// NeedLauncher is whether a project's button is offered only where its checkout holds the launcher (the Mac); on Windows a missing
+	// launcher shows when the command fails, in its log. A removal is no project's.
 	NeedLauncher bool
 	Exists       func(path string) bool
 }
@@ -186,21 +186,13 @@ func (r Resolver) Command(id string) (Command, error) {
 }
 
 // Runs is whether this computer can run the button: its command resolves and, where a launcher is needed, the project's checkout holds it.
-// A removal needs no checkout of its own (it asks the providers), so it is offered where any listed project has its launcher.
+// A removal needs no launcher: the Monitor's own program asks the providers.
 func (r Resolver) Runs(id string) bool {
 	if _, err := r.Command(id); err != nil {
 		return false
 	}
-	if !r.NeedLauncher {
+	if kind, _, _ := strings.Cut(id, ":"); !r.NeedLauncher || kind == "remove" {
 		return true
-	}
-	if kind, _, _ := strings.Cut(id, ":"); kind == "remove" {
-		for project := range r.Checkouts {
-			if launch, _ := r.Launcher(project); r.Exists(launch) {
-				return true
-			}
-		}
-		return false
 	}
 	project, _ := r.owner(id)
 	launch, _ := r.Launcher(project)

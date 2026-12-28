@@ -86,7 +86,7 @@ func wire(s settings.Settings, c Config, exe, logs, state string) wiring {
 	}
 	w.setup.Names = sources.PodNamesOf(central)
 	w.commands.Names = w.setup.Names
-	// Windows runs every button; a Mac offers a project's where its checkout holds the launcher; Linux has no window, so no button.
+	// Windows runs every button; a Mac offers a project's where its checkout holds the launcher, and a machine's Remove always; Linux has no window, so no button.
 	w.setup.ReadOnly = runtime.GOOS != "windows" && runtime.GOOS != "darwin"
 	w.setup.Runs = w.commands.Runs
 	w.setup.Factory.Monitor.Tag = c.Version
