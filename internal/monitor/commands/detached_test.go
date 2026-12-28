@@ -19,7 +19,7 @@ import (
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
-		case DetachedCommand:
+		case DetachedCommand, StopStartCommand:
 			os.Exit(Hidden(os.Args[1:], os.Stdout, settings.Env{}))
 		case "beat": // beat FILE: writes the time to FILE until it is ended
 			beat(os.Args[2])
@@ -47,9 +47,11 @@ func TestMain(m *testing.M) {
 				time.Sleep(20 * time.Millisecond)
 			}
 		case "ci-box": // the launcher's `ci-box stop --force`: says what DigitalOcean still holds (its first word after the program is the command)
-			if strings.Join(os.Args[1:], " ") != "ci-box stop --force" {
+			if strings.Join(os.Args[1:], " ") != "ci-box stop --box box.toml --force" {
 				os.Exit(2)
 			}
+			fmt.Println("identity=" + os.Getenv("FOMO_IDENTITY"))
+			fmt.Println("files=" + os.Getenv("SECRETS_FILES") + os.Getenv("SETTINGS_FILE"))
 			fmt.Println("destroyed Droplet 4001")
 			fmt.Fprintln(os.Stderr, "a warning on stderr")
 			fmt.Println("left in DigitalOcean: 1 Droplets, 1 firewalls")
@@ -153,16 +155,24 @@ func TestACommandStartedByTheWindowOutlivesItAndItsLogSaysSoThenHowItEnded(t *te
 func TestTheIdentityReachesTheCommandThroughSpawnAndTheWrapper(t *testing.T) {
 	t.Setenv("FOMO_IDENTITY", "monitor-own")
 	t.Setenv("SECRETS_FILES", "monitor-secrets")
-	t.Setenv("SETTINGS_FILE", "")
-	for name, c := range map[string]struct{ identity, box, want string }{
-		"with an identity": {"agent-one", "", "identity=agent-one\n"}, "with none": {"", "", "identity=monitor-own\nfiles=monitor-secrets\n"},
-		"of the Droplet's": {"", "linux", "identity=\nfiles=\n"},
+	t.Setenv("SETTINGS_FILE", "monitor-settings")
+	says := []string{"identity"}
+	stopStart := []string{StopStartCommand, "--logs", t.TempDir(), "--launcher", os.Args[0], "--box", "box.toml"}
+	for name, c := range map[string]struct {
+		identity, box, want, exit string
+		args                      []string
+	}{
+		"with an identity": {"agent-one", "", "identity=agent-one\n", "0", says},
+		"with none":        {"", "", "identity=monitor-own\nfiles=monitor-secretsmonitor-settings\n", "0", says},
+		"of the Droplet's": {"", "linux", "identity=\nfiles=\n", "0", says},
+		// The stop inside stop-start inherits the wrapper's environment; the stand-in leaves a Droplet, which is exit 3.
+		"of the inner stop": {"", "linux", "identity=\nfiles=\n", "3", stopStart},
 	} {
 		log := filepath.Join(t.TempDir(), "log")
 		if err := os.WriteFile(log, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		cmd := Command{Program: os.Args[0], Args: []string{"identity"}, Limit: time.Minute, Identity: c.identity, BoxSystem: c.box}
+		cmd := Command{Program: os.Args[0], Args: c.args, Limit: time.Minute, Identity: c.identity, BoxSystem: c.box}
 		program, args := cmd.Wrapped(os.Args[0])
 		if err := Spawn(program, args, os.TempDir(), log, cmd.Environ()); err != nil {
 			t.Fatal(err)
@@ -171,7 +181,7 @@ func TestTheIdentityReachesTheCommandThroughSpawnAndTheWrapper(t *testing.T) {
 		for !strings.Contains(read(t, log), "# exit") && time.Now().Before(deadline) {
 			time.Sleep(50 * time.Millisecond)
 		}
-		if got := read(t, log); !strings.Contains(got, c.want) || !strings.Contains(got, "# exit 0") {
+		if got := read(t, log); !strings.Contains(got, c.want) || !strings.Contains(got, "# exit "+c.exit) {
 			t.Errorf("%s: the log says %q, want %q", name, got, c.want)
 		}
 	}

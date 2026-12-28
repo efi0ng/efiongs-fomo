@@ -81,7 +81,7 @@ func wire(s settings.Settings, c Config, exe, logs, state string) wiring {
 	// pod settings and runs from the first listed project.
 	if central != nil && central.Name == s.Droplet {
 		w.setup.CentralBox, w.setup.ProductBoxes = central.Name, central.ProductBoxes
-		w.commands.BoxFolder = central.Folder
+		w.commands.BoxFile = central.File
 		if len(w.setup.Projects) > 0 {
 			w.setup.BoxProject, w.commands.DropProject = w.setup.Projects[0], w.setup.Projects[0]
 		}

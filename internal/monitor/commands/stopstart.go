@@ -110,10 +110,10 @@ func (s StopStart) Run() int {
 	return 0
 }
 
-// forceStop is `ci-box stop --force` through the given launcher, its output passed on line by line.
-func forceStop(launcher, dir string) func(func(string)) (int, error) {
+// forceStop is `ci-box stop --force` of the box file's Droplet through the given launcher, its output passed on line by line.
+func forceStop(launcher, dir, box string) func(func(string)) (int, error) {
 	return func(say func(string)) (int, error) {
-		cmd := command.New(launcher, "ci-box", "stop", "--force")
+		cmd := command.New(launcher, "ci-box", "stop", "--box", box, "--force")
 		cmd.Dir = dir
 		read, write, err := os.Pipe() // one pipe for both streams, so the lines stay in the order they were said
 		if err != nil {

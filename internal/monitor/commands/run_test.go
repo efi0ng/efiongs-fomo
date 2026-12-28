@@ -54,7 +54,7 @@ func TestAPressRunsOnlyWhatIsOfferedNowDetachedWithItsLogAndItsTimeLimit(t *test
 		t.Fatalf("an offered press: %q %v", got, *started)
 	}
 	r := (*started)[0]
-	if want := []string{"detached", "--timeout", "5400", "--", launcherOf("ops"), "ci-box", "stop", "--wait"}; r.program != c.Exe ||
+	if want := []string{"detached", "--timeout", "5400", "--", launcherOf("ops"), "ci-box", "stop", "--box", sample("linux").BoxFile, "--wait"}; r.program != c.Exe ||
 		r.dir != filepath.Join(string(filepath.Separator), "work", "ops") || !reflect.DeepEqual(r.args, want) {
 		t.Errorf("started %+v, want %v", r, want)
 	}

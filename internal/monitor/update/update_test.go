@@ -776,6 +776,7 @@ func boxFolder(t *testing.T, factory string) string {
 func TestTheUpdateKeepsTheBoxFilesFoldersToolsCurrent(t *testing.T) {
 	const install, settingsCall = "the box file's folder fomo-agents install", "the box file's folder ci-box dev-pod-settings"
 	agents, both := boxFolder(t, "[agents]\n"), install+"|"+settingsCall
+	bare := t.TempDir()
 	for name, c := range map[string]struct {
 		folder  string
 		listed  []Project
@@ -787,6 +788,7 @@ func TestTheUpdateKeepsTheBoxFilesFoldersToolsCurrent(t *testing.T) {
 		"also a listed project":   {folder: agents, listed: []Project{{Name: "ops", Checkout: agents + string(filepath.Separator), Identity: "agent-one", Agents: true}, first}, calls: "alpha fomo-agents install|" + both},
 		"no [agents] table":       {folder: boxFolder(t, ""), calls: settingsCall},
 		"no launcher":             {folder: t.TempDir()},
+		"no launcher, listed":     {folder: bare, listed: []Project{{Name: "ops", Checkout: bare, Agents: true}}},
 		"the install fails":       {folder: agents, fails: install, calls: both, failure: "not placed in the box file's folder"},
 		"the settings fail":       {folder: agents, fails: settingsCall, calls: both, failure: "not written from the box file's folder"},
 		"unreadable factory.toml": {folder: boxFolder(t, "[agents"), calls: settingsCall, failure: "factory.toml cannot be read"},
@@ -805,15 +807,17 @@ func TestTheUpdateKeepsTheBoxFilesFoldersToolsCurrent(t *testing.T) {
 		if c.failure == "" && (err != nil || kept != "") || c.failure != "" && !strings.Contains(kept, c.failure) {
 			t.Errorf("%s: err %v, Last update %q, want %q", name, err, kept, c.failure)
 		}
-		if got := strings.Count(strings.Join(said, "\n"), "has no launcher"); got != map[bool]int{true: 1}[name == "no launcher"] {
+		if got := strings.Count(strings.Join(said, "\n"), "has no launcher"); got != map[bool]int{true: 1}[strings.HasPrefix(name, "no launcher")] {
 			t.Errorf("%s: the log says %q", name, said)
 		}
 	}
 	t.Setenv(secretfile.IdentityKey, "monitor-own")
 	t.Setenv(secretfile.SecretsPointer, "monitor-secrets")
 	t.Setenv(secretfile.SettingsPointer, "monitor-settings")
-	env := toolCommand(context.Background(), io.Discard, Project{Checkout: agents, Box: true}, []string{"fomo-agents", "install"}).Env
-	if env == nil || slices.ContainsFunc(env, func(e string) bool { return strings.Contains(e, "=monitor-") }) {
-		t.Errorf("a command of the box file's folder starts with the Monitor's identity or file pointers")
+	for _, args := range [][]string{{"fomo-agents", "install"}, {"ci-box", "dev-pod-settings"}} {
+		env := toolCommand(context.Background(), io.Discard, Project{Checkout: agents, Box: true}, args).Env
+		if env == nil || slices.ContainsFunc(env, func(e string) bool { return strings.Contains(e, "=monitor-") }) {
+			t.Errorf("%v: a command of the box file's folder starts with the Monitor's identity or file pointers", args)
+		}
 	}
 }

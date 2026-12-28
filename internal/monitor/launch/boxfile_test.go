@@ -40,12 +40,12 @@ func TestTheBoxFilesProductBoxesReachTheWordsOnlyForItsOwnDroplet(t *testing.T) 
 	listed := []settings.Project{{Name: "alpha", Repository: "example-org/alpha", Checkout: checkout, Landing: new(bool)}}
 	for droplet, want := range map[string]string{box.Droplet.Name: box.Droplet.Name, "another-droplet": ""} {
 		w := wire(settings.Settings{Droplet: droplet, Projects: listed}, Config{}, "monitor", filepath.Join(dir, "logs"), dir)
-		runsFrom, folder := "", ""
+		runsFrom, file := "", ""
 		if want != "" {
-			runsFrom, folder = "alpha", dir
+			runsFrom, file = "alpha", boxFile
 		}
-		if w.setup.BoxProject != runsFrom || w.commands.DropProject != runsFrom || w.commands.BoxFolder != folder {
-			t.Errorf("%s: the merge row takes %q, a Drop runs from %q and the Droplet's buttons from %q", droplet, w.setup.BoxProject, w.commands.DropProject, w.commands.BoxFolder)
+		if w.setup.BoxProject != runsFrom || w.commands.DropProject != runsFrom || w.commands.BoxFile != file {
+			t.Errorf("%s: the merge row takes %q, a Drop runs from %q and the Droplet's buttons from %q", droplet, w.setup.BoxProject, w.commands.DropProject, w.commands.BoxFile)
 		}
 		var products []string
 		if want != "" {
@@ -106,8 +106,8 @@ func TestTheDropletsButtonsNeedOnlyTheBoxFoldersLauncherAndOnlyTheLogSaysItIsMis
 		if shown := m.app.Model().Error; strings.Contains(shown, line) || !strings.Contains(shown, "alpha") {
 			t.Errorf("launcher there %v: the window says %q, want only the project it cannot read", present, shown)
 		}
-		if m.w.commands.BoxFolder != ops || m.w.commands.Runs("start:droplet") != present {
-			t.Errorf("launcher there %v: Start runs from %q: %v", present, m.w.commands.BoxFolder, m.w.commands.Runs("start:droplet"))
+		if m.w.commands.BoxFile != boxFile || m.w.commands.Runs("start:droplet") != present {
+			t.Errorf("launcher there %v: Start runs from %q: %v", present, m.w.commands.BoxFile, m.w.commands.Runs("start:droplet"))
 		}
 	}
 }

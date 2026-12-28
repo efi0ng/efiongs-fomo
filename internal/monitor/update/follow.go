@@ -41,7 +41,8 @@ func joinFailures(failed []error) error {
 }
 
 // projectParts runs each part of each project and of the box file's folder and returns the failures; a failed part never stops the next.
-// The box file's folder takes part where it holds the launcher; its package is placed once when it is also a listed project.
+// The box file's folder takes part where it holds the launcher, and is left alone where it does not, listed as a project or not; its
+// package is placed once when it is also a listed project.
 func (u Update) projectParts() []error {
 	box := Project{Name: "the box file's folder", Checkout: u.BoxFolder, Box: true}
 	boxed := u.boxHasLauncher()
@@ -58,7 +59,7 @@ func (u Update) projectParts() []error {
 	}
 	for _, p := range u.Projects {
 		// `fomo-agents install` without an [agents] table would place the newest package of any version.
-		if p.Agents && !(box.Agents && sameFolder(p.Checkout, u.BoxFolder)) {
+		if p.Agents && !((!boxed || box.Agents) && sameFolder(p.Checkout, u.BoxFolder)) {
 			place(p)
 		}
 	}

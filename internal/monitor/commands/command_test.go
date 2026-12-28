@@ -19,7 +19,7 @@ func sample(goos string, present ...string) Resolver {
 	acme, bolt := filepath.Join(root, "acme"), filepath.Join(root, "bolt")
 	return Resolver{
 		Exe: filepath.Join(root, "monitor"), Settings: filepath.Join(root, "monitor.toml"), Logs: filepath.Join(root, "logs"),
-		Checkouts: map[string]string{"acme": acme, "bolt": bolt}, DropProject: "acme", BoxFolder: filepath.Join(root, "ops"), GOOS: goos, NeedLauncher: goos != "windows",
+		Checkouts: map[string]string{"acme": acme, "bolt": bolt}, DropProject: "acme", BoxFile: filepath.Join(root, "ops", "box.toml"), GOOS: goos, NeedLauncher: goos != "windows",
 		Names: sources.PodNamesOf(&project.Box{Pods: []project.Pod{{Kind: "session", Begin: "acme-dev-"}, {Kind: "landing", Begin: "acme-ci-"},
 			{Kind: "session", Begin: "bolt-dev-"}}}),
 		Exists: func(path string) bool { return slices.Contains(present, path) },
@@ -36,7 +36,7 @@ func TestEachButtonRunsItsExactCommandLineFromItsProjectsCheckoutWithItsLimit(t 
 	r := sample("linux")
 	acme := filepath.Join(string(filepath.Separator), "work", "acme")
 	ops := filepath.Join(string(filepath.Separator), "work", "ops")
-	exe, settingsFile, logs := r.Exe, r.Settings, r.Logs
+	exe, settingsFile, logs, box := r.Exe, r.Settings, r.Logs, r.BoxFile
 	for _, c := range []struct {
 		id      string
 		program string
@@ -44,11 +44,11 @@ func TestEachButtonRunsItsExactCommandLineFromItsProjectsCheckoutWithItsLimit(t 
 		dir     string
 		limit   time.Duration
 	}{
-		{"start:droplet", launcherOf("ops"), []string{"ci-box", "start"}, ops, 3 * time.Hour},
-		{"stop:droplet", launcherOf("ops"), []string{"ci-box", "stop", "--wait"}, ops, 90 * time.Minute},
-		{"stop_after:droplet", launcherOf("ops"), []string{"ci-box", "stop", "--wait"}, ops, 90 * time.Minute},
-		{"stop_now:droplet", launcherOf("ops"), []string{"ci-box", "stop", "--force"}, ops, 20 * time.Minute},
-		{"stop_start:droplet", exe, []string{"stop-start", "--logs", logs, "--launcher", launcherOf("ops")}, ops, 20 * time.Minute},
+		{"start:droplet", launcherOf("ops"), []string{"ci-box", "start", "--box", box}, ops, 3 * time.Hour},
+		{"stop:droplet", launcherOf("ops"), []string{"ci-box", "stop", "--box", box, "--wait"}, ops, 90 * time.Minute},
+		{"stop_after:droplet", launcherOf("ops"), []string{"ci-box", "stop", "--box", box, "--wait"}, ops, 90 * time.Minute},
+		{"stop_now:droplet", launcherOf("ops"), []string{"ci-box", "stop", "--box", box, "--force"}, ops, 20 * time.Minute},
+		{"stop_start:droplet", exe, []string{"stop-start", "--logs", logs, "--launcher", launcherOf("ops"), "--box", box}, ops, 20 * time.Minute},
 		{"drop:acme-dev-ab12", launcherOf("acme"), []string{"dev-pod", "drop", "--json", "acme-dev-ab12"}, acme, 40 * time.Minute},
 		{"drop_force:bolt-dev-1", launcherOf("acme"), []string{"dev-pod", "drop", "--json", "--force", "bolt-dev-1"}, acme, 40 * time.Minute},
 		{"remove:runpod:p-1", exe, []string{"remove", "--settings", settingsFile, "runpod", "p-1"}, logs, 10 * time.Minute},
@@ -75,7 +75,7 @@ func TestEachButtonRunsItsExactCommandLineFromItsProjectsCheckoutWithItsLimit(t 
 		}
 	}
 	noBox := r
-	noBox.DropProject, noBox.BoxFolder = "", ""
+	noBox.DropProject, noBox.BoxFile = "", ""
 	for _, id := range []string{"start:droplet", "drop:acme-dev-1", "drop_force:acme-dev-1"} {
 		if got, err := noBox.Command(id); err == nil {
 			t.Errorf("with no box file %s runs %+v", id, got)
@@ -88,7 +88,7 @@ func TestTheWrappedCommandLineIsTheMonitorsOwnProgramWithTheLimitAndNoOtherComma
 	r := sample("linux")
 	c, _ := r.Command("stop:droplet")
 	program, args := c.Wrapped(r.Exe)
-	if want := []string{"detached", "--timeout", "5400", "--", launcherOf("ops"), "ci-box", "stop", "--wait"}; program != r.Exe || !slices.Equal(args, want) {
+	if want := []string{"detached", "--timeout", "5400", "--", launcherOf("ops"), "ci-box", "stop", "--box", r.BoxFile, "--wait"}; program != r.Exe || !slices.Equal(args, want) {
 		t.Errorf("wrapped %q %q, want %q", program, strings.Join(args, " "), strings.Join(want, " "))
 	}
 }

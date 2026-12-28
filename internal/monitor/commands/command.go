@@ -113,8 +113,9 @@ type Resolver struct {
 	Logs      string            // the command logs folder
 	Checkouts map[string]string // each listed project's checkout, by the project's name
 	Names     sources.PodNames  // whose a pod is, by the beginning of its name
-	// BoxFolder is the box file's folder, which the Droplet's buttons run from; "" when the box file is not the Droplet's.
-	BoxFolder string
+	// BoxFile is the box file the window was built from: the Droplet's buttons run from its folder and name it to ci-box, so a
+	// ci-box.toml changed meanwhile does not move them to another Droplet. "" when the box file is not the Droplet's.
+	BoxFile string
 	// DropProject is the project whose checkout a pod's Drop runs from, since `dev-pod drop` needs a project's dev pod settings.
 	DropProject string
 	Identities  map[string]string // each listed project's identity, by the project's name; a project with none is not in it
@@ -132,10 +133,10 @@ func (r Resolver) launcherIn(folder string) string {
 
 // BoxLauncher is the launcher the Droplet's buttons run, and whether it is there; "" when the box file is not the Droplet's.
 func (r Resolver) BoxLauncher() (path string, there bool) {
-	if r.BoxFolder == "" {
+	if r.BoxFile == "" {
 		return "", false
 	}
-	path = r.launcherIn(r.BoxFolder)
+	path = r.launcherIn(filepath.Dir(r.BoxFile))
 	return path, r.Exists(path)
 }
 
@@ -151,10 +152,10 @@ func (r Resolver) place(id string) (place, error) {
 	kind, rest, _ := strings.Cut(id, ":")
 	switch {
 	case rest == "droplet" && (kind == "start" || kind == "stop_start" || stopFlags[kind] != nil):
-		if r.BoxFolder == "" {
+		if r.BoxFile == "" {
 			return place{}, fmt.Errorf("the Droplet's buttons need the box file that names it")
 		}
-		return place{folder: r.BoxFolder, droplet: true}, nil
+		return place{folder: filepath.Dir(r.BoxFile), droplet: true}, nil
 	case (kind == "drop" || kind == "drop_force") && words.ValidPodName(rest):
 		if _, ours := r.Names.Of(rest); !ours {
 			return place{}, fmt.Errorf("%q is not a pod of the Factory's", rest)
@@ -199,11 +200,11 @@ func (r Resolver) Command(id string) (Command, error) {
 	}
 	switch {
 	case id == "start:droplet":
-		c.Program, c.Args = launch, []string{"ci-box", "start"}
+		c.Program, c.Args = launch, []string{"ci-box", "start", "--box", r.BoxFile}
 	case kind == "stop_start":
-		c.Program, c.Args = r.Exe, []string{StopStartCommand, "--logs", r.Logs, "--launcher", launch}
+		c.Program, c.Args = r.Exe, []string{StopStartCommand, "--logs", r.Logs, "--launcher", launch, "--box", r.BoxFile}
 	case stopFlags[kind] != nil:
-		c.Program, c.Args = launch, append([]string{"ci-box", "stop"}, stopFlags[kind]...)
+		c.Program, c.Args = launch, append([]string{"ci-box", "stop", "--box", r.BoxFile}, stopFlags[kind]...)
 	case kind == "drop": // --json so its refusal is read; --force only for the button offered behind the second question
 		c.Program, c.Args = launch, []string{"dev-pod", "drop", "--json", rest}
 	case kind == "drop_force":
