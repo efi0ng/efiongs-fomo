@@ -213,6 +213,12 @@ x-nobody = "openai/x"
 	if strings.Contains(text, "inheritSkills") || strings.Contains(text, "disallowedTools") {
 		t.Error("a Claude-only key reached agents.json")
 	}
+	abs := filepath.ToSlash(filepath.Join(r.Root, ".fomo-bin"))
+	for _, exe := range []string{".fomo-bin/fomo", ".fomo-bin/fomo.exe", abs + "/fomo", abs + "/fomo.exe"} {
+		if !strings.Contains(text, `"resource": "`+exe+" map-check lookup *\"") {
+			t.Errorf("opencode reader may not run the map lookup by %s", exe)
+		}
+	}
 	js := read(t, r, "opencode/plugin/index.js")
 	if js != string(openCodePlugin) || !strings.Contains(js, "projectDefines") {
 		t.Error("the plugin is not the embedded file")
