@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -53,8 +54,8 @@ func TestAPressRunsOnlyWhatIsOfferedNowDetachedWithItsLogAndItsTimeLimit(t *test
 		t.Fatalf("an offered press: %q %v", got, *started)
 	}
 	r := (*started)[0]
-	if want := []string{"detached", "--timeout", "5400", "--", launcherOf("acme"), "ci-box", "stop", "--wait"}; r.program != c.Exe ||
-		r.dir != filepath.Join(string(filepath.Separator), "work", "acme") || !reflect.DeepEqual(r.args, want) {
+	if want := []string{"detached", "--timeout", "5400", "--", launcherOf("ops"), "ci-box", "stop", "--box", sample("linux").BoxFile, "--wait"}; r.program != c.Exe ||
+		r.dir != filepath.Join(string(filepath.Separator), "work", "ops") || !reflect.DeepEqual(r.args, want) {
 		t.Errorf("started %+v, want %v", r, want)
 	}
 	head, _ := os.ReadFile(r.log)
@@ -192,28 +193,36 @@ func TestTheUnattendedUpdateStartsOnlyWhileAllowedAndRunsTheMonitorsOwnUpdate(t 
 	}
 }
 
-// Claim 1: a press hands the project's identity to Spawn, through Controls; a project with none gets no environment of its own.
-func TestAPressHandsTheProjectsIdentityToSpawnAndAProjectWithNoneGetsNone(t *testing.T) {
+// A press hands Spawn the environment of its button through Controls: a drop its project's identity or, with none, nothing of its own, and
+// the Droplet's Stop an environment with no inherited identity.
+func TestAPressHandsSpawnTheEnvironmentOfItsButton(t *testing.T) {
 	t.Setenv("FOMO_IDENTITY", "monitor-own")
-	c, started, _ := fake(t, map[string]words.Action{"stop:droplet": {ID: "stop:droplet", Label: "Stop"}, "drop:bolt-dev-1": {ID: "drop:bolt-dev-1", Label: "Drop"}})
+	offered := map[string]words.Action{}
+	for _, id := range []string{"stop:droplet", "drop:acme-dev-1", "drop:bolt-dev-1"} {
+		offered[id] = words.Action{ID: id, Label: "Press"}
+	}
+	c, started, _ := fake(t, offered)
 	r := sample("linux")
 	r.Identities = map[string]string{"acme": "agent-one"}
 	c.Command = func(id string) (Command, error) {
 		box := r
-		if strings.HasPrefix(id, "drop:") { // a drop runs from the box project's checkout: here one that names no identity
-			box.BoxProject = "bolt"
+		if id == "drop:bolt-dev-1" { // here the Drop's project names no identity
+			box.DropProject = "bolt"
 		}
 		return box.Command(id)
 	}
-	for _, id := range []string{"stop:droplet", "drop:bolt-dev-1"} {
+	for _, id := range []string{"stop:droplet", "drop:acme-dev-1", "drop:bolt-dev-1"} {
 		if got := c.Run(id); got != "" {
 			t.Fatalf("%s: %q", id, got)
 		}
 	}
-	if env := (*started)[0].env; len(env) == 0 || env[len(env)-1] != "FOMO_IDENTITY=agent-one" {
+	if env := (*started)[0].env; env == nil || slices.ContainsFunc(env, func(e string) bool { return strings.HasPrefix(e, "FOMO_IDENTITY=") }) {
+		t.Errorf("the Droplet's Stop was spawned with the Monitor's identity")
+	}
+	if env := (*started)[1].env; len(env) == 0 || env[len(env)-1] != "FOMO_IDENTITY=agent-one" {
 		t.Errorf("the project with an identity was spawned with %d entries not ending in its identity", len(env))
 	}
-	if env := (*started)[1].env; env != nil {
+	if env := (*started)[2].env; env != nil {
 		t.Errorf("the project with none was spawned with an environment of its own")
 	}
 }

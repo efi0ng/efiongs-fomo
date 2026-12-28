@@ -3,15 +3,18 @@ package update
 import (
 	"fmt"
 	"os"
-	"slices"
+	"path/filepath"
+	"runtime"
 	"strings"
 
+	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 	"github.com/efi0ng/efiongs-fomo/internal/manifest"
 )
 
 // Auto is the unattended update: the Monitor moves to the newest Factory release first (before any project's file is read, so a slow or
 // broken project never holds it back), then the package in each project that has an [agents] table and, on a computer that names a
-// box file, the dev pod settings. Every part runs whatever the others do; the failure returned (and shown) names each one that failed.
+// box file, the package in that file's folder and the dev pod settings. Every part runs whatever the others do; the failure returned (and
+// shown) names each one that failed.
 func (u Update) Auto() error {
 	failed := u.monitor()
 	failed = append(failed, u.Earlier...)
@@ -37,31 +40,62 @@ func joinFailures(failed []error) error {
 	return fmt.Errorf("%s", strings.Join(parts, "; "))
 }
 
-// projectParts runs each part of each project and returns the failures; a failed part never stops the next.
+// projectParts runs each part of each project and of the box file's folder and returns the failures; a failed part never stops the next.
+// The box file's folder takes part where it holds the launcher, and is left alone where it does not, listed as a project or not; its
+// package is placed once when it is also a listed project.
 func (u Update) projectParts() []error {
+	box := Project{Name: "the box file's folder", Checkout: u.BoxFolder, Box: true}
+	boxed := u.boxHasLauncher()
+	var unread error
+	if boxed {
+		box.Agents, unread = Tables(u.BoxFolder)
+	}
 	var failed []error
-	for _, p := range u.Projects {
-		if !p.Agents {
-			continue // `fomo-agents install` without an [agents] table would place the newest package of any version
-		}
+	place := func(p Project) {
 		u.Say("Placing the Factory's package in " + p.Name)
 		if err := u.Tool(p, "fomo-agents", "install"); err != nil {
 			failed = append(failed, fmt.Errorf("the Factory's package was not placed in %s: %w", p.Name, err))
 		}
 	}
-	if u.BoxFile && len(u.Projects) > 0 {
-		// The checkout the Droplet's buttons run from: the first listed project the Monitor reads.
-		i := slices.IndexFunc(u.Projects, func(p Project) bool { return !p.NoButtons })
-		if i < 0 {
-			return append(failed, fmt.Errorf("the dev pod settings were not written: no listed project's settings can be read (monitor check says why)"))
-		}
-		p := u.Projects[i]
-		u.Say("Writing the dev pod settings")
-		if err := u.Tool(p, "ci-box", "dev-pod-settings"); err != nil {
-			failed = append(failed, fmt.Errorf("the dev pod settings were not written from %s: %w", p.Name, err))
+	for _, p := range u.Projects {
+		// `fomo-agents install` without an [agents] table would place the newest package of any version.
+		if p.Agents && !((!boxed || box.Agents) && sameFolder(p.Checkout, u.BoxFolder)) {
+			place(p)
 		}
 	}
+	if !boxed {
+		return failed
+	}
+	switch {
+	case unread != nil:
+		failed = append(failed, fmt.Errorf("the Factory's package was not placed in %s, whose factory.toml cannot be read: %w", box.Name, unread))
+	case box.Agents:
+		place(box)
+	}
+	u.Say("Writing the dev pod settings")
+	if err := u.Tool(box, "ci-box", "dev-pod-settings"); err != nil {
+		failed = append(failed, fmt.Errorf("the dev pod settings were not written from %s: %w", box.Name, err))
+	}
 	return failed
+}
+
+// boxHasLauncher is whether the box file's folder can run the Factory's tools; where it names one that cannot, the update's log says so.
+func (u Update) boxHasLauncher() bool {
+	if u.BoxFolder == "" {
+		return false
+	}
+	path := filepath.Join(u.BoxFolder, launcher.BinDir, launcher.Name(runtime.GOOS))
+	if info, err := os.Stat(path); err == nil && !info.IsDir() {
+		return true
+	}
+	u.Say("The box file's folder has no launcher (" + path + "): the package is not placed there and the dev pod settings are not written")
+	return false
+}
+
+func sameFolder(a, b string) bool {
+	x, xerr := os.Stat(a)
+	y, yerr := os.Stat(b)
+	return xerr == nil && yerr == nil && os.SameFile(x, y)
 }
 
 // newest is the manifest of the newest Factory release, the one the Monitor follows whatever a project's package names. A suite that is not

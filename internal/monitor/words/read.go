@@ -49,13 +49,13 @@ func kept[T any](known map[string]sources.Result, name string) T {
 type Setup struct {
 	Names      sources.PodNames // whose a rented machine or a pool pod is, by the beginning of its name
 	Projects   []string         // the listed projects, in the order of the settings
-	BoxProject string           // the project whose checkout the Droplet's buttons run from; "" when the Droplet is not the box file's
+	BoxProject string           // the listed project that serves the box file's Droplet, for a merge row's likely project; "" when the Droplet is not the box file's
 	// CentralBox is the Droplet's name where this computer's box file is its own, and ProductBoxes that file's product boxes: every box's
 	// health then comes with the pods' reports.
 	CentralBox   string
 	ProductBoxes []string
 	ReadOnly     bool                 // this computer offers no button (the commands behind them do not run here)
-	Runs         func(id string) bool // which buttons this computer can run (nil: all); the Mac runs a project's only where its checkout and launcher are
+	Runs         func(id string) bool // which buttons this computer can run (nil: all); the Droplet's need the launcher, and on a Mac a project's too
 	Factory      Factory
 	// Refused is a window whose settings file was refused: it has no reading and no project, so no project command can run in it and nothing is
 	// running that it could miss (only the update, which it starts itself).

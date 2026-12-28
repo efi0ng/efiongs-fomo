@@ -1,5 +1,5 @@
-// Package commands runs what the buttons ask, with no Python: the Factory's own commands (`ci-box`, `dev-pod`) through the launcher of the
-// checkout of the project they belong to, and three commands of the Monitor's own program (a hidden wrapper that keeps the log and the
+// Package commands runs what the buttons ask, with no Python: the Factory's own commands through a folder's launcher (`ci-box` in the box
+// file's folder, `dev-pod` in a project's checkout), and three commands of the Monitor's own program (a hidden wrapper that keeps the log and the
 // time limit, Stop while the Droplet starts, and the removal of a machine). Each runs apart from the window, one at a time, with a log the
 // next window reads. The page only names a button; it runs only if the latest readings offer it, so a command the page invents, or one the
 // state no longer allows, never runs.
@@ -43,10 +43,19 @@ type Command struct {
 	Limit   time.Duration
 	// Identity is the FOMO_IDENTITY of the project the command belongs to, "" for none (and for the Monitor's own commands).
 	Identity string
+	// BoxSystem is set for the Droplet's buttons, which run from the box file's folder: the system whose naming rules decide which
+	// inherited names are removed from the environment (BoxEnviron).
+	BoxSystem string
 }
 
-// Environ is the environment the command starts with: the Monitor's own, with the project's identity; nil when it has none.
-func (c Command) Environ() []string { return secretfile.WithIdentity(os.Environ(), c.Identity) }
+// Environ is the environment the command starts with: for the Droplet's buttons the Monitor's own without the identity and the file
+// pointers, else the Monitor's own with the project's identity, and nil when it has none.
+func (c Command) Environ() []string {
+	if c.BoxSystem != "" {
+		return BoxEnviron(os.Environ(), c.BoxSystem)
+	}
+	return secretfile.WithIdentity(os.Environ(), c.Identity)
+}
 
 // Wrapped is the command line that runs c apart from the window: the Monitor's own program as the hidden wrapper, which writes the pid and
 // the exit code to the log and, after the limit, ends the command and everything it started. A command line never carries a secret.
@@ -72,7 +81,7 @@ var limits = map[string]time.Duration{
 	"stop_start:droplet": 20 * time.Minute,
 	// remove: a few provider REST calls, each with a 60 s timeout.
 	"remove": 10 * time.Minute,
-	// update: the package placed in each project (20 minutes each at most), the dev pod settings, the download and a minute for the new window.
+	// update: the package placed in each project and in the box file's folder (20 minutes each at most), the dev pod settings, the download and a minute for the new window.
 	"update": 3 * time.Hour,
 	// dev-pod drop (both kinds): the Factory tool's own look and removal waits, then Herdr's machine is forgotten: 40 minutes.
 	"drop": 40 * time.Minute, "drop_force": 40 * time.Minute,
@@ -97,53 +106,69 @@ var machineID = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 // Resolver turns a button's id into its command. The Monitor's own program and its settings file are what the hidden commands are given.
 type Resolver struct {
-	Exe        string            // the Monitor's own program (os.Executable)
-	State      string            // the Monitor's state folder, which the update works in
-	Window     int               // the window's process id, which an update swaps for the new program
-	Settings   string            // the settings file it was started with
-	Logs       string            // the command logs folder
-	Checkouts  map[string]string // each listed project's checkout, by the project's name
-	Names      sources.PodNames  // whose a pod is, by the beginning of its name
-	BoxProject string            // the project whose checkout the Droplet's buttons run from
-	Identities map[string]string // each listed project's identity, by the project's name; a project with none is not in it
-	GOOS       string            // the system's name, for the launcher's file name
+	Exe       string            // the Monitor's own program (os.Executable)
+	State     string            // the Monitor's state folder, which the update works in
+	Window    int               // the window's process id, which an update swaps for the new program
+	Settings  string            // the settings file it was started with
+	Logs      string            // the command logs folder
+	Checkouts map[string]string // each listed project's checkout, by the project's name
+	Names     sources.PodNames  // whose a pod is, by the beginning of its name
+	// BoxFile is the box file the window was built from: the Droplet's buttons run from its folder and name it to ci-box, so a
+	// ci-box.toml changed meanwhile does not move them to another Droplet. "" when the box file is not the Droplet's.
+	BoxFile string
+	// DropProject is the project whose checkout a pod's Drop runs from, since `dev-pod drop` needs a project's dev pod settings.
+	DropProject string
+	Identities  map[string]string // each listed project's identity, by the project's name; a project with none is not in it
+	GOOS        string            // the system's name, for the launcher's file name
 	// NeedLauncher is whether a project's button is offered only where its checkout holds the launcher (the Mac); on Windows a missing
-	// launcher shows when the command fails, in its log. A removal is no project's.
+	// launcher shows when the command fails, in its log. The Droplet's buttons need it on every system; a removal is no project's.
 	NeedLauncher bool
 	Exists       func(path string) bool
 }
 
-// Launcher is the Factory's launcher in a project's checkout, placed by `fomo-agents install`.
-func (r Resolver) Launcher(project string) (string, bool) {
-	checkout, ok := r.Checkouts[project]
-	if !ok {
-		return "", false
-	}
-	return filepath.Join(checkout, launcher.BinDir, launcher.Name(r.GOOS)), true
+// launcherIn is the Factory's launcher in a folder, placed by `fomo-agents install`.
+func (r Resolver) launcherIn(folder string) string {
+	return filepath.Join(folder, launcher.BinDir, launcher.Name(r.GOOS))
 }
 
-// owner is the project a button belongs to: the box's for the Droplet's buttons and for a drop of one of its pool's pods. A removal belongs to none (see Runs).
-func (r Resolver) owner(id string) (project string, err error) {
+// BoxLauncher is the launcher the Droplet's buttons run, and whether it is there; "" when the box file is not the Droplet's.
+func (r Resolver) BoxLauncher() (path string, there bool) {
+	if r.BoxFile == "" {
+		return "", false
+	}
+	path = r.launcherIn(filepath.Dir(r.BoxFile))
+	return path, r.Exists(path)
+}
+
+// place is where a button's command runs: the folder, the identity it starts with, and whether it is one of the Droplet's buttons.
+type place struct {
+	folder, identity string
+	droplet          bool
+}
+
+// place is the box file's folder for the Droplet's buttons, and the checkout of the Drop's project for a drop of one of the central
+// pool's pods. A removal belongs to none (see Runs).
+func (r Resolver) place(id string) (place, error) {
 	kind, rest, _ := strings.Cut(id, ":")
 	switch {
 	case rest == "droplet" && (kind == "start" || kind == "stop_start" || stopFlags[kind] != nil):
-		if r.BoxProject == "" {
-			return "", fmt.Errorf("the Droplet's buttons need the box file that names it and a listed project")
+		if r.BoxFile == "" {
+			return place{}, fmt.Errorf("the Droplet's buttons need the box file that names it")
 		}
-		return r.BoxProject, nil
+		return place{folder: filepath.Dir(r.BoxFile), droplet: true}, nil
 	case (kind == "drop" || kind == "drop_force") && words.ValidPodName(rest):
-		if _, ours := r.Names.Of(rest); ours { // the central pool's: dropped as the Droplet's buttons run, from the box project's checkout
-			if r.BoxProject == "" {
-				return "", fmt.Errorf("a pod's Drop needs the box file that names the Droplet and a listed project")
-			}
-			return r.BoxProject, nil
+		if _, ours := r.Names.Of(rest); !ours {
+			return place{}, fmt.Errorf("%q is not a pod of the Factory's", rest)
 		}
-		return "", fmt.Errorf("%q is not a pod of the Factory's", rest)
+		if r.DropProject == "" {
+			return place{}, fmt.Errorf("a pod's Drop needs the box file that names the Droplet and a listed project")
+		}
+		return place{folder: r.Checkouts[r.DropProject], identity: r.Identities[r.DropProject]}, nil
 	}
-	return "", fmt.Errorf("%q runs no command", id)
+	return place{}, fmt.Errorf("%q runs no command", id)
 }
 
-// Command is the command line of a button, from the project's checkout. A button that runs no command of ours is an error.
+// Command is the command line of a button, from the folder it belongs to. A button that runs no command of ours is an error.
 func (r Resolver) Command(id string) (Command, error) {
 	limit, err := Limit(id)
 	if err != nil {
@@ -164,19 +189,22 @@ func (r Resolver) Command(id string) (Command, error) {
 		return Command{Program: r.Exe, Dir: r.Logs, Limit: limit, Args: []string{UpdateCommand, "--settings", r.Settings, "--state", r.State,
 			"--window", strconv.Itoa(r.Window), "--mode", rest}}, nil
 	}
-	project, err := r.owner(id)
+	at, err := r.place(id)
 	if err != nil {
 		return Command{}, err
 	}
-	launch, _ := r.Launcher(project)
-	c := Command{Dir: r.Checkouts[project], Limit: limit, Identity: r.Identities[project]}
+	launch := r.launcherIn(at.folder)
+	c := Command{Dir: at.folder, Limit: limit, Identity: at.identity}
+	if at.droplet {
+		c.BoxSystem = r.GOOS
+	}
 	switch {
 	case id == "start:droplet":
-		c.Program, c.Args = launch, []string{"ci-box", "start"}
+		c.Program, c.Args = launch, []string{"ci-box", "start", "--box", r.BoxFile}
 	case kind == "stop_start":
-		c.Program, c.Args = r.Exe, []string{StopStartCommand, "--logs", r.Logs, "--launcher", launch}
+		c.Program, c.Args = r.Exe, []string{StopStartCommand, "--logs", r.Logs, "--launcher", launch, "--box", r.BoxFile}
 	case stopFlags[kind] != nil:
-		c.Program, c.Args = launch, append([]string{"ci-box", "stop"}, stopFlags[kind]...)
+		c.Program, c.Args = launch, append([]string{"ci-box", "stop", "--box", r.BoxFile}, stopFlags[kind]...)
 	case kind == "drop": // --json so its refusal is read; --force only for the button offered behind the second question
 		c.Program, c.Args = launch, []string{"dev-pod", "drop", "--json", rest}
 	case kind == "drop_force":
@@ -185,18 +213,20 @@ func (r Resolver) Command(id string) (Command, error) {
 	return c, nil
 }
 
-// Runs is whether this computer can run the button: its command resolves and, where a launcher is needed, the project's checkout holds it.
-// A removal needs no launcher: the Monitor's own program asks the providers.
+// Runs is whether this computer can run the button: its command resolves and, where a launcher is needed, its folder holds it. The
+// Droplet's buttons need it on every system. A removal needs no launcher: the Monitor's own program asks the providers.
 func (r Resolver) Runs(id string) bool {
 	if _, err := r.Command(id); err != nil {
 		return false
 	}
-	if kind, _, _ := strings.Cut(id, ":"); !r.NeedLauncher || kind == "remove" {
+	if kind, _, _ := strings.Cut(id, ":"); kind == "remove" {
 		return true
 	}
-	project, _ := r.owner(id)
-	launch, _ := r.Launcher(project)
-	return r.Exists(launch)
+	at, err := r.place(id)
+	if !r.NeedLauncher && !at.droplet {
+		return true
+	}
+	return err == nil && r.Exists(r.launcherIn(at.folder))
 }
 
 // CheckSettingsArgs is the command line of CheckSettingsCommand for a settings file: the one `monitor` accepts, whatever release runs it.

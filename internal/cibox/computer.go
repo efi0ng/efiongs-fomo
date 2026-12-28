@@ -16,7 +16,7 @@ const (
 
 // Where says which computer this is: the process environment, the user's home and platform, and the folder it works from.
 type Where struct {
-	Root    string   // the checkout or release folder: its .env names the files
+	Root    string   // the box file's folder, or on a Droplet the release's: its .env names the files
 	Environ []string // KEY=VALUE, as os.Environ
 	Home    string
 	GOOS    string

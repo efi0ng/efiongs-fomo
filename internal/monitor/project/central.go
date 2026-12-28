@@ -24,9 +24,11 @@ type Product struct {
 	LogPrefix  string // "." is the log store's root
 }
 
-// Box is what a box file says of its central Droplet: its name and what the Monitor reads of it. Paths are the box's own (Linux).
+// Box is what a box file says of its central Droplet: its name and what the Monitor reads of it. Paths are the box's own (Linux), File
+// apart.
 type Box struct {
 	Name         string // the Droplet's name: its tailnet host name and its DigitalOcean tag
+	File         string // the box file on this computer
 	ToolsFile    string // the daemon's note of the tooling it runs (tools.json)
 	Products     []Product
 	ProductBoxes []string // the product boxes, by name, in the box file's order
@@ -50,7 +52,7 @@ func Central() (*Box, error) {
 	if err != nil {
 		return nil, err
 	}
-	central := &Box{Name: box.Droplet.Name, ToolsFile: box.ToolsFile(), Pods: CentralPods(box), StoreKeys: box.StoreKeys()}
+	central := &Box{Name: box.Droplet.Name, File: file, ToolsFile: box.ToolsFile(), Pods: CentralPods(box), StoreKeys: box.StoreKeys()}
 	for _, p := range box.Central.Products {
 		central.Products = append(central.Products, Product{Repository: p.Repo, Note: path.Join(box.ProductFolders(p).Queue, landing.RequestName), LogPrefix: p.LogPrefix})
 		central.ProductBoxes = append(central.ProductBoxes, p.Box)

@@ -13,7 +13,7 @@ func boxFlag(flags *flag.FlagSet) *string {
 
 // openBox is the box of the box file, or with a product the box of that product, which the box file lists.
 func openBox(file, product string) (*cibox.Box, error) {
-	box, err := cibox.Open(file, ".")
+	box, err := cibox.Open(file)
 	if err != nil || product == "" {
 		return box, err
 	}

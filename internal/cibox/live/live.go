@@ -140,13 +140,18 @@ func Program(root, tool string) (string, error) {
 	return launcher.Default().Ensure(pin, tool, cache, key)
 }
 
-// LogStore is the log store as this computer reads it: the pinned cistore with config, its settings file, and the computer's secrets files.
+// LogStore is the log store as this computer reads it: the pinned cistore with config, its settings file, and the
+// computer's secrets files. cistore also reads the .env of its current folder, so it runs in the box's.
 func LogStore(box *cibox.Box, c *cibox.Computer, config string) (landing.Cistore, error) {
 	program, err := Program(box.Root, "cistore")
 	if err != nil {
 		return landing.Cistore{}, err
 	}
-	return landing.Cistore{Program: program, Config: config, Secrets: c.SecretsFiles(), Run: landing.ExecRunner}, nil
+	run := func(ctx context.Context, call landing.Command) landing.Result {
+		call.Dir = box.Root
+		return landing.ExecRunner(ctx, call)
+	}
+	return landing.Cistore{Program: program, Config: config, Secrets: c.SecretsFiles(), Run: run}, nil
 }
 
 // LazyStore is a Syncer that is built when first used, so a command that never reads the log store never fetches its program.

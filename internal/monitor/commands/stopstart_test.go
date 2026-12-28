@@ -77,7 +77,7 @@ func TestStopWhileItStartsEndsTheRunningStartFirstThenStopsAndSaysWhatIsLeft(t *
 func TestTheStopRunsTheLaunchersForceStopAndPassesOnWhatItSays(t *testing.T) {
 	var out bytes.Buffer
 	code := StopStart{Logs: t.TempDir(), Out: &out, Alive: func(int) bool { return false }, End: func(int) bool { return true },
-		Stop: forceStop(os.Args[0], t.TempDir())}.Run()
+		Stop: forceStop(os.Args[0], t.TempDir(), "box.toml")}.Run()
 	if code != exitLeftBehind || !strings.Contains(out.String(), "destroyed Droplet 4001\n") || !strings.Contains(out.String(), "a warning on stderr\n") ||
 		!strings.Contains(out.String(), "left in DigitalOcean: 1 Droplets, 1 firewalls\n") {
 		t.Errorf("exit %d, output %q", code, out.String())

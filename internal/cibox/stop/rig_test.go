@@ -53,6 +53,7 @@ type world struct {
 	jobsDeaf      bool
 	jobsOff       bool // a product box's job service is not running
 	sshDown       bool
+	unpinned      error
 	poolStopCode  int
 	sweepErr      error
 	sweepRemoved  []string
@@ -94,6 +95,7 @@ func (w *world) deps(folder string) stop.Deps {
 		Pool:     func(f string) stop.Pool { return fakePool{w: w, folder: f} },
 		Folder:   folder,
 		Template: box.PoolTemplate,
+		Pinned:   func() error { return w.unpinned },
 		Sleep: func(ctx context.Context, d time.Duration) error {
 			w.now = w.now.Add(d)
 			if w.onSleep != nil {

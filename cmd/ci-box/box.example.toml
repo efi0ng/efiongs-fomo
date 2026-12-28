@@ -1,5 +1,6 @@
 # An example central Droplet's box file, with made-up names. The real one is kept in a private repository; this computer
 # names it in <user config folder>/efiongs-fomo/ci-box.toml as `box_file = "/path/to/it"`, or a command takes --box.
+# Its folder gives the Factory's pin (run `fomo-agents install` there) and the .env that names this computer's files.
 # Everything this file does not say is the Factory's own, and a Factory constant written here is refused.
 
 [droplet]

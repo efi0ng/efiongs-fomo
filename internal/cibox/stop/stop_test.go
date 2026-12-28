@@ -90,7 +90,7 @@ func TestStopWaitWaitsForTheLandingAndSaysWhenItGivesUpOrTheBoxIsGone(t *testing
 	w = newWorld(t)
 	w.landings = []string{"running"}
 	err := w.stop(w.live(), stop.Options{Wait: true})
-	if !errors.Is(err, stop.ErrRefused) || w.has("delete-droplet 4001") || !strings.Contains(w.said(), "did not happen within 60 minutes; nothing was destroyed\n") {
+	if !errors.Is(err, stop.ErrRefused) || w.has("delete-droplet 4001") || !w.has("stop-file-removed") || !strings.Contains(w.said(), "did not happen within 60 minutes; nothing was destroyed\n") {
 		t.Errorf("timeout: %v %q %q", err, w.events, w.said())
 	}
 	w = newWorld(t)
@@ -269,5 +269,41 @@ func TestATrialStopAsksNoLandingAndNamesTheDevPodsItLeaves(t *testing.T) {
 	}
 	if !strings.Contains(w.said(), "dev pods left running: factory-trialdev-t1-a;") {
 		t.Errorf("output:\n%s", w.said())
+	}
+}
+
+// Without the pin the sweep has no program, and rented pods would stay running: a plain stop leaves the box as it is, and
+// a forced one destroys it and says the pods were not swept.
+func TestAStopWithNoPinIsRefusedUnlessForced(t *testing.T) {
+	w := newWorld(t)
+	w.ownLogins()
+	w.unpinned = errors.New("no Factory pin in /box: run `fomo-agents install` there")
+	err := w.stop(w.live(), stop.Options{})
+	if !errors.Is(err, stop.ErrRefused) || !strings.Contains(w.said(), w.unpinned.Error()) {
+		t.Fatalf("err %v, output %q", err, w.said())
+	}
+	if len(w.events) != 0 || len(w.droplets) != 1 {
+		t.Errorf("a refused stop touched the box: %q", w.events)
+	}
+	if err := w.stop(w.live(), stop.Options{Force: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !w.has("delete-droplet 4001") || w.has("sweep /creds") || !strings.Contains(w.said(), "pool pods not swept: "+w.unpinned.Error()) {
+		t.Errorf("events %q, output %q", w.events, w.said())
+	}
+}
+
+// The pin is checked again after a wait: a stop that waited for a landing and lost the pin meanwhile destroys nothing and takes back its request.
+func TestAStopThatLosesThePinWhileItWaitsDestroysNothing(t *testing.T) {
+	w := newWorld(t)
+	w.ownLogins()
+	w.landings = []string{"running", "running", "idle"}
+	w.onSleep = func() { w.unpinned = errors.New("no Factory pin in /box") }
+	err := w.stop(w.live(), stop.Options{Wait: true})
+	if !errors.Is(err, stop.ErrRefused) || !strings.Contains(w.said(), "no Factory pin in /box (or use --force") {
+		t.Errorf("err %v, output %q", err, w.said())
+	}
+	if w.has("delete-droplet 4001") || !w.has("stop-file") || !w.has("stop-file-removed") {
+		t.Errorf("events %q", w.events)
 	}
 }
