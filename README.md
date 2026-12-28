@@ -74,7 +74,7 @@ Every commit and push here is checked by the Factory's git hooks ([cmd/hooks](cm
 
 The denylist is a plain text file kept outside this repository: one term per line, matched case-insensitively as plain text, `#` starts a comment. Its path is never committed.
 
-Turn the hooks on once in each clone, before the first commit; its worktrees share them. The hooks run the clone's launcher, so place that first: `fomo-agents install`, which a fresh clone gets by the first-download line ([A fresh machine](cmd/fomo-agents/README.md#a-fresh-machine)). Then:
+Turn the hooks on once in each clone, before the first commit; its worktrees share them. The hooks run the clone's launcher, so place that first: `fomo-agents install`, which a fresh clone gets by the first-download script ([A fresh machine](cmd/fomo-agents/README.md#a-fresh-machine)). Then:
 
 ```
 git config aft.denylist /path/to/denylist.txt

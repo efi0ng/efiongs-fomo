@@ -21,7 +21,7 @@ fomo="$main/.fomo-bin/fomo"
 
 // A commit or a push fails closed. `hooks run` exits 0 or 1 and has said why; any other status means it never ran.
 const hookBefore = `if [ ! -x "$fomo" ]; then
-    echo "EVENT: refused: no launcher at $main/.fomo-bin/fomo; run the first-download line in $main" >&2
+    echo "EVENT: refused: no launcher at $main/.fomo-bin/fomo; run the first-download script (first-download.sh or .ps1 of the newest efiongs-fomo release) in $main" >&2
     exit 1
 fi
 "$fomo" hooks run EVENT "$@"
@@ -32,7 +32,7 @@ exit 1
 `
 
 const hookAfter = `if [ ! -x "$fomo" ]; then
-    echo "EVENT: warning: no launcher at $main/.fomo-bin/fomo, so nothing is placed; run the first-download line in $main" >&2
+    echo "EVENT: warning: no launcher at $main/.fomo-bin/fomo, so nothing is placed; run the first-download script (first-download.sh or .ps1 of the newest efiongs-fomo release) in $main" >&2
     exit 0
 fi
 "$fomo" hooks run EVENT "$@" || echo "EVENT: warning: the hooks could not run, so nothing is placed; in $main run .fomo-bin/fomo fomo-agents install" >&2
