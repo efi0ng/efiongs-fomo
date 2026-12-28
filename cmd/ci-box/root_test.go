@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -73,6 +74,14 @@ func TestTheBoxFilesFolderGivesThePinAndSettingsFromAnyFolder(t *testing.T) {
 	}
 	put(t, filepath.Join(checkout, "factory.toml"), "")
 	put(t, filepath.Join(checkout, "efiongs-fomo-pages.toml"), "team = \"X\"\nrepository = \"r\"\nbase = \"https://pages-file.example\"\n")
+	// The global git configuration says another word list inside the checkout's repository.
+	if out, err := exec.Command("git", "init", "-q", checkout).CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	gitconfig, included := filepath.Join(t.TempDir(), "gitconfig"), filepath.Join(t.TempDir(), "product.gitconfig")
+	put(t, included, "[aft]\n\tdenylist = product-words\n")
+	put(t, gitconfig, "[aft]\n\tdenylist = box-words\n[includeIf \"gitdir:"+filepath.ToSlash(checkout)+"/\"]\n\tpath = "+filepath.ToSlash(included)+"\n")
+	t.Setenv("GIT_CONFIG_GLOBAL", gitconfig)
 
 	for _, c := range []struct{ cwd, box string }{
 		{checkout, filepath.Join(folder, "central.toml")},
@@ -100,6 +109,13 @@ func TestTheBoxFilesFolderGivesThePinAndSettingsFromAnyFolder(t *testing.T) {
 		}
 		if want := filepath.Join(cache, "v1.0.0-box", "cistore"); store.Program != want || len(store.Secrets) != 1 || !sameFile(t, store.Secrets[0], filepath.Join(folder, "secrets.env")) {
 			t.Errorf("from %s: log store %q with %q", c.cwd, store.Program, store.Secrets)
+		}
+		pc, err := devPodComputer(box)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := pc.Denylist(); got != "box-words" {
+			t.Errorf("from %s: the word list is %q", c.cwd, got)
 		}
 		// cistore reads the .env of the folder it runs in; git stands in for it and leaves its folder where it ran.
 		made := "ran-" + filepath.Base(c.cwd)
