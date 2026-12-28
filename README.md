@@ -1,6 +1,6 @@
 # efiongs-fomo
 
-Efiong's Factory Operating Model: an opinionated way to build software with AI agents, and the tools that hold it in place. MIT licensed.
+Efiong's Factory Operating MOdel: an opinionated way to build software with AI agents, and the tools that hold it in place. MIT licensed.
 
 This is one person's working setup, published to learn from. It is not yet packaged for anyone else to install.
 
