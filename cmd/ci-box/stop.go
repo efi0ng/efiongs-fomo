@@ -62,6 +62,7 @@ func stopCommand(args []string, out io.Writer) error {
 		},
 		Folder:   folder,
 		Template: box.PoolTemplate,
+		Pinned:   func() error { return cibox.RequirePin(box.Root) },
 		Sleep:    sleep,
 		Now:      time.Now,
 		Out:      out,

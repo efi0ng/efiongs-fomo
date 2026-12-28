@@ -34,13 +34,13 @@ func Hidden(args []string, out io.Writer, env settings.Env) int {
 		signal.Notify(stop, syscall.SIGTERM, os.Interrupt)
 		return Detached{Out: out, Timeout: time.Duration(*seconds) * time.Second, Command: flags.Args(), Stop: stop}.Run()
 	case StopStartCommand:
-		logs, launch := flags.String("logs", "", ""), flags.String("launcher", "", "")
-		if flags.Parse(args) != nil || *logs == "" || *launch == "" || flags.NArg() > 0 {
+		logs, launch, box := flags.String("logs", "", ""), flags.String("launcher", "", ""), flags.String("box", "", "")
+		if flags.Parse(args) != nil || *logs == "" || *launch == "" || *box == "" || flags.NArg() > 0 {
 			return 2
 		}
 		dir, _ := os.Getwd()
 		return StopStart{Logs: *logs, Launcher: *launch, Dir: dir, Out: out, Alive: sources.PidAlive, End: func(pid int) bool { return End(pid, sources.PidAlive) },
-			Stop: forceStop(*launch, dir)}.Run()
+			Stop: forceStop(*launch, dir, *box)}.Run()
 	case RemoveCommand:
 		file := flags.String("settings", "", "")
 		if flags.Parse(args) != nil || *file == "" || flags.NArg() != 2 {

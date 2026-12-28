@@ -1,5 +1,9 @@
 # plan changelog
 
+## 0.4.1
+
+A relative `SETTINGS_FILE` or `SECRETS_FILES` path written in a checkout's `.env` is now read from that checkout's folder, not from the folder the command runs in. Absolute paths and paths set in the environment are as before.
+
 ## 0.4.0
 
 `new` turns the Factory's git hooks on in the main checkout when its `factory.toml` has a `[hooks]` table, and makes nothing when that is refused.

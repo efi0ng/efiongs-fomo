@@ -14,7 +14,8 @@ import (
 type Box struct {
 	Settings
 	Landing landing.Settings
-	// Root is the folder whose pin names the Factory's programs and whose .env names this computer's files.
+	// Root is the box file's folder (on a Droplet, the release's), whose pin names the Factory's programs and whose .env
+	// names this computer's files.
 	Root string
 	// Central is the box file of a central Droplet; nil for a product box.
 	Central *BoxFile

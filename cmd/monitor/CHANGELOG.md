@@ -1,5 +1,15 @@
 # monitor changelog
 
+## 0.11.0
+
+The Droplet's Start and Stop run from the box file's folder, with the launcher there, and need no listed project that holds the Factory's package. They name the box file the window started with. They, and the update's two commands in that folder (a listed project or not), ignore any `FOMO_IDENTITY`, `SECRETS_FILES` and `SETTINGS_FILE` the Monitor inherited: the folder's `.env` names them. A pod's Drop is as before.
+Where the box file's folder has no launcher, the window shows no Start or Stop, on Windows too, and `logs/monitor.log` says why once at startup. To have the buttons, run `fomo-agents install` in that folder.
+The update keeps that folder's tools current: it places the Factory's package there when its `factory.toml` has an `[agents]` table, and writes the dev pod settings from there, no longer from a listed project. Where the folder has no launcher it does neither and says so in its own log; with a launcher and no readable `factory.toml`, "Last update" names a failure. The window's package lines do not show that folder's package version.
+
+## 0.10.3
+
+On a Mac, Remove on a rented machine shows even when no listed project has the Factory's launcher. The Monitor removes the machine itself.
+
 ## 0.10.2
 
 Rebuilt: a package it imports changed (OpenCode's read-only agents may run `.fomo-bin/fomo map-check lookup` in place of the package's `tools.py`).

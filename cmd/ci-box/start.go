@@ -53,6 +53,9 @@ func startCommand(args []string, out io.Writer) error {
 	if *program != "" && *name == box.Droplet.Name && *product == "" {
 		return usageError("--program is only for a trial box: give --name")
 	}
+	if err := cibox.RequirePin(box.Root); err != nil {
+		return err
+	}
 	home, _ := os.UserHomeDir()
 	where := cibox.Where{Root: box.Root, Environ: os.Environ(), Home: home, GOOS: runtime.GOOS}
 	computer, err := box.Computer(where)

@@ -9,6 +9,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -99,13 +101,13 @@ var (
 func TestThePartsRunInOrderAProjectWithoutAgentsIsLeftAloneAndAFailedPartStopsNothing(t *testing.T) {
 	r := newRig(t, oldTag, nothing, first, agents)
 	r.monitors[newTag] = "same" // nothing to swap: only the order is looked at
-	r.u.BoxFile = true
+	r.u.BoxFolder = boxFolder(t, "")
 	if err := r.u.Auto(); err != nil {
 		t.Fatal(err)
 	}
-	want := "alpha fomo-agents install|beta fomo-agents install|gamma ci-box dev-pod-settings"
+	want := "alpha fomo-agents install|beta fomo-agents install|the box file's folder ci-box dev-pod-settings"
 	if got := strings.Join(r.calls, "|"); got != want {
-		t.Errorf("ran %q, want %q (gamma has no [agents] table; the dev pod settings are written once, from the first listed)", got, want)
+		t.Errorf("ran %q, want %q (gamma has no [agents] table; the dev pod settings are written once, from the box file's folder)", got, want)
 	}
 
 	r = newRig(t, oldTag, first, agents) // no box file: no dev pod settings
@@ -115,7 +117,7 @@ func TestThePartsRunInOrderAProjectWithoutAgentsIsLeftAloneAndAFailedPartStopsNo
 	}
 
 	r = newRig(t, oldTag, first, agents)
-	r.u.BoxFile = true
+	r.u.BoxFolder = boxFolder(t, "")
 	r.toolErr["alpha fomo-agents install"] = errors.New("exit status 1")
 	err := r.u.Auto()
 	if err == nil || !strings.Contains(err.Error(), "not placed in alpha") || len(r.calls) != 3 || len(r.swapped) != 1 {
@@ -459,17 +461,17 @@ func TestTheMonitorFollowsTheNewestReleaseAndNeverGoesDown(t *testing.T) {
 // monitor.toml or a factory.toml that cannot be read is named and stops nothing, and the run's failure names every part that failed.
 func TestTheMonitorRunsFirstAndEveryPartRunsAfterAFailure(t *testing.T) {
 	r := newRig(t, oldTag, first, agents)
-	r.u.BoxFile = true
+	r.u.BoxFolder = boxFolder(t, "")
 	r.u.Swap = func(exe string) error { r.calls = append(r.calls, "swap"); return nil }
 	r.toolErr["alpha fomo-agents install"] = errors.New("one")
-	r.toolErr["alpha ci-box dev-pod-settings"] = errors.New("two")
+	r.toolErr["the box file's folder ci-box dev-pod-settings"] = errors.New("two")
 	r.u.Earlier = []error{errors.New("project gamma is skipped: no factory.toml")}
 	err := r.u.Auto()
-	want := "swap|alpha fomo-agents install|beta fomo-agents install|alpha ci-box dev-pod-settings"
+	want := "swap|alpha fomo-agents install|beta fomo-agents install|the box file's folder ci-box dev-pod-settings"
 	if got := strings.Join(r.calls, "|"); got != want {
 		t.Errorf("ran %q, want %q", got, want)
 	}
-	for _, s := range []string{"placed in alpha", "one", "dev pod settings were not written from alpha", "two", "project gamma is skipped"} {
+	for _, s := range []string{"placed in alpha", "one", "dev pod settings were not written from the box file's folder", "two", "project gamma is skipped"} {
 		if err == nil || !strings.Contains(err.Error(), s) {
 			t.Errorf("the failure %v does not name %q", err, s)
 		}
@@ -741,6 +743,10 @@ func TestTheHiddenUpdateWritesTheDevPodSettingsOnlyOnAComputerThatNamesABoxFile(
 		t.Fatal(err)
 	}
 	writeFile(t, machine, "box_file = '"+filepath.Join(dir, "box.toml")+"'\n")
+	if got := run(); strings.Contains(got, writing) || strings.Count(got, "has no launcher") != 1 || strings.Contains(got, "dev pod settings were not") {
+		t.Errorf("with a box file whose folder has no launcher:\n%s", got)
+	}
+	writeFile(t, filepath.Join(dir, launcher.BinDir, launcher.Name(runtime.GOOS)), "")
 	if got := run(); strings.Count(got, writing) != 1 {
 		t.Errorf("with a box file named:\n%s", got)
 	}
@@ -753,5 +759,65 @@ func writeFile(t *testing.T, path, text string) {
 	}
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// boxFolder is a box file's folder that holds the launcher and this factory.toml.
+func boxFolder(t *testing.T, factory string) string {
+	t.Helper()
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, launcher.BinDir, launcher.Name(runtime.GOOS)), "")
+	writeFile(t, filepath.Join(dir, "factory.toml"), factory)
+	return dir
+}
+
+// The box file's folder keeps its tools current with no listed project, once when it is also listed; a part that fails there is named, a
+// folder with no launcher is only a line in the update's log, and its commands run without the inherited identity and file pointers.
+func TestTheUpdateKeepsTheBoxFilesFoldersToolsCurrent(t *testing.T) {
+	const install, settingsCall = "the box file's folder fomo-agents install", "the box file's folder ci-box dev-pod-settings"
+	agents, both := boxFolder(t, "[agents]\n"), install+"|"+settingsCall
+	bare := t.TempDir()
+	for name, c := range map[string]struct {
+		folder  string
+		listed  []Project
+		fails   string
+		calls   string
+		failure string
+	}{
+		"no listed project":       {folder: agents, calls: both},
+		"also a listed project":   {folder: agents, listed: []Project{{Name: "ops", Checkout: agents + string(filepath.Separator), Identity: "agent-one", Agents: true}, first}, calls: "alpha fomo-agents install|" + both},
+		"no [agents] table":       {folder: boxFolder(t, ""), calls: settingsCall},
+		"no launcher":             {folder: t.TempDir()},
+		"no launcher, listed":     {folder: bare, listed: []Project{{Name: "ops", Checkout: bare, Agents: true}}},
+		"the install fails":       {folder: agents, fails: install, calls: both, failure: "not placed in the box file's folder"},
+		"the settings fail":       {folder: agents, fails: settingsCall, calls: both, failure: "not written from the box file's folder"},
+		"unreadable factory.toml": {folder: boxFolder(t, "[agents"), calls: settingsCall, failure: "factory.toml cannot be read"},
+	} {
+		r := newRig(t, oldTag, c.listed...)
+		r.monitors[newTag] = "same"
+		r.u.BoxFolder = c.folder
+		var said []string
+		r.u.Say = func(line string) { said = append(said, line) }
+		r.toolErr[c.fails] = errors.New("exit status 1")
+		err := r.u.Auto()
+		if got := strings.Join(r.calls, "|"); got != c.calls {
+			t.Errorf("%s: ran %q, want %q", name, got, c.calls)
+		}
+		kept := LoadState(r.u.State).Failure
+		if c.failure == "" && (err != nil || kept != "") || c.failure != "" && !strings.Contains(kept, c.failure) {
+			t.Errorf("%s: err %v, Last update %q, want %q", name, err, kept, c.failure)
+		}
+		if got := strings.Count(strings.Join(said, "\n"), "has no launcher"); got != map[bool]int{true: 1}[strings.HasPrefix(name, "no launcher")] {
+			t.Errorf("%s: the log says %q", name, said)
+		}
+	}
+	t.Setenv(secretfile.IdentityKey, "monitor-own")
+	t.Setenv(secretfile.SecretsPointer, "monitor-secrets")
+	t.Setenv(secretfile.SettingsPointer, "monitor-settings")
+	for _, args := range [][]string{{"fomo-agents", "install"}, {"ci-box", "dev-pod-settings"}} {
+		env := toolCommand(context.Background(), io.Discard, Project{Checkout: agents, Box: true}, args).Env
+		if env == nil || slices.ContainsFunc(env, func(e string) bool { return strings.Contains(e, "=monitor-") }) {
+			t.Errorf("%v: a command of the box file's folder starts with the Monitor's identity or file pointers", args)
+		}
 	}
 }

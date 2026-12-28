@@ -158,7 +158,7 @@ func TestTheActivityLineSaysWhereTheLastCommandStandsAndPointsAtItsLogWhenItFail
 	}
 }
 
-// A computer shows only the buttons it can run: none where it runs none, and a Mac's only for the projects whose launcher is there.
+// A computer shows only the buttons it can run: none where it runs none, and a Mac's project buttons only where the launcher is there.
 func TestOnlyTheButtonsThisComputerCanRunAreShownAndOffered(t *testing.T) {
 	setup := listed
 	was := func(s Setup, changes ...sources.Result) string {

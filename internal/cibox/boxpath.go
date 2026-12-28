@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
+	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 	"github.com/efi0ng/efiongs-fomo/internal/tomlstrict"
 )
@@ -67,9 +67,9 @@ func BoxFilePath(given string) (string, error) {
 }
 
 // Open is the box a command works on, from the box file BoxFilePath gives: with none, a refusal that says how to name
-// one, before anything is read or called. The box's root is the checkout dir is in, whose pin names the Factory's
-// programs and whose .env names this computer's files.
-func Open(given, dir string) (*Box, error) {
+// one, before anything is read or called. The box's root is the absolute folder of that file, whose pin names the
+// Factory's programs and whose .env names this computer's files, whatever folder the command runs in.
+func Open(given string) (*Box, error) {
 	file, err := BoxFilePath(given)
 	if err != nil {
 		return nil, err
@@ -85,9 +85,22 @@ func Open(given, dir string) (*Box, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the box file %s cannot be read: %w", file, err)
 	}
-	root := dir
-	if factory, err := agentconf.Find("", dir); err == nil {
-		root = filepath.Dir(factory)
+	abs, err := filepath.Abs(file)
+	if err != nil {
+		return nil, fmt.Errorf("the box file %s has no absolute path: %w", file, err)
 	}
-	return CentralBox(string(data), file, root)
+	return CentralBox(string(data), file, filepath.Dir(abs))
+}
+
+// RequirePin refuses a box's root that holds no pin it can read: the pin names the release of every Factory program a
+// command fetches. A file whose content is unusable is left to whatever reads it.
+func RequirePin(root string) error {
+	pin := filepath.Join(root, filepath.FromSlash(launcher.PinFile))
+	// Looked at before it is opened: opening a pipe would wait for a writer.
+	if info, err := os.Stat(pin); err == nil && info.Mode().IsRegular() {
+		if f, err := os.Open(pin); err == nil {
+			return f.Close()
+		}
+	}
+	return fmt.Errorf("no Factory pin in %s: run `fomo-agents install` there", root)
 }

@@ -18,7 +18,6 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/commands"
-	"github.com/efi0ng/efiongs-fomo/internal/monitor/project"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/settings"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/sources"
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
@@ -56,8 +55,7 @@ func Projects(s settings.Settings) ([]Project, error) {
 			skipped = append(skipped, fmt.Errorf("project %s is skipped: %w", p.Name, err))
 			continue
 		}
-		_, unread := project.Read(p.Checkout, p.Landing != nil && *p.Landing)
-		out = append(out, Project{Name: p.Name, Checkout: p.Checkout, Identity: p.Identity, Agents: agents, NoButtons: unread != nil})
+		out = append(out, Project{Name: p.Name, Checkout: p.Checkout, Identity: p.Identity, Agents: agents})
 	}
 	return out, errors.Join(skipped...)
 }
@@ -120,7 +118,9 @@ func Run(args []string, out io.Writer, env settings.Env, suite string) int {
 	if err != nil {
 		u.Earlier = append(u.Earlier, fmt.Errorf("the dev pod settings were not written: %w", err))
 	}
-	u.BoxFile = boxFile != ""
+	if boxFile != "" {
+		u.BoxFolder = filepath.Dir(boxFile)
+	}
 	switch *mode {
 	case ModeAuto:
 		err = u.Auto()
@@ -154,10 +154,15 @@ func realTool(out io.Writer) func(Project, ...string) error {
 	}
 }
 
-// toolCommand is one tool run of a project: its launcher, in its checkout, with the project's identity in this command's environment only.
+// toolCommand is one tool run: the folder's launcher, in that folder. A project's runs with its identity in this command's environment only,
+// the box file's folder's without any inherited identity or file pointers.
 func toolCommand(ctx context.Context, out io.Writer, p Project, args []string) *exec.Cmd {
 	cmd := command.Context(ctx, filepath.Join(p.Checkout, launcher.BinDir, launcher.Name(runtime.GOOS)), args...)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = p.Checkout, out, out
-	cmd.Env = secretfile.WithIdentity(os.Environ(), p.Identity)
+	if p.Box {
+		cmd.Env = commands.BoxEnviron(os.Environ(), runtime.GOOS)
+	} else {
+		cmd.Env = secretfile.WithIdentity(os.Environ(), p.Identity)
+	}
 	return cmd
 }
