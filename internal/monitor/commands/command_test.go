@@ -89,7 +89,7 @@ func TestTheWrappedCommandLineIsTheMonitorsOwnProgramWithTheLimitAndNoOtherComma
 	}
 }
 
-// Claim 7: a Mac offers a button only where its project's checkout holds the launcher; Windows offers every button its readings put on offer.
+// Claim 7: a Mac offers a project's button only where its checkout holds the launcher, and a machine's Remove always; Windows offers every button its readings put on offer.
 func TestAMacRunsAButtonOnlyWithItsProjectsLauncherThereAndWindowsAlways(t *testing.T) {
 	mac := sample("darwin", launcherOf("acme"))
 	for id, want := range map[string]bool{
@@ -109,9 +109,18 @@ func TestAMacRunsAButtonOnlyWithItsProjectsLauncherThereAndWindowsAlways(t *test
 		}
 	}
 	none := sample("darwin")
-	for _, id := range []string{"start:droplet", "drop:acme-dev-1", "remove:runpod:p1"} {
+	for _, id := range []string{"start:droplet", "drop:acme-dev-1", "remove:elsewhere:p1", "remove:runpod"} {
 		if none.Runs(id) {
 			t.Errorf("a Mac with no launcher runs %s", id)
+		}
+	}
+	unlisted := none
+	unlisted.Checkouts, unlisted.BoxProject = map[string]string{}, ""
+	for name, r := range map[string]Resolver{"no launcher": none, "no listed project": unlisted} {
+		for _, id := range []string{"remove:runpod:p1", "remove:vastai:123456"} {
+			if !r.Runs(id) {
+				t.Errorf("a Mac with %s does not run %s", name, id)
+			}
 		}
 	}
 	if windows := sample("windows"); !windows.Runs("stop:droplet") || !windows.Runs("drop:bolt-dev-1") || windows.Runs("deploy:v1") {
