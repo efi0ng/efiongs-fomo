@@ -273,7 +273,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/efi0ng/fomo-pod:1bed4d13c4121ee7@sha256:d1ed1236fdda445c1bb0e3bb88a7934e4fdc9ce813fc041b8503fb29aaec42d3
+      image: ghcr.io/efi0ng/fomo-pod:cd79ee34b72405d8@sha256:24dacad56a34ad783c668416d53994f9ccf56d4b0e97b96c79264b97ed1f4f81
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
