@@ -24,19 +24,22 @@ folder = "ci-logs"
 [dev_pod]
 config = "dev-pod.toml"
 
-# Run by `dev-pod target setup` and by a pod whose project has no [commands] setup: a clone's git hooks are on. The private word
-# list stays the person's to set (CONTRIBUTING.md): a commit is refused without it. On a pod (`FOMO_PLACE=pod`) the hook also
-# makes what the pod's guard and `progress` need: the progress spool, the temp folder, the Needs-you file, and `aft.denylist`.
+# The Factory's git hooks (cmd/hooks): the secret scan at commit and push, and, this repository being public, both checks.
+[hooks]
+private_terms = true
+noreply_identity = true
+
+# Run by `dev-pod target setup` and by a pod whose project has no [commands] setup. Only a pod needs anything here
+# (`FOMO_PLACE=pod`): what the pod's guard and `progress` need (the progress spool, the temp folder, the Needs-you file) and
+# `aft.denylist`. The set-up turns the hooks on itself; the private word list stays the person's to set (CONTRIBUTING.md):
+# a commit is refused without it.
 [account.setup]
 linux = '''
-git config core.hooksPath .githooks || exit 1
-if [ "$FOMO_PLACE" = pod ]; then
-  mkdir -p "$HOME/.spool/progress" "${TMPDIR:-/tmp}/efiongs-fomo" "$HOME/.config/needs-you" "$HOME/.cache/needs-you" &&
-  printf 'source = "pod.dev"\nstate_dir = "%s"\n' "$HOME/.cache/needs-you" > "$HOME/.config/needs-you/pod.toml" &&
-  git config --global aft.denylist "$HOME/.config/efiongs-fomo/denylist.txt"
-fi
+[ "$FOMO_PLACE" = pod ] || exit 0
+mkdir -p "$HOME/.spool/progress" "${TMPDIR:-/tmp}/efiongs-fomo" "$HOME/.config/needs-you" "$HOME/.cache/needs-you" &&
+printf 'source = "pod.dev"\nstate_dir = "%s"\n' "$HOME/.cache/needs-you" > "$HOME/.config/needs-you/pod.toml" &&
+git config --global aft.denylist "$HOME/.config/efiongs-fomo/denylist.txt"
 '''
-windows = "git config core.hooksPath .githooks"
 
 # gofmt and the pinned staticcheck, as the check workflow runs them, so a session learns before GitHub does.
 [[plan.submit]]
@@ -45,7 +48,7 @@ run = ["go", "run", "./internal/gostyle"]
 # The package this repository's own sessions and the Monitor's update use: the same range and models as the projects
 # that consume the package. A project's range changes by its own reviewed change.
 [agents]
-package = "^5.0.0"
+package = "^5.1.10"
 harnesses = ["claude", "opencode"]
 
 [agents.claude]

@@ -53,7 +53,6 @@ The skills and agent definitions that drive the workflow live in [efiongs-fomo-a
 | `internal/` | The packages the tools share. |
 | `changes/` | Change files waiting for the next release (CONTRIBUTING.md). |
 | `images/pod/` | The pod image: the base a product builds on, and the Factory's form of it (its README). |
-| `.githooks/` | The commit hooks (below). |
 | `.github/` | The workflows (`check`, `release`) and the scripts they run, with those scripts' tests. |
 | `factory.toml`, `AGENTS.md` | This repository's own project settings and the rules for agents working on it. |
 | `release.toml` | The rule `release` follows in this repository. |
@@ -66,24 +65,26 @@ Each [release](https://github.com/efi0ng/efiongs-fomo/releases) is tagged `v0.YY
 
 ## Commit checks
 
-Every commit here is checked by two Git hooks in `.githooks/`, written in POSIX `sh` (Git for Windows and Linux both run them). A commit is refused when:
+Every commit and push here is checked by the Factory's git hooks ([cmd/hooks](cmd/hooks/README.md)), which `factory.toml` asks for. A commit or a push is refused when:
 
-* [gitleaks](https://github.com/gitleaks/gitleaks) (8.30.1) finds a secret in the staged changes;
-* a staged file's name or content, the commit message, or the author or committer identity contains a term from a denylist;
-* the author or committer email is not a `users.noreply.github.com` address;
+* [gitleaks](https://github.com/gitleaks/gitleaks) (8.30.1 or newer, on `PATH`) finds a secret;
+* a file's name or content, a commit or tag message, or an author, committer or tagger identity contains a term from a denylist;
+* an author, committer or tagger email is not a `users.noreply.github.com` address;
 * the denylist file is missing or empty.
 
-The denylist is a plain text file kept outside this repository: one term per line, matched case-insensitively as plain text, `#` starts a comment. Its path is never committed. Turn the hooks on in each checkout, before the first commit:
+The denylist is a plain text file kept outside this repository: one term per line, matched case-insensitively as plain text, `#` starts a comment. Its path is never committed.
+
+Turn the hooks on once in each clone, before the first commit; its worktrees share them. The hooks run the clone's launcher, so place that first: `fomo-agents install`, which a fresh clone gets by the first-download line ([A fresh machine](cmd/fomo-agents/README.md#a-fresh-machine)). Then:
 
 ```
-git config core.hooksPath .githooks
 git config aft.denylist /path/to/denylist.txt
+.fomo-bin/fomo hooks on
 ```
 
-(`AFT_DENYLIST` in the environment works instead of `aft.denylist`.) `gitleaks` must be on `PATH`.
+(`AFT_DENYLIST` in the environment works instead of `aft.denylist`.) A clone that still has `core.hooksPath` set runs `git config --unset core.hooksPath` first.
 
 Do not bypass the hooks with `--no-verify`.
 
 ## Tests
 
-`sh .github/scripts/hooks-test.sh` makes a throwaway repository, turns the hooks on with a made-up denylist, and tries five commits: four that must be refused and one clean one that must pass. `sh .github/scripts/denylist-scan-test.sh` checks the workflows' denylist scan (`.github/scripts/denylist-scan.sh`) with a made-up term. The Go tests run with `go test ./...`.
+`sh .github/scripts/denylist-scan-test.sh` checks the workflows' denylist scan (`.github/scripts/denylist-scan.sh`) with a made-up term. The Go tests run with `go test ./...`.

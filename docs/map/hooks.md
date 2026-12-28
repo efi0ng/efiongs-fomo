@@ -19,7 +19,7 @@ The Factory's git hooks for any project, asked for by a `[hooks]` table in its `
 Linux, macOS and Windows (Git's `sh`), with git 2.36 or newer and gitleaks 8.30.1 or newer on the path.
 
 ## Used by
-Every project with a `[hooks]` table. This repository still runs its own `.githooks` ([commit-hooks](commit-hooks.md)).
+Every project with a `[hooks]` table, this repository among them ([commit-hooks](commit-hooks.md)).
 
 ## Touches
 `<common git dir>/hooks`, the project's `factory.toml`, the clone's launcher, the denylist file.

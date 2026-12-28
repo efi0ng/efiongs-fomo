@@ -12,7 +12,7 @@ Team `FOMO`: lists and creates use `--team FOMO` and no `--label`. A plan's slug
 
 ## Branch and worktree
 
-One branch per plan, `wip/<plan>`, made from the clone with `.fomo-bin/fomo plan new <plan>`: it makes `../efiongs-fomo-worktrees/<plan>` from `origin/main` and sets the worktree's push to go as the App, so a plain `git push` works. On a dev pod the clone and its worktrees sit whole under `/home/agent` (not `/tmp`, `/work`, a symlink or a dot-folder), where the idle guard sees unpushed work. Turn the hooks on in the clone (`git config core.hooksPath .githooks`, with a denylist as `CONTRIBUTING.md` says) and never bypass them. A worktree made before this, whose push helper (`git config --worktree --get-regexp credential`) names another checkout, is made again with the clone's `plan new <plan>`, which carries on from the pushed branch. There is no rule to push after every commit.
+One branch per plan, `wip/<plan>`, made from the clone with `.fomo-bin/fomo plan new <plan>`: it makes `../efiongs-fomo-worktrees/<plan>` from `origin/main` and sets the worktree's push to go as the App, so a plain `git push` works. On a dev pod the clone and its worktrees sit whole under `/home/agent` (not `/tmp`, `/work`, a symlink or a dot-folder), where the idle guard sees unpushed work. Turn the hooks on in the clone (`.fomo-bin/fomo hooks on`, with the launcher and a denylist as `CONTRIBUTING.md` says) and never bypass them. A worktree made before this, whose push helper (`git config --worktree --get-regexp credential`) names another checkout, is made again with the clone's `plan new <plan>`, which carries on from the pushed branch. There is no rule to push after every commit.
 
 ## Language
 

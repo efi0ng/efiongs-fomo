@@ -1,11 +1,13 @@
 # Contributing
 
-Turn the commit hooks on in every checkout before the first commit (see the README, "Commit checks"):
+Turn the git hooks on in every clone before the first commit. Place the launcher first (see the README, "Commit checks"), then:
 
 ```
-git config core.hooksPath .githooks
 git config aft.denylist /path/to/denylist.txt
+.fomo-bin/fomo hooks on
 ```
+
+A clone that still has `core.hooksPath` set runs `git config --unset core.hooksPath` first.
 
 Do not bypass them with `--no-verify`.
 
