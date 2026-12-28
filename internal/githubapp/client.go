@@ -62,17 +62,33 @@ type reply struct {
 	data   []byte
 }
 
-// exchange makes one call and gives GitHub's answer whatever its status; only a call that got no usable answer is an error.
-// ifNoneMatch, when set, asks GitHub to answer 304 while the thing is unchanged.
-func (c *Client) exchange(ctx context.Context, method, path, bearer, ifNoneMatch string, body any) (reply, error) {
+func (c *Client) httpClient() *http.Client {
+	if c.HTTP != nil {
+		return c.HTTP
+	}
+	return &http.Client{Timeout: 60 * time.Second}
+}
+
+// request is one call to GitHub, with the headers every call carries.
+func (c *Client) request(ctx context.Context, method, path, bearer string, body io.Reader) (*http.Request, error) {
 	base := c.BaseURL
 	if base == "" {
 		base = API
 	}
-	httpc := c.HTTP
-	if httpc == nil {
-		httpc = &http.Client{Timeout: 60 * time.Second}
+	req, err := http.NewRequestWithContext(ctx, method, base+path, body)
+	if err != nil {
+		return nil, err
 	}
+	req.Header.Set("Authorization", "Bearer "+bearer)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	req.Header.Set("User-Agent", "fomo-plan")
+	return req, nil
+}
+
+// exchange makes one call and gives GitHub's answer whatever its status; only a call that got no usable answer is an error.
+// ifNoneMatch, when set, asks GitHub to answer 304 while the thing is unchanged.
+func (c *Client) exchange(ctx context.Context, method, path, bearer, ifNoneMatch string, body any) (reply, error) {
 	if c.Limit > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, c.Limit)
@@ -86,14 +102,10 @@ func (c *Client) exchange(ctx context.Context, method, path, bearer, ifNoneMatch
 		}
 		reader = bytes.NewReader(data)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, base+path, reader)
+	req, err := c.request(ctx, method, path, bearer, reader)
 	if err != nil {
 		return reply{}, err
 	}
-	req.Header.Set("Authorization", "Bearer "+bearer)
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	req.Header.Set("User-Agent", "fomo-plan")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -101,7 +113,7 @@ func (c *Client) exchange(ctx context.Context, method, path, bearer, ifNoneMatch
 		req.Header.Set("If-None-Match", ifNoneMatch)
 	}
 	label := method + " " + strings.SplitN(path, "?", 2)[0]
-	resp, err := httpc.Do(req)
+	resp, err := c.httpClient().Do(req)
 	if err != nil {
 		// A transport error carries the url, never the headers; still drop the cause's text.
 		return reply{}, &APIError{Message: label + ": no reply from GitHub"}
