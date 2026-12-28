@@ -116,7 +116,8 @@ func TestGitVariablesOfAHookAreClearedSoInstallActsOnTheProject(t *testing.T) {
 			t.Errorf("%s is still set to %q", name, v)
 		}
 	}
-	e.cwd, e.cache, e.lister = s.project, s.e.cache, s.e.lister
+	// The test's own places: this machine may have a Factory host file, which would refuse the made-up release.
+	e.cwd, e.cache, e.lister, e.home, e.hostFiles = s.project, s.e.cache, s.e.lister, s.home, s.e.hostFiles
 	s.e = e
 	if out, errs, code := s.run("install"); code != 0 {
 		t.Fatalf("install: exit %d\n%s%s", code, out, errs)

@@ -82,20 +82,21 @@ fi &&
 chown -R -h agent:agent "$REVIEW_ROOT" &&
 p="$(dirname "$REVIEW_ROOT")" && while [ "$p" != / ]; do chmod o+x "$p" || exit 1; p="$(dirname "$p")"; done
 '''
-# install: root gets fd and ripgrep when the pod lacks them, links the image's Node 24 or unpacks the pinned archive (checked
+# install: root gets fd and ripgrep when the pod lacks them (refreshing apt's package lists first), links the image's Node 24 or unpacks the pinned archive (checked
 # first), and installs OpenCode at the version in internal/devpod/pins/pins.toml (a test holds the two equal) unless the pod's
 # is that version; the work user needs nothing else. The image's OpenCode is the work user's to write, so only that user runs it.
 # The pinned one is installed in the run's own folder, never in the image's Node, and is linked into $REVIEW_ROOT/bin, first
 # on the later commands' PATH, only when it runs and prints its version; when that fails, the pod's runs and opencode-kept in
 # the run's folder says which version and why, and a pod with none stops the review.
-# That file is removed after the work user's OpenCode has run and written as root; check takes it only as root's own file.
+# npm's postinstall script starts OpenCode, so the work user runs npm too, with a home in the run's folder, removed after.
+# That file is removed after the work user has run OpenCode or npm, and written as root; check takes it only as root's own file.
 install = '''
 NODE24_VERSION=24.23.0 &&
 NODE24_URL=https://nodejs.org/dist/v24.23.0/node-v24.23.0-linux-x64.tar.xz &&
 NODE24_SHA256=2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369 &&
 export PATH="$REVIEW_ROOT/node/bin:$PATH" &&
 { { command -v fd && command -v rg; } >/dev/null || {
-  { timeout -k 10 170 apt-get -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y -qq --no-install-recommends fd-find ripgrep >/dev/null ||
+  { timeout -k 10 170 sh -c 'o="-o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"; apt-get $o update -qq && apt-get $o install -y -qq --no-install-recommends fd-find ripgrep >/dev/null' ||
     { echo "Error: the download of fd-find and ripgrep by apt-get failed (30 s to start, 3 min to finish)"; false; }; } &&
   ln -sf "$(command -v fdfind)" /usr/local/bin/fd; }; } &&
 if node_have="$(/opt/node24/bin/node --version 2>/dev/null)" && [ "$node_have" = "v$NODE24_VERSION" ]; then
@@ -114,11 +115,12 @@ have="${have#v}" && rm -rf "$REVIEW_ROOT/opencode-kept" "$REVIEW_ROOT/opencode" 
 s=$SECONDS &&
 if [ "$have" = 2.6.7 ]; then
   echo "opencode 2.6.7: from the image" >> "$REVIEW_ROOT/sources"
-elif why="$({ curl -sS -o /dev/null --connect-timeout 30 --max-time 30 https://registry.npmjs.org/@opencode/cli/2.6.7 && timeout -s KILL $((179 - SECONDS + s)) npm install -g --prefix "$REVIEW_ROOT/opencode" @opencode/cli@2.6.7 ; } 2>&1)" &&
+elif why="$({ curl -sS -o /dev/null --connect-timeout 30 --max-time 30 https://registry.npmjs.org/@opencode/cli/2.6.7 && setpriv --reuid=agent --regid=agent --init-groups env -C / HOME="$REVIEW_ROOT/npm-home" timeout -s KILL $((179 - SECONDS + s)) npm install -g --prefix "$REVIEW_ROOT/opencode" @opencode/cli@2.6.7 ; } 2>&1)" &&
   out="$(setpriv --reuid=agent --regid=agent --init-groups env -C / HOME=/home/agent timeout -s KILL 20 "$REVIEW_ROOT/opencode/bin/opencode" --version 2>/dev/null)" &&
   got="$(awk '{print $NF}' <<<"$out")" && [ "${got#v}" = 2.6.7 ]; then
-  mkdir -p "$REVIEW_ROOT/bin" && ln -sfn "$REVIEW_ROOT/opencode/bin/opencode" "$REVIEW_ROOT/bin/opencode" && echo "opencode 2.6.7: downloaded" >> "$REVIEW_ROOT/sources"
+  mkdir -p "$REVIEW_ROOT/bin" && ln -sfn "$REVIEW_ROOT/opencode/bin/opencode" "$REVIEW_ROOT/bin/opencode" && rm -rf "$REVIEW_ROOT/npm-home" && echo "opencode 2.6.7: downloaded" >> "$REVIEW_ROOT/sources"
 else
+  rm -rf "$REVIEW_ROOT/npm-home" "$REVIEW_ROOT/opencode-kept"
   reason="$(grep -E '^(curl|npm error)' <<<"$why" | head -n 3 | tr '\n' ' ')"
   reason="${reason:-it did not finish within 3 minutes, or does not run and print its version}"
   if [ -n "$have" ]; then

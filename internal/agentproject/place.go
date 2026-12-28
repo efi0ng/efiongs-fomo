@@ -37,7 +37,8 @@ const (
 	// 3: PI's agents name the provider of PI's OpenAI login.
 	// 4: no .fomo/pi/agents.
 	// 5: OpenCode's read-only agents may run the launcher's `map-check lookup`, not the package's tools.py.
-	LayoutVersion = 5
+	// 6: and by the launcher's Windows name, fomo.exe.
+	LayoutVersion = 6
 )
 
 //go:embed opencode_plugin.js
@@ -122,8 +123,12 @@ func (r Request) build(res *Result) (tree, error) {
 }
 
 func (r Request) addAgents(t tree, agents []Agent, res *Result) error {
-	relLauncher := launcher.BinDir + "/fomo"
-	absLauncher := filepath.ToSlash(filepath.Join(r.Root, launcher.BinDir, "fomo"))
+	// The lookup is allowed by the launcher's name on every system, relative and absolute.
+	var launchers []string
+	for _, goos := range []string{"linux", "windows"} {
+		name := launcher.Name(goos)
+		launchers = append(launchers, launcher.BinDir+"/"+name, filepath.ToSlash(filepath.Join(r.Root, launcher.BinDir, name)))
+	}
 	var openCode []agentrender.OpenCodeAgent
 	for _, a := range agents {
 		claudeModel := r.Config.Harness["claude"].Models[a.Name]
@@ -136,13 +141,13 @@ func (r Request) addAgents(t tree, agents []Agent, res *Result) error {
 			res.Entries = append(res.Entries, agentcheck.Entry{Harness: "claude", Agent: a.Name, Model: claudeModel})
 		}
 		model := r.Config.Harness["opencode"].Models[a.Name]
-		oa, err := agentrender.RenderOpenCode(a.Text, agentrender.Options{Model: model}, relLauncher, absLauncher)
+		oa, err := agentrender.RenderOpenCode(a.Text, agentrender.Options{Model: model}, launchers...)
 		if err != nil {
 			if model == "" {
 				return fmt.Errorf("%s: %w", a.File, err)
 			}
 			res.Warnings = append(res.Warnings, fmt.Sprintf("warning: opencode: agent %s: %v; it keeps the harness's default model", a.Name, err))
-			if oa, err = agentrender.RenderOpenCode(a.Text, agentrender.Options{}, relLauncher, absLauncher); err != nil {
+			if oa, err = agentrender.RenderOpenCode(a.Text, agentrender.Options{}, launchers...); err != nil {
 				return fmt.Errorf("%s: %w", a.File, err)
 			}
 		} else if model != "" {

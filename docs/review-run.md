@@ -16,7 +16,6 @@ At Shipping, once the steps are done, the checks pass and the head is pushed wit
 
 * Where the pod review cannot run (it prints `review: not run (<reason>)`), the challenger runs in branch mode on the whole branch, and its points go where the review's push-back would.
 * An installed `review` older than the settings' `harness` key refuses the file (`unknown key harness`), spends nothing and runs nothing: the challenger stands in for that answer too, until the tools release is installed.
-* **The gap:** the Factory's `review.toml` takes the model from the subscription, which the Monitor answers only once a tools release that serves it is running on the owner's computers and the CI box's broker is remade with `broker-config`. Until then a Factory branch's review is `not run` and its plan gets the challenger, as every Factory plan does today. Nobody answers in that time and a switch never received counts as off, so nothing is paid.
 
 ## Steps
 

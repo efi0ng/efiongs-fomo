@@ -39,7 +39,9 @@ func TestMain(m *testing.M) {
 		io.Copy(io.Discard, os.Stdin)
 		os.Exit(0)
 	case os.Getenv(toolRole) == "1" && len(os.Args) > 1 && os.Args[1] == "run":
-		os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, environment()))
+		e := environment()
+		e.hostFiles = nil // the machine that runs the tests may be a Factory host; the test's project is not on one
+		os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, e))
 	case os.Getenv(fakeOut) != "":
 		os.Exit(fakeHarness())
 	}
