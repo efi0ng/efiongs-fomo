@@ -8,6 +8,17 @@ target=$1
 base=${2:-}
 podimage() { go run ./internal/podimage "$@"; }
 
+# What smoke.sh cannot check, since products run it in their own images, where Python may be wanted: the Factory's two hold
+# no Python, and one OpenCode program (a hard link to it counts once).
+own_checks='
+found=$(compgen -c | grep -E "^(python|pip)[0-9.]*$" | sort -u)
+if [ -z "$found" ]; then echo "ok   no python, python3 or pip"; else echo "FAIL the image holds Python:" $found; failed=1; fi
+programs=$(find / -xdev -type f \( -name opencode -o -name opencode.exe \) -printf "%D:%i %s bytes %p\n")
+if [ "$(cut -d" " -f1 <<<"$programs" | sort -u | grep -c .)" = 1 ]; then echo "ok   one OpenCode program"; else echo "FAIL not one OpenCode program"; failed=1; fi
+echo "$programs"
+exit ${failed:-0}
+'
+
 ref=$(podimage ref -target "$target")
 echo "$target: $ref"
 choice=push
@@ -32,6 +43,7 @@ else
   else
     "${smoke[@]}" "$ref" bash /opt/pod-image/smoke.sh
   fi
+  "${smoke[@]}" "$ref" bash -c "$own_checks"
   docker save "$ref" | podimage layers
   [ "$target" != factory ] || bash .github/scripts/pod-image-review.sh "$ref"
 

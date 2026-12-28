@@ -21,7 +21,7 @@ LABEL org.opencontainers.image.source=https://github.com/efi0ng/efiongs-fomo
 RUN set -eux; \
     apt-get update -qq; \
     apt-get install -y -qq --no-install-recommends ca-certificates curl git openssh-client openssh-server \
-      python-is-python3 python3 python3-pip python3-venv tmux xz-utils; \
+      tmux xz-utils; \
     apt-get clean; \
     rm -f /etc/ssh/ssh_host_*; \
     useradd -m -s /bin/bash agent
@@ -55,13 +55,16 @@ ENV PLAYWRIGHT_DRIVER_PATH=/opt/playwright/driver PLAYWRIGHT_BROWSERS_PATH=/opt/
 # The harnesses' folder belongs to the work user, so it can update them without root (its ~/.npmrc points npm there).
 RUN mkdir -p /opt/agent-tools && chown agent:agent /opt/agent-tools
 USER agent
+# npm installs OpenCode's program for every x64 kind and `opencode` runs one, so the other builds go in the same RUN (a later
+# one only hides them), with the library the install's own `opencode --version` leaves in /tmp.
 RUN set -eux; \
     export HOME=/home/agent; \
     mkdir -p "$HOME/.config/opencode"; \
     echo "prefix=/opt/agent-tools" > "$HOME/.npmrc"; \
     echo '{"$schema": "https://opencode.ai/config.json", "autoupdate": false}' > "$HOME/.config/opencode/opencode.json"; \
     PATH="/opt/agent-tools/bin:$PATH" npm install -g --no-fund --no-audit --cache /tmp/npm-cache "@opencode/cli@$OPENCODE_VERSION"; \
-    rm -rf /tmp/npm-cache "$HOME/.npm" /tmp/node-compile-cache
+    rm -rf /tmp/npm-cache "$HOME/.npm" /tmp/node-compile-cache /tmp/.bun-*.so \
+      /opt/agent-tools/lib/node_modules/@opencode/cli/node_modules/@opencode/cli-linux-x64-*
 USER root
 
 # Claude Code's updater is off by a managed settings file, which a user cannot override, although the image holds no Claude

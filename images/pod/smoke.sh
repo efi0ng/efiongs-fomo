@@ -33,7 +33,6 @@ check "opencode is $OPENCODE_VERSION" "[ \"\$(opencode --version)\" = 'opencode 
 check "rg, fd, jq and gitleaks at their pins" \
   "rg --version | grep -qF 'ripgrep $RG_VERSION' && [ \"\$(fd --version)\" = 'fd $FD_VERSION' ] && [ \"\$(jq --version)\" = jq-$JQ_VERSION ] && [ \"\$(gitleaks version)\" = $GITLEAKS_VERSION ]"
 check "cistore and needs-you run" "cistore --version && needs-you --version"
-check "python with venv and pip" "python --version && python3 -m venv /tmp/venv && /tmp/venv/bin/pip --version"
 check "what the boot, the guard, the launcher and a review call" \
   "for p in git curl xz tmux ssh-keygen setsid nohup timeout setpriv getent bash install-claude-code; do command -v \$p >/dev/null || { echo no \$p; exit 1; }; done; [ -x /usr/sbin/sshd ]"
 check "the work user can update each harness: npm's prefix is its own folder, and each name on the PATH leads into it" \

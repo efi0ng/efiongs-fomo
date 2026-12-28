@@ -13,11 +13,13 @@ A tag is a hash of that target's inputs (line endings read as LF), so an unchang
 
 Ubuntu 24.04, for Linux on amd64, with:
 
-* the work user `agent`, an ssh server (no host keys: the pod makes them at boot), `git`, `curl`, `xz`, `tmux`, Python with `venv` and `pip`;
+* the work user `agent`, an ssh server (no host keys: the pod makes them at boot), `git`, `curl`, `xz`, `tmux`;
 * Node 24 at `/opt/node24` and on the default PATH, Go, `jq`, `fd`, `rg`, `gitleaks`, `cistore`, `needs-you`;
-* OpenCode in `/opt/agent-tools`, a folder the work user owns, so `npm install -g <package>@<version>` updates it without root;
+* OpenCode in `/opt/agent-tools`, a folder the work user owns, so `npm install -g <package>@<version>` updates it without root. Of the programs OpenCode's package brings, the image keeps the one `opencode` runs;
 * Playwright's driver, Chromium and WebKit with their system libraries, at the Playwright version of `browsertest/go.mod`;
 * `install-claude-code` (below). It holds no Claude Code.
+
+The base holds no Python: a product that needs it installs it.
 
 The versions are those of `internal/devpod/pins/pins.toml` and the `go.mod` files; inside the image `/opt/pod-image/versions.env` lists them. Apt's lists stay, so a set-up can `apt-get install` without an update.
 
@@ -54,4 +56,4 @@ docker run --rm --network none <base> bash /opt/pod-image/smoke.sh
 docker run --rm --network none -v "$PWD:/src:ro" <factory> bash /opt/pod-image/smoke.sh /src
 ```
 
-The `Pod image` workflow (`.github/workflows/pod-image.yml`) runs on a push that changes an input, by hand, and from `check` on a pull request that changes one. For each target it skips a tag the registry holds, else builds from a context that holds only the inputs (`podimage context`), runs `smoke.sh`, refuses the image when any layer holds Claude Code, an ssh host key or an npm cache (`podimage layers`), runs the review's commands in a new Factory image, and pushes. An unclear answer from the registry stops the push. A pull request from a fork builds and checks and pushes nothing.
+The `Pod image` workflow (`.github/workflows/pod-image.yml`) runs on a push that changes an input, by hand, and from `check` on a pull request that changes one. For each target it skips a tag the registry holds, else builds from a context that holds only the inputs (`podimage context`), runs `smoke.sh`, checks that the image holds no `python`, `python3` or `pip` and one OpenCode program, refuses the image when any layer holds Claude Code, an ssh host key or an npm cache (`podimage layers`), runs the review's commands in a new Factory image, and pushes. An unclear answer from the registry stops the push. A pull request from a fork builds and checks and pushes nothing.
