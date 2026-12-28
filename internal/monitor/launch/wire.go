@@ -28,6 +28,7 @@ type wiring struct {
 	setup    words.Setup
 	commands commands.Resolver // what each button runs
 	problems []string          // each project or part of the settings the Monitor could not use, in words
+	notes    []string          // lines for the Monitor's own log only: the window shows none of them
 	updates  []update.Project  // the listed projects as the update needs them
 }
 
@@ -76,17 +77,22 @@ func wire(s settings.Settings, c Config, exe, logs, state string) wiring {
 		w.updates = append(w.updates, update.Project{Name: p.Name, Checkout: p.Checkout, Identity: p.Identity, Agents: agents})
 		w.setup.Projects = append(w.setup.Projects, p.Name)
 	}
-	// A central Droplet is no listed project's: its buttons run from the first one's checkout, where ci-box reads the same
-	// box file.
+	// A central Droplet is no listed project's: its Start and Stop run from the box file's folder. A pod's Drop needs a project's dev
+	// pod settings and runs from the first listed project.
 	if central != nil && central.Name == s.Droplet {
 		w.setup.CentralBox, w.setup.ProductBoxes = central.Name, central.ProductBoxes
+		w.commands.BoxFolder = central.Folder
 		if len(w.setup.Projects) > 0 {
-			w.setup.BoxProject, w.commands.BoxProject = w.setup.Projects[0], w.setup.Projects[0]
+			w.setup.BoxProject, w.commands.DropProject = w.setup.Projects[0], w.setup.Projects[0]
+		}
+		if launch, there := w.commands.BoxLauncher(); !there {
+			w.notes = append(w.notes, fmt.Sprintf("the Droplet's Start and Stop are not offered: the box file's folder has no launcher (%s); `fomo-agents install` there places it", launch))
 		}
 	}
 	w.setup.Names = sources.PodNamesOf(central)
 	w.commands.Names = w.setup.Names
-	// Windows runs every button; a Mac offers a project's where its checkout holds the launcher; Linux has no window, so no button.
+	// Windows offers every project's button, a Mac one where the project's checkout holds the launcher; the Droplet's need the box file's
+	// launcher on both. Linux has no window, so no button.
 	w.setup.ReadOnly = runtime.GOOS != "windows" && runtime.GOOS != "darwin"
 	w.setup.Runs = w.commands.Runs
 	w.setup.Factory.Monitor.Tag = c.Version

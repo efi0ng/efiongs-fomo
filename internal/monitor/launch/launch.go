@@ -96,6 +96,9 @@ func newMonitor(c Config, dir string) *monitor {
 	if m.started != "" {
 		logLine(dir, m.started)
 	}
+	for _, line := range m.w.notes {
+		logLine(dir, line)
+	}
 	m.app = model.New(m.w.setup, c.Version)
 	m.app.SetSwitches(LoadSwitches(dir))
 	m.app.SetStartError(m.started)

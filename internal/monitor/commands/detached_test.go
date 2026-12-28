@@ -35,8 +35,9 @@ func TestMain(m *testing.M) {
 				time.Sleep(20 * time.Millisecond)
 			}
 			beat(os.Args[2])
-		case "identity": // identity: says the FOMO_IDENTITY it was started with
+		case "identity": // identity: says the identity and file pointers it was started with
 			fmt.Println("identity=" + os.Getenv("FOMO_IDENTITY"))
+			fmt.Println("files=" + os.Getenv("SECRETS_FILES") + os.Getenv("SETTINGS_FILE"))
 			os.Exit(0)
 		case "waitfile": // waitfile FLAG: ends when FLAG exists
 			for {
@@ -147,18 +148,21 @@ func TestACommandStartedByTheWindowOutlivesItAndItsLogSaysSoThenHowItEnded(t *te
 	until(func(a sources.Activity) bool { return !a.Running && a.ExitCode != nil && *a.ExitCode == 0 }, "ended well")
 }
 
-// Claim 1: the identity reaches the command through Spawn and the hidden wrapper, whatever the Monitor's own environment holds; with none,
-// the command gets the Monitor's environment as it is.
+// The identity reaches the command through Spawn and the hidden wrapper, whatever the Monitor's own environment holds; with none, the command
+// gets the Monitor's environment as it is, and a button of the Droplet's gets it without the identity and the file pointers.
 func TestTheIdentityReachesTheCommandThroughSpawnAndTheWrapper(t *testing.T) {
 	t.Setenv("FOMO_IDENTITY", "monitor-own")
-	for name, c := range map[string]struct{ identity, want string }{
-		"with an identity": {"agent-one", "identity=agent-one\n"}, "with none": {"", "identity=monitor-own\n"},
+	t.Setenv("SECRETS_FILES", "monitor-secrets")
+	t.Setenv("SETTINGS_FILE", "")
+	for name, c := range map[string]struct{ identity, box, want string }{
+		"with an identity": {"agent-one", "", "identity=agent-one\n"}, "with none": {"", "", "identity=monitor-own\nfiles=monitor-secrets\n"},
+		"of the Droplet's": {"", "linux", "identity=\nfiles=\n"},
 	} {
 		log := filepath.Join(t.TempDir(), "log")
 		if err := os.WriteFile(log, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		cmd := Command{Program: os.Args[0], Args: []string{"identity"}, Limit: time.Minute, Identity: c.identity}
+		cmd := Command{Program: os.Args[0], Args: []string{"identity"}, Limit: time.Minute, Identity: c.identity, BoxSystem: c.box}
 		program, args := cmd.Wrapped(os.Args[0])
 		if err := Spawn(program, args, os.TempDir(), log, cmd.Environ()); err != nil {
 			t.Fatal(err)

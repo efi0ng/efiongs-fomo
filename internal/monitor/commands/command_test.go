@@ -13,13 +13,13 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
 )
 
-// sample is a Monitor that lists two projects; only "acme" has the Droplet's box.
+// sample is a Monitor that lists two projects, "acme" first, and whose box file lies in the folder "ops", which is no listed project.
 func sample(goos string, present ...string) Resolver {
 	root := filepath.Join(string(filepath.Separator), "work")
 	acme, bolt := filepath.Join(root, "acme"), filepath.Join(root, "bolt")
 	return Resolver{
 		Exe: filepath.Join(root, "monitor"), Settings: filepath.Join(root, "monitor.toml"), Logs: filepath.Join(root, "logs"),
-		Checkouts: map[string]string{"acme": acme, "bolt": bolt}, BoxProject: "acme", GOOS: goos, NeedLauncher: goos != "windows",
+		Checkouts: map[string]string{"acme": acme, "bolt": bolt}, DropProject: "acme", BoxFolder: filepath.Join(root, "ops"), GOOS: goos, NeedLauncher: goos != "windows",
 		Names: sources.PodNamesOf(&project.Box{Pods: []project.Pod{{Kind: "session", Begin: "acme-dev-"}, {Kind: "landing", Begin: "acme-ci-"},
 			{Kind: "session", Begin: "bolt-dev-"}}}),
 		Exists: func(path string) bool { return slices.Contains(present, path) },
@@ -30,11 +30,12 @@ func launcherOf(project string) string {
 	return filepath.Join(string(filepath.Separator), "work", project, ".fomo-bin", "fomo")
 }
 
-// Claim 1: each button gives its exact command line, checkout and time limit; the Droplet's buttons run in the checkout of the project whose
-// box it is, a drop of one of its pods there too, and no command line carries a secret.
+// Claim 1: each button gives its exact command line, folder and time limit; the Droplet's buttons run in the box file's folder, a drop of one of
+// its pods in the first listed project's checkout, and no command line carries a secret.
 func TestEachButtonRunsItsExactCommandLineFromItsProjectsCheckoutWithItsLimit(t *testing.T) {
 	r := sample("linux")
 	acme := filepath.Join(string(filepath.Separator), "work", "acme")
+	ops := filepath.Join(string(filepath.Separator), "work", "ops")
 	exe, settingsFile, logs := r.Exe, r.Settings, r.Logs
 	for _, c := range []struct {
 		id      string
@@ -43,11 +44,11 @@ func TestEachButtonRunsItsExactCommandLineFromItsProjectsCheckoutWithItsLimit(t 
 		dir     string
 		limit   time.Duration
 	}{
-		{"start:droplet", launcherOf("acme"), []string{"ci-box", "start"}, acme, 3 * time.Hour},
-		{"stop:droplet", launcherOf("acme"), []string{"ci-box", "stop", "--wait"}, acme, 90 * time.Minute},
-		{"stop_after:droplet", launcherOf("acme"), []string{"ci-box", "stop", "--wait"}, acme, 90 * time.Minute},
-		{"stop_now:droplet", launcherOf("acme"), []string{"ci-box", "stop", "--force"}, acme, 20 * time.Minute},
-		{"stop_start:droplet", exe, []string{"stop-start", "--logs", logs, "--launcher", launcherOf("acme")}, acme, 20 * time.Minute},
+		{"start:droplet", launcherOf("ops"), []string{"ci-box", "start"}, ops, 3 * time.Hour},
+		{"stop:droplet", launcherOf("ops"), []string{"ci-box", "stop", "--wait"}, ops, 90 * time.Minute},
+		{"stop_after:droplet", launcherOf("ops"), []string{"ci-box", "stop", "--wait"}, ops, 90 * time.Minute},
+		{"stop_now:droplet", launcherOf("ops"), []string{"ci-box", "stop", "--force"}, ops, 20 * time.Minute},
+		{"stop_start:droplet", exe, []string{"stop-start", "--logs", logs, "--launcher", launcherOf("ops")}, ops, 20 * time.Minute},
 		{"drop:acme-dev-ab12", launcherOf("acme"), []string{"dev-pod", "drop", "--json", "acme-dev-ab12"}, acme, 40 * time.Minute},
 		{"drop_force:bolt-dev-1", launcherOf("acme"), []string{"dev-pod", "drop", "--json", "--force", "bolt-dev-1"}, acme, 40 * time.Minute},
 		{"remove:runpod:p-1", exe, []string{"remove", "--settings", settingsFile, "runpod", "p-1"}, logs, 10 * time.Minute},
@@ -55,6 +56,9 @@ func TestEachButtonRunsItsExactCommandLineFromItsProjectsCheckoutWithItsLimit(t 
 	} {
 		got, err := r.Command(c.id)
 		want := Command{Program: c.program, Args: c.args, Dir: c.dir, Limit: c.limit}
+		if c.dir == ops {
+			want.BoxSystem = "linux"
+		}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("%s runs %+v (%v), want %+v", c.id, got, err, want)
 		}
@@ -71,10 +75,10 @@ func TestEachButtonRunsItsExactCommandLineFromItsProjectsCheckoutWithItsLimit(t 
 		}
 	}
 	noBox := r
-	noBox.BoxProject = ""
+	noBox.DropProject, noBox.BoxFolder = "", ""
 	for _, id := range []string{"start:droplet", "drop:acme-dev-1", "drop_force:acme-dev-1"} {
 		if got, err := noBox.Command(id); err == nil {
-			t.Errorf("with no box project %s runs %+v", id, got)
+			t.Errorf("with no box file %s runs %+v", id, got)
 		}
 	}
 }
@@ -84,59 +88,79 @@ func TestTheWrappedCommandLineIsTheMonitorsOwnProgramWithTheLimitAndNoOtherComma
 	r := sample("linux")
 	c, _ := r.Command("stop:droplet")
 	program, args := c.Wrapped(r.Exe)
-	if want := []string{"detached", "--timeout", "5400", "--", launcherOf("acme"), "ci-box", "stop", "--wait"}; program != r.Exe || !slices.Equal(args, want) {
+	if want := []string{"detached", "--timeout", "5400", "--", launcherOf("ops"), "ci-box", "stop", "--wait"}; program != r.Exe || !slices.Equal(args, want) {
 		t.Errorf("wrapped %q %q, want %q", program, strings.Join(args, " "), strings.Join(want, " "))
 	}
 }
 
-// Claim 7: a Mac offers a button only where its project's checkout holds the launcher; Windows offers every button its readings put on offer.
-func TestAMacRunsAButtonOnlyWithItsProjectsLauncherThereAndWindowsAlways(t *testing.T) {
-	mac := sample("darwin", launcherOf("acme"))
-	for id, want := range map[string]bool{
-		"start:droplet": true, "stop_start:droplet": true, "stop_now:droplet": true,
-		"drop:acme-dev-1": true, "drop:bolt-dev-1": true, "drop_force:bolt-dev-1": true,
-		"remove:runpod:p1": true, "signin:claude": false, "deploy:v1": false,
-	} {
-		if got := mac.Runs(id); got != want {
-			t.Errorf("the Mac with only acme's launcher runs %s: %v, want %v", id, got, want)
+// The Droplet's buttons are offered only where the box file's folder holds the launcher, on Windows and the Mac, whatever the listed
+// projects hold; a project's button needs its launcher on the Mac only.
+func TestTheDropletsButtonsNeedTheBoxFoldersLauncherAndAProjectsButtonNeedsItsOnTheMac(t *testing.T) {
+	droplet := []string{"start:droplet", "stop:droplet", "stop_after:droplet", "stop_now:droplet", "stop_start:droplet"}
+	drops := []string{"drop:acme-dev-1", "drop:bolt-dev-1", "drop_force:bolt-dev-1"}
+	for _, goos := range []string{"darwin", "windows"} {
+		// Windows names its launcher otherwise.
+		file := func(folder string) string {
+			r := sample(goos)
+			return r.launcherIn(filepath.Join(string(filepath.Separator), "work", folder))
 		}
-	}
-	// A drop runs from the box project's checkout, so only its launcher counts.
-	other := sample("darwin", launcherOf("bolt"))
-	for _, id := range []string{"start:droplet", "drop:acme-dev-1", "drop:bolt-dev-1", "drop_force:bolt-dev-1"} {
-		if other.Runs(id) {
-			t.Errorf("a Mac with no launcher in the box project's checkout runs %s", id)
+		box, acme, none := sample(goos, file("ops")), sample(goos, file("acme")), sample(goos)
+		for _, id := range droplet {
+			if !box.Runs(id) || acme.Runs(id) || none.Runs(id) {
+				t.Errorf("%s: %s runs %v with the box folder's launcher, %v with a project's only, %v with none", goos, id, box.Runs(id), acme.Runs(id), none.Runs(id))
+			}
 		}
-	}
-	none := sample("darwin")
-	for _, id := range []string{"start:droplet", "drop:acme-dev-1", "remove:runpod:p1"} {
-		if none.Runs(id) {
-			t.Errorf("a Mac with no launcher runs %s", id)
+		for _, id := range drops {
+			if windows := goos == "windows"; !acme.Runs(id) || box.Runs(id) != windows || none.Runs(id) != windows {
+				t.Errorf("%s: %s runs %v with the first project's launcher, %v with the box folder's, %v with none", goos, id, acme.Runs(id), box.Runs(id), none.Runs(id))
+			}
 		}
-	}
-	if windows := sample("windows"); !windows.Runs("stop:droplet") || !windows.Runs("drop:bolt-dev-1") || windows.Runs("deploy:v1") {
-		t.Error("Windows runs the buttons that have a command, launcher or not")
+		if got := none.Runs("remove:runpod:p1"); got != (goos == "windows") || none.Runs("deploy:v1") {
+			t.Errorf("%s: a removal with no launcher runs: %v", goos, got)
+		}
 	}
 }
 
-// Claim 1: every button of a project that names an identity starts with it, the Monitor's own commands and a project with none with
-// nothing added.
-func TestEachButtonOfAProjectWithAnIdentityStartsWithItAndNoOtherDoes(t *testing.T) {
-	t.Setenv(secretfile.IdentityKey, "monitor-own")
+// A button of a project that names an identity starts with it, the Monitor's own commands and a project with none with nothing added. The
+// Droplet's buttons start without the identity and the file pointers the Monitor inherited, on Windows in any case of letters.
+func TestADropStartsWithItsProjectsIdentityAndTheDropletsButtonsWithoutAnyInheritedOne(t *testing.T) {
+	inherited := []string{secretfile.IdentityKey, secretfile.SecretsPointer, secretfile.SettingsPointer}
+	for _, name := range inherited {
+		t.Setenv(name, "monitor-own")
+	}
+	t.Setenv("KEPT_BY_ALL", "yes")
 	r := sample("linux")
 	r.Identities = map[string]string{"acme": "agent-one"}
-	for _, id := range []string{"start:droplet", "stop:droplet", "stop_after:droplet", "stop_now:droplet", "stop_start:droplet", "drop:acme-dev-1", "drop_force:acme-dev-1"} {
+	for _, id := range []string{"start:droplet", "stop:droplet", "stop_after:droplet", "stop_now:droplet", "stop_start:droplet"} {
 		c, err := r.Command(id)
 		if err != nil {
 			t.Fatal(err)
 		}
 		env := c.Environ()
-		if len(env) == 0 || env[len(env)-1] != "FOMO_IDENTITY=agent-one" {
+		if !slices.Contains(env, "KEPT_BY_ALL=yes") || slices.ContainsFunc(env, func(entry string) bool {
+			name, _, _ := strings.Cut(entry, "=")
+			return slices.Contains(inherited, name)
+		}) {
+			t.Errorf("%s: its environment is not the Monitor's without the three names", id)
+		}
+	}
+	for _, id := range []string{"drop:acme-dev-1", "drop_force:acme-dev-1"} {
+		c, err := r.Command(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if env := c.Environ(); len(env) == 0 || env[len(env)-1] != "FOMO_IDENTITY=agent-one" {
 			t.Errorf("%s: does not end its environment with the project's identity", id)
 		}
 	}
-	noIdentity := r
-	noIdentity.BoxProject = "bolt"
+	mixed := []string{"Fomo_Identity=a", "Secrets_Files=b", "settings_file=c", "Path=p"}
+	for goos, want := range map[string][]string{"windows": {"Path=p"}, "darwin": mixed} {
+		if got := BoxEnviron(mixed, goos); !slices.Equal(got, want) {
+			t.Errorf("%s: %q is left of %q, want %q", goos, got, mixed, want)
+		}
+	}
+	noIdentity := sample("linux")
+	noIdentity.DropProject = "bolt"
 	for _, id := range []string{"drop:bolt-dev-1", "remove:runpod:p", "update:auto"} {
 		c, err := noIdentity.Command(id)
 		if err != nil {

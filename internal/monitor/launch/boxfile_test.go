@@ -3,17 +3,20 @@ package launch
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/boxtest"
+	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/settings"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/sources"
 )
 
-// The words take the box file's product boxes only where its central Droplet is the Monitor's, and its buttons then run from the
-// first listed project's checkout. A box file that cannot be read is told to the readings, not taken as none.
+// The words take the box file's product boxes only where its central Droplet is the Monitor's. Its buttons then run from the box file's folder, and
+// a pod's Drop from the first listed project's checkout. A box file that cannot be read is told to the readings, not taken as none.
 func TestTheBoxFilesProductBoxesReachTheWordsOnlyForItsOwnDroplet(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
@@ -37,8 +40,12 @@ func TestTheBoxFilesProductBoxesReachTheWordsOnlyForItsOwnDroplet(t *testing.T) 
 	listed := []settings.Project{{Name: "alpha", Repository: "example-org/alpha", Checkout: checkout, Landing: new(bool)}}
 	for droplet, want := range map[string]string{box.Droplet.Name: box.Droplet.Name, "another-droplet": ""} {
 		w := wire(settings.Settings{Droplet: droplet, Projects: listed}, Config{}, "monitor", filepath.Join(dir, "logs"), dir)
-		if runsFrom := map[bool]string{true: "alpha"}[want != ""]; w.setup.BoxProject != runsFrom || w.commands.BoxProject != runsFrom {
-			t.Errorf("%s: the buttons run from %q and %q, want %q", droplet, w.setup.BoxProject, w.commands.BoxProject, runsFrom)
+		runsFrom, folder := "", ""
+		if want != "" {
+			runsFrom, folder = "alpha", dir
+		}
+		if w.setup.BoxProject != runsFrom || w.commands.DropProject != runsFrom || w.commands.BoxFolder != folder {
+			t.Errorf("%s: the merge row takes %q, a Drop runs from %q and the Droplet's buttons from %q", droplet, w.setup.BoxProject, w.commands.DropProject, w.commands.BoxFolder)
 		}
 		var products []string
 		if want != "" {
@@ -55,5 +62,52 @@ func TestTheBoxFilesProductBoxesReachTheWordsOnlyForItsOwnDroplet(t *testing.T) 
 	i := slices.IndexFunc(w.sources, func(s sources.Scheduled) bool { return s.Source.Name() == "pod_records" })
 	if i < 0 || !sources.ReadSafely(w.sources[i].Source).CantTell {
 		t.Error("an unreadable box file does not read \"can't tell\"")
+	}
+}
+
+// The Droplet's buttons need no listed project that can be read. Where the box file's folder has no launcher they are not offered: the
+// Monitor's log says why, once at startup, and the window says nothing.
+func TestTheDropletsButtonsNeedOnlyTheBoxFoldersLauncherAndOnlyTheLogSaysItIsMissing(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
+		t.Setenv(name, dir)
+	}
+	machine, err := cibox.MachineFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops := filepath.Join(dir, "ops")
+	boxFile := filepath.Join(ops, "central.toml")
+	monitorFile := filepath.Join(dir, "monitor.toml")
+	for path, text := range map[string]string{
+		boxFile: boxtest.CentralText, machine: "box_file = '" + boxFile + "'\n",
+		// The one listed project has no checkout.
+		monitorFile: "droplet = \"" + boxtest.Central(t).Droplet.Name + "\"\n[[project]]\nname = \"alpha\"\nrepository = \"example-org/alpha\"\ncheckout = \"" +
+			filepath.ToSlash(filepath.Join(dir, "none")) + "\"\nlanding = false\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil || os.WriteFile(path, []byte(text), 0o600) != nil {
+			t.Fatal(path, err)
+		}
+	}
+	const line = "Start and Stop are not offered"
+	for _, present := range []bool{false, true} {
+		if present {
+			path := filepath.Join(ops, launcher.BinDir, launcher.Name(runtime.GOOS))
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil || os.WriteFile(path, nil, 0o755) != nil {
+				t.Fatal(path, err)
+			}
+		}
+		state := t.TempDir()
+		m := newMonitor(Config{SettingsPath: monitorFile, Env: settings.Env{Home: dir}, Version: "v0.0.0"}, state)
+		logged, _ := os.ReadFile(filepath.Join(state, "logs", "monitor.log"))
+		if got := strings.Count(string(logged), line); got != map[bool]int{false: 1, true: 0}[present] {
+			t.Errorf("launcher there %v: the log has the line %d times:\n%s", present, got, logged)
+		}
+		if shown := m.app.Model().Error; strings.Contains(shown, line) || !strings.Contains(shown, "alpha") {
+			t.Errorf("launcher there %v: the window says %q, want only the project it cannot read", present, shown)
+		}
+		if m.w.commands.BoxFolder != ops || m.w.commands.Runs("start:droplet") != present {
+			t.Errorf("launcher there %v: Start runs from %q: %v", present, m.w.commands.BoxFolder, m.w.commands.Runs("start:droplet"))
+		}
 	}
 }

@@ -37,6 +37,8 @@ check     prints each project in the settings file and what the Monitor would re
 install   puts this program in the Monitor's own folder under its release, makes its way in (the Start menu on Windows, the Applications
           folder on a Mac) and starts it. Run again, it changes nothing. Only a released build installs.
 --settings FILE   the settings file; default is monitor/monitor.toml in efiongs-fomo's folder of the user's settings folder.
+The window's Start and Stop of the Droplet run from the folder of the box file this computer's ci-box.toml names, with the launcher
+there, and are shown only where it is there. A pod's Drop runs from the first listed project's checkout.
 
 exit: 0 no mistake; 1 a mistake (named on stderr); 2 a wrong command line, or a system with no window.
 `

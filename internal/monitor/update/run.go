@@ -13,8 +13,8 @@ type Project struct {
 	Checkout string
 	Identity string // the project's FOMO_IDENTITY for its commands; "" keeps the Monitor's environment
 	Agents   bool   // has an [agents] table: it places the Factory's package
-	// NoButtons is that project.Read refuses the checkout, so no button of the Monitor runs from it.
-	NoButtons bool
+	// Box is the box file's folder, not a listed project: its commands run without an inherited identity or file pointers.
+	Box bool
 }
 
 // Update is one run of the updater. Everything outside the process is a field.
@@ -22,9 +22,11 @@ type Update struct {
 	Projects []Project
 	// Load reads the projects after the Monitor's own step, and returns the failures to name; nil leaves Projects as given.
 	Load func() ([]Project, []error)
-	// BoxFile is that this computer names a box file: the dev pod settings are then written from it.
-	BoxFile bool
-	// Tool runs the Factory's tool of a project (`fomo <args>` from its own launcher, in its checkout) and returns its failure.
+	// BoxFolder is the folder of the box file this computer names, "" for none: the update keeps its Factory tools current and writes the
+	// dev pod settings from there.
+	BoxFolder string
+	// Tool runs the Factory's tool of a project or of the box file's folder (`fomo <args>` from its own launcher, in its folder) and returns
+	// its failure.
 	Tool func(p Project, args ...string) error
 	// Earlier are the failures of what the update needed before it ran (a refused monitor.toml, a factory.toml that cannot be read), named
 	// with the parts that fail.

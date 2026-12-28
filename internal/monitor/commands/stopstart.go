@@ -60,7 +60,7 @@ func runningStarts(logs string, alive func(int) bool) (pids []int, ready bool) {
 type StopStart struct {
 	Logs     string
 	Launcher string
-	Dir      string // the project's checkout
+	Dir      string // the box file's folder
 	Out      io.Writer
 	Alive    func(int) bool
 	End      func(pid int) bool // ends a wrapper and what it started; true when it is gone
@@ -110,7 +110,7 @@ func (s StopStart) Run() int {
 	return 0
 }
 
-// forceStop is `ci-box stop --force` through the project's launcher, its output passed on line by line.
+// forceStop is `ci-box stop --force` through the given launcher, its output passed on line by line.
 func forceStop(launcher, dir string) func(func(string)) (int, error) {
 	return func(say func(string)) (int, error) {
 		cmd := command.New(launcher, "ci-box", "stop", "--force")
