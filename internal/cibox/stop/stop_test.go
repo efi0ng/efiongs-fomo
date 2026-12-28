@@ -292,3 +292,18 @@ func TestAStopWithNoPinIsRefusedUnlessForced(t *testing.T) {
 		t.Errorf("events %q, output %q", w.events, w.said())
 	}
 }
+
+// The pin is checked again after a wait: a stop that waited for a landing and lost the pin meanwhile destroys nothing and takes back its request.
+func TestAStopThatLosesThePinWhileItWaitsDestroysNothing(t *testing.T) {
+	w := newWorld(t)
+	w.ownLogins()
+	w.landings = []string{"running", "running", "idle"}
+	w.onSleep = func() { w.unpinned = errors.New("no Factory pin in /box") }
+	err := w.stop(w.live(), stop.Options{Wait: true})
+	if !errors.Is(err, stop.ErrRefused) || !strings.Contains(w.said(), "no Factory pin in /box (or use --force") {
+		t.Errorf("err %v, output %q", err, w.said())
+	}
+	if w.has("delete-droplet 4001") || !w.has("stop-file") || !w.has("stop-file-removed") {
+		t.Errorf("events %q", w.events)
+	}
+}

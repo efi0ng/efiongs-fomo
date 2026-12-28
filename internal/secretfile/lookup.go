@@ -49,7 +49,8 @@ func (v *Values) SecretsFiles() []string { return v.secrets }
 //  3. the project's files: every SETTINGS_FILE path (else DefaultSettings), then SECRETS_FILES (else Given);
 //  4. the process environment.
 //
-// The pointers and FOMO_IDENTITY come from the environment, else the .env. A file that is not there adds nothing; a
+// The pointers and FOMO_IDENTITY come from the environment, else the .env; a relative path the .env names is taken from the
+// checkout's folder, one the environment names from the current folder. A file that is not there adds nothing; a
 // refusal names a file and a line, never a value.
 func Resolve(src Source) (*Values, error) {
 	goos := src.GOOS
@@ -66,6 +67,19 @@ func Resolve(src Source) (*Values, error) {
 			return v
 		}
 		return own[name]
+	}
+
+	// pointed is the files a pointer names, wherever the pointer came from.
+	pointed := func(name string) []string {
+		paths := Paths(pick(name), src.Environ, src.Home)
+		if getenv(name) == "" {
+			for i, path := range paths {
+				if relative(path) {
+					paths[i] = filepath.Join(src.Checkout, path)
+				}
+			}
+		}
+		return paths
 	}
 
 	system := machinedir.System{GOOS: goos, Home: func() (string, error) { return src.Home, nil }, Getenv: getenv}
@@ -97,8 +111,8 @@ func Resolve(src Source) (*Values, error) {
 	}
 
 	var project, secrets []string
-	if p := pick(SettingsPointer); p != "" {
-		project = Paths(p, src.Environ, src.Home)
+	if pick(SettingsPointer) != "" {
+		project = pointed(SettingsPointer)
 	} else if src.DefaultSettings != "" {
 		project = []string{src.DefaultSettings}
 	}
@@ -107,7 +121,7 @@ func Resolve(src Source) (*Values, error) {
 			secrets = append(secrets, Paths(g, src.Environ, src.Home)...)
 		}
 	} else {
-		secrets = Paths(pick(SecretsPointer), src.Environ, src.Home)
+		secrets = pointed(SecretsPointer)
 	}
 	for _, file := range append(project, secrets...) {
 		if err := overlay(file); err != nil {
@@ -120,6 +134,11 @@ func Resolve(src Source) (*Values, error) {
 		}
 	}
 	return &Values{goos: goos, values: merged, secrets: secrets}, nil
+}
+
+// relative is whether path depends on the folder it is read from: a rooted path and one on a drive do not.
+func relative(path string) bool {
+	return !filepath.IsAbs(path) && filepath.VolumeName(path) == "" && !os.IsPathSeparator(path[0])
 }
 
 // CheckIdentity refuses an identity that is a path; the value is not shown.

@@ -77,6 +77,13 @@ func TestEachLayerBeatsTheOnesBeforeIt(t *testing.T) {
 	if got, _ = f.resolve(Source{DefaultSettings: def, Environ: []string{"SETTINGS_FILE=" + s1}}); got.Get("K1") != "base-settings" {
 		t.Errorf("K1 is %q, want the base's when SETTINGS_FILE is set", got.Get("K1"))
 	}
+	// A relative path the .env names is the checkout's file, whatever the current folder.
+	f.write(filepath.Join(f.checkout, "rel-settings.env"), "K1=relative-settings\n")
+	f.write(filepath.Join(f.checkout, "rel-secrets.env"), "K2=relative-secrets\n")
+	f.dotEnv("SETTINGS_FILE=rel-settings.env\nSECRETS_FILES=rel-secrets.env\n")
+	if got, _ = f.resolve(Source{}); got.Get("K1") != "relative-settings" || got.Get("K2") != "relative-secrets" {
+		t.Errorf("K1 is %q and K2 %q, want the checkout's relative files", got.Get("K1"), got.Get("K2"))
+	}
 }
 
 // One rule for every layer and pointer: an empty value is unset and replaces nothing.

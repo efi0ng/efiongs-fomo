@@ -121,11 +121,8 @@ func Run(ctx context.Context, d Deps, o Options) error {
 		if peer != nil {
 			ip = peer.IP
 		}
-		if _, sweeps, _ := r.sweepLogins(ip); sweeps {
-			if err := d.Pinned(); err != nil {
-				r.say("%v (or use --force to destroy the box without sweeping its pool's pods)", err)
-				return ErrRefused
-			}
+		if err := r.sweepable(ip); err != nil {
+			return err
 		}
 	}
 	state := landingIdle
@@ -149,9 +146,7 @@ func Run(ctx context.Context, d Deps, o Options) error {
 	}
 	if action == actRefuse {
 		if peer != nil && !o.Force && !r.product {
-			if err := r.stopFile(ctx, peer.IP, false); err != nil {
-				r.say("%v", err)
-			}
+			r.takeBack(ctx, peer.IP)
 		}
 		r.say("%s", r.refusal(state))
 		return ErrRefused
@@ -160,8 +155,31 @@ func Run(ctx context.Context, d Deps, o Options) error {
 		if done, err := r.waitForLanding(ctx, seen, peer); done || err != nil {
 			return err
 		}
+		if err := r.sweepable(peer.IP); err != nil { // the pin may have gone during the wait
+			r.takeBack(ctx, peer.IP)
+			return err
+		}
 	}
 	return r.end(ctx, seen, peer)
+}
+
+// sweepable refuses a stop that would sweep and has no pin: ended without the sweep, the box would leave its rented pods running.
+func (r *run) sweepable(ip string) error {
+	if _, sweeps, _ := r.sweepLogins(ip); !sweeps {
+		return nil
+	}
+	if err := r.d.Pinned(); err != nil {
+		r.say("%v (or use --force to destroy the box without sweeping its pool's pods)", err)
+		return ErrRefused
+	}
+	return nil
+}
+
+// takeBack withdraws the stop request this run made, if it made one; a failure is said.
+func (r *run) takeBack(ctx context.Context, ip string) {
+	if err := r.stopFile(ctx, ip, false); err != nil {
+		r.say("%v", err)
+	}
 }
 
 type action int

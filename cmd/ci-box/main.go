@@ -11,11 +11,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
-	"strings"
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
@@ -170,7 +170,9 @@ func statusCommand(args []string, out io.Writer) error {
 
 // linksHost is the tailnet name the pages' links use: the host of this computer's PAGES_BASE, "" when unknown.
 func linksHost(computer *cibox.Computer) string {
-	_, after, _ := strings.Cut(computer.Get("PAGES_BASE"), "://")
-	host, _, _ := strings.Cut(after, "/")
-	return host
+	base, err := url.Parse(computer.Get("PAGES_BASE"))
+	if err != nil {
+		return ""
+	}
+	return base.Hostname()
 }

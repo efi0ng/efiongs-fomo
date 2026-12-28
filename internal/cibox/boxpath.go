@@ -92,11 +92,15 @@ func Open(given string) (*Box, error) {
 	return CentralBox(string(data), file, filepath.Dir(abs))
 }
 
-// RequirePin refuses a box's root that holds no pin: the pin names the release of every Factory program a command
-// fetches. A pin that is there and unusable is left to whatever reads it.
+// RequirePin refuses a box's root that holds no pin it can read: the pin names the release of every Factory program a
+// command fetches. A file whose content is unusable is left to whatever reads it.
 func RequirePin(root string) error {
-	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(launcher.PinFile))); errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("no Factory pin in %s: run `fomo-agents install` there", root)
+	pin := filepath.Join(root, filepath.FromSlash(launcher.PinFile))
+	// Looked at before it is opened: opening a pipe would wait for a writer.
+	if info, err := os.Stat(pin); err == nil && info.Mode().IsRegular() {
+		if f, err := os.Open(pin); err == nil {
+			return f.Close()
+		}
 	}
-	return nil
+	return fmt.Errorf("no Factory pin in %s: run `fomo-agents install` there", root)
 }
