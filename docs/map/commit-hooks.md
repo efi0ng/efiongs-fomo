@@ -8,6 +8,8 @@ paths:
 ## What it is
 The checks that keep secrets and private terms out of a public repository, locally at commit time and in the workflows.
 
+These are this repository's own hooks. The hooks the Factory places in any project's clone are on [hooks](hooks.md).
+
 * `.githooks/pre-commit`: refuses a commit when the author or committer identity is not a `users.noreply.github.com` address or holds a denylist term, when `gitleaks` finds a secret in the staged changes (or is not installed), or when a staged file's name or content holds a denylist term.
 * `.githooks/commit-msg`: refuses a message (comment lines left out) that holds a denylist term.
 * `.githooks/aft-common.sh`: sourced by both; loads the denylist and matches terms.

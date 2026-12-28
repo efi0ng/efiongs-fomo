@@ -34,6 +34,9 @@ func fakeAgents(args []string) int {
 	switch args[0] {
 	case "install":
 		dir := args[len(args)-1]
+		if text, _ := os.ReadFile(filepath.Join(dir, "factory.toml")); strings.Contains(string(text), "[hooks]") {
+			placeFakeLauncher(self, dir)
+		}
 		marker := filepath.Join(state, "placed-"+filepath.Base(dir))
 		if _, err := os.Stat(marker); err != nil {
 			os.WriteFile(marker, nil, 0o644)
@@ -85,6 +88,7 @@ type setupEnv struct {
 	events  []string
 	loginIn map[string]error
 	limit   time.Duration
+	hooks   bool // the products added from now on have a [hooks] table
 }
 
 // hookText is a hook that shows where it runs, or one that fails, as the system's own shell writes it.
@@ -121,6 +125,9 @@ func (e *setupEnv) product(name string, agents, failing bool) {
 	toml := "# a product\n"
 	if agents {
 		toml += "[agents]\nharnesses = [\"claude\"]\n"
+	}
+	if e.hooks {
+		toml += "[hooks]\n"
 	}
 	for file, text := range map[string]string{"factory.toml": toml, "hook-linux.txt": hookText(false, failing), "hook-windows.txt": hookText(true, failing)} {
 		os.WriteFile(filepath.Join(work, file), []byte(text+"\n"), 0o644)

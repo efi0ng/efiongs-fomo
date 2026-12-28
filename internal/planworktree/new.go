@@ -35,8 +35,9 @@ type Options struct {
 	GOOS         string    // the system whose copy entries apply; "" is this one
 	Stderr       io.Writer // notes ("carrying on from ...")
 
-	Fetched    func() // called once origin's base is fetched, so the caller can check the main checkout against it
-	afterCheck func() // a test's hook: another run's work between the checks and `git worktree add`
+	Fetched    func()       // called once origin's base is fetched, so the caller can check the main checkout against it
+	BeforeAdd  func() error // the caller's last refusal, after every check and before anything is made
+	afterCheck func()       // a test's hook: another run's work between the checks and `git worktree add`
 }
 
 // Binary is the push helper a settings checkout holds: <checkout>/.fomo-bin/fomo, fomo.exe on Windows.
@@ -76,6 +77,11 @@ func New(o Options) (made string, err error) {
 	}
 	if o.Fetched != nil {
 		o.Fetched()
+	}
+	if o.BeforeAdd != nil {
+		if err := o.BeforeAdd(); err != nil {
+			return "", err
+		}
 	}
 	if strings.HasPrefix(start, "origin/wip/") {
 		fmt.Fprintf(o.stderr(), "carrying on from %s\n", start)

@@ -21,13 +21,14 @@ on:
 permissions:
   contents: read
 
+env:
+  GITLEAKS_VERSION: 8.30.1
+
 jobs:
   # The cheap checks, none of which build much: they fail within about a minute, ahead of the long jobs.
   gates:
     name: gates
     runs-on: ubuntu-latest
-    env:
-      GITLEAKS_VERSION: 8.30.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -136,7 +137,13 @@ jobs:
         with:
           name: race
 
+      # The hooks' scans are tried with the real gitleaks here; the other systems' jobs have a stand-in.
+      - name: Install gitleaks
+        run: sh .github/scripts/install-gitleaks.sh
+
       - name: Test
+        env:
+          FOMO_REQUIRE_GITLEAKS: "1"
         run: go test -race ${{ needs.scope.outputs.fresh == 'yes' && '-count=1' || '' }} ./...
 
       - uses: ./.github/actions/go-cache-save

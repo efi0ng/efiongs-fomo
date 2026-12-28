@@ -33,7 +33,7 @@ func TestRenderPerHarness(t *testing.T) {
 }
 
 func TestRenderOpenCodeIsOpenCodesOwnForm(t *testing.T) {
-	a, err := RenderOpenCode(readOnly, Options{Model: "openai/gpt-6"}, ".fomo/skills/map/scripts/tools.py")
+	a, err := RenderOpenCode(readOnly, Options{Model: "openai/gpt-6"}, ".fomo-bin/fomo")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestRenderOpenCodeIsOpenCodesOwnForm(t *testing.T) {
 		}
 	}
 	last := a.Permissions[len(a.Permissions)-1]
-	if last.Resource != "python3 .fomo/skills/map/scripts/tools.py run map-check lookup *" || last.Effect != "allow" {
+	if last.Resource != ".fomo-bin/fomo map-check lookup *" || last.Effect != "allow" {
 		t.Errorf("the map lookup is not allowed: %+v", last)
 	}
 	data, _ := json.Marshal(a)

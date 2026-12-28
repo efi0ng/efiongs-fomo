@@ -39,6 +39,7 @@ The Go tools. Each is one program in `cmd/<tool>/`, built for Windows, Linux and
 | `pm-check` | The PM's check: sessions, the Needs you list, dev pods, default branches, pull requests and Linear lists in one read-only command. |
 | `progress` | A plan's progress log in the project's bucket: `append` a note (scanned for secrets), `show` the notes, `link` a 24-hour link to them. |
 | `go-starts` | Refuses Go code that starts a program other than through one starter package, so no start opens a console window on Windows. |
+| `hooks` | Places a clone's git hooks and runs them: the Factory's own part of each git event, then the steps the project's `factory.toml` names. See [cmd/hooks](cmd/hooks/README.md). |
 
 ## The workflow package
 

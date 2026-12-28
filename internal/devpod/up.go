@@ -166,6 +166,7 @@ type bringing struct {
 	deliveredFeed bool      // the feed record was written
 	pinned        string    // the known-hosts file the host key was pinned in
 	plan          hookPlan  // the hook route's clones, known before renting
+	hookRepos     []string  // the clones whose factory.toml has a [hooks] table
 	deadline      time.Time // the hook route's set-up stage ends here
 }
 
@@ -187,7 +188,7 @@ func (b *bringing) prepare(ctx context.Context) error {
 	steps := []struct {
 		name string
 		run  func(context.Context) error
-	}{{"login", b.login}, {"keys", b.keysStage}, {"secrets", b.secrets}, {"set-up", b.setup}, {"update", b.update}, {"set-up", b.laterSetup}, {"usage", b.usage}, {"report", b.report}, {"guard", b.guard}, {"confirm", b.confirm}, {"record", b.record}}
+	}{{"login", b.login}, {"keys", b.keysStage}, {"secrets", b.secrets}, {"set-up", b.setup}, {"update", b.update}, {"set-up", b.laterSetup}, {"hooks", b.hooksOn}, {"usage", b.usage}, {"report", b.report}, {"guard", b.guard}, {"confirm", b.confirm}, {"record", b.record}}
 	for _, s := range steps {
 		b.stage = s.name
 		if err := s.run(ctx); err != nil {

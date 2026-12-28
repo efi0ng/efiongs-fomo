@@ -200,7 +200,12 @@ jobs:
           name: mac-monitor
           path: ${{ runner.temp }}/dist
 
-      - name: Denylist scan of the binaries
+      # Under their own names, so their address is releases/latest/download/<name>. Before the publish step, which takes every file
+      # of dist: a tag without them publishes nothing.
+      - name: The first-download scripts
+        run: cp internal/firstdownload/first-download.sh internal/firstdownload/first-download.ps1 "$RUNNER_TEMP/dist/"
+
+      - name: Denylist scan of the files to publish
         env:
           DENYLIST: ${{ secrets.DENYLIST }}
         run: sh .github/scripts/denylist-scan.sh --required "$RUNNER_TEMP"/dist/*

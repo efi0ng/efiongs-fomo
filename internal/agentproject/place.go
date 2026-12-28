@@ -21,6 +21,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
 	"github.com/efi0ng/efiongs-fomo/internal/agentpkg"
 	"github.com/efi0ng/efiongs-fomo/internal/agentrender"
+	"github.com/efi0ng/efiongs-fomo/internal/launcher"
 )
 
 const (
@@ -35,8 +36,8 @@ const (
 	// 2: agents.json carries primary_model, which the OpenCode plugin sets on build and plan.
 	// 3: PI's agents name the provider of PI's OpenAI login.
 	// 4: no .fomo/pi/agents.
-	LayoutVersion = 4
-	mapSkill      = "efiongs-fomo-map"
+	// 5: OpenCode's read-only agents may run the launcher's `map-check lookup`, not the package's tools.py.
+	LayoutVersion = 5
 )
 
 //go:embed opencode_plugin.js
@@ -121,8 +122,8 @@ func (r Request) build(res *Result) (tree, error) {
 }
 
 func (r Request) addAgents(t tree, agents []Agent, res *Result) error {
-	launcher := ".fomo/skills/" + mapSkill + "/scripts/tools.py"
-	absLauncher := filepath.ToSlash(filepath.Join(r.Root, Dir, "skills", mapSkill, "scripts", "tools.py"))
+	relLauncher := launcher.BinDir + "/fomo"
+	absLauncher := filepath.ToSlash(filepath.Join(r.Root, launcher.BinDir, "fomo"))
 	var openCode []agentrender.OpenCodeAgent
 	for _, a := range agents {
 		claudeModel := r.Config.Harness["claude"].Models[a.Name]
@@ -135,13 +136,13 @@ func (r Request) addAgents(t tree, agents []Agent, res *Result) error {
 			res.Entries = append(res.Entries, agentcheck.Entry{Harness: "claude", Agent: a.Name, Model: claudeModel})
 		}
 		model := r.Config.Harness["opencode"].Models[a.Name]
-		oa, err := agentrender.RenderOpenCode(a.Text, agentrender.Options{Model: model}, launcher, absLauncher)
+		oa, err := agentrender.RenderOpenCode(a.Text, agentrender.Options{Model: model}, relLauncher, absLauncher)
 		if err != nil {
 			if model == "" {
 				return fmt.Errorf("%s: %w", a.File, err)
 			}
 			res.Warnings = append(res.Warnings, fmt.Sprintf("warning: opencode: agent %s: %v; it keeps the harness's default model", a.Name, err))
-			if oa, err = agentrender.RenderOpenCode(a.Text, agentrender.Options{}, launcher, absLauncher); err != nil {
+			if oa, err = agentrender.RenderOpenCode(a.Text, agentrender.Options{}, relLauncher, absLauncher); err != nil {
 				return fmt.Errorf("%s: %w", a.File, err)
 			}
 		} else if model != "" {

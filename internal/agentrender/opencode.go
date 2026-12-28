@@ -57,7 +57,7 @@ type OpenCodePermission struct {
 }
 
 // RenderOpenCode returns the agent in OpenCode 2's form. o.Model is "provider/model"; one that is not is an error.
-// The read-only bash allowlist is written for the launcher at each of o.MapLaunchers.
+// The read-only bash allowlist is written for each of launchers.
 func RenderOpenCode(text string, o Options, launchers ...string) (OpenCodeAgent, error) {
 	head, rest, ok := split(text)
 	if !ok {
@@ -88,9 +88,7 @@ func RenderOpenCode(text string, o Options, launchers ...string) (OpenCodeAgent,
 			a.Permissions = append(a.Permissions, OpenCodePermission{"bash", c + " *", "allow"})
 		}
 		for _, l := range launchers {
-			for _, py := range []string{"python", "python3"} {
-				a.Permissions = append(a.Permissions, OpenCodePermission{"bash", fmt.Sprintf("%s %s run map-check lookup *", py, l), "allow"})
-			}
+			a.Permissions = append(a.Permissions, OpenCodePermission{"bash", l + " map-check lookup *", "allow"})
 		}
 	}
 	return a, nil

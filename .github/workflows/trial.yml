@@ -49,6 +49,10 @@ jobs:
           name: mac-monitor
           path: ${{ runner.temp }}/dist
 
+      # As release.yml does before it publishes.
+      - name: The first-download scripts
+        run: cp internal/firstdownload/first-download.sh internal/firstdownload/first-download.ps1 "$RUNNER_TEMP/dist/"
+
       - name: The manifest names every file of all three systems
         run: |
           go run ./cmd/release manifest --suite v0.0.0-trial --dist "$RUNNER_TEMP/dist" > "$RUNNER_TEMP/manifest.json"

@@ -37,17 +37,36 @@ jobs:
   trial:
     uses: ./.github/workflows/trial.yml
 
+  # Whether each download the pin file names and each file of the newest release is still there (internal/downloadcheck). Not on a
+  # pull request: it asks other servers, and about the release before this change.
+  downloads:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Every download is still there
+        run: go run ./internal/downloadcheck
+
   # Red unless every job passed on all three systems.
   passed:
     if: always()
-    needs: [full, trial]
+    needs: [full, trial, downloads]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed
         env:
           PASSED: ${{ needs.full.outputs.passed }}
           TRIAL: ${{ needs.trial.outputs.passed }}
+          DOWNLOADS: ${{ needs.downloads.result }} # skipped on a pull request
         run: |
-          echo "passed=$PASSED trial=$TRIAL"
+          echo "passed=$PASSED trial=$TRIAL downloads=$DOWNLOADS"
           test "$PASSED" = yes
           test "$TRIAL" = yes
+          test "$DOWNLOADS" = success || test "$DOWNLOADS" = skipped

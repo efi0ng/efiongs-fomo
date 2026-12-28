@@ -79,7 +79,7 @@ func installProject(o options, dir string, out io.Writer, e env) error {
 		return err
 	}
 	e.cwd = root
-	cfg, _, err := loadHostConfig(o, e)
+	cfg, settings, err := loadHostConfig(o, e)
 	if err != nil {
 		return err
 	}
@@ -100,7 +100,11 @@ func installProject(o options, dir string, out io.Writer, e env) error {
 			warn(out, host.heldNote(rec.Package))
 		}
 	}
-	return placeLauncher(root, out, e)
+	if err := placeLauncher(root, out, e); err != nil {
+		return err
+	}
+	sayHooksOff(root, settings, out)
+	return nil
 }
 
 // placeInto places the package into root/.fomo. When the release cannot be got, or the file system refuses the swap,

@@ -209,3 +209,53 @@ func TestAHookRouteRefusesBeforeRentingWhatItCanKnow(t *testing.T) {
 		})
 	}
 }
+
+// Claim 3: a clone whose factory.toml has a [hooks] table gets its hooks after every clone's setup hook, and a refusal
+// removes the pod. A clone without the table gets none.
+func TestTheHooksAreTurnedOnAfterEveryCloneSSetupHook(t *testing.T) {
+	table := func(r *rig) {
+		base := r.pod.on
+		r.pod.on = func(c call) (int, string, error) {
+			if strings.Contains(c.command, "|| cat") && strings.Contains(c.command, "/work/first/factory.toml") {
+				return 0, "[hooks]\n", nil
+			}
+			return base(c)
+		}
+	}
+	r, d := hookRig(t)
+	table(r)
+	if _, err := bringHooked(r, d); err != nil {
+		t.Fatal(err)
+	}
+	got := workCalls(r)
+	on := indexOf(got, "/work/first/.fomo-bin/fomo", "hooks on")
+	if on < 0 || on < indexOf(got, "FOMO_PLACE=pod", "/home/agent/work/second") || indexOf(got, "hooks on", "/work/second") >= 0 {
+		t.Fatalf("hooks on is call %d:\n%s", on, strings.Join(got, "\n"))
+	}
+
+	r, d = hookRig(t)
+	table(r)
+	failing(r, "hooks on", "hooks: core.hooksPath is set")
+	_, err := bringHooked(r, d)
+	if err == nil || !strings.Contains(err.Error(), "at hooks") || !strings.Contains(err.Error(), "core.hooksPath is set") || !strings.Contains(err.Error(), "was removed") {
+		t.Fatalf("the error is %v", err)
+	}
+
+	// setup_seconds bounds this stage too: once it is spent, no further clone's hooks are turned on.
+	r, d = hookRig(t)
+	r.cfg.SetupSeconds = 1
+	base := r.pod.on
+	r.pod.on = func(c call) (int, string, error) {
+		if strings.Contains(c.command, "|| cat") && strings.Contains(c.command, "/factory.toml") {
+			return 0, "[hooks]\n", nil
+		}
+		if strings.Contains(c.command, "hooks on") {
+			time.Sleep(1100 * time.Millisecond)
+		}
+		return base(c)
+	}
+	_, err = bringHooked(r, d)
+	if err == nil || !strings.Contains(err.Error(), "at hooks") || !strings.Contains(err.Error(), "ran past 1 s") || indexOf(workCalls(r), "hooks on", "/work/second") >= 0 {
+		t.Fatalf("the error is %v", err)
+	}
+}
