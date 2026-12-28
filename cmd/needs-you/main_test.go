@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,6 +19,24 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 	"github.com/efi0ng/efiongs-fomo/internal/pool/pooltest"
 )
+
+// syncBuffer holds what `serve` still writes while the test reads it.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
 
 // Claim (the Done when): against a real broker, a list, an answer and its delivery go round through `needs-you serve`
 // and survive a restart of it; a wrong command line exits 2 and a config with a limit left out is refused.
@@ -47,10 +66,15 @@ func TestAListAnAnswerAndItsDeliveryGoRoundAndSurviveARestartOfServe(t *testing.
 	serving := func() (end func() int) {
 		sctx, stop := context.WithCancel(ctx)
 		code := make(chan int, 1)
-		var errs bytes.Buffer
+		var errs syncBuffer
 		go func() { code <- runUntil(sctx, []string{"serve", "--config", file}, &bytes.Buffer{}, &errs) }()
 		for ready := time.Now().Add(10 * time.Second); ; {
-			if _, err := ownerClient.List(ctx); err == nil {
+			// Right after a restart the broker may still give a request to the stopped serve's subscription, which never
+			// answers, so each try has its own limit.
+			try, done := context.WithTimeout(ctx, time.Second)
+			_, err := ownerClient.List(try)
+			done()
+			if err == nil {
 				break
 			} else if time.Now().After(ready) {
 				t.Fatalf("serve did not answer: %v %s", err, errs.String())
