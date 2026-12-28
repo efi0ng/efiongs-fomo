@@ -91,8 +91,8 @@ func wire(s settings.Settings, c Config, exe, logs, state string) wiring {
 	}
 	w.setup.Names = sources.PodNamesOf(central)
 	w.commands.Names = w.setup.Names
-	// Windows offers every project's button, a Mac one where the project's checkout holds the launcher; the Droplet's need the box file's
-	// launcher on both. Linux has no window, so no button.
+	// Windows offers every project's button, a Mac one where the project's checkout holds the launcher; a machine's Remove needs none, and
+	// the Droplet's need the box file's launcher on both. Linux has no window, so no button.
 	w.setup.ReadOnly = runtime.GOOS != "windows" && runtime.GOOS != "darwin"
 	w.setup.Runs = w.commands.Runs
 	w.setup.Factory.Monitor.Tag = c.Version

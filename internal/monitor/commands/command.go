@@ -121,7 +121,7 @@ type Resolver struct {
 	Identities  map[string]string // each listed project's identity, by the project's name; a project with none is not in it
 	GOOS        string            // the system's name, for the launcher's file name
 	// NeedLauncher is whether a project's button is offered only where its checkout holds the launcher (the Mac); on Windows a missing
-	// launcher shows when the command fails, in its log. The Droplet's buttons need it on every system.
+	// launcher shows when the command fails, in its log. The Droplet's buttons need it on every system; a removal is no project's.
 	NeedLauncher bool
 	Exists       func(path string) bool
 }
@@ -214,23 +214,17 @@ func (r Resolver) Command(id string) (Command, error) {
 }
 
 // Runs is whether this computer can run the button: its command resolves and, where a launcher is needed, its folder holds it. The
-// Droplet's buttons need it on every system. A removal needs no checkout of its own (it asks the providers), so it is offered where any
-// listed project has its launcher.
+// Droplet's buttons need it on every system. A removal needs no launcher: the Monitor's own program asks the providers.
 func (r Resolver) Runs(id string) bool {
 	if _, err := r.Command(id); err != nil {
 		return false
 	}
+	if kind, _, _ := strings.Cut(id, ":"); kind == "remove" {
+		return true
+	}
 	at, err := r.place(id)
 	if !r.NeedLauncher && !at.droplet {
 		return true
-	}
-	if kind, _, _ := strings.Cut(id, ":"); kind == "remove" {
-		for _, checkout := range r.Checkouts {
-			if r.Exists(r.launcherIn(checkout)) {
-				return true
-			}
-		}
-		return false
 	}
 	return err == nil && r.Exists(r.launcherIn(at.folder))
 }

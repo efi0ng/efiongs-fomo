@@ -94,7 +94,7 @@ func TestTheWrappedCommandLineIsTheMonitorsOwnProgramWithTheLimitAndNoOtherComma
 }
 
 // The Droplet's buttons are offered only where the box file's folder holds the launcher, on Windows and the Mac, whatever the listed
-// projects hold; a project's button needs its launcher on the Mac only.
+// projects hold; a project's button needs its launcher on the Mac only, and a machine's Remove needs none.
 func TestTheDropletsButtonsNeedTheBoxFoldersLauncherAndAProjectsButtonNeedsItsOnTheMac(t *testing.T) {
 	droplet := []string{"start:droplet", "stop:droplet", "stop_after:droplet", "stop_now:droplet", "stop_start:droplet"}
 	drops := []string{"drop:acme-dev-1", "drop:bolt-dev-1", "drop_force:bolt-dev-1"}
@@ -115,8 +115,19 @@ func TestTheDropletsButtonsNeedTheBoxFoldersLauncherAndAProjectsButtonNeedsItsOn
 				t.Errorf("%s: %s runs %v with the first project's launcher, %v with the box folder's, %v with none", goos, id, acme.Runs(id), box.Runs(id), none.Runs(id))
 			}
 		}
-		if got := none.Runs("remove:runpod:p1"); got != (goos == "windows") || none.Runs("deploy:v1") {
-			t.Errorf("%s: a removal with no launcher runs: %v", goos, got)
+		unlisted := none
+		unlisted.Checkouts, unlisted.DropProject, unlisted.BoxFile = map[string]string{}, "", ""
+		for name, r := range map[string]Resolver{"no launcher": none, "no listed project or box file": unlisted} {
+			for _, id := range []string{"remove:runpod:p1", "remove:vastai:123456"} {
+				if !r.Runs(id) {
+					t.Errorf("%s with %s does not run %s", goos, name, id)
+				}
+			}
+			for _, id := range []string{"remove:elsewhere:p1", "remove:runpod", "signin:claude", "deploy:v1"} {
+				if r.Runs(id) {
+					t.Errorf("%s with %s runs %s, which has no command", goos, name, id)
+				}
+			}
 		}
 	}
 }

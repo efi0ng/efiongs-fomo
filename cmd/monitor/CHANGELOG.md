@@ -1,5 +1,9 @@
 # monitor changelog
 
+## 0.10.3
+
+On a Mac, Remove on a rented machine shows even when no listed project has the Factory's launcher. The Monitor removes the machine itself.
+
 ## 0.10.2
 
 Rebuilt: a package it imports changed (OpenCode's read-only agents may run `.fomo-bin/fomo map-check lookup` in place of the package's `tools.py`).
