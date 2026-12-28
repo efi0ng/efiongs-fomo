@@ -4,6 +4,7 @@
 //	plan new <plan> [--settings-from CHECKOUT]
 //	plan submit <plan> [--target BRANCH] [--review-file FILE] [--draft] [--settings-from CHECKOUT]
 //	plan credential [--settings-from CHECKOUT] [--repo OWNER/NAME] [get|store|erase]
+//	plan runs [--branch BRANCH | --commit COMMIT] [--repo OWNER/NAME] [--lines N] [--settings-from CHECKOUT]
 package main
 
 import (
@@ -16,7 +17,8 @@ import (
 const usage = `usage: plan new <plan> [--settings-from CHECKOUT]
        plan --version
        plan submit <plan> [--target BRANCH] [--review-file FILE] [--draft] [--settings-from CHECKOUT]
-       plan credential [--settings-from CHECKOUT] [--repo OWNER/NAME] [get|store|erase]`
+       plan credential [--settings-from CHECKOUT] [--repo OWNER/NAME] [get|store|erase]
+       plan runs [--branch BRANCH | --commit COMMIT] [--repo OWNER/NAME] [--lines N] [--settings-from CHECKOUT]`
 
 // Exit statuses: 0 done, 1 refused or failed, 2 a wrong command line; a submit adds 3 (only the PR description's edit
 // failed) and passes on the exit code of the project's command that failed.
@@ -59,6 +61,8 @@ func run(args []string, e env) int {
 		return runNew(args[1:], e)
 	case "credential":
 		return runCredential(args[1:], e)
+	case "runs":
+		return runRuns(args[1:], e)
 	case "submit":
 		return runSubmit(args[1:], e)
 	}
