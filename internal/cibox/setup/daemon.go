@@ -103,6 +103,8 @@ func (l layout) daemonText(clientID string, settings map[string]string) (string,
 		Update:   update,
 		Reviews:  reviews,
 		Projects: l.centralEntries(clientID, settings),
+		// none for a box file with no [[caretaker]]
+		Caretakers: l.centralCaretakers(clientID),
 	}
 	var b bytes.Buffer
 	if err := toml.NewEncoder(&b).Encode(host); err != nil {
@@ -130,8 +132,8 @@ func (r *run) runCheck(extra ...string) (int, string) {
 }
 
 // checkDaemonFile is the daemon's own check of the file, up to three tries: a refusal fails the set-up with the check's last lines, before the daemon's
-// unit is written. Then the check of the whole file, only for the review desk's lines, which are said and never fail: a repository that cannot be read keeps
-// nothing else from landing.
+// unit is written. Then the check of the whole file, only for the lines of the review desk and of the caretaker entries, which are said and never fail:
+// neither lands a thing, so a repository that cannot be read keeps nothing else from landing.
 func (r *run) checkDaemonFile() error {
 	for _, p := range r.box.Central.Products {
 		if err := r.checkProject(p.Repo); err != nil {
@@ -139,21 +141,39 @@ func (r *run) checkDaemonFile() error {
 		}
 	}
 	code, text := r.runCheck()
-	var desk []string
-	inside := false
-	for _, line := range strings.Split(text, "\n") {
-		inside = strings.HasPrefix(line, deskLine) || (inside && strings.HasPrefix(line, " "))
-		if inside {
-			desk = append(desk, strings.TrimSpace(line))
+	if code == 0 {
+		return nil
+	}
+	desk := checkBlock(text, deskLine)
+	said := false
+	for _, c := range r.box.Central.Caretakers {
+		block := strings.Join(checkBlock(text, c.Repo+" (daemon "), " | ")
+		if strings.Contains(block, "check failed:") || strings.Contains(block, "refused:") {
+			r.h.Say(fmt.Sprintf("provision: the map caretaker of %s is not whole (%s); landings are not held back", c.Repo, block))
+			said = true
 		}
 	}
-	if code != 0 && len(desk) == 0 {
+	if said && !strings.Contains(strings.Join(desk, " "), "not answered:") {
+		return nil
+	}
+	if len(desk) == 0 {
 		desk = []string{fmt.Sprintf("the check of the review desk did not finish (%s)", oneLine(text, 200))}
 	}
-	if code != 0 {
-		r.h.Say(fmt.Sprintf("provision: the review desk is not whole (%s); landings are not held back", strings.Join(desk, " | ")))
-	}
+	r.h.Say(fmt.Sprintf("provision: the review desk is not whole (%s); landings are not held back", strings.Join(desk, " | ")))
 	return nil
+}
+
+// checkBlock is the check's lines from the one that begins with start, with the indented lines below it, each trimmed.
+func checkBlock(text, start string) []string {
+	var block []string
+	inside := false
+	for _, line := range strings.Split(text, "\n") {
+		inside = strings.HasPrefix(line, start) || (inside && strings.HasPrefix(line, " "))
+		if inside {
+			block = append(block, strings.TrimSpace(line))
+		}
+	}
+	return block
 }
 
 // checkProject is the daemon's check of one project of its file, up to three tries.
