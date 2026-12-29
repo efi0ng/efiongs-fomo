@@ -1,0 +1,7 @@
+# Every change needs the owner's approval, except to an ordinary card: the factory caretaker keeps cards true and
+# short, and another App may approve that. The principles and the quality profile are the owner's rules, so they
+# stay theirs. The last matching line wins, and a line with no owner removes ownership.
+* @efi0ng
+/docs/map/*.md
+/docs/map/principles.md @efi0ng
+/docs/map/quality-profile.md @efi0ng
