@@ -1,7 +1,7 @@
 # This project's settings for a dev pod, read by the Factory's `dev-pod` (`factory.toml`'s [dev_pod] config names this file): project facts only.
 # This machine's facts (the pool login, the keys, the report broker, the model logins, the secret files' places) are in the machine file, which a
 # fresh machine writes by hand in the form `cmd/dev-pod/README.md` shows ("The machine file"). A hand-written file names every [files] alias this file uses
-# (`eva_secrets`, `secrets`, `app_key`, `settings` and the optional `denylist`: a missing alias is refused before `optional` is looked at), and needs a [report] with a broker and driver login:
+# (`eva_secrets`, `eva_settings`, `secrets`, `app_key`, `settings` and the optional `denylist`: a missing alias is refused before `optional` is looked at), and needs a [report] with a broker and driver login:
 # without it `dev-pod` skips [progress] and [needs_you], yet the set-up hook still makes the spool, so `progress append` writes notes there that nothing sends (they stay on the pod and go with it).
 # A dev pod idle for idle_minutes with everything pushed is removed; idle with unpushed work, it is kept; the pool's 12 hours is the hard limit.
 work_user = "agent"                        # the image's user: never root, no sudo
@@ -29,9 +29,15 @@ opencode = "export PATH=/opt/node24/bin:$PATH; npm install -g --no-fund --no-aud
 # is made by `dev-pod` from the Monitor's Claude token and the paid key (`[session] model_file`): only the Factory's launcher reads it, into the one harness's environment.
 [[secret_files]]
 path = "eva_secrets"
-keys = ["GITHUB_AGENT_CLIENT_ID", "LINEAR_CLIENT_ID", "LINEAR_CLIENT_SECRET"]
-set = { GITHUB_AGENT_APP_KEY_FILE = "/home/agent/.config/efiongs-fomo/secrets/github-app.pem" }
+keys = ["LINEAR_CLIENT_ID", "LINEAR_CLIENT_SECRET"]
 file = "/home/agent/.config/efiongs-fomo/secrets/secrets.env"
+
+# agent-eva's App, by the standard names, in the pod's settings file, where the tools that sign in as it look.
+[[secret_files]]
+path = "eva_settings"
+keys = ["GITHUB_AGENT_CLIENT_ID"]
+set = { GITHUB_AGENT_APP_KEY_FILE = "/home/agent/.config/efiongs-fomo/secrets/github-app.pem" }
+file = "/home/agent/.config/efiongs-fomo/secrets/settings.env"
 
 # The CI read-only pair under the names `cistore-read.toml` reads, so `.fomo-bin/fomo cistore get --config cistore-read.toml ci-logs/...` works on a pod as on this PC. The bucket's writing key never goes (`[never_send]`).
 [[secret_files]]

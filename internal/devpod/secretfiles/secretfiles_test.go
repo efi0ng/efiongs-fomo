@@ -38,7 +38,7 @@ func layers(t *testing.T) config.Config {
 	}
 	return config.Config{Files: map[string]string{
 		"session_env": put("session.env", "# the session's layer\nAPP_CLIENT_ID="+appID+"\nTRACKER_ID="+trackerID+"\nTRACKER_SECRET=\""+trackerSec+"\"\nOWNER_NAME="+ownerName+"\nSTORE_WRITE_KEY="+writeKey+"\n"),
-		"store_env":   put("store.env", "STORE_READ_ID="+readID+"\nSTORE_READ_SECRET="+readSecret+"\nSTORE_WRITE_ID="+writeID+"\n"),
+		"store_env":   put("store.env", "\ufeffSTORE_READ_ID="+readID+"\nSTORE_READ_SECRET="+readSecret+"\nSTORE_WRITE_ID="+writeID+"\n"),
 		"app_key":     put("app.pem", keyText+"\n"),
 		"absent":      filepath.Join(dir, "nothing.env"),
 	}}

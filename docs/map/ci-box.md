@@ -82,7 +82,7 @@ DigitalOcean's API, Tailscale's control API and the tailnet, the box over ssh, t
 * The central Droplet's pin, `.env` or launcher taken from the current folder or a product's checkout.
 * A `settings set` that writes over a file read earlier without the unchanged check, or that falls back to the default for a bad money value.
 * A push to a plain trial that sends a GitHub, caretaker or pages key.
-* A value in `dev-pod-settings`: it names files and keys. It reads the two files that hold an address and, from the dev bot's own secrets file (`[dev_pod] app_key_from`), one path only (the App's key file), never a value; a file or setting it cannot read leaves the key out and never falls back to the computer's own (the landing bot's).
+* A value in `dev-pod-settings`: it names files and keys. It reads the two files that hold an address and, from the dev bot's own settings file (`[dev_pod] app_key_from`), one path only (the App's key file), never a value; a file or setting it cannot read leaves the key out and never falls back to the computer's own (the landing bot's).
 * A secret in a command line, an error, a line, a log or the bucket: a file's content goes through ssh's input, an error names the operation and the status (or exit code), and the box's output is returned beside an error, never inside it.
 * `chmod` as the only protection of a private file on this computer: use `privatefile`.
 * `filepath` for a path on the box.

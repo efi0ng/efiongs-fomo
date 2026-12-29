@@ -14,7 +14,8 @@ var lineRe = regexp.MustCompile(`^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)
 // parse reads the lines of an env-format file; blank lines, comments and anything else are left out.
 func parse(text string) []line {
 	var out []line
-	for _, l := range strings.Split(text, "\n") {
+	// A byte-order mark is not part of the first key: the Factory's own lookup (internal/secretfile) accepts such a file.
+	for _, l := range strings.Split(strings.TrimPrefix(text, "\ufeff"), "\n") {
 		l = strings.TrimSpace(l)
 		if m := lineRe.FindStringSubmatch(l); m != nil && !strings.HasPrefix(l, "#") {
 			out = append(out, line{m[1], strings.TrimSpace(m[2])})
