@@ -1,5 +1,9 @@
 # dev-pod changelog
 
+## 2.6.1
+
+The target check is also offered to `ci-box dev-pod-settings`; `dev-pod` behaves as before.
+
 ## 2.6.0
 
 No change in behaviour: the GitHub package this tool is built with gained calls the landing daemon uses.

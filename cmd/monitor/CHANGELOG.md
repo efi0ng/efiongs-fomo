@@ -1,5 +1,9 @@
 # monitor changelog
 
+## 0.12.1
+
+Reads a box file with `[[dev_pod.targets]]`.
+
 ## 0.12.0
 
 Also reads `settings.<identity>.env` from the Factory's secrets folder, after `secrets.<identity>.env` and winning over it; nothing needs to move; a repository asked for by the name it had before a move or rename is now refused.
