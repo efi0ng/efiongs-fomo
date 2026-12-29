@@ -67,7 +67,9 @@ func Resolve(src Source) (*Values, error) {
 		goos = runtime.GOOS
 	}
 	getenv := machinedir.Lookup(goos, src.Environ)
-	dotEnv, err := loadFile(filepath.Join(src.Checkout, ".env"))
+	// Every file's names are folded as they are read: two spellings of one name must not be left to map order.
+	fold := func(name string) string { return machinedir.Fold(goos, name) }
+	dotEnv, err := loadFile(filepath.Join(src.Checkout, ".env"), fold)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +77,7 @@ func Resolve(src Source) (*Values, error) {
 		if v := getenv(name); v != "" {
 			return v
 		}
-		return dotEnv[name]
+		return dotEnv[fold(name)]
 	}
 
 	// pointed is the files a pointer names, wherever the pointer came from.
@@ -106,7 +108,7 @@ func Resolve(src Source) (*Values, error) {
 	}
 	set := func(k, v string) { put(merged, k, v) }
 	overlay := func(path string) error {
-		values, err := loadFile(path)
+		values, err := loadFile(path, fold)
 		for k, v := range values {
 			set(k, v)
 		}
@@ -118,7 +120,7 @@ func Resolve(src Source) (*Values, error) {
 		}
 	}
 	for _, file := range identityFiles {
-		values, err := loadFile(file)
+		values, err := loadFile(file, fold)
 		if err != nil {
 			return nil, err
 		}
@@ -213,8 +215,8 @@ func Lookup(checkout string, environ []string, home string) (func(name string) s
 	return v.Get, nil
 }
 
-// loadFile is one file's pairs; none when it is not there.
-func loadFile(path string) (map[string]string, error) {
+// loadFile is one file's pairs, by the names fold gives; none when it is not there.
+func loadFile(path string, fold func(string) string) (map[string]string, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -222,5 +224,5 @@ func loadFile(path string) (map[string]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, errors.Unwrap(err))
 	}
-	return Parse(string(data), path)
+	return parse(string(data), path, fold)
 }

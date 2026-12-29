@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
@@ -30,6 +31,7 @@ type appStub struct {
 	env     env
 	keyFile string
 	errs    bytes.Buffer
+	mu      sync.Mutex // the handler writes asked and grant
 	asked   []string
 	grant   map[string]any
 	refuse  map[string]string // path -> the body of a 401 there
@@ -51,6 +53,8 @@ func newAppStub(t *testing.T) *appStub {
 		t.Fatal(err)
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		s.asked = append(s.asked, r.URL.Path)
 		if body, ok := s.refuse[r.URL.Path]; ok {
 			http.Error(w, body, http.StatusUnauthorized)
@@ -90,14 +94,17 @@ func newAppStub(t *testing.T) *appStub {
 
 func (s *appStub) run(args ...string) int {
 	s.errs.Reset()
-	return run(append([]string{"as-app"}, args...), s.env)
+	code := run(append([]string{"as-app"}, args...), s.env)
+	s.mu.Lock() // every handler that wrote has finished
+	defer s.mu.Unlock()
+	return code
 }
 
 func TestAsAppRunsTheProgramAsTheAppWithNoneOfTheCallersSignIn(t *testing.T) {
 	s := newAppStub(t)
 	s.env.goos, s.code = "windows", 7
 	s.env.environ = append(s.env.environ, "gh_token=old", "Gh_Token=old", "GH_TOKEN=old", "github_token=old", "GitHub_Token=old",
-		"gh_repo=old/old", "Github_Agent_App_Key_File=old", "KEPT=1", `=C:=C:\x`)
+		"gh_repo=old/old", "Gh_Host=ghe.example", "gh_enterprise_token=old", "GitHub_Enterprise_Token=old", "Github_Agent_App_Key_File=old", "KEPT=1", `=C:=C:\x`)
 	defaults := map[string]string{"pull_requests": "write", "issues": "write", "contents": "read", "metadata": "read"}
 	code := s.run("--repo", "o/r", "--allow", "contents=write", "--allow", "actions=read", "--allow", "issues=read", "--", "gh", "pr", "--repo", "x", "--", "y")
 	line := "plan as-app: running as app-one[bot] on o/r\n"
@@ -108,7 +115,7 @@ func TestAsAppRunsTheProgramAsTheAppWithNoneOfTheCallersSignIn(t *testing.T) {
 		t.Errorf("started %q", s.starts)
 	}
 	want := []string{"GITHUB_AGENT_CLIENT_ID=cid-made-up", "GITHUB_OWNER_LOGIN=owner-x", "KEPT=1", `=C:=C:\x`,
-		"GH_TOKEN=" + appToken, "GITHUB_TOKEN=" + appToken, "GH_REPO=o/r"}
+		"GH_TOKEN=" + appToken, "GITHUB_TOKEN=" + appToken, "GH_REPO=o/r", "GH_HOST=github.com"}
 	if !slices.Equal(s.environ, want) {
 		t.Errorf("environment %q", s.environ)
 	}

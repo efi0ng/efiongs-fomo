@@ -225,6 +225,9 @@ func (c *Client) BotLogin(ctx context.Context) (string, error) {
 	if err := c.send(ctx, "GET", "/app", jwt, nil, &app); err != nil {
 		return "", err
 	}
+	if app.Slug == "" {
+		return "", &APIError{Message: "GET /app: the reply names no App", Malformed: true}
+	}
 	return app.Slug + "[bot]", nil
 }
 

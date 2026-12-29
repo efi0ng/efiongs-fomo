@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -32,7 +33,7 @@ var levels = map[string]int{"read": 1, "write": 2, "admin": 3}
 func parseAsApp(args []string, cwd string) (asApp, error) {
 	a := asApp{perms: maps.Clone(githubapp.ReadWrite)}
 	i := slices.Index(args, "--")
-	if i < 0 || i == len(args)-1 {
+	if i < 0 || i == len(args)-1 || args[i+1] == "" {
 		return a, errors.New("name the program after --")
 	}
 	a.program, a.args = args[i+1], args[i+2:]
@@ -67,7 +68,7 @@ func parseAsApp(args []string, cwd string) (asApp, error) {
 func runAsApp(args []string, e env) int {
 	a, err := parseAsApp(args, e.cwd)
 	if err != nil {
-		fmt.Fprintf(e.stderr, "plan as-app: %v\n%s\n", err, usage)
+		fmt.Fprintf(e.stderr, "plan as-app: %v\n%s\n", err, fullUsage)
 		return exitUsage
 	}
 	code, err := startAsApp(context.Background(), e, a)
@@ -84,6 +85,10 @@ func startAsApp(ctx context.Context, e env, a asApp) (int, error) {
 	program, err := e.lookPath(a.program)
 	if err != nil {
 		return 0, fmt.Errorf("cannot start %s: %w", a.program, err)
+	}
+	// The lookup reads a checkout that is not there as one with no .env: a mistyped path would pick another App.
+	if info, err := os.Stat(a.from); err != nil || !info.IsDir() {
+		return 0, fmt.Errorf("--settings-from %q is not a folder", a.from)
 	}
 	settings, err := githubapp.LoadSettings(a.from, e.environ, e.home)
 	if err != nil {
@@ -117,12 +122,15 @@ func startAsApp(ctx context.Context, e env, a asApp) (int, error) {
 	return code, nil
 }
 
-// appEnviron is the caller's environment with the App's token and repository in place of any it held, in every
-// spelling the system takes as the same name, and without the path of the App's key.
+// appEnviron is the caller's environment with the App's token, the repository and github.com as gh's host in place of any
+// it held, without a sign-in for another host and without the path of the App's key, in every spelling the system takes
+// as the same name.
 func appEnviron(goos string, environ []string, token, repo string) []string {
-	set := []string{"GH_TOKEN=" + token, "GITHUB_TOKEN=" + token, "GH_REPO=" + repo}
+	set := []string{"GH_TOKEN=" + token, "GITHUB_TOKEN=" + token, "GH_REPO=" + repo, "GH_HOST=github.com"}
 	drop := map[string]bool{}
-	for _, name := range []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_REPO", "GITHUB_AGENT_APP_KEY_FILE"} {
+	for _, name := range []string{
+		"GH_TOKEN", "GITHUB_TOKEN", "GH_REPO", "GH_HOST", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GITHUB_AGENT_APP_KEY_FILE",
+	} {
 		drop[machinedir.Fold(goos, name)] = true
 	}
 	out := slices.DeleteFunc(slices.Clone(environ), func(kv string) bool {

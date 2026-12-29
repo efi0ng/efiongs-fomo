@@ -24,6 +24,11 @@ var (
 
 // Parse returns the pairs of text, an empty assignment never erasing an earlier nonempty one; source names the file in a refusal.
 func Parse(text, source string) (map[string]string, error) {
+	return parse(text, source, func(name string) string { return name })
+}
+
+// parse is Parse with each name taken as fold gives it, so two spellings of one name are one assignment after another.
+func parse(text, source string, fold func(string) string) (map[string]string, error) {
 	values := map[string]string{}
 	text = strings.TrimPrefix(text, "\ufeff")
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
@@ -40,8 +45,8 @@ func Parse(text, source string) (map[string]string, error) {
 		if !ok {
 			return nil, fmt.Errorf("%s, line %d: not KEY=VALUE (the line is not shown)", source, i+1)
 		}
-		if value != "" || values[m[1]] == "" {
-			values[m[1]] = value
+		if name := fold(m[1]); value != "" || values[name] == "" {
+			values[name] = value
 		}
 	}
 	return values, nil

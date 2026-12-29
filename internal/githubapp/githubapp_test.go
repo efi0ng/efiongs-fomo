@@ -91,6 +91,28 @@ func TestTokenIsKeptUntilAMinuteBeforeItExpires(t *testing.T) {
 	}
 }
 
+func TestTokenIsRefusedForAMovedRepositoryAndAnEmptyReply(t *testing.T) {
+	moved := newStub(t)
+	moved.route("GET /repos/old/r/installation", func(w http.ResponseWriter, _ map[string]any) {
+		w.Header().Set("Location", "/repos/o/r/installation")
+		w.WriteHeader(http.StatusMovedPermanently)
+	})
+	empty := newStub(t)
+	empty.json("POST /app/installations/7/access_tokens", 201, map[string]any{})
+	for _, tc := range []struct {
+		s          *stub
+		repo, want string
+		requests   int // the stub's log: the handshake alone, the redirect never followed
+	}{{moved, "old/r", "old/r has moved", 1}, {empty, "o/r", "holds no token", 2}} {
+		keyFile, _ := writeKey(t, false)
+		c := &Client{ClientID: "Iv1.fake", KeyFile: keyFile, Repo: tc.repo, Permissions: ReadWrite, BaseURL: tc.s.srv.URL}
+		token, err := c.Token(ctx)
+		if token != "" || err == nil || !strings.Contains(err.Error(), tc.want) || len(tc.s.log) != tc.requests {
+			t.Errorf("%s: token %q, error %v, requests %v", tc.repo, token, err, tc.s.log)
+		}
+	}
+}
+
 func TestCredentialTarget(t *testing.T) {
 	for _, tc := range []struct {
 		request, named string
