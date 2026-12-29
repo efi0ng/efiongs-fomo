@@ -48,6 +48,10 @@ type Hooks struct {
 	ServeRequest func(ctx context.Context) (line string, released bool, err error)
 	// Update is the daemon's update of itself; forced when a release was just made.
 	Update func(ctx context.Context, forced bool) (bool, error)
+	// UpdateBox asks the project's box for its self-update, and LookForRelease makes the daemon's look for a newer
+	// Factory release due at once. Both are for a test whose box runs another release than the daemon.
+	UpdateBox      func(ctx context.Context) error
+	LookForRelease func()
 	// Holding says an update is due or running: the loop starts no new test or branch update, and ends the ones it has.
 	Holding func() bool
 	// Guard is Holding for a daemon that updates itself: it says the projects are held, or gives the release to call once

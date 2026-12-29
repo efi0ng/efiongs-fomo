@@ -3,14 +3,19 @@ package main
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/nats-io/nats.go"
+
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/selfupdate"
 )
 
 func placed(t *testing.T, pkg string) string {
@@ -133,9 +138,39 @@ func TestReleaseTagsIsRefusedByName(t *testing.T) {
 		}
 		e := daemon.Entry{Repo: "acme/widgets", Checkout: checkout, Dir: t.TempDir(), Work: t.TempDir(), JobKind: "w-test", LogPrefix: "w", Box: "example-product"}
 		w, err := projectBuilder(nil, exampleBoxes(), time.Minute, nil)(context.Background(), daemon.Host{LogStore: &daemon.LogStore{}}, e)
+		if c.want == "" { // only a daemon that updates itself asks a waiting test's box and looks for a release
+			updating, uerr := projectBuilder(nil, exampleBoxes(), time.Minute, &selfupdate.Updater{})(context.Background(), daemon.Host{LogStore: &daemon.LogStore{}}, e)
+			if uerr != nil || updating.Loop.Hooks.UpdateBox == nil || updating.Loop.Hooks.LookForRelease == nil || w.Loop.Hooks.UpdateBox != nil || w.Loop.Hooks.LookForRelease != nil {
+				t.Errorf("the hooks of a daemon with and without an [update] table (%v)", uerr)
+			}
+		}
 		if c.want == "" && (err != nil || len(w.Notes) > 0) || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
 			t.Errorf("%s: notes %q, error %v, want %q", name, w.Notes, err, c.want)
 		}
+	}
+}
+
+// Each product box is asked once as a daemon with an [update] table starts, also when another does not answer, and none is
+// asked without one.
+func TestOnlyADaemonThatUpdatesItselfAsksEachBoxOnceAtItsStart(t *testing.T) {
+	var mu sync.Mutex
+	dials := map[string]int{}
+	boxes := map[string]*daemon.BoxJobs{}
+	for _, name := range []string{"example-product", "other-product"} {
+		boxes[name] = &daemon.BoxJobs{Box: name, Dial: func() (*nats.Conn, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			dials[name]++
+			return nil, errors.New("down")
+		}}
+	}
+	askBoxUpdates(nil, boxes, func(string) {})()
+	if len(dials) != 0 {
+		t.Errorf("a daemon with no [update] table asked %v", dials)
+	}
+	askBoxUpdates(&selfupdate.Updater{}, boxes, func(string) {})()
+	if want := map[string]int{"example-product": 1, "other-product": 1}; !maps.Equal(dials, want) {
+		t.Errorf("asked %v, want %v", dials, want)
 	}
 }
 

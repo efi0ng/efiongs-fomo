@@ -41,7 +41,7 @@ type Records interface {
 // A wait's first retry is after firstWait and each next one twice later, up to lastWait.
 const (
 	firstWait = time.Minute
-	lastWait  = 15 * time.Minute
+	lastWait  = 4 * time.Minute
 )
 
 const (
@@ -120,17 +120,35 @@ func (l *Loop) ask(ctx context.Context, r landing.Request) error {
 		return nil
 	case errors.As(err, &silent): // it may have started: the next pass asks for this id before any new one
 		l.Say(fmt.Sprintf("No answer starting %s: %v", r.Job, err))
-		return l.wait(r, noAnswerWords)
+		return l.wait(r, noAnswerWords, "")
 	case errors.As(err, &refused) && strings.Contains(refused.Reason, jobs.ArgumentNotAllowed):
-		return l.wait(r, "it runs an older Factory release")
+		return l.behind(ctx, r, "it runs an older Factory release")
 	case errors.As(err, &refused), errors.As(err, &unknown):
 		return l.finish(ctx, r, stopped("The job did not start: "+err.Error(), r.Target, "stopped"))
 	}
 	return err
 }
 
-// wait keeps the slot for a later try and says why, in the note and the log. The words' clock runs while they stay.
-func (l *Loop) wait(r landing.Request, why string) error {
+// behind waits because the box and the daemon run different releases, and does what can end that: it asks the box for its
+// update and makes the daemon's look for a release due. Neither changes the wait.
+func (l *Loop) behind(ctx context.Context, r landing.Request, why string) error {
+	if l.Hooks.LookForRelease != nil {
+		l.Hooks.LookForRelease()
+	}
+	done := ""
+	if l.Hooks.UpdateBox != nil {
+		if err := l.Hooks.UpdateBox(ctx); err != nil {
+			l.Say(fmt.Sprintf("PR #%d: the product box could not be asked for its update: %v", r.PR, err))
+		} else {
+			done = "; its update was asked for"
+		}
+	}
+	return l.wait(r, why, done)
+}
+
+// wait keeps the slot for a later try and says why, in the note and the log, which also says what was done about it.
+// The words' clock runs while they stay.
+func (l *Loop) wait(r landing.Request, why, done string) error {
 	n, ok := l.note()
 	if !ok {
 		return errors.New("the slot's note cannot be read")
@@ -141,7 +159,7 @@ func (l *Loop) wait(r landing.Request, why string) error {
 	if words := waitingWords + why; n.Stage != words {
 		n.Stage, n.StageStarted = words, isoformat(l.Now())
 	}
-	l.Say(fmt.Sprintf("PR #%d waits for the product box, %s; it is asked again in %s", r.PR, why, delay))
+	l.Say(fmt.Sprintf("PR #%d waits for the product box, %s%s; it is asked again in %s", r.PR, why, done, delay))
 	return l.writeNote(n)
 }
 
@@ -163,13 +181,13 @@ func (l *Loop) collectBox(ctx context.Context, r landing.Request) error {
 	end := l.hear() // after the answer: what the job said before it ended has arrived with it
 	var unknown Unknown
 	var silent NoAnswer
-	why := ""
+	why, otherRelease := "", false
 	switch {
 	case errors.As(err, &silent):
 		if waiting {
 			return nil
 		}
-		return l.wait(r, noAnswerWords)
+		return l.wait(r, noAnswerWords, "")
 	case errors.As(err, &unknown):
 		why = "it has no record of the job"
 	case err != nil:
@@ -179,7 +197,7 @@ func (l *Loop) collectBox(ctx context.Context, r landing.Request) error {
 	case run.State != "ended" || run.ID != r.Job || run.Kind != l.Kind:
 		return l.finish(ctx, r, stopped(strings.TrimRight(fmt.Sprintf("The test job %s: %s", run.State, run.Error), ": "), r.Target, "stopped"))
 	case waitWhy(run, end) != "":
-		why = waitWhy(run, end)
+		why, otherRelease = waitWhy(run, end), end != nil && end.Wait == boxjob.OtherRelease
 	default:
 		result, err := l.boxResult(ctx, r, run, end)
 		if err != nil {
@@ -188,7 +206,10 @@ func (l *Loop) collectBox(ctx context.Context, r landing.Request) error {
 		return l.finish(ctx, r, result)
 	}
 	if !waiting {
-		return l.wait(r, why)
+		if otherRelease {
+			return l.behind(ctx, r, why)
+		}
+		return l.wait(r, why, "")
 	}
 	return l.retry(ctx, n, r)
 }

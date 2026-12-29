@@ -14,8 +14,9 @@ import (
 )
 
 // Update is the loop's hook. Two looks are made, each when it is due: at the start, every LookEvery, and for the
-// projects' tips at once when forced (the daemon settled a merge). Neither installs anything: the tip look fetches the
-// target, the release look asks the package repository's tags and range file. A move or an update starts only while the job
+// projects' tips at once when forced (the daemon settled a merge) and for the release when LookForRelease asked. Neither
+// installs anything: the tip look fetches the target, the release look asks the package repository's tags and range file.
+// A move or an update starts only while the job
 // service runs no job; the projects start nothing new once a newer tip or release is known, and only while this
 // daemon's own tests are what runs, so they end; any other job makes it wait and landings go on. A project's move is
 // light (the copy, then the daemon's check of its settings): it restarts nothing. A newer Factory release is the heavy
@@ -86,7 +87,9 @@ func (u *Updater) refresh(ctx context.Context, forced bool) bool {
 	if forced || u.tipAt.IsZero() || now.Sub(u.tipAt) >= LookEvery { // while it waits, the look is made again every LookEvery
 		u.found, u.tipAt = u.findMoves(ctx), now
 	}
-	if u.relAt.IsZero() || now.Sub(u.relAt) >= LookEvery {
+	if u.relAt.IsZero() || now.Sub(u.relAt) >= LookEvery || u.wanted.Load() && !u.passing {
+		u.wanted.Store(false) // before the look: one asked for while it is made is kept for the next
+		u.passing = false
 		u.newer, u.relAt = u.findRelease(ctx), now
 	}
 	return len(u.found) > 0 || u.newer != ""
@@ -145,6 +148,7 @@ func (u *Updater) updateRelease(ctx context.Context) bool {
 		u.say("package %s failed (%s); the daemon and its tools stay as they were", placed, reason)
 		u.save(rec)
 	case transient:
+		u.passing = true
 		u.say("%s; tried again at the next look", reason)
 	}
 	return false

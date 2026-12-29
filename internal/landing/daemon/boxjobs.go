@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -116,6 +117,13 @@ func (b *BoxJobs) Close() {
 	if b.nc != nil {
 		b.nc.Close()
 	}
+}
+
+// AskUpdate asks the box to start its own self-update. Each ask is a new job, since the service starts nothing for an id
+// it knows.
+func (b *BoxJobs) AskUpdate(ctx context.Context, now time.Time) error {
+	_, err := b.Start(ctx, "box-update-"+strconv.FormatInt(now.Unix(), 10), boxjob.UpdateKind(b.Box))
+	return err
 }
 
 // ask is the service's reply on the subject; a box that cannot be asked, or does not answer, is NoAnswer.
