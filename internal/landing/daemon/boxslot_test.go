@@ -65,7 +65,9 @@ func (b *fakeBox) serve() {
 		_ = json.Unmarshal(data, &in)
 		if in.Kind == boxjob.UpdateKind(productBoxName) {
 			b.asked = append(b.asked, in.ID)
-			return jobs.Reply{Error: "no kind " + in.Kind}, true
+			readable := !b.garble
+			b.garble = false
+			return jobs.Reply{Error: "no kind " + in.Kind}, readable
 		}
 		if why := b.refuse; why != "" {
 			b.refuse = ""
@@ -336,7 +338,8 @@ func TestAProductBoxsTestPostsWhatALocalJobsDoes(t *testing.T) {
 // A box that cannot run the test yet is waited for: the pending status stays, so no try is used and nothing is posted,
 // and it is asked again later under a new job id. A start with no answer and a restart start no second job. A stop and
 // the update do not wait for the box, and the idle check sees its job. A box on another release is asked for its update
-// and the daemon's release look is made due at each such answer; a box that refuses the ask is waited for all the same.
+// and the daemon's release look is made due once at each such answer, one first heard while a start with no answer is
+// waited for among them; an ask that is refused, or gets no answer to read, leaves the wait as it is.
 func TestAWaitForAProductBoxUsesNoTryAndARestartStartsNoSecondJob(t *testing.T) {
 	b := newBoxRig(t)
 	ctx := context.Background()
@@ -380,7 +383,11 @@ func TestAWaitForAProductBoxUsesNoTryAndARestartStartsNoSecondJob(t *testing.T) 
 		b.now = b.now.Add(4 * time.Minute) // the longest a waiting test is left unasked
 	}
 	b.box.end(job7, boxjob.ExitWait, &boxjob.End{Wait: boxjob.OtherRelease})
+	b.box.garble = true // the ask for the update gets no answer it can read
 	waits("another release", "it runs another Factory release", 1, 1)
+	if b.box.garble {
+		t.Fatal("the ask's answer was readable")
+	}
 	if updates == 0 {
 		t.Error("the daemon's update was not asked while the test waited")
 	}
@@ -393,7 +400,11 @@ func TestAWaitForAProductBoxUsesNoTryAndARestartStartsNoSecondJob(t *testing.T) 
 	}
 	b.box.end(second, boxjob.ExitWait, nil)
 	waits("its clone held, the end missed", "it could not run the job yet", 2, 2)
-	b.mustPass() // the fourth wait is over after four minutes too
+	b.box.garble = true // this start runs and its answer is lost
+	b.mustPass()        // the fourth wait is over after four minutes too
+	if !b.loop.waiting() {
+		t.Fatalf("a start with no answer is not waited for\n%v", b.said)
+	}
 	third := job7 + "-w4"
 	if got := b.box.started(); !slices.Equal(got, []string{job7, second, third}) {
 		t.Fatalf("started %v\n%v", got, b.said)

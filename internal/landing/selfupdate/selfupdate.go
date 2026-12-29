@@ -100,7 +100,7 @@ func (u *Updater) Holding() bool { return u.hold.Load() }
 
 // LookForRelease makes the look for a newer Factory release due at once; the next Update that can makes it. After an
 // install that failed for a passing reason or placed nothing new it waits for the scheduled look, since each attempt
-// holds the projects.
+// holds the projects. While a release already found waits for jobs to end, the look waits too.
 func (u *Updater) LookForRelease() { u.wanted.Store(true) }
 
 // Guard is what a loop takes before it starts a test or updates a branch: it gives the release to call when it is done,

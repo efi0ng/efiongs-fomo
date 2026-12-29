@@ -60,11 +60,12 @@ func updateStart() []string {
 }
 
 // sudoers is the one drop-in: the daemon user starts the root provisioning service (that exact command); on a product box
-// also the self-update service (that exact command) and, where it runs a product's scope, the scope command [landing]
-// names as its scope user (the job appends the base and the merge commit, which the * takes).
-func (l layout) sudoers() string {
+// also the self-update service (that exact command, not on a plain trial box, which has no job to run it) and, where it
+// runs a product's scope, the scope command [landing] names as its scope user (the job appends the base and the merge
+// commit, which the * takes).
+func (l layout) sudoers(trial bool) string {
 	rules := []string{fmt.Sprintf("%s ALL=(root) NOPASSWD: %s\n", l.ci(), quoted(systemctl, "start", l.provisionUnitName()))}
-	if l.Product != nil {
+	if l.Product != nil && !trial {
 		rules = append(rules, fmt.Sprintf("%s ALL=(root) NOPASSWD: %s\n", l.ci(), quoted(updateStart()...)))
 	}
 	if l.scope() != "" {

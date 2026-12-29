@@ -2,6 +2,7 @@ package selfupdate
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -143,7 +144,8 @@ func TestTheLooksArePeriodicAndOnlyAMergeTheDaemonSettledLooksAtOnce(t *testing.
 }
 
 // A release look asked for (a product box runs another release) is made at once, is kept while another loop updates, and
-// brings nothing forward after an install that failed or placed nothing new, since each attempt holds the projects.
+// brings nothing forward after an install that failed or placed nothing new, since each attempt holds the projects. A
+// release already found and waiting for jobs to end is installed whatever an asked look would have read.
 func TestAnAskedReleaseLookIsKeptUntilServedButNotBroughtForwardAfterAnInstallThatBroughtNothing(t *testing.T) {
 	o := newOrigin(t)
 	r := newRig(t, o.clone(head(t, o.work)))
@@ -181,6 +183,15 @@ func TestAnAskedReleaseLookIsKeptUntilServedButNotBroughtForwardAfterAnInstallTh
 	r.update()
 	if r.asks != 5 || len(r.calls) != 3 {
 		t.Fatalf("after an install that placed nothing new: %d asks, calls %v", r.asks, r.calls)
+	}
+	r.newest, r.placed[r.release], r.jobs = "v3.0.0", "v3.0.0", []daemon.Job{{Kind: "p1-test"}}
+	r.later()
+	r.update() // found, and waits for the job to end
+	r.up.Newest = func(context.Context) (string, error) { return "", errors.New("no network") }
+	r.up.LookForRelease()
+	r.jobs = nil
+	if !r.update() {
+		t.Fatalf("an asked look dropped the release that waited: calls %v", r.calls)
 	}
 }
 

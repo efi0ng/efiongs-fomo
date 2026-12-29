@@ -205,10 +205,12 @@ func (l *Loop) collectBox(ctx context.Context, r landing.Request) error {
 		}
 		return l.finish(ctx, r, result)
 	}
+	// A test can already wait when its job's word of another release is first heard, its start's answer lost: a wait that
+	// has not this one's words has not acted on it.
+	if otherRelease && (!waiting || n.Stage != waitingWords+why) {
+		return l.behind(ctx, r, why)
+	}
 	if !waiting {
-		if otherRelease {
-			return l.behind(ctx, r, why)
-		}
 		return l.wait(r, why, "")
 	}
 	return l.retry(ctx, n, r)

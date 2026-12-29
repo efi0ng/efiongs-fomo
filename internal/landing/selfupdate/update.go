@@ -87,7 +87,8 @@ func (u *Updater) refresh(ctx context.Context, forced bool) bool {
 	if forced || u.tipAt.IsZero() || now.Sub(u.tipAt) >= LookEvery { // while it waits, the look is made again every LookEvery
 		u.found, u.tipAt = u.findMoves(ctx), now
 	}
-	if u.relAt.IsZero() || now.Sub(u.relAt) >= LookEvery || u.wanted.Load() && !u.fruitless {
+	// An asked look waits while a release is known: one that cannot read the tags would drop the release.
+	if u.relAt.IsZero() || now.Sub(u.relAt) >= LookEvery || u.wanted.Load() && !u.fruitless && u.newer == "" {
 		u.wanted.Store(false) // before the look: one asked for while it is made is kept for the next
 		u.fruitless = false
 		u.newer, u.relAt = u.findRelease(ctx), now
