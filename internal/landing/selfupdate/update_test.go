@@ -2,6 +2,7 @@ package selfupdate
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -112,9 +113,9 @@ func TestAFailedTipIsPutBackAndNotRetriedUntilTheTargetMoves(t *testing.T) {
 	}
 }
 
-// Both looks are hourly. A merge the daemon settled asks for the projects' look at once and never for the Factory's
+// Both looks are made every LookEvery. A merge the daemon settled asks for the projects' look at once and never for the Factory's
 // release, and a look that finds nothing newer installs nothing.
-func TestTheLooksAreHourlyAndOnlyAMergeTheDaemonSettledLooksAtOnce(t *testing.T) {
+func TestTheLooksArePeriodicAndOnlyAMergeTheDaemonSettledLooksAtOnce(t *testing.T) {
 	o := newOrigin(t)
 	base := head(t, o.work)
 	c := o.clone(base)
@@ -135,10 +136,62 @@ func TestTheLooksAreHourlyAndOnlyAMergeTheDaemonSettledLooksAtOnce(t *testing.T)
 	if r.asks != 1 || r.called("install") {
 		t.Fatalf("a settled merge looked for the Factory release (%d asks) or installed: %v", r.asks, r.calls)
 	}
-	hourly := o.commit("the fallback finds it")
+	fallback := o.commit("the fallback finds it")
 	r.later()
-	if r.update() || head(t, c) != hourly || r.asks != 2 || r.called("install") {
-		t.Fatalf("the hourly look: at %s, %d asks, calls %v", head(t, c), r.asks, r.calls)
+	if r.update() || head(t, c) != fallback || r.asks != 2 || r.called("install") {
+		t.Fatalf("the scheduled look: at %s, %d asks, calls %v", head(t, c), r.asks, r.calls)
+	}
+}
+
+// A release look asked for (a product box runs another release) is made at once, is kept while another loop updates, and
+// brings nothing forward after an install that failed or placed nothing new, since each attempt holds the projects. A
+// release already found and waiting for jobs to end is installed whatever an asked look would have read.
+func TestAnAskedReleaseLookIsKeptUntilServedButNotBroughtForwardAfterAnInstallThatBroughtNothing(t *testing.T) {
+	o := newOrigin(t)
+	r := newRig(t, o.clone(head(t, o.work)))
+	r.began()
+	r.update()     // the looks at the start
+	r.up.mu.Lock() // another loop is updating
+	r.up.LookForRelease()
+	r.update()
+	r.up.mu.Unlock()
+	if r.asks != 1 {
+		t.Fatalf("looked beside another loop's update: %d asks", r.asks)
+	}
+	r.update()
+	if r.asks != 2 {
+		t.Fatalf("the asked look was lost: %d asks", r.asks)
+	}
+	r.newest, r.placed[r.release], r.fail["install"] = "v2.0.0", "v2.0.0", "no network"
+	r.up.LookForRelease()
+	r.update() // found, and the install fails
+	r.up.LookForRelease()
+	r.update()
+	if r.asks != 3 || !r.called("install") || len(r.calls) != 1 {
+		t.Fatalf("after a passing failure: %d asks, calls %v", r.asks, r.calls)
+	}
+	r.later()
+	r.update()
+	if r.asks != 4 || len(r.calls) != 2 {
+		t.Fatalf("the scheduled look: %d asks, calls %v", r.asks, r.calls)
+	}
+	delete(r.fail, "install")
+	r.placed[r.release] = "v1.0.0" // the install places the release that runs, though the look names a newer one
+	r.later()
+	r.update()
+	r.up.LookForRelease()
+	r.update()
+	if r.asks != 5 || len(r.calls) != 3 {
+		t.Fatalf("after an install that placed nothing new: %d asks, calls %v", r.asks, r.calls)
+	}
+	r.newest, r.placed[r.release], r.jobs = "v3.0.0", "v3.0.0", []daemon.Job{{Kind: "p1-test"}}
+	r.later()
+	r.update() // found, and waits for the job to end
+	r.up.Newest = func(context.Context) (string, error) { return "", errors.New("no network") }
+	r.up.LookForRelease()
+	r.jobs = nil
+	if !r.update() {
+		t.Fatalf("an asked look dropped the release that waited: calls %v", r.calls)
 	}
 }
 

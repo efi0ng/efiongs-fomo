@@ -330,7 +330,7 @@ func (r *run) restoreUnits(units []unitFile, before []*saved, changed []bool) {
 
 // installSudoers writes the drop-in under a name sudo ignores and checks it there: only a file `visudo` accepts takes its place.
 func (r *run) installSudoers() error {
-	wanted, place := r.l.sudoers(), r.box.Users.Sudoers
+	wanted, place := r.l.sudoers(!r.lands()), r.box.Users.Sudoers
 	if old, found, err := read(r.h, place); err != nil || (found && string(old) == wanted) {
 		return err
 	}
@@ -446,7 +446,7 @@ func (r *run) putJobConfig() (bool, error) {
 	if err != nil || url == "" {
 		return false, err
 	}
-	changed, err := writeIfChanged(r.h, r.l.JobConfig(), r.l.jobConfigText(url), 0o600)
+	changed, err := writeIfChanged(r.h, r.l.JobConfig(), r.l.jobConfigText(url, !r.lands()), 0o600)
 	if err != nil || !changed {
 		return false, err
 	}

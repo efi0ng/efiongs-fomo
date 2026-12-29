@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -36,8 +37,9 @@ type fakeBox struct {
 	mu     sync.Mutex
 	jobs   map[string]jobs.Job
 	starts []jobs.StartIn
-	garble bool   // the next start runs, and its answer cannot be read
-	refuse string // the next start is refused with this
+	asked  []string // the ids of the asks for the box's self-update, which this box, of an older release, refuses
+	garble bool     // the next start runs, and its answer cannot be read
+	refuse string   // the next start is refused with this
 }
 
 func (b *fakeBox) serve() {
@@ -61,6 +63,12 @@ func (b *fakeBox) serve() {
 	answer(jobs.SubjectStart, func(data []byte) (jobs.Reply, bool) {
 		var in jobs.StartIn
 		_ = json.Unmarshal(data, &in)
+		if in.Kind == boxjob.UpdateKind(productBoxName) {
+			b.asked = append(b.asked, in.ID)
+			readable := !b.garble
+			b.garble = false
+			return jobs.Reply{Error: "no kind " + in.Kind}, readable
+		}
 		if why := b.refuse; why != "" {
 			b.refuse = ""
 			return jobs.Reply{Error: why}, true
@@ -133,6 +141,12 @@ func (b *fakeBox) started() []string {
 		ids = append(ids, in.ID)
 	}
 	return ids
+}
+
+func (b *fakeBox) updates() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.asked)
 }
 
 func (b *fakeBox) request(i int) boxjob.Request {
@@ -323,7 +337,9 @@ func TestAProductBoxsTestPostsWhatALocalJobsDoes(t *testing.T) {
 
 // A box that cannot run the test yet is waited for: the pending status stays, so no try is used and nothing is posted,
 // and it is asked again later under a new job id. A start with no answer and a restart start no second job. A stop and
-// the update do not wait for the box, and the idle check sees its job.
+// the update do not wait for the box, and the idle check sees its job. A box on another release is asked for its update
+// and the daemon's release look is made due once at each such answer, one first heard while a start with no answer is
+// waited for among them; an ask that is refused, or gets no answer to read, leaves the wait as it is.
 func TestAWaitForAProductBoxUsesNoTryAndARestartStartsNoSecondJob(t *testing.T) {
 	b := newBoxRig(t)
 	ctx := context.Background()
@@ -344,7 +360,10 @@ func TestAWaitForAProductBoxUsesNoTryAndARestartStartsNoSecondJob(t *testing.T) 
 
 	updates := 0
 	b.loop.Hooks.Update = func(context.Context, bool) (bool, error) { updates++; return false, nil }
-	waits := func(when, words string, starts int) {
+	looks := 0
+	b.loop.Hooks.LookForRelease = func() { looks++ }
+	b.loop.Hooks.UpdateBox = func(ctx context.Context) error { return b.jobs.AskUpdate(ctx, b.now) }
+	waits := func(when, words string, starts, behind int) {
 		t.Helper()
 		b.mustPass()
 		b.mustPass() // no second ask before its time
@@ -358,32 +377,59 @@ func TestAWaitForAProductBoxUsesNoTryAndARestartStartsNoSecondJob(t *testing.T) 
 		b.stop = true
 		b.loop.Run(ctx, false) // returns: a stop waits for no box
 		b.stop = false
-		b.now = b.now.Add(lastWait)
+		if asked := b.box.updates(); len(asked) != behind || looks != behind {
+			t.Fatalf("%s: asked for the update %q and for %d release looks, want %d of each\n%v", when, asked, looks, behind, b.said)
+		}
+		b.now = b.now.Add(4 * time.Minute) // the longest a waiting test is left unasked
 	}
 	b.box.end(job7, boxjob.ExitWait, &boxjob.End{Wait: boxjob.OtherRelease})
-	waits("another release", "it runs another Factory release", 1)
+	b.box.garble = true // the ask for the update gets no answer it can read
+	waits("another release", "it runs another Factory release", 1, 1)
+	if b.box.garble {
+		t.Fatal("the ask's answer was readable")
+	}
 	if updates == 0 {
 		t.Error("the daemon's update was not asked while the test waited")
 	}
 	b.box.refuse = `the kind "pr-test-widgets" ` + jobs.ArgumentNotAllowed + ` "--request-x=1"`
-	waits("a refused argument", "it runs an older Factory release", 1)
+	waits("a refused argument", "it runs an older Factory release", 1, 2)
 	b.mustPass()           // asked again, under a new id
 	second := job7 + "-w3" // -w2 was refused, so the box holds no record of it
 	if got := b.box.started(); !slices.Equal(got, []string{job7, second}) {
 		t.Fatalf("started %v\n%v", got, b.said)
 	}
 	b.box.end(second, boxjob.ExitWait, nil)
-	waits("its clone held, the end missed", "it could not run the job yet", 2)
+	waits("its clone held, the end missed", "it could not run the job yet", 2, 2)
+	b.box.garble = true // this start runs and its answer is lost
+	b.mustPass()        // the fourth wait is over after four minutes too
+	if !b.loop.waiting() {
+		t.Fatalf("a start with no answer is not waited for\n%v", b.said)
+	}
+	third := job7 + "-w4"
+	if got := b.box.started(); !slices.Equal(got, []string{job7, second, third}) {
+		t.Fatalf("started %v\n%v", got, b.said)
+	}
+	b.box.end(third, boxjob.ExitWait, &boxjob.End{Wait: boxjob.OtherRelease})
+	waits("another release again", "it runs another Factory release", 3, 3)
+	asked := b.box.updates()
+	for _, id := range asked { // what the job service takes for an id
+		if !regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`).MatchString(id) {
+			t.Errorf("update id %q", id)
+		}
+	}
+	if len(slices.Compact(slices.Clone(asked))) != len(asked) {
+		t.Errorf("an id was used twice: %q", asked)
+	}
 
 	b.gh.open[0].Base.Ref = "maintenance" // retargeted while it waited: its test was asked for against the old target
 	b.mustPass()
-	if got := b.box.started(); len(got) != 2 || b.exists("landing.json") {
+	if got := b.box.started(); len(got) != 3 || b.exists("landing.json") {
 		t.Fatalf("a retargeted pull request was tested again: started %v\n%v", got, b.said)
 	}
 
 	b.box.down()
 	b.mustPass()
-	if got := b.box.started(); len(got) != 2 || len(b.gh.of(head7)) != 1 {
+	if got := b.box.started(); len(got) != 3 || len(b.gh.of(head7)) != 1 {
 		t.Fatalf("a box that is down: started %v, statuses %v", got, b.gh.of(head7))
 	}
 	if running, err := every.Running(ctx); err != nil || len(running) != 0 {

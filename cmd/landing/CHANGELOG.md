@@ -1,5 +1,9 @@
 # landing changelog
 
+## 1.8.0
+
+The central daemon, when its file has an `[update]` table, asks each product box to update itself each time it starts, and again whenever a test waits because the box runs another or an older Factory release; such a wait also makes it look for a newer release at once. A waiting test is asked again after at most 4 minutes, and the looks for a newer release or project tip run every 20 minutes instead of every hour.
+
 ## 1.7.0
 
 The daemon's file takes `[[caretaker]]` tables (`repo`, `checkout`, `dir`, `work`, `log_prefix`, `client_id`, `key_file`, `kind`, `days`): a repository with a map caretaker and no landing queue, and such tables alone make a daemon file. With `land` on, the daemon turns auto-merge on and approves a recorded caretaker pull request inside its limits as the file's App, and GitHub merges it; one still open 6 hours after that, or 6 hours old with its auto-merge or approval refused by GitHub for an hour, which the owner never asked to change, is closed as a failed run. An entry whose own check fails does not hold back the daemon's update. Its issue titles end with the repository's name in brackets. `daemon check` lists each entry. The caretaker of a landing project now reads the reviews of its own pull requests only. Install this release before a daemon file gets such a table: an older one refuses it.

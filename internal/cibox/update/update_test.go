@@ -13,6 +13,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/agentproject"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/update"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/boxjob"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/selfupdate"
 )
@@ -114,9 +115,11 @@ func (b *box) update() selfupdate.Record {
 
 // A product box takes a newer Factory release only while it runs no job, a job started during the install among them,
 // by its provisioning service; a release whose set-up fails is taken back, the old one set up again and the new one not
-// tried again. A release whose running note cannot be written is taken back and set up again too.
+// tried again. A release whose running note cannot be written is taken back and set up again too. The job that asked for
+// the update, still listed as it ends, holds nothing back.
 func TestAProductBoxUpdateWaitsForJobsAndPutsTheOldReleaseBack(t *testing.T) {
-	job := []daemon.Job{{ID: "pr-test-1", Kind: "pr-test-example-product", State: "running"}}
+	ask := daemon.Job{ID: "box-update-1", Kind: boxjob.UpdateKind("example-product"), State: "running"}
+	job := []daemon.Job{ask, {ID: "pr-test-1", Kind: "pr-test-example-product", State: "running"}}
 	const setUp = "sudo -n /usr/bin/systemctl start factory-provision.service on "
 
 	busy := newBox(t)
@@ -132,8 +135,9 @@ func TestAProductBoxUpdateWaitsForJobsAndPutsTheOldReleaseBack(t *testing.T) {
 	}
 
 	quiet := newBox(t)
+	quiet.jobs = [][]daemon.Job{{ask}}
 	if rec := quiet.update(); !slices.Equal(quiet.ran, []string{"install", setUp + newRelease}) || *rec.Package != newRelease {
-		t.Errorf("with no job: ran %v, record %+v", quiet.ran, rec)
+		t.Errorf("with only the update's own ask: ran %v, record %+v", quiet.ran, rec)
 	}
 
 	failing := newBox(t)

@@ -50,6 +50,17 @@ func TestASetUpOfAServingTrialRunsWhatTheLiveBoxDoes(t *testing.T) {
 	if !enabled(box.host, "factory-update.timer") {
 		t.Errorf("a serving product box does not update itself:\n%s", strings.Join(box.host.Commands(), "\n"))
 	}
+
+	plain := productBoxWorld(t)
+	if err := setup.RunProduct(plain.box, plain.host, plain.fetch, setup.Options{Trial: true}); err != nil {
+		t.Fatal(err, plain.host.Said())
+	}
+	if jobs := plain.host.Text("/srv/factory/.config/efiongs-fomo-ci/job-runner.toml"); !strings.Contains(jobs, "[kinds.pr-test-example-product]") || strings.Contains(jobs, "box-update") {
+		t.Errorf("a plain trial box can be asked to update:\n%s", jobs)
+	}
+	if sudo := plain.host.Text(plain.box.Users.Sudoers); !strings.Contains(sudo, "factory-provision.service") || strings.Contains(sudo, "factory-update.service") {
+		t.Errorf("a plain trial box's sudo rules:\n%s", sudo)
+	}
 }
 
 // enabled is whether a `systemctl enable` named the unit.

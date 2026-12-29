@@ -12,6 +12,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/boxjob"
 	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 	"github.com/efi0ng/efiongs-fomo/internal/tomlstrict"
 )
@@ -31,6 +32,8 @@ const (
 	defaultTestSeconds  = 3600
 	defaultSuiteSeconds = 7200
 	defaultCheckSeconds = 1800
+	// updateAskSeconds is the job that starts the self-update, which does not wait for it.
+	updateAskSeconds = 60
 )
 
 // ProductCopy is what a product box knows of itself, which its start writes: root's, beside a central Droplet's BoxCopy.
@@ -166,6 +169,7 @@ func (b *Box) ReadProduct(factoryToml, settings string) error {
 	b.Jobs = []Job{
 		{Name: TestKind(p), Kind: JobTest, TimeLimitSeconds: limits[0]},
 		{Name: SuiteKind(p), Kind: JobSuite, TimeLimitSeconds: limits[1]},
+		{Name: boxjob.UpdateKind(p.Box), Kind: JobUpdate, TimeLimitSeconds: updateAskSeconds},
 	}
 	for _, c := range doc.Daemon.Check {
 		kind := CheckKind(p, c.Name)

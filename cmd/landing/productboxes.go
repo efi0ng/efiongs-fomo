@@ -2,10 +2,13 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
+	"time"
 
 	"github.com/nats-io/nats.go"
 
@@ -15,6 +18,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/landing/boxjob"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/queue"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/selfupdate"
 	"github.com/efi0ng/efiongs-fomo/internal/pool/client"
 )
 
@@ -37,6 +41,24 @@ func boxJobs(host daemon.Host) map[string]*daemon.BoxJobs {
 		}}
 	}
 	return boxes
+}
+
+// askBoxUpdates asks each product box once, as the daemon starts, for its own update. It holds nothing up: the wait it
+// gives returns once every box has answered or been given up on. A daemon with no [update] table asks none.
+func askBoxUpdates(up *selfupdate.Updater, boxes map[string]*daemon.BoxJobs, say func(string)) (wait func()) {
+	var asks sync.WaitGroup
+	if up != nil {
+		for name, box := range boxes {
+			asks.Go(func() {
+				if err := box.AskUpdate(context.Background(), time.Now()); err != nil {
+					say("the product box " + name + " could not be asked for its update: " + err.Error())
+				} else {
+					say("asked the product box " + name + " for its update")
+				}
+			})
+		}
+	}
+	return asks.Wait
 }
 
 func asServices(boxes map[string]*daemon.BoxJobs) map[string]daemon.JobService {

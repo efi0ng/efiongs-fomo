@@ -173,7 +173,7 @@ func TestAnUpProductBoxThatIsLockedOutIsGivenTheNewLoginsWithoutARebuild(t *test
 	if !slices.Equal(after, []string{provisionIt, "systemctl start factory-jobs", "systemctl start --no-block factory-update.service"}) {
 		t.Errorf("the box was told: %q", after)
 	}
-	if said := b.w.said(); !strings.Contains(said, "new logins and its job service answers") || !strings.Contains(said, "its timer runs it within the hour") {
+	if said := b.w.said(); !strings.Contains(said, "new logins and its job service answers") || !strings.Contains(said, "its timer runs it within 20 minutes") {
 		t.Errorf("said: %s", said)
 	}
 }

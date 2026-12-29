@@ -21,8 +21,9 @@ import (
 const RestartExit = 75
 
 // LookEvery is how often the daemon looks for a newer tip of a project and for a newer Factory release. A merge the
-// daemon settles itself asks for the project's look at once, so this is only the fallback for a merge it did not settle.
-const LookEvery = time.Hour
+// daemon settles itself asks for the project's look at once, and a test whose product box runs another release asks for
+// the Factory's, so this is only the fallback.
+const LookEvery = 20 * time.Minute
 
 // Limits are the time each part of an update has; they sit outside the landing loop's own call limit.
 type Limits struct{ Git, Install, Fill, Check, Setup time.Duration }
@@ -83,6 +84,8 @@ type Updater struct {
 	mu            sync.Mutex
 	hold, swapped atomic.Bool
 	forced        atomic.Bool // a settled merge asked for the tips' look and no loop has served it yet
+	wanted        atomic.Bool // a release look was asked for and no loop has made it yet
+	fruitless     bool        // the last install failed in passing or placed nothing new: no look is brought forward
 	said          bool
 	undoing       bool // a move cut short is being undone: its tip may be checked out, so the hold stays
 	undoSaid      bool
@@ -94,6 +97,11 @@ type Updater struct {
 
 // Holding says the projects start no new test: an update is due and only this daemon's tests run, or it runs.
 func (u *Updater) Holding() bool { return u.hold.Load() }
+
+// LookForRelease makes the look for a newer Factory release due at once; the next Update that can makes it. After an
+// install that failed for a passing reason or placed nothing new it waits for the scheduled look, since each attempt
+// holds the projects. While a release already found waits for jobs to end, the look waits too.
+func (u *Updater) LookForRelease() { u.wanted.Store(true) }
 
 // Guard is what a loop takes before it starts a test or updates a branch: it gives the release to call when it is done,
 // or holding true (and nothing to release) when the projects are held. The hold is set only between two such starts, and

@@ -154,9 +154,9 @@ func (r *run) giveLogins(ctx context.Context, central string) error {
 		return err
 	}
 	r.say("%s: it has the new logins and its job service answers", box.Droplet.Name)
-	// Locked out, it could not update itself. Its hourly timer is what catches a start that fails here.
+	// Locked out, it could not update itself. Its 20-minute timer is what catches a start that fails here.
 	if _, err := r.run(ctx, "start the self-update", "systemctl start --no-block "+cibox.ProductUpdate+".service", nil, sshLimit); err != nil {
-		r.say("%s: %v; its timer runs it within the hour", box.Droplet.Name, err)
+		r.say("%s: %v; its timer runs it within 20 minutes", box.Droplet.Name, err)
 	}
 	return nil
 }

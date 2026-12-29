@@ -63,7 +63,9 @@ hour, which the owner never asked to change, is closed as a failed run.
 A daemon file with an [update] table follows each project's target branch, then the Factory package, with
 these keys: program (the start path), setup (a command and its arguments), tools (more tools for the cache) and release
 (the folder that holds the Factory's release, the only one installed into). A swap ends
-the daemon with exit 75, so the service manager starts the new program.`
+the daemon with exit 75, so the service manager starts the new program. Such a daemon also asks each
+product box for its self-update when it starts and when a test waits because the box runs another release, and then
+looks for a newer release at once.`
 
 const defaultDaemons = "/etc/landing/daemons"
 
@@ -123,6 +125,7 @@ func startDaemon(path string, every time.Duration, once bool, out io.Writer) int
 			say("update: could not note what runs: " + err.Error())
 		}
 	}
+	defer askBoxUpdates(up, boxes, say)() // a --once daemon has started too: its asks end before it does
 	signals, release := interrupt.Context()
 	defer release()
 	go func() { // a stop collects the running test: the loops' own context stays open
@@ -206,6 +209,8 @@ func projectBuilder(service daemon.JobService, boxes map[string]*daemon.BoxJobs,
 		loop := w.loop
 		if up != nil {
 			loop.Hooks.Update, loop.Hooks.Holding, loop.Hooks.Guard = up.Update, up.Holding, up.Guard
+			loop.Hooks.LookForRelease = up.LookForRelease
+			loop.Hooks.UpdateBox = func(ctx context.Context) error { return boxes[e.Box].AskUpdate(ctx, loop.Now()) }
 		}
 		loop.Hooks.Prepare = w.review.Prepare
 		// The daemon file's load refuses a box with no [logstore]. A project's schedules are also read from its copy, which
