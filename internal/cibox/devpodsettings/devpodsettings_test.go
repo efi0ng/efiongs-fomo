@@ -322,7 +322,8 @@ file = "/home/account/second.env"
 // extra file one line says so and the box file's entry is written alone.
 func TestABoxFilesTargetIsWrittenWithWhatTheExtraFileAdds(t *testing.T) {
 	p := newPC(t, devPodTable+boxTarget)
-	p.write(filepath.Join(p.local, "example/account.toml"), addition+strings.Replace(account, `name = "account"`, `name = "other"`, 1)+"[extra_table]\nx = 1\n")
+	p.write(filepath.Join(p.local, "example/account.toml"), addition+strings.Replace(account, `name = "account"`, `name = "other"`, 1)+"[report]\nbroker = \"nats://100.64.0.9:4222\"\ndriver_credentials_file = \"/keys/driver.json\"\n")
+	os.Remove(filepath.Join(p.folder, "driver.json")) // so the machine's own keys give no [report], and the extra file's is the only one
 	var said []string
 	computer := p.computer()
 	computer.Say = func(line string) { said = append(said, line) }
@@ -330,15 +331,12 @@ func TestABoxFilesTargetIsWrittenWithWhatTheExtraFileAdds(t *testing.T) {
 	if _, err := computer.Write(machine); err != nil {
 		t.Fatal(err)
 	}
-	text, _ := os.ReadFile(machine)
-	if !strings.Contains(string(text), "[extra_table]") {
-		t.Errorf("the extra file's other table is gone:\n%s", text)
-	}
-	// The loader refuses an unknown table, so it reads the file without the made-up one.
-	p.write(machine, strings.Replace(string(text), "[extra_table]\n  x = 1\n", "", 1))
 	got, err := p.load(machine)
 	if err != nil || len(got.Targets) != 2 || got.Targets[0].Name != "account" || got.Targets[1].Name != "other" || len(said) != 0 {
 		t.Fatalf("%v, said %q, %+v", err, said, got.Targets)
+	}
+	if got.Report == nil || got.Report.Broker != "nats://100.64.0.9:4222" {
+		t.Errorf("the extra file's other table: %+v", got.Report)
 	}
 	if files := got.Targets[0].SecretFiles; len(files) != 2 || files[0].File != "/home/account/first.env" || files[1].File != "/home/account/second.env" {
 		t.Errorf("secret files %+v", files)
@@ -365,7 +363,7 @@ func TestARefusedTargetLeavesTheOldFileAndShowsNoValue(t *testing.T) {
 		"no entry of that name":     {"", addition, "the target account: address "},
 		"an unknown [files] name":   {boxTarget, strings.Replace(addition, `"settings"`, `"sentinel"`, 1), "the target account: secret_files.path "},
 		"a set value":               {boxTarget, addition + "set = { \"sentinel key\" = \"sentinel\" }\n", "the target account: secret_files.set "},
-		"an unknown key":            {"", account + "sentinel_free = \"sentinel\"\n", "the target account: sentinel_free "},
+		"an unknown key":            {"", account + "extra_free = \"sentinel\"\n", "the target account: extra_free "},
 		"a value of the wrong type": {"", strings.Replace(account, "port = 22", `port = "sentinel"`, 1), "the target account: port "},
 		"a box entry not complete":  {boxTarget + "[[dev_pod.targets]]\nname = \"second\"\n", "", "the target second: address "},
 	} {
@@ -375,7 +373,7 @@ func TestARefusedTargetLeavesTheOldFileAndShowsNoValue(t *testing.T) {
 		p.write(machine, "old = true\n")
 		_, err := p.computer().Write(machine)
 		var refused devpodsettings.Refused
-		if !errors.As(err, &refused) || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), `"sentinel`) || strings.Contains(err.Error(), "\n") {
+		if !errors.As(err, &refused) || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "sentinel") || strings.Contains(err.Error(), "\n") {
 			t.Errorf("%s: %v, want %q", name, err, c.want)
 		}
 		if text, _ := os.ReadFile(machine); string(text) != "old = true\n" {

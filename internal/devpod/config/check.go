@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/BurntSushi/toml"
 )
@@ -26,11 +28,20 @@ func (e *TargetError) Error() string {
 
 func (e *TargetError) Unwrap() error { return e.err }
 
-func entryName(i int, name string) string {
+// EntryName is an entry as a message names it: its name, or its position when it has no plain one.
+func EntryName(i int, name string) string {
 	if nameRe.MatchString(name) {
 		return name
 	}
 	return fmt.Sprintf("targets[%d]", i)
+}
+
+// KeyName is a key as a message names it: one that is no plain key is quoted, so the message stays on one line.
+func KeyName(key string) string {
+	if nameRe.MatchString(key) {
+		return key
+	}
+	return strconv.Quote(key)
 }
 
 // CheckMachine holds the targets of a machine file's text to what Load holds them to when no project file adds to the machine file: a refused entry is
@@ -47,7 +58,7 @@ func CheckMachine(text string) error {
 		for _, key := range slices.Sorted(maps.Keys(entry)) {
 			if !targetKeyOK(key, entry[key]) {
 				name, _ := entry["name"].(string)
-				return &TargetError{Entry: entryName(i, name), Key: key}
+				return &TargetError{Entry: EntryName(i, name), Key: badKey(key, entry[key])}
 			}
 		}
 	}
@@ -56,6 +67,21 @@ func CheckMachine(text string) error {
 		return errors.New("a value is not of the machine file's form")
 	}
 	return Config{Files: m.Files, Targets: m.Targets}.validateTargets()
+}
+
+// badKey names what is at fault in a key that does not fit: secret_files.<key> when it is one of a secret file's.
+func badKey(key string, value any) string {
+	if strings.EqualFold(key, "secret_files") {
+		files, _ := value.([]map[string]any)
+		for _, file := range files {
+			for _, k := range slices.Sorted(maps.Keys(file)) {
+				if !targetKeyOK(key, []map[string]any{{k: file[k]}}) {
+					return "secret_files." + KeyName(k)
+				}
+			}
+		}
+	}
+	return KeyName(key)
 }
 
 // targetKeyOK is whether an entry may hold key with this value: the key is known and the value of its type.

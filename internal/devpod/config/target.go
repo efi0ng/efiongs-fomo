@@ -149,7 +149,7 @@ func (c Config) validateTargets() error {
 	seen := map[string]bool{}
 	for i, t := range c.Targets {
 		if key, err := c.validateTarget(fmt.Sprintf("targets[%d]", i), t, seen); err != nil {
-			return &TargetError{Entry: entryName(i, t.Name), Key: key, err: err}
+			return &TargetError{Entry: EntryName(i, t.Name), Key: key, err: err}
 		}
 		seen[t.Name] = true
 	}
