@@ -16,7 +16,7 @@ One branch per plan, `wip/<plan>`, made from the clone with `.fomo-bin/fomo plan
 
 ## Language
 
-The Factory's code is Go: `efiongs-fomo` holds no Python file (its `check` refuses one), so a plan never proposes Python here ([principles](docs/map/principles.md)).
+The Factory's code is Go: `efiongs-fomo` holds no Python file (its `check` refuses one), so a plan never proposes Python here ([principles](docs/map/principles.md)). The pod image has no Python: use Go, Perl or the edit tool for scratch work too.
 
 ## Commits
 
@@ -36,7 +36,7 @@ The checks, the test levels and what only the owner checks are on the [quality p
 
 ## Closing
 
-Lasting facts go on the cards in `docs/map/`. The map steward closes the plan on its branch; then `go run ./cmd/map-check check` and `go run ./cmd/map-check coupling --base origin/main` pass, and a card a change leaves unedited is named in a `Card-checked: docs/map/<card>.md` line. No commit carries `Card-reviewed:`. The closing commit goes on the branch before the pull request is readied. After the merge, the worktree and the branch are removed from the clone, by whoever next works in the clone if the session has ended (for example a dev pod that went away). That same person fast-forwards the clone's `main`, since the Monitor reads `factory.toml` from it.
+Lasting facts go on the cards in `docs/map/`. The map steward closes the plan on its branch; then `go run ./cmd/map-check check` and `go run ./cmd/map-check coupling --base origin/main` pass, and a card a change leaves unedited is named in a `Card-checked: docs/map/<card>.md` line. Only the map caretaker's commits carry `Card-reviewed:`. The closing commit goes on the branch before the pull request is readied. After the merge, the worktree and the branch are removed from the clone, by whoever next works in the clone if the session has ended (for example a dev pod that went away). That same person fast-forwards the clone's `main`, since the Monitor reads `factory.toml` from it.
 
 A step of another project's plan whose branch lands here keeps its step key in the branch name and is submitted with `plan submit` like any branch: its `Closes` line names the step's issue (never the plan's), so the merge closes the step and moves nothing else. Before `ready`, that branch updates the cards for the paths it changes, or names them in a `Card-checked:` line.
 
@@ -44,6 +44,6 @@ A step of another project's plan whose branch lands here keeps its step key in t
 
 One pull request into `main`, from the worktree, with the clone's launcher: `<clone>/.fomo-bin/fomo plan submit <plan> --draft [--review-file <file>]`. It pushes, opens the draft and writes `Closes FOMO-<plan>` itself. Before it, the review run at Shipping ([recipe](docs/review-run.md), settings `review.toml`): a branch that changes any code, deletions included, gets the pod review through `<clone>/.fomo-bin/fomo review run` (`review ask` on a machine with no pool login), and the plan challenger in branch mode runs only where it does not run: for a prose-only branch, or when it prints `review: not run`.
 
-When `check` is green, run the same command without `--draft`: it marks the pull request ready and turns on auto-merge, and refuses a review file that does not quote each card invariant the branch adds or changes in its section `Invariants, as on the cards`. Where `gh` is installed, wait for `check` first with `gh pr checks <n> --repo efi0ng/efiongs-fomo --watch` in the background; where it is not (a dev pod), do not wait: the ruleset and auto-merge hold the merge until `check` passes. Then the session sets the plan In Review with the client and stops. The owner's approval merges it (the one exception, a pure pin PR in `efiongs-fomo-agents`, is on the [quality profile](docs/map/quality-profile.md)), and Linear moves the plan to Done. There is no PR watch here.
+When `check` is green, run the same command without `--draft`: it marks the pull request ready and turns on auto-merge, and refuses a review file that does not quote each card invariant the branch adds or changes in its section `Invariants, as on the cards`. Where `gh` is installed, wait for `check` first with `gh pr checks <n> --repo efi0ng/efiongs-fomo --watch` in the background; where it is not (a dev pod), do not wait: the ruleset and auto-merge hold the merge until `check` passes. Then the session sets the plan In Review with the client and stops. The owner's approval merges it (the exceptions, a pure pin PR in `efiongs-fomo-agents` and the map caretaker's pull request, are on the [quality profile](docs/map/quality-profile.md)), and Linear moves the plan to Done. There is no PR watch here.
 
 A merge with change files releases through `release.yml`; a session writes and tags no release, and there is no causes file.

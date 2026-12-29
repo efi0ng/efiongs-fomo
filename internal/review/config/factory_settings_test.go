@@ -74,3 +74,23 @@ func TestTheFactorysReviewSettingsNameTheGoAndNodeOfThePinsFile(t *testing.T) {
 		}
 	}
 }
+
+// Claim: the caretaker's session installs what the review does, so the pins tests above hold for it too. Its two differences:
+// only bin/opencode is removed, so setup's shims stay, and check says where the tools came from.
+func TestTheFactorysCaretakerSessionInstallsAsTheReviewDoes(t *testing.T) {
+	review, err := config.Load("../../../review.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	caretaker, err := config.LoadSession("../../../caretaker-review.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(review.Commands.Install, "\"$REVIEW_ROOT/bin\" &&\n", "\"$REVIEW_ROOT/bin/opencode\" &&\n", 1)
+	if want == review.Commands.Install || caretaker.Commands.Install != want {
+		t.Error("install is not review.toml's with only bin/opencode removed")
+	}
+	if caretaker.Commands.Check != review.Commands.Check+` && cat "$REVIEW_ROOT/sources"` {
+		t.Error("check is not review.toml's")
+	}
+}

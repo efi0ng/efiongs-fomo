@@ -15,7 +15,7 @@ Do not bypass them with `--no-verify`.
 
 A Factory checkout names its identity in its own `.env`, one line: `FOMO_IDENTITY=agent-eva`. The Factory's commands (the Linear client among them) then read `secrets.agent-eva.env` from the Factory's secrets folder ([factory folders](docs/map/factory-folders.md)); without it they find no login. Git ignores `.env` (`.gitignore`), so it is never committed; a worktree `plan new` makes gets its own copy.
 
-Changes go in through a pull request. It needs the check workflow green and one approval from the repository owner (the one exception is listed on the [quality profile](docs/map/quality-profile.md)); it is then merged with a merge commit.
+Changes go in through a pull request. It needs the check workflow green and one approval from the repository owner (the exceptions are listed on the [quality profile](docs/map/quality-profile.md)); it is then merged with a merge commit.
 
 ## Change files
 

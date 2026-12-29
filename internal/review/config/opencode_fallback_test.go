@@ -11,23 +11,20 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/review/config"
 )
 
-// opencodeRun runs the OpenCode part of the Factory's install, then its check and report, in a real shell, on stand-ins for
-// the work user's switch, the registry and npm. image is the pod's OpenCode version ("" for none), npm what the install does.
-func opencodeRun(t *testing.T, image, npm, before string) (install, check, report string, checked bool) {
+// opencodeRun runs the OpenCode part of the install of the Factory's settings c, then its check and report, in a real shell, on
+// stand-ins for the work user's switch, the registry and npm. image is the pod's OpenCode version ("" for none), npm what the
+// install does, before a script run first in the run's folder root.
+func opencodeRun(t *testing.T, c config.Config, image, npm, before string) (install, check, report, root string, checked bool) {
 	t.Helper()
 	if runtime.GOOS != "linux" {
 		t.Skip("the commands are a pod's")
-	}
-	c, err := config.Load("../../../review.toml")
-	if err != nil {
-		t.Fatal(err)
 	}
 	from := strings.Index(c.Commands.Install, `{ out="$(setpriv`)
 	if from < 0 {
 		t.Fatal("install has no OpenCode part")
 	}
 	dir := t.TempDir()
-	root := filepath.Join(dir, "root")
+	root = filepath.Join(dir, "root")
 	stand := func(path, text string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -72,18 +69,22 @@ mkdir -p "$prefix/bin"; printf '#!/bin/sh\necho "opencode v%s"\nexit %s\n' $v $s
 		t.Errorf("image %q, npm %q: the install wrote into the image's Node: %v %v", image, npm, entries, err)
 	}
 	if !installed {
-		return out, "", "", false
+		return out, "", "", root, false
 	}
 	check, checked = sh(c.Commands.Check)
 	report, _ = sh(c.Commands.Report)
 	sources, _ := os.ReadFile(filepath.Join(root, "sources"))
-	return out + string(sources), check, report, checked
+	return out + string(sources), check, report, root, checked
 }
 
 // Claims: another image version, older or newer, is replaced by the wanted one; when that fails in any way the image's
 // runs, check accepts it and report's first line names the version and the reason. An equal one needs no download.
 func TestTheFactorysReviewInstallsTheWantedOpenCodeOrNamesTheOneItKept(t *testing.T) {
-	for _, c := range []struct{ image, npm, first, source string }{
+	c, err := config.Load("../../../review.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []struct{ image, npm, first, source string }{
 		{"2.6.7", "no-registry", "opencode v2.6.7", "from the image"},
 		{"2.6.6", "", "opencode v2.6.7", "downloaded"},
 		{"2.7.0", "", "opencode v2.6.7", "downloaded"},
@@ -93,10 +94,10 @@ func TestTheFactorysReviewInstallsTheWantedOpenCodeOrNamesTheOneItKept(t *testin
 		{"2.6.6", "exits", "opencode 2.6.6 kept: opencode 2.6.7 could not be installed: it did not finish", ""}, // though it prints the pin
 		{"", "", "opencode v2.6.7", "downloaded"},
 	} {
-		install, check, report, ok := opencodeRun(t, c.image, c.npm, "true")
+		install, check, report, _, ok := opencodeRun(t, c, k.image, k.npm, "true")
 		first, _, _ := strings.Cut(report, "\n")
-		if !ok || !strings.HasPrefix(first, c.first) || !strings.Contains(install, c.source) {
-			t.Errorf("image %s, npm %q: checked %v (%s), report starts %q, install %q", c.image, c.npm, ok, check, first, install)
+		if !ok || !strings.HasPrefix(first, k.first) || !strings.Contains(install, k.source) {
+			t.Errorf("image %s, npm %q: checked %v (%s), report starts %q, install %q", k.image, k.npm, ok, check, first, install)
 		}
 	}
 }
@@ -110,7 +111,7 @@ func TestTheFactorysReviewRefusesAnUnrecordedVersionAndAPodLeftWithNone(t *testi
 	}
 	// a file naming another version than the one that runs: install replaces it, and check takes only the exact version
 	stale := `echo "opencode 2.6.6 kept: opencode 2.6.7 could not be installed: stale" > "$REVIEW_ROOT/opencode-kept"`
-	if _, _, report, ok := opencodeRun(t, "2.6.6", "", stale); !ok || strings.Contains(report, "stale") {
+	if _, _, report, _, ok := opencodeRun(t, c, "2.6.6", "", stale); !ok || strings.Contains(report, "stale") {
 		t.Errorf("a stale file stays: %v %q", ok, report)
 	}
 	for _, kept := range []string{"", "opencode 2.6.5 kept: opencode 2.6.7 could not be installed: x"} {
@@ -132,8 +133,29 @@ func TestTheFactorysReviewRefusesAnUnrecordedVersionAndAPodLeftWithNone(t *testi
 		}
 	}
 	for _, npm := range []string{"no-registry", "fail", "exits"} {
-		if install, _, _, ok := opencodeRun(t, "", npm, "true"); ok || !strings.Contains(install, "Error: the download of @opencode/cli@2.6.7 failed") {
+		if install, _, _, _, ok := opencodeRun(t, c, "", npm, "true"); ok || !strings.Contains(install, "Error: the download of @opencode/cli@2.6.7 failed") {
 			t.Errorf("no OpenCode, npm %q: checked %v, %q", npm, ok, install)
+		}
+	}
+}
+
+// Claim: the shims the caretaker's setup makes in $REVIEW_ROOT/bin are there after install, whether OpenCode was downloaded or
+// came from the image.
+func TestTheFactorysCaretakerInstallLeavesSetupsShims(t *testing.T) {
+	c, err := config.LoadSession("../../../caretaker-review.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shims := []string{"map-caretaker", "map-check"}
+	for _, image := range []string{"", "2.6.7"} {
+		install, check, _, root, ok := opencodeRun(t, c, image, "", `mkdir -p "$REVIEW_ROOT/bin" && touch "$REVIEW_ROOT/bin/map-caretaker" "$REVIEW_ROOT/bin/map-check"`)
+		if !ok {
+			t.Fatalf("image %q: install or check failed: %s%s", image, install, check)
+		}
+		for _, shim := range shims {
+			if _, err := os.Stat(filepath.Join(root, "bin", shim)); err != nil {
+				t.Errorf("image %q: the %s shim is gone after install: %v", image, shim, err)
+			}
 		}
 	}
 }

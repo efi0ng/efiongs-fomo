@@ -58,8 +58,8 @@ Every plan: refinement before proposing steps, executors before writing or runni
 * **What matters most:** it says what the owner ruled, unchanged, and is where the checks are listed once.
 * **Invariants:**
   * The ranking, the principles and the owner-check list are the owner's; an agent changes them only from an owner ruling its plan records, and never reorders, adds to or loosens them on its own.
-  * Every merge needs the owner's approval except the kinds listed here; today one, a pure pin PR in efiongs-fomo-agents ([what makes a pin pure](https://github.com/efi0ng/efiongs-fomo-agents/blob/main/docs/map/map-launcher.md)). Adding a kind is a pull request the owner approves.
+  * Every merge needs the owner's approval except the kinds listed here; today two: a pure pin PR in efiongs-fomo-agents ([what makes a pin pure](https://github.com/efi0ng/efiongs-fomo-agents/blob/main/docs/map/map-launcher.md)), and a recorded map caretaker's pull request, which the daemon approves as the landing App and GitHub merges. Adding a kind is a pull request the owner approves.
   * A failing check is fixed, never silenced; skipping, silencing or loosening any check needs the owner first. Making a check stricter never needs the owner.
-  * The `main` ruleset (a pull request, one approval of the last push, the check `check`, merge commits only, no force-push or delete; the release App its only bypass, on this repository only), push protection and secret scanning stay on.
+  * The `main` ruleset (a pull request, one approval of the last push, code-owner review, the check `check`, merge commits only, no force-push or delete; the release App its only bypass, on this repository only), push protection and secret scanning stay on.
 * **Evidence a change needs:** the review run above for a branch that changes code, a diff review and `map-check check` and `coupling` with 0 problems; a change to `check.yml` is proved by its own pull request run.
 * **Only the owner checks:** new or changed principles; silencing, skipping or loosening any check; spend outside agreed caps; every merge except the listed kinds; card-format changes.
