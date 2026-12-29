@@ -1,2 +1,3 @@
 MINOR
 Also reads `settings.<identity>.env` from the Factory's secrets folder, after `secrets.<identity>.env` and winning over it; nothing needs to move; an App whose client id is not the one the identity's own files name is now refused.
+New: `plan as-app --repo OWNER/NAME [--allow NAME=LEVEL]... [--settings-from CHECKOUT] -- PROGRAM ARGS` runs a program as the identity's GitHub App, with a token for that repository in `GH_TOKEN` and `GITHUB_TOKEN` and the repository in `GH_REPO`, so `gh` works as the App from any folder; the token may comment on and approve pull requests and read the code, and more is named with `--allow`; a `git push` inside it keeps git's own sign-in.
