@@ -186,6 +186,8 @@ const (
 	JobSuite        = "suite"         // `landing suite`
 	JobReview       = "review"        // `review answer`
 	JobMapCaretaker = "map-caretaker" // `map-caretaker run`
+	// JobUpdate starts a product box's self-update service and takes no argument.
+	JobUpdate = "update"
 	// JobCheck starts the kind of a product box's own scheduled check, `landing scheduled-check NAME`.
 	JobCheck = daemon.TaskCheck
 )

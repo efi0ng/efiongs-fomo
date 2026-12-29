@@ -53,16 +53,26 @@ func strs(list []string) string {
 	return "[" + strings.Join(q, ", ") + "]"
 }
 
-// sudoers is the one drop-in: the daemon user starts the root provisioning service (that exact command) and, on a box
-// that runs a product's scope, runs the scope command [landing] names as its scope user (the job appends the base and the
-// merge commit, which the * takes).
-func (l layout) sudoers() string {
-	what, scope := "the one thing", ""
-	if l.scope() != "" {
-		what, scope = "the two things", fmt.Sprintf("%s ALL=(%s) NOPASSWD: %s *\n", l.ci(), l.scope(), quoted(l.Landing.ScopeCommand...))
+// updateStart is the command that starts a product box's self-update, as its sudo rule allows it and its job runs it. It
+// does not wait: the update moves only while no job runs, and its set-up stops the job service.
+func updateStart() []string {
+	return []string{systemctl, "start", "--no-block", cibox.ProductUpdate + ".service"}
+}
+
+// sudoers is the one drop-in: the daemon user starts the root provisioning service (that exact command); on a product box
+// also the self-update service (that exact command, not on a plain trial box, which has no job to run it) and, where it
+// runs a product's scope, the scope command [landing] names as its scope user (the job appends the base and the merge
+// commit, which the * takes).
+func (l layout) sudoers(trial bool) string {
+	rules := []string{fmt.Sprintf("%s ALL=(root) NOPASSWD: %s\n", l.ci(), quoted(systemctl, "start", l.provisionUnitName()))}
+	if l.Product != nil && !trial {
+		rules = append(rules, fmt.Sprintf("%s ALL=(root) NOPASSWD: %s\n", l.ci(), quoted(updateStart()...)))
 	}
-	return fmt.Sprintf("# %s box: %s %s may do with another user's rights, and nothing else.\n%s ALL=(root) NOPASSWD: %s\n%s",
-		l.Droplet.Label, what, l.ci(), l.ci(), quoted(systemctl, "start", l.provisionUnitName()), scope)
+	if l.scope() != "" {
+		rules = append(rules, fmt.Sprintf("%s ALL=(%s) NOPASSWD: %s *\n", l.ci(), l.scope(), quoted(l.Landing.ScopeCommand...)))
+	}
+	what := [...]string{"the one thing", "the two things", "the three things"}[len(rules)-1]
+	return fmt.Sprintf("# %s box: %s %s may do with another user's rights, and nothing else.\n%s", l.Droplet.Label, what, l.ci(), strings.Join(rules, ""))
 }
 
 // sshCommand is a clone's core.sshCommand: the deploy key and the pinned host key.
@@ -216,6 +226,8 @@ func (l layout) jobCommand(job cibox.Job) []string {
 		return []string{l.Program(programReview), "answer", "--daemon-file", l.DaemonFile(), "--settings-from", l.Folders.App, "--pool-login", l.CredsDir()}
 	case cibox.JobMapCaretaker:
 		return l.caretakerCommand(job.Name)
+	case cibox.JobUpdate:
+		return append([]string{"sudo", "-n"}, updateStart()...)
 	}
 	cistore := []string{"--cistore", l.Program(programCistore), "--cistore-config", l.cistoreConfig(), "--cistore-secrets", l.SecretsFile()}
 	box := []string{"--box-jobs", l.JobConfig(), "--factory", l.Folders.App}
@@ -229,8 +241,8 @@ func (l layout) jobCommand(job cibox.Job) []string {
 }
 
 // jobConfigText is the job service's file: one kind for each of the box's jobs, run in the release's tree (a
-// product box's in the product's clone).
-func (l layout) jobConfigText(url string) string {
+// product box's in the product's clone). A plain trial box never updates itself, so no ask can start its update.
+func (l layout) jobConfigText(url string, trial bool) string {
 	var b strings.Builder
 	box := ""
 	if l.Product != nil { // its job service takes the box's own subjects and bucket
@@ -238,11 +250,14 @@ func (l layout) jobConfigText(url string) string {
 	}
 	fmt.Fprintf(&b, "grace_seconds = %d\nlog_dir = %s\n%s\n[broker]\nurl = %s\ncredentials_file = %s\n", jobGraceSeconds, str(l.Folders.JobLogs), box, str(url), str(l.pool(brokerconf.JobsCred)))
 	for _, j := range l.Jobs {
+		if trial && j.Kind == cibox.JobUpdate {
+			continue
+		}
 		fmt.Fprintf(&b, "\n[kinds.%s]\ncommand = %s\ndir = %s\ntime_limit_seconds = %d\n", j.Name, strs(l.jobCommand(j)), str(l.jobDir()), j.TimeLimitSeconds)
 		if j.Kind == cibox.JobMapCaretaker {
 			fmt.Fprintf(&b, "args_match = %s\n", strs([]string{mapcaretaker.RunIDPattern, mapcaretaker.CardPattern, mapcaretaker.DroppedPattern}))
 		}
-		if l.Product != nil { // the central daemon's request
+		if l.Product != nil && j.Kind != cibox.JobUpdate { // the central daemon's request
 			match := boxjob.ScheduledArgsMatch
 			if j.Kind == cibox.JobTest {
 				match = boxjob.ArgsMatch

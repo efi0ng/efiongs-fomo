@@ -86,9 +86,9 @@ func TestASudoRuleThatVisudoRefusesNeverReplacesTheOneThere(t *testing.T) {
 	}
 }
 
-// The sudo rule lets the daemon's user start the one provisioning service as root and, on a product box, run the scope command as the scope user, and nothing
-// else. A central Droplet runs no product's scope, so its rule is the first alone.
-func TestTheSudoRuleHasTheTwoThingsTheDaemonUserMayDo(t *testing.T) {
+// The sudo rule lets the daemon's user start the one provisioning service as root and, on a product box, start the
+// self-update and run the scope command as the scope user, and nothing else. A central Droplet's rule is the first alone.
+func TestTheSudoRuleHasOnlyWhatTheDaemonUserMayDo(t *testing.T) {
 	rules := func(w *world) []string {
 		var got []string
 		for _, line := range strings.Split(w.host.Text(sudoers), "\n") {
@@ -103,7 +103,7 @@ func TestTheSudoRuleHasTheTwoThingsTheDaemonUserMayDo(t *testing.T) {
 	if err := setup.RunProduct(product.box, product.host, product.fetch, setup.Options{}); err != nil {
 		t.Fatal(err, product.host.Said())
 	}
-	want := []string{provision, "factory ALL=(scope) NOPASSWD: /usr/bin/scope --json *"}
+	want := []string{provision, "factory ALL=(root) NOPASSWD: /usr/bin/systemctl start --no-block factory-update.service", "factory ALL=(scope) NOPASSWD: /usr/bin/scope --json *"}
 	if got := rules(product); !slices.Equal(got, want) {
 		t.Errorf("a product box's rules %q, want %q", got, want)
 	}

@@ -73,7 +73,7 @@ func (r *run) applyProduct(units []unitFile, changed []bool) error {
 			return err
 		}
 	}
-	jobsChanged, err := writeIfChanged(h, r.l.JobConfig(), r.l.jobConfigText(box.Product.Broker), 0o600)
+	jobsChanged, err := writeIfChanged(h, r.l.JobConfig(), r.l.jobConfigText(box.Product.Broker, !r.lands()), 0o600)
 	if err != nil {
 		return err
 	}
@@ -124,8 +124,9 @@ func (l layout) productBootUnits(trial bool) []string {
 // The self-update's service looks for a newer Factory release and, with no job running, installs it and has the
 // provisioning service set the box up. Its limit holds an install, that service's run and, after a failure, a second.
 const (
-	updateInterval = 3600
-	updateTimeout  = 3600
+	updateFirstLook = 300
+	updateInterval  = 1200
+	updateTimeout   = 3600
 )
 
 func (l layout) updateUnit() string {
@@ -135,8 +136,8 @@ func (l layout) updateUnit() string {
 }
 
 func (l layout) updateTimer() string {
-	return "[Unit]\n" + l.nameLine("box self-update, every hour") +
-		fmt.Sprintf("\n[Timer]\nOnBootSec=%d\nOnUnitActiveSec=%d\n\n[Install]\nWantedBy=timers.target\n", updateInterval/12, updateInterval)
+	return "[Unit]\n" + l.nameLine("box self-update, every 20 minutes") +
+		fmt.Sprintf("\n[Timer]\nOnBootSec=%d\nOnUnitActiveSec=%d\n\n[Install]\nWantedBy=timers.target\n", updateFirstLook, updateInterval)
 }
 
 // ProvisionProduct is what a product box's provisioning service runs, as root: the operating system's packages, the tip
