@@ -103,8 +103,9 @@ func (s *appStub) run(args ...string) int {
 func TestAsAppRunsTheProgramAsTheAppWithNoneOfTheCallersSignIn(t *testing.T) {
 	s := newAppStub(t)
 	s.env.goos, s.code = "windows", 7
+	// The key file has one value in both spellings: on Windows they are one variable, which the lookup reads.
 	s.env.environ = append(s.env.environ, "gh_token=old", "Gh_Token=old", "GH_TOKEN=old", "github_token=old", "GitHub_Token=old",
-		"gh_repo=old/old", "Gh_Host=ghe.example", "gh_enterprise_token=old", "GitHub_Enterprise_Token=old", "Github_Agent_App_Key_File=old", "KEPT=1", `=C:=C:\x`)
+		"gh_repo=old/old", "Gh_Host=ghe.example", "gh_enterprise_token=old", "GitHub_Enterprise_Token=old", "Github_Agent_App_Key_File="+s.keyFile, "KEPT=1", `=C:=C:\x`)
 	defaults := map[string]string{"pull_requests": "write", "issues": "write", "contents": "read", "metadata": "read"}
 	code := s.run("--repo", "o/r", "--allow", "contents=write", "--allow", "actions=read", "--allow", "issues=read", "--", "gh", "pr", "--repo", "x", "--", "y")
 	line := "plan as-app: running as app-one[bot] on o/r\n"
