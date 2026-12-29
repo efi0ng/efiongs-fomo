@@ -28,7 +28,7 @@ What matters most about the Factory's code, in the owner's order: **reliability,
 * The owner approves each merge, except the kinds listed under Quality invariants. Card-format changes are the owner's ([the map skill's rule](https://github.com/efi0ng/efiongs-fomo-agents/blob/main/skills/efiongs-fomo-map/SKILL.md)).
 
 ## Runs on
-GitHub Actions (`ubuntu-latest`, and `windows-latest` and `macos-latest` for the `platform` job).
+The checks run on GitHub Actions (`ubuntu-latest`, and `windows-latest` and `macos-latest` for the `platform` job).
 
 ## Used by
 Every plan: refinement before proposing steps, executors before writing or running tests; the pull request's `check` is the gate.
