@@ -130,6 +130,10 @@ func (r reasons) behaviour(because string) string {
 // backticks, else the word right after the first path. A `path:name` or `path::name` token is both.
 func (r reasons) pathsAndNames(because string) (paths, names []string) {
 	trim := func(s string) string { return strings.Trim(s, "`\"'“”,;.()[] ") }
+	// trimPath keeps the dot a path may start with (`.github/...`); the full stop after a path still goes.
+	trimPath := func(s string) string {
+		return strings.TrimLeft(strings.TrimRight(s, "`\"'“”,;.()[] "), "`\"'“”,;()[] ")
+	}
 	asFile := func(s string) (string, bool) {
 		if s == "" || filepath.IsAbs(s) || strings.HasPrefix(filepath.Clean(s), "..") {
 			return "", false
@@ -142,12 +146,12 @@ func (r reasons) pathsAndNames(because string) (paths, names []string) {
 	}
 	// classify returns the file a token is, and the name after a `path:` or `path::` when it has one.
 	classify := func(tok string) (file, name string) {
-		tok = trim(tok)
+		tok = trimPath(tok)
 		if f, ok := asFile(tok); ok {
 			return f, ""
 		}
 		if left, right, ok := strings.Cut(tok, ":"); ok {
-			if f, ok := asFile(trim(left)); ok {
+			if f, ok := asFile(trimPath(left)); ok {
 				return f, strings.TrimLeft(trim(right), ":")
 			}
 		}
