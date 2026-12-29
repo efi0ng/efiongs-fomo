@@ -59,7 +59,7 @@ An unknown key in the file is refused. The region is read from an endpoint host 
 ## Secrets files
 
 The key values come from the shared lookup, a later layer winning and an empty value counting as unset: the Factory's
-secrets folder (`settings.env`, `secrets.env`, `secrets.<FOMO_IDENTITY>.env`), the current folder's `.env`, the project's
+secrets folder (`settings.env`, `secrets.env`, `secrets.<FOMO_IDENTITY>.env`, `settings.<FOMO_IDENTITY>.env`), the current folder's `.env`, the project's
 files (`SETTINGS_FILE`, then `SECRETS_FILES`, `;` separated) and the process environment. `--secrets-file` files (a later
 one wins) replace only the files `SECRETS_FILES` names. In the pointers, `%NAME%` (looked up case-insensitively in the environment, left as
 written when unset) and a leading `~` are expanded and empty parts dropped. A file that is not there adds no keys. Format: `KEY=VALUE` lines, `#` comment lines, a trailing ` #`

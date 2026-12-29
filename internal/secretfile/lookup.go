@@ -32,19 +32,28 @@ type Source struct {
 
 // Values are the keys one lookup found. A value is never printed by anything here.
 type Values struct {
-	goos    string
-	values  map[string]string // by name as machinedir.Fold has it
-	secrets []string
+	goos     string
+	values   map[string]string // by name as machinedir.Fold has it
+	identity string
+	own      map[string]string // what the identity's own files hold, by the same names
+	secrets  []string
 }
 
 // Get is the value of name, "" when it is nowhere. On Windows the name matches in any case.
 func (v *Values) Get(name string) string { return v.values[machinedir.Fold(v.goos, name)] }
 
+// Identity is who the lookup was made for: FOMO_IDENTITY from the environment, else the checkout's .env; "" is none.
+func (v *Values) Identity() string { return v.identity }
+
+// Own is the value of name in the identity's own files, whatever a later layer says; "" when they do not name it or there
+// is no identity.
+func (v *Values) Own(name string) string { return v.own[machinedir.Fold(v.goos, name)] }
+
 // SecretsFiles are the project's secrets files, for a program that reads them itself.
 func (v *Values) SecretsFiles() []string { return v.secrets }
 
 // Resolve reads, now, every layer; a later one wins, and an empty value is unset and replaces nothing:
-//  1. the base's secrets folder: settings.env, secrets.env, secrets.<FOMO_IDENTITY>.env;
+//  1. the base's secrets folder: settings.env, secrets.env, secrets.<FOMO_IDENTITY>.env, settings.<FOMO_IDENTITY>.env;
 //  2. the checkout's .env;
 //  3. the project's files: every SETTINGS_FILE path (else DefaultSettings), then SECRETS_FILES (else Given);
 //  4. the process environment.
@@ -58,7 +67,7 @@ func Resolve(src Source) (*Values, error) {
 		goos = runtime.GOOS
 	}
 	getenv := machinedir.Lookup(goos, src.Environ)
-	own, err := loadFile(filepath.Join(src.Checkout, ".env"))
+	dotEnv, err := loadFile(filepath.Join(src.Checkout, ".env"))
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +75,7 @@ func Resolve(src Source) (*Values, error) {
 		if v := getenv(name); v != "" {
 			return v
 		}
-		return own[name]
+		return dotEnv[name]
 	}
 
 	// pointed is the files a pointer names, wherever the pointer came from.
@@ -83,17 +92,19 @@ func Resolve(src Source) (*Values, error) {
 	}
 
 	system := machinedir.System{GOOS: goos, Home: func() (string, error) { return src.Home, nil }, Getenv: getenv}
-	files, err := BaseFiles(system, pick(IdentityKey))
+	identity := pick(IdentityKey)
+	shared, identityFiles, err := baseFiles(system, identity)
 	if err != nil {
 		return nil, err
 	}
 
-	merged := map[string]string{}
-	set := func(k, v string) {
+	merged, own := map[string]string{}, map[string]string{}
+	put := func(into map[string]string, k, v string) {
 		if v != "" {
-			merged[machinedir.Fold(goos, k)] = v
+			into[machinedir.Fold(goos, k)] = v
 		}
 	}
+	set := func(k, v string) { put(merged, k, v) }
 	overlay := func(path string) error {
 		values, err := loadFile(path)
 		for k, v := range values {
@@ -101,12 +112,22 @@ func Resolve(src Source) (*Values, error) {
 		}
 		return err
 	}
-	for _, file := range files {
+	for _, file := range shared {
 		if err := overlay(file); err != nil {
 			return nil, err
 		}
 	}
-	for k, v := range own {
+	for _, file := range identityFiles {
+		values, err := loadFile(file)
+		if err != nil {
+			return nil, err
+		}
+		for k, v := range values {
+			set(k, v)
+			put(own, k, v)
+		}
+	}
+	for k, v := range dotEnv {
 		set(k, v)
 	}
 
@@ -133,7 +154,7 @@ func Resolve(src Source) (*Values, error) {
 			set(k, v)
 		}
 	}
-	return &Values{goos: goos, values: merged, secrets: secrets}, nil
+	return &Values{goos: goos, values: merged, identity: identity, own: own, secrets: secrets}, nil
 }
 
 // relative is whether path depends on the folder it is read from: a rooted path and one on a drive do not.
@@ -159,21 +180,27 @@ func WithIdentity(environ []string, identity string) []string {
 }
 
 // BaseFiles are the Factory's own settings and secrets files in the base's secrets folder, in the order Resolve reads
-// them: settings.env, secrets.env and, with an identity, secrets.<identity>.env. None when the machine has no base folder;
-// an identity that is a path is refused, its value not shown.
+// them: settings.env, secrets.env and, with an identity, its own files secrets.<identity>.env and settings.<identity>.env.
+// None when the machine has no base folder; an identity that is a path is refused, its value not shown.
 func BaseFiles(system machinedir.System, identity string) ([]string, error) {
+	shared, own, err := baseFiles(system, identity)
+	return append(shared, own...), err
+}
+
+// baseFiles is BaseFiles split into the files every identity reads and the identity's own.
+func baseFiles(system machinedir.System, identity string) (shared, own []string, err error) {
 	if err := CheckIdentity(identity); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	dir, err := system.Secrets()
 	if err != nil {
-		return nil, nil
+		return nil, nil, nil
 	}
-	files := []string{filepath.Join(dir, "settings.env"), filepath.Join(dir, "secrets.env")}
+	shared = []string{filepath.Join(dir, "settings.env"), filepath.Join(dir, "secrets.env")}
 	if identity != "" {
-		files = append(files, filepath.Join(dir, "secrets."+identity+".env"))
+		own = []string{filepath.Join(dir, "secrets."+identity+".env"), filepath.Join(dir, "settings."+identity+".env")}
 	}
-	return files, nil
+	return shared, own, nil
 }
 
 // Lookup is Resolve for a checkout with no project default and no given files: the function gives "" for a name that
