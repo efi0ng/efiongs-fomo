@@ -87,9 +87,9 @@ func (u *Updater) refresh(ctx context.Context, forced bool) bool {
 	if forced || u.tipAt.IsZero() || now.Sub(u.tipAt) >= LookEvery { // while it waits, the look is made again every LookEvery
 		u.found, u.tipAt = u.findMoves(ctx), now
 	}
-	if u.relAt.IsZero() || now.Sub(u.relAt) >= LookEvery || u.wanted.Load() && !u.passing {
+	if u.relAt.IsZero() || now.Sub(u.relAt) >= LookEvery || u.wanted.Load() && !u.fruitless {
 		u.wanted.Store(false) // before the look: one asked for while it is made is kept for the next
-		u.passing = false
+		u.fruitless = false
 		u.newer, u.relAt = u.findRelease(ctx), now
 	}
 	return len(u.found) > 0 || u.newer != ""
@@ -147,8 +147,10 @@ func (u *Updater) updateRelease(ctx context.Context) bool {
 		rec.PackageFailure = &PackageFailure{Package: placed, At: timeText(u.Now()), Reason: reason}
 		u.say("package %s failed (%s); the daemon and its tools stay as they were", placed, reason)
 		u.save(rec)
+	case nothing:
+		u.fruitless = true
 	case transient:
-		u.passing = true
+		u.fruitless = true
 		u.say("%s; tried again at the next look", reason)
 	}
 	return false

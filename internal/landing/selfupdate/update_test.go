@@ -143,8 +143,8 @@ func TestTheLooksArePeriodicAndOnlyAMergeTheDaemonSettledLooksAtOnce(t *testing.
 }
 
 // A release look asked for (a product box runs another release) is made at once, is kept while another loop updates, and
-// brings nothing forward after an attempt that failed for a passing reason, since each attempt holds the projects.
-func TestAnAskedReleaseLookIsKeptUntilServedButNotBroughtForwardAfterAPassingFailure(t *testing.T) {
+// brings nothing forward after an install that failed or placed nothing new, since each attempt holds the projects.
+func TestAnAskedReleaseLookIsKeptUntilServedButNotBroughtForwardAfterAnInstallThatBroughtNothing(t *testing.T) {
 	o := newOrigin(t)
 	r := newRig(t, o.clone(head(t, o.work)))
 	r.began()
@@ -172,6 +172,15 @@ func TestAnAskedReleaseLookIsKeptUntilServedButNotBroughtForwardAfterAPassingFai
 	r.update()
 	if r.asks != 4 || len(r.calls) != 2 {
 		t.Fatalf("the scheduled look: %d asks, calls %v", r.asks, r.calls)
+	}
+	delete(r.fail, "install")
+	r.placed[r.release] = "v1.0.0" // the install places the release that runs, though the look names a newer one
+	r.later()
+	r.update()
+	r.up.LookForRelease()
+	r.update()
+	if r.asks != 5 || len(r.calls) != 3 {
+		t.Fatalf("after an install that placed nothing new: %d asks, calls %v", r.asks, r.calls)
 	}
 }
 

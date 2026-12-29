@@ -85,7 +85,7 @@ type Updater struct {
 	hold, swapped atomic.Bool
 	forced        atomic.Bool // a settled merge asked for the tips' look and no loop has served it yet
 	wanted        atomic.Bool // a release look was asked for and no loop has made it yet
-	passing       bool        // the last attempt at a release failed for a passing reason: no look is brought forward
+	fruitless     bool        // the last install failed in passing or placed nothing new: no look is brought forward
 	said          bool
 	undoing       bool // a move cut short is being undone: its tip may be checked out, so the hold stays
 	undoSaid      bool
@@ -99,7 +99,8 @@ type Updater struct {
 func (u *Updater) Holding() bool { return u.hold.Load() }
 
 // LookForRelease makes the look for a newer Factory release due at once; the next Update that can makes it. After an
-// attempt that failed for a passing reason it waits for the scheduled look, since each attempt holds the projects.
+// install that failed for a passing reason or placed nothing new it waits for the scheduled look, since each attempt
+// holds the projects.
 func (u *Updater) LookForRelease() { u.wanted.Store(true) }
 
 // Guard is what a loop takes before it starts a test or updates a branch: it gives the release to call when it is done,
