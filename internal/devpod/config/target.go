@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -20,26 +21,26 @@ const (
 // Target is an ssh machine that is no pool pod, a machine file's `[[targets]]` entry: the Factory runs sessions in its
 // account. There is no lease, no guard and no idle removal; a pool pod never reads a target.
 type Target struct {
-	Name    string `toml:"name"`
-	Address string `toml:"address"`
-	Port    int    `toml:"port"`
-	User    string `toml:"user"`
+	Name    string `toml:"name,omitempty"`
+	Address string `toml:"address,omitempty"`
+	Port    int    `toml:"port,omitempty"`
+	User    string `toml:"user,omitempty"`
 	// KeyFile is the private key that logs in; the machine's ssh_key_file when empty, and `keys/<name>` in the Factory's machine folder when both are.
-	KeyFile string `toml:"key_file"`
+	KeyFile string `toml:"key_file,omitempty"`
 	// HostKey is the target's host key as an authorized_keys line ("ssh-ed25519 AAAA..."): a login that meets another is refused
 	// before anything is sent.
-	HostKey string `toml:"host_key"`
-	OS      string `toml:"os"`
+	HostKey string `toml:"host_key,omitempty"`
+	OS      string `toml:"os,omitempty"`
 	// Folder is where the Factory's files go on the target (its launcher, prompts, model file and receiver).
-	Folder string `toml:"folder"`
+	Folder string `toml:"folder,omitempty"`
 	// Products maps a repository's name to its clone folder on the target: the account's own clone is used as it is.
-	Products map[string]string `toml:"products"`
+	Products map[string]string `toml:"products,omitempty"`
 	// CloneFrom maps a repository's name to the GitHub address ("owner/name") its missing clone comes from; the caller's own origin when a repository is not here.
-	CloneFrom map[string]string `toml:"clone_from"`
+	CloneFrom map[string]string `toml:"clone_from,omitempty"`
 	// PathFirst are folders put first on the launcher's path: the target's pinned harnesses.
-	PathFirst []string `toml:"path_first"`
+	PathFirst []string `toml:"path_first,omitempty"`
 	// SecretFiles go to this target only; their files are paths on the target.
-	SecretFiles []SecretFile `toml:"secret_files"`
+	SecretFiles []SecretFile `toml:"secret_files,omitempty"`
 }
 
 // Target is the entry named name.
@@ -147,42 +148,53 @@ func validateCloneFrom(where string, m map[string]string) error {
 func (c Config) validateTargets() error {
 	seen := map[string]bool{}
 	for i, t := range c.Targets {
-		where := fmt.Sprintf("targets[%d]", i)
-		switch {
-		case !nameRe.MatchString(t.Name):
-			return fmt.Errorf("%s: name is a plain name (letters, digits, . _ -)", where)
-		case seen[t.Name]:
-			return fmt.Errorf("%s: the name %s is used twice", where, t.Name)
-		case t.Address == "" || strings.ContainsAny(t.Address, " \t\"'"):
-			return fmt.Errorf("%s: address is needed", where)
-		case t.Port <= 0 || t.Port > 65535:
-			return fmt.Errorf("%s: port is needed (1 to 65535)", where)
-		case !nameRe.MatchString(t.User):
-			return fmt.Errorf("%s: user is a user name (letters, digits, . _ -)", where)
-		case !hostKeyRe.MatchString(t.HostKey):
-			return fmt.Errorf("%s: host_key is the target's host key as one line (\"ssh-ed25519 AAAA...\"): a target is never trusted at first sight", where)
-		case t.OS != Linux && t.OS != Windows:
-			return fmt.Errorf("%s: os is %s or %s", where, Linux, Windows)
-		case !t.PathOK(t.Folder):
-			return fmt.Errorf("%s: folder is an absolute plain path on the target", where)
+		if key, err := c.validateTarget(fmt.Sprintf("targets[%d]", i), t, seen); err != nil {
+			return &TargetError{Entry: entryName(i, t.Name), Key: key, err: err}
 		}
 		seen[t.Name] = true
-		for repo, dir := range t.Products {
-			if !nameRe.MatchString(repo) || !t.PathOK(dir) {
-				return fmt.Errorf("%s: products: %q = %q is a repository name and an absolute plain path on the target", where, repo, dir)
-			}
-		}
-		if err := validateCloneFrom(where, t.CloneFrom); err != nil {
-			return err
-		}
-		for _, p := range t.PathFirst {
-			if !t.PathOK(p) {
-				return fmt.Errorf("%s: path_first: %q is not an absolute plain path on the target", where, p)
-			}
-		}
-		if err := c.validateFiles(where+".secret_files", t.SecretFiles, t.PathOK, "an absolute plain path on the target"); err != nil {
-			return err
-		}
 	}
 	return nil
+}
+
+// validateTarget gives the key that is at fault with what is wrong with it; the message may quote the value, the key never does.
+func (c Config) validateTarget(where string, t Target, seen map[string]bool) (string, error) {
+	switch {
+	case !nameRe.MatchString(t.Name):
+		return "name", fmt.Errorf("%s: name is a plain name (letters, digits, . _ -)", where)
+	case seen[t.Name]:
+		return "name", fmt.Errorf("%s: the name %s is used twice", where, t.Name)
+	case t.Address == "" || strings.ContainsAny(t.Address, " \t\"'"):
+		return "address", fmt.Errorf("%s: address is needed", where)
+	case t.Port <= 0 || t.Port > 65535:
+		return "port", fmt.Errorf("%s: port is needed (1 to 65535)", where)
+	case !nameRe.MatchString(t.User):
+		return "user", fmt.Errorf("%s: user is a user name (letters, digits, . _ -)", where)
+	case !hostKeyRe.MatchString(t.HostKey):
+		return "host_key", fmt.Errorf("%s: host_key is the target's host key as one line (\"ssh-ed25519 AAAA...\"): a target is never trusted at first sight", where)
+	case t.OS != Linux && t.OS != Windows:
+		return "os", fmt.Errorf("%s: os is %s or %s", where, Linux, Windows)
+	case !t.PathOK(t.Folder):
+		return "folder", fmt.Errorf("%s: folder is an absolute plain path on the target", where)
+	}
+	for repo, dir := range t.Products {
+		if !nameRe.MatchString(repo) || !t.PathOK(dir) {
+			return "products", fmt.Errorf("%s: products: %q = %q is a repository name and an absolute plain path on the target", where, repo, dir)
+		}
+	}
+	if err := validateCloneFrom(where, t.CloneFrom); err != nil {
+		return "clone_from", err
+	}
+	for _, p := range t.PathFirst {
+		if !t.PathOK(p) {
+			return "path_first", fmt.Errorf("%s: path_first: %q is not an absolute plain path on the target", where, p)
+		}
+	}
+	if err := c.validateFiles(where+".secret_files", t.SecretFiles, t.PathOK, "an absolute plain path on the target"); err != nil {
+		var at *fileError
+		if errors.As(err, &at) {
+			return "secret_files." + at.key, err
+		}
+		return "secret_files", err
+	}
+	return "", nil
 }

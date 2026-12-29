@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+
+	"github.com/efi0ng/efiongs-fomo/internal/devpod/config"
 )
 
 // DevPod is the box file's part of the machine file the Factory's `dev-pod` reads on this computer. Every path is below this user's local folder; the file holds names
@@ -23,8 +25,11 @@ type DevPod struct {
 	Model            string `toml:"model" optional:"true"`
 	ClaudeTokenFile  string `toml:"claude_token_file" optional:"true"`
 	ClaudeTokenField string `toml:"claude_token_field" optional:"true"`
-	// ExtraFile is a file of more tables ([[targets]] and the like) that other tooling keeps up to date; its text is added to the machine file
-	// when the file is there. It holds tables only: no key of the machine file's own.
+	// Targets are the machine file's own [[targets]] entries: an account's facts and the Factory's logins for it. What a `dev-pod` would refuse, `ci-box
+	// dev-pod-settings` refuses with the loader's own check, so a fault in one stops no other command.
+	Targets []config.Target `toml:"targets" optional:"true"`
+	// ExtraFile is a file of more tables that other tooling keeps up to date, added to the machine file when it is there: full [[targets]] entries, and
+	// entries of a box file entry's name that only add secret_files to it. It holds tables only: no key of the machine file's own.
 	ExtraFile string `toml:"extra_file" optional:"true"`
 }
 

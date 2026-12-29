@@ -96,3 +96,28 @@ pod_oauth = ["POD_OAUTH_ID", "POD_OAUTH_SECRET"]
 # A product's box takes those of these names that its factory.toml's [landing] spend_key and ready_key give.
 box = ["PAGES_READER", "PAGES_REPOSITORY", "SWEEP_SUITE_DAYS", "SWEEP_MAP_CARETAKER_DAYS"]
 settable = ["PAGES_READER", "PAGES_REPOSITORY", "SWEEP_SUITE_DAYS", "SWEEP_MAP_CARETAKER_DAYS"]
+
+# What this computer's dev pods need in their machine file, which `ci-box dev-pod-settings` writes. Paths are below this user's local settings folder.
+[dev_pod]
+extra_file = "example/dev-pod-extra.toml" # a project's own [[targets]] and additions, when the file is there
+
+[dev_pod.files]
+example_logins = "example/logins.env" # names for local files, which a secret file's path may use
+
+# An account the Factory runs sessions in, in the machine file's own [[targets]] form (cmd/dev-pod/README.md, "Targets");
+# `dev-pod target new-account` prints the entry. A project's extra file adds to it with an entry of the same name that
+# holds only `name` and [[targets.secret_files]].
+[[dev_pod.targets]]
+name = "worker"
+address = "worker.example"
+port = 22
+user = "worker"
+host_key = "ssh-ed25519 AAAAexample"
+os = "windows"
+folder = 'C:\fomo'
+products = { "example-factory" = 'C:\fomo\example-factory' }
+
+[[dev_pod.targets.secret_files]] # a Factory login the account gets
+path = "example_logins"
+keys = ["EXAMPLE_KEY"]
+file = 'C:\fomo\example.env'

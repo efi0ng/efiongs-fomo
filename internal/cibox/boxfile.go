@@ -12,6 +12,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
+	"github.com/efi0ng/efiongs-fomo/internal/devpod/config"
 	"github.com/efi0ng/efiongs-fomo/internal/tomlstrict"
 )
 
@@ -296,6 +297,7 @@ func nonEmpty(v reflect.Value, key []string) error {
 			value = value.Elem()
 		}
 		switch {
+		case value.Type() == reflect.TypeFor[[]config.Target](): // the machine file's own form, held by dev-pod's check
 		case value.Kind() == reflect.Struct:
 			if err := nonEmpty(value, k); err != nil {
 				return err
