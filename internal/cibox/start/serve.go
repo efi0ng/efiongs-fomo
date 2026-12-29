@@ -82,6 +82,13 @@ func (r *run) sayServing() {
 	}
 	r.say("This trial serves: its daemon lands pull requests of %s and answers reviews for %s, and runs their schedules (full suite, checks, map caretaker).",
 		strings.Join(lands, ", "), strings.Join(reviews, ", "))
+	var keeps []string
+	for _, c := range f.Caretakers {
+		keeps = append(keeps, c.Repo)
+	}
+	if len(keeps) > 0 {
+		r.say("It also runs the map caretaker of %s and approves its pull requests.", strings.Join(keeps, ", "))
+	}
 	r.say("No other daemon may serve them while it is up: this computer sees no live central Droplet, and can see no daemon anywhere else.")
 }
 

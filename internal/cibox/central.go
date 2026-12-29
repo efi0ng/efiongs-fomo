@@ -85,8 +85,11 @@ func CentralBox(text, source, root string) (*Box, error) {
 	}
 	for _, p := range f.Products {
 		if p.Caretaker != nil {
-			s.Jobs = append(s.Jobs, Job{Name: CaretakerKind(p), Kind: JobMapCaretaker, TimeLimitSeconds: caretakerLimitSeconds})
+			s.Jobs = append(s.Jobs, caretakerJob(CaretakerKind(p)))
 		}
+	}
+	for _, c := range f.Caretakers {
+		s.Jobs = append(s.Jobs, caretakerJob(RepoCaretakerKind(c.Repo)))
 	}
 	b := &Box{Settings: s, Root: root, Central: f}
 	// The first product's key is also what the daemon's user takes to a repository that names none of its own.

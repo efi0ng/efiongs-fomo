@@ -41,11 +41,24 @@ type Wiring struct {
 // Builder makes one project's wiring from its entry in the daemon's file (host): its factory.toml, GitHub clients and folders.
 type Builder func(ctx context.Context, host Host, e Entry) (Wiring, error)
 
+// CaretakerWiring is a [[caretaker]] entry made ready, as Wiring is a project.
+type CaretakerWiring struct {
+	Loop      *CaretakerLoop
+	Verify    func(ctx context.Context) error
+	Schedules func(ctx context.Context) []string
+	Notes     []string
+}
+
+// CaretakerBuilder makes a caretaker entry's wiring from its entry and the repository's factory.toml.
+type CaretakerBuilder func(ctx context.Context, host Host, c CaretakerEntry) (CaretakerWiring, error)
+
 // Supervisor runs one loop for each project of a daemon's file. A project that cannot start, or that crashes, stops or
 // delays only itself.
 type Supervisor struct {
 	Host  Host
 	Build Builder
+	// BuildCaretaker makes one [[caretaker]] entry's wiring; needed only where the file has one.
+	BuildCaretaker CaretakerBuilder
 	// Boxes are the job services of the projects' product boxes, by the box's name.
 	Boxes map[string]JobService
 	Say   func(string)
@@ -76,7 +89,7 @@ func (s *Supervisor) stopping() bool {
 // Run starts every project and the desk and runs their loops until stopped; once is for one pass of each. It gives 1 when
 // neither a project nor the desk could run, else 0.
 func (s *Supervisor) Run(ctx context.Context, once bool) int {
-	lives := len(s.Host.Projects)
+	lives := len(s.Host.Projects) + len(s.Host.Caretakers)
 	if s.Desk != nil {
 		lives++
 	}
@@ -94,6 +107,13 @@ func (s *Supervisor) Run(ctx context.Context, once bool) int {
 		go func() {
 			defer wg.Done()
 			s.project(ctx, e, once, started)
+		}()
+	}
+	for _, c := range s.Host.Caretakers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s.caretaker(ctx, c, once, started)
 		}()
 	}
 	running := 0
@@ -151,7 +171,7 @@ func (s *Supervisor) project(ctx context.Context, e Entry, once bool, started ch
 		report(false)
 		return
 	}
-	if !s.verified(ctx, e, w, once, report) {
+	if !s.verified(ctx, e.Repo, w.Verify, once, report) {
 		return
 	}
 	say, loop := s.Say, w.Loop
@@ -166,24 +186,59 @@ func (s *Supervisor) project(ctx context.Context, e Entry, once bool, started ch
 	loop.Run(ctx, once)
 }
 
+// caretaker is one [[caretaker]] entry's life: as a project's, and whatever goes wrong ends only this entry.
+func (s *Supervisor) caretaker(ctx context.Context, c CaretakerEntry, once bool, started chan<- bool) {
+	reported := false
+	report := func(ok bool) {
+		if !reported {
+			reported = true
+			started <- ok
+		}
+	}
+	defer func() {
+		if crash := recover(); crash != nil {
+			s.Say(fmt.Sprintf("%s: stopped, it crashed: %v", c.Repo, crash))
+		}
+		report(false)
+	}()
+	w, err := s.BuildCaretaker(ctx, s.Host, c)
+	if err != nil {
+		s.Say(fmt.Sprintf("%s: not running: %v", c.Repo, err))
+		return
+	}
+	if !s.verified(ctx, c.Repo, w.Verify, once, report) {
+		return
+	}
+	say, loop := s.Say, w.Loop
+	loop.Say = func(text string) { say(c.Repo + ": " + text) }
+	for _, note := range w.Notes {
+		loop.Say("note: " + note)
+	}
+	loop.Stopping = s.stopping
+	report(true)
+	s.mark(c.Repo, true)
+	defer s.mark(c.Repo, false)
+	loop.Run(ctx, once)
+}
+
 // verified checks the project's credentials until they pass: a failure is said and tried again after a growing wait,
 // unless it is lasting, the pass is once, or the daemon stops. The first failure reports the project as not started.
-func (s *Supervisor) verified(ctx context.Context, e Entry, w Wiring, once bool, report func(bool)) bool {
-	if w.Verify == nil {
+func (s *Supervisor) verified(ctx context.Context, repo string, verify func(context.Context) error, once bool, report func(bool)) bool {
+	if verify == nil {
 		return true
 	}
 	wait := FirstRetry
 	for {
-		err := w.Verify(ctx)
+		err := verify(ctx)
 		if err == nil {
 			return true
 		}
 		var l lasting
 		if once || errors.As(err, &l) || s.stopping() || ctx.Err() != nil {
-			s.Say(fmt.Sprintf("%s: not running: %v", e.Repo, err))
+			s.Say(fmt.Sprintf("%s: not running: %v", repo, err))
 			return false
 		}
-		s.Say(fmt.Sprintf("%s: not running: %v; trying again in %s", e.Repo, err, wait))
+		s.Say(fmt.Sprintf("%s: not running: %v; trying again in %s", repo, err, wait))
 		report(false)
 		if !s.pause(ctx, wait) {
 			return false
@@ -249,6 +304,11 @@ func (s *Supervisor) Running() []string {
 	for _, e := range s.Host.Projects {
 		if s.running[e.Repo] {
 			out = append(out, e.Repo)
+		}
+	}
+	for _, c := range s.Host.Caretakers {
+		if s.running[c.Repo] {
+			out = append(out, c.Repo)
 		}
 	}
 	return out

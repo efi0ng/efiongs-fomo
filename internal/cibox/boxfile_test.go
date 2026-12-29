@@ -17,38 +17,48 @@ import (
 // (its product box's) still loads keys a box file refuses.
 func TestABoxFileRefusesByNameAConstantAnUnknownAMissingOrAnUnsafeKey(t *testing.T) {
 	change := func(old, new string) string { return strings.Replace(boxtest.CentralText, old, new, 1) }
+	// The entry's text is the last of the file to hold what is changed, after the product's caretaker.
+	entry := func(old, new string) string {
+		head, tail, _ := strings.Cut(boxtest.CentralEntriesText(), "[[caretaker]]")
+		return head + "[[caretaker]]" + strings.Replace(tail, old, new, 1)
+	}
 	for name, c := range map[string]struct{ text, want string }{
-		"a constant table":  {boxtest.CentralText + "[users]\ndaemon = \"ci\"\n", "users is a Factory constant"},
-		"a constant list":   {boxtest.CentralText + "[[job]]\nname = \"x\"\n", "job is a Factory constant"},
-		"a constant key":    {change("[droplet]", "[droplet]\nhost_key = \"k\""), "droplet.host_key is a Factory constant"},
-		"unknown":           {change("[droplet]", "[droplet]\ncolour = \"red\""), "unknown key droplet.colour"},
-		"missing":           {change("pod_tag = \"tag:example-pod\"\n", ""), "droplet.pod_tag is missing"},
-		"missing in list":   {change("box = \"example-product\"\n", ""), "product.box is empty"},
-		"no product":        {change("[[product]]\nrepo = \"acme/project\"\nbox = \"example-product\"\ntag = \"tag:example-product\"\nsettings = \"tools/box/product.toml\"\n", ""), "product is missing"},
-		"a shared tag":      {change("tag = \"tag:example-product\"", "tag = \"tag:example-factory\""), "product.tag"},
-		"the box's name":    {change("box = \"example-product\"", "box = \"example-factory\""), "product.box \"example-factory\" is already a box"},
-		"a second machine":  {change("box = \"example-product\"", "box = \"example-factory-1\""), "cannot be told from the box \"example-factory\""},
-		"a trial's name":    {change("name = \"example-factory\"", "name = \"factory-trial-a\""), "droplet.name \"factory-trial-a\" is a trial's name"},
-		"app id not sent":   {change("client_id_secret = \"APP_CLIENT_ID\"", "client_id_secret = \"OTHER_ID\""), "app.client_id_secret \"OTHER_ID\" is not in secrets.box"},
-		"one pod secret":    {change("\"POD_OAUTH_ID\", ", ""), "secrets.pod_oauth"},
-		"no pod image":      {change("image = \"registry.example/test:1\"\n", ""), "pods.image is missing"},
-		"a broken image":    {change("registry.example/dev:1", "dev image"), "pods.dev_image"},
-		"a free pod":        {change("max_price_per_hour = 1.10", "max_price_per_hour = 0"), "pods.max_price_per_hour"},
-		"a CPU price of 0":  {change("max_pods = 6", "max_pods = 6\ncpu_max_price_per_hour = 0"), "pods.cpu_max_price_per_hour"},
-		"a count of 0":      {change("max_pods = 6", "max_pods = 6\nkeep_free = 0"), "pods.keep_free"},
-		"too few pods":      {change("max_pods = 6", "max_pods = 3"), "keep_free must leave room"},
-		"a key not sent":    {change("key_secret = \"RUNPOD_API_KEY_FOR_POOL\"", "key_secret = \"OTHER_KEY\""), "pods.provider.key_secret \"OTHER_KEY\" is not in secrets.box"},
-		"a repo of dots":    {change("repo = \"acme/project\"", "repo = \"acme/..\""), "product.repo"},
-		"one log place":     {change("[[review.repo]]", "[[product]]\nrepo = \"acme/two\"\nbox = \"two\"\ntag = \"tag:two\"\nsettings = \"b.toml\"\ndeploy_key = \".ssh/two\"\n\n[[review.repo]]"), "product.log_prefix \".\" is another product's"},
-		"one deploy key":    {change("[[review.repo]]", "[[product]]\nrepo = \"acme/two\"\nbox = \"two\"\ntag = \"tag:two\"\nsettings = \"b.toml\"\nlog_prefix = \"two\"\n\n[[review.repo]]"), "GitHub lets a deploy key into one repository only"},
-		"a product's twice": {change("name = \"acme/factory\"", "name = \"acme/project\"\ndeploy_key = \".ssh/again\""), "is read with the product's deploy_key"},
-		"a key of two":      {change("name = \"acme/factory\"", "name = \"acme/factory\"\ndeploy_key = \".ssh/efiongs-fomo-ci-deploy\""), "GitHub lets a deploy key into one repository only"},
-		"a caretaker's id":  {strings.Replace(boxtest.CentralCaretakerText(), "\"CARETAKER_CLIENT_ID\", ", "", 1), "client_id_secret \"CARETAKER_CLIENT_ID\" is not in secrets.box"},
-		"the App's key":     {strings.Replace(boxtest.CentralCaretakerText(), "key_file_secret = \"CARETAKER_KEY_FILE\"", "key_file_secret = \"APP_KEY_FILE\"", 1), "names another App's key file"},
-		"a repo's twice":    {boxtest.CentralText + repositoryTable + repositoryTable, "repository \"acme/own\": is named twice"},
-		"a repo's image":    {boxtest.CentralText + strings.Replace(repositoryTable, "registry.example/own:1", "an image", 1), "repository \"acme/own\": image"},
-		"a repo's login":    {boxtest.CentralText + repositoryTable + "dev_registry_id = \"c\"\n", "dev_registry_id needs a dev_image"},
-		"a repo's CPU":      {boxtest.CentralText + repositoryTable + "review_cpu = true\n", "repository \"acme/own\": review_cpu needs CPU pods"},
+		"a constant table":                    {boxtest.CentralText + "[users]\ndaemon = \"ci\"\n", "users is a Factory constant"},
+		"a constant list":                     {boxtest.CentralText + "[[job]]\nname = \"x\"\n", "job is a Factory constant"},
+		"a constant key":                      {change("[droplet]", "[droplet]\nhost_key = \"k\""), "droplet.host_key is a Factory constant"},
+		"unknown":                             {change("[droplet]", "[droplet]\ncolour = \"red\""), "unknown key droplet.colour"},
+		"missing":                             {change("pod_tag = \"tag:example-pod\"\n", ""), "droplet.pod_tag is missing"},
+		"missing in list":                     {change("box = \"example-product\"\n", ""), "product.box is empty"},
+		"no product":                          {change("[[product]]\nrepo = \"acme/project\"\nbox = \"example-product\"\ntag = \"tag:example-product\"\nsettings = \"tools/box/product.toml\"\n", ""), "product is missing"},
+		"a shared tag":                        {change("tag = \"tag:example-product\"", "tag = \"tag:example-factory\""), "product.tag"},
+		"the box's name":                      {change("box = \"example-product\"", "box = \"example-factory\""), "product.box \"example-factory\" is already a box"},
+		"a second machine":                    {change("box = \"example-product\"", "box = \"example-factory-1\""), "cannot be told from the box \"example-factory\""},
+		"a trial's name":                      {change("name = \"example-factory\"", "name = \"factory-trial-a\""), "droplet.name \"factory-trial-a\" is a trial's name"},
+		"app id not sent":                     {change("client_id_secret = \"APP_CLIENT_ID\"", "client_id_secret = \"OTHER_ID\""), "app.client_id_secret \"OTHER_ID\" is not in secrets.box"},
+		"one pod secret":                      {change("\"POD_OAUTH_ID\", ", ""), "secrets.pod_oauth"},
+		"no pod image":                        {change("image = \"registry.example/test:1\"\n", ""), "pods.image is missing"},
+		"a broken image":                      {change("registry.example/dev:1", "dev image"), "pods.dev_image"},
+		"a free pod":                          {change("max_price_per_hour = 1.10", "max_price_per_hour = 0"), "pods.max_price_per_hour"},
+		"a CPU price of 0":                    {change("max_pods = 6", "max_pods = 6\ncpu_max_price_per_hour = 0"), "pods.cpu_max_price_per_hour"},
+		"a count of 0":                        {change("max_pods = 6", "max_pods = 6\nkeep_free = 0"), "pods.keep_free"},
+		"too few pods":                        {change("max_pods = 6", "max_pods = 3"), "keep_free must leave room"},
+		"a key not sent":                      {change("key_secret = \"RUNPOD_API_KEY_FOR_POOL\"", "key_secret = \"OTHER_KEY\""), "pods.provider.key_secret \"OTHER_KEY\" is not in secrets.box"},
+		"a repo of dots":                      {change("repo = \"acme/project\"", "repo = \"acme/..\""), "product.repo"},
+		"one log place":                       {change("[[review.repo]]", "[[product]]\nrepo = \"acme/two\"\nbox = \"two\"\ntag = \"tag:two\"\nsettings = \"b.toml\"\ndeploy_key = \".ssh/two\"\n\n[[review.repo]]"), "product.log_prefix \".\" is another product's"},
+		"one deploy key":                      {change("[[review.repo]]", "[[product]]\nrepo = \"acme/two\"\nbox = \"two\"\ntag = \"tag:two\"\nsettings = \"b.toml\"\nlog_prefix = \"two\"\n\n[[review.repo]]"), "GitHub lets a deploy key into one repository only"},
+		"a product's twice":                   {change("name = \"acme/factory\"", "name = \"acme/project\"\ndeploy_key = \".ssh/again\""), "is read with the product's deploy_key"},
+		"a key of two":                        {change("name = \"acme/factory\"", "name = \"acme/factory\"\ndeploy_key = \".ssh/efiongs-fomo-ci-deploy\""), "GitHub lets a deploy key into one repository only"},
+		"a caretaker's id":                    {strings.Replace(boxtest.CentralCaretakerText(), "\"CARETAKER_CLIENT_ID\", ", "", 1), "client_id_secret \"CARETAKER_CLIENT_ID\" is not in secrets.box"},
+		"the App's key":                       {strings.Replace(boxtest.CentralCaretakerText(), "key_file_secret = \"CARETAKER_KEY_FILE\"", "key_file_secret = \"APP_KEY_FILE\"", 1), "names another App's key file"},
+		"an entry with the landing App's key": {entry("key_file_secret = \"CARETAKER_KEY_FILE\"", "key_file_secret = \"APP_KEY_FILE\""), "caretaker.key_file_secret \"APP_KEY_FILE\" names another App's key file"},
+		"an entry with no period":             {entry("days = 1\n", ""), "caretaker.days is missing"},
+		"an entry that is a product":          {entry("acme/tools", "Acme/Project"), "already a product or a caretaker"},
+		"two entries of one name":             {entry("acme/skills", "other/Tools"), "cannot be told from \"acme/tools\""},
+		"an entry in a product's place":       {entry("log_prefix = \"caretakers/tools\"", "log_prefix = \".\""), "caretaker.log_prefix \".\" is already taken"},
+		"a repo's twice":                      {boxtest.CentralText + repositoryTable + repositoryTable, "repository \"acme/own\": is named twice"},
+		"a repo's image":                      {boxtest.CentralText + strings.Replace(repositoryTable, "registry.example/own:1", "an image", 1), "repository \"acme/own\": image"},
+		"a repo's login":                      {boxtest.CentralText + repositoryTable + "dev_registry_id = \"c\"\n", "dev_registry_id needs a dev_image"},
+		"a repo's CPU":                        {boxtest.CentralText + repositoryTable + "review_cpu = true\n", "repository \"acme/own\": review_cpu needs CPU pods"},
 	} {
 		if _, err := cibox.ParseBoxFile(c.text, "central.toml"); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: error %v, want one naming %q", name, err, c.want)
@@ -193,5 +203,34 @@ func TestTheRefreshedPoolFileKeepsTheRepositories(t *testing.T) {
 		{Name: "acme/two", Image: "registry.example/own:1"}}
 	if err != nil || !slices.Equal(c.Repositories, want) {
 		t.Errorf("%v\n%s", err, refreshed)
+	}
+}
+
+// Caretakers may share one caretaker App: its key has one place on the box for each setting that names it, so the box's
+// secrets file says one path and the file is sent there once. An entry of 0 days loads, and an entry's caps may be set.
+func TestCaretakersThatShareAKeyFileHaveItAtOnePlace(t *testing.T) {
+	shared := strings.Replace(boxtest.CentralEntriesText(), "days = 7", "days = 0", 1)
+	own := strings.ReplaceAll(shared, "client_id_secret = \"CARETAKER_CLIENT_ID\"\nkey_file_secret = \"CARETAKER_KEY_FILE\"\n\n", "client_id_secret = \"CARETAKER_CLIENT_ID\"\nkey_file_secret = \"OTHER_KEY_FILE\"\n\n")
+	product := cibox.KeyFile{Setting: "CARETAKER_KEY_FILE", OnBox: "/srv/factory/github-app-caretaker-example-product.pem"}
+	for name, c := range map[string]struct {
+		text string
+		want []cibox.KeyFile
+	}{
+		"with the product's": {shared, []cibox.KeyFile{product}},
+		"between themselves": {own, []cibox.KeyFile{product, {Setting: "OTHER_KEY_FILE", OnBox: "/srv/factory/github-app-caretaker.OTHER_KEY_FILE.pem"}}},
+	} {
+		box, err := cibox.CentralBox(c.text, "central.toml", t.TempDir())
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		if got := box.CaretakerKeys(); !slices.Equal(got, c.want) {
+			t.Errorf("%s: the key files %+v, want %+v", name, got, c.want)
+		}
+		if pairs := box.SecretPairs(func(string) string { return "/this/computer" }, nil, true); len(pairs) != 1+len(c.want) { // the landing App's line too
+			t.Errorf("%s: the secrets file's lines %+v", name, pairs)
+		}
+		if !box.CentralReads("CARETAKER_POD_CAP") || *box.Central.Caretakers[1].Days != 0 {
+			t.Errorf("%s: cap read %v, entries %+v", name, box.CentralReads("CARETAKER_POD_CAP"), box.Central.Caretakers)
+		}
 	}
 }

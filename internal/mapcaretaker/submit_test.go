@@ -380,6 +380,43 @@ func TestAnInvariantEditThatLeavesTheCardOverTheWordLimitIsDropped(t *testing.T)
 	}
 }
 
+func TestAMissingPrinciplesFileKeepsTheFirstPassesEditAndSaysWhy(t *testing.T) {
+	for _, end := range []string{"failed", "ended"} {
+		a := newAudit(t)
+		a.opts.Trial, a.opts.SecondEnd = true, end
+		a.opts.Settings.PrinciplesCard, a.opts.Settings.PrinciplesFile = "", filepath.Join(a.tools, "gone.md")
+		a.write("docs/map/a.md", cardEdit)
+		got := a.submit()
+		if got.Status != StatusTrial || len(got.Reviewed) != 1 || len(got.Judged) != 0 || a.git("show", "HEAD:docs/map/a.md") != strings.TrimSpace(cardEdit) ||
+			len(got.LeftOut) != 1 || !strings.Contains(got.LeftOut[0].Why, "gone.md cannot be read") {
+			t.Fatalf("second pass %s: %+v", end, got)
+		}
+	}
+}
+
+// A relative principles file is in the clone a pass works in: it is read as the audited head has it.
+func TestThePrinciplesFileIsNamedToThePassAndGivenToTheCheckAsTheHeadHasIt(t *testing.T) {
+	a := newAudit(t)
+	a.write("elsewhere/rules.md", "# Committed\n")
+	a.write("p.md", "Judge.\n\n## Cards\n")
+	a.git("add", ".")
+	a.git("commit", "-qm", "rules")
+	s := a.opts.Settings
+	s.PrinciplesCard, s.PrinciplesFile, s.InvariantPrompt = "", "elsewhere/rules.md", "p.md"
+	a.write("elsewhere/rules.md", "# Rewritten by a pass\n")
+	prompt, err := InvariantPrompt(a.proj.Main, s, "a.md")
+	if err != nil || !strings.Contains(prompt, "`elsewhere/rules.md`") {
+		t.Fatalf("prompt: %v %q", err, prompt)
+	}
+	given := a.script("map-check-principles", `while [ $# -gt 0 ]; do if [ "$1" = --principles ]; then cat "$2"; fi; shift; done >`+a.tools+`/given`)
+	if _, err := ApplyInvariants(a.proj.Main, s, given, "a.md", filepath.Join(a.tools, "decisions")); err != nil {
+		t.Fatal(err)
+	}
+	if text, err := os.ReadFile(filepath.Join(a.tools, "given")); err != nil || string(text) != "# Committed\n" {
+		t.Fatalf("map-check was given %q, %v", text, err)
+	}
+}
+
 func TestSecondPassDecisionsAreDiscardedWithTheEditsTheyWereTakenOn(t *testing.T) {
 	a := newAudit(t)
 	a.opts.Trial = true

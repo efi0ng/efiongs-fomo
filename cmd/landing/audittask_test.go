@@ -2,13 +2,22 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/gitfixture"
+	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 )
 
 // auditCards fetches the target, runs `map-caretaker next` in a detached checkout of its head and leaves no checkout behind,
@@ -65,5 +74,47 @@ func TestAuditCardsRunsNextInACheckoutOfTheFetchedHeadAndLeavesNoWorktree(t *tes
 		if list := gitfixture.Git(t, p.Main, "worktree", "list"); strings.Count(list, "\n") != 0 {
 			t.Errorf("%s: worktrees left behind:\n%s", name, list)
 		}
+	}
+}
+
+// The list and the single read are two moments: the head is the single read's, with its state and mergeability, and the
+// owner's earlier request for changes is told beside their newest decision.
+func TestAnAuditPullRequestIsReadAtOneHeadWithAllTheOwnerEverAsked(t *testing.T) {
+	const pull = `{"number":7,"state":%q,"mergeable":true,"head":{"ref":"wip/a-1","sha":%q,"repo":{"full_name":"acme/widgets"}},"base":{"ref":"main"}}`
+	state := "open"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/acme/widgets/installation":
+			fmt.Fprint(w, `{"id":3}`)
+		case "/app/installations/3/access_tokens":
+			fmt.Fprintf(w, `{"token":"t","expires_at":%q}`, time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
+		case "/repos/acme/widgets/pulls":
+			fmt.Fprintf(w, "["+pull+"]", "open", "listed")
+		case "/repos/acme/widgets/pulls/7":
+			fmt.Fprintf(w, pull, state, "pushed")
+		case "/repos/acme/widgets/pulls/7/reviews":
+			fmt.Fprint(w, `[{"id":1,"state":"CHANGES_REQUESTED","submitted_at":"2026-01-01T00:00:00Z","user":{"login":"o"}},{"id":2,"state":"APPROVED","submitted_at":"2026-01-02T00:00:00Z","user":{"login":"o"}}]`)
+		default:
+			fmt.Fprint(w, `[]`)
+		}
+	}))
+	defer srv.Close()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyFile := filepath.Join(t.TempDir(), "app.pem")
+	if err := os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	client := &githubapp.Client{ClientID: "c", KeyFile: keyFile, Repo: "acme/widgets", BaseURL: srv.URL}
+	forge := auditForge{Read: client, Prefix: "wip/a-", Target: "main", Owner: "o"}
+	got, err := forge.Pulls(context.Background())
+	if err != nil || len(got) != 1 || got[0].Head != "pushed" || !got[0].EverAsked || got[0].ChangesRequested {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	state = "closed"
+	if got, err = forge.Pulls(context.Background()); err != nil || len(got) != 0 {
+		t.Fatalf("closed since the list: %+v, %v", got, err)
 	}
 }

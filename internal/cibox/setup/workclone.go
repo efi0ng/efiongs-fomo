@@ -12,13 +12,17 @@ import (
 func (l layout) launcherPath() string { return path.Join(l.Folders.App, launcher.BinDir, "fomo") }
 
 // clone clones repo into dir as the daemon's user, with the landing bot's name, the ssh command of the repository's
-// deploy key and the settings given, which the clone keeps; one that is there is left.
+// deploy key (none for one read over https) and the settings given, which the clone keeps; one that is there is left.
 func (r *run) clone(repo, dir, sshCommand string, settings ...string) (int, string) {
 	if code, _ := r.h.Run([]string{"test", "-d", path.Join(dir, ".git")}); code == 0 {
 		return 0, ""
 	}
 	argv := []string{"git", "clone", "-q"}
-	for _, s := range append([]string{"user.name=" + r.box.Landing.BotName, "user.email=" + r.box.Landing.BotEmail, "core.sshCommand=" + sshCommand}, settings...) {
+	own := []string{"user.name=" + r.box.Landing.BotName, "user.email=" + r.box.Landing.BotEmail}
+	if sshCommand != "" {
+		own = append(own, "core.sshCommand="+sshCommand)
+	}
+	for _, s := range append(own, settings...) {
 		argv = append(argv, "-c", s)
 	}
 	return r.h.Run(r.l.asCI(append(argv, repo, dir)...))

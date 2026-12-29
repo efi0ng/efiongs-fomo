@@ -202,7 +202,7 @@ func (r *run) apply(units []unitFile, changed []bool) error {
 	if err := r.own(); err != nil {
 		return err
 	}
-	if err := r.ensureProducts(); err != nil {
+	if err := r.ensureRepos(); err != nil {
 		return err
 	}
 	r.warmToolCache()

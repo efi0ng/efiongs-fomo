@@ -211,6 +211,8 @@ func kindOf(cmd string) string {
 		return "writer"
 	case strings.Contains(cmd, "uname -m"):
 		return "machine"
+	case strings.Contains(cmd, "rm -f") && strings.Contains(cmd, appFile):
+		return "secrets"
 	case strings.Contains(cmd, "rm -rf") && strings.Contains(cmd, "/keys/pass-"):
 		return "lastread" // the last reading of a pass's folder, which then goes
 	}

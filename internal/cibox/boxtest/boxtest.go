@@ -116,6 +116,20 @@ pod_cap_setting = "CARETAKER_POD_CAP"
 	return strings.Replace(text, `box = ["PAGES_READER"]`, `box = ["PAGES_READER", "CARETAKER_POD_CAP"]`, 1)
 }
 
+// CentralEntriesText is CentralCaretakerText with two [[caretaker]] entries, of periods 1 and 7, that both name the
+// product's caretaker App's secrets.
+func CentralEntriesText() string {
+	entry := func(repo, place, days string) string {
+		return "[[caretaker]]\nrepo = \"" + repo + "\"\nlog_prefix = \"" + place + "\"\ndays = " + days + `
+session = "caretaker.toml"
+client_id_secret = "CARETAKER_CLIENT_ID"
+key_file_secret = "CARETAKER_KEY_FILE"
+
+`
+	}
+	return strings.Replace(CentralCaretakerText(), "[secrets]", entry("acme/tools", "caretakers/tools", "1")+entry("acme/skills", "caretakers/skills", "7")+"[secrets]", 1)
+}
+
 // ProductSettings is a product box's settings file.
 const ProductSettings = `[droplet]
 size = "s-2vcpu-4gb"

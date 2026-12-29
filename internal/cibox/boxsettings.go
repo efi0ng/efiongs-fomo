@@ -45,7 +45,7 @@ func (s Settings) PagesSetting(name string) bool {
 // CentralReads is whether anything on a central Droplet reads the setting: its set-up (a period, the pages') or a map
 // caretaker's job (a cap). A product's jobs run on its own box, so nothing else here does.
 func (b *Box) CentralReads(name string) bool {
-	return daemon.IsPeriodSetting(name) || b.PagesSetting(name) || slices.ContainsFunc(b.Central.Products, func(p Product) bool {
-		return p.Caretaker != nil && (name == p.Caretaker.PodCapSetting || name == p.Caretaker.ModelCapSetting)
+	return daemon.IsPeriodSetting(name) || b.PagesSetting(name) || slices.ContainsFunc(b.Central.caretakerJobs(), func(c BoxCaretaker) bool {
+		return name == c.PodCapSetting || name == c.ModelCapSetting
 	})
 }

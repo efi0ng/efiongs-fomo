@@ -110,11 +110,19 @@ func (f *prFacts) readTexts(root string) error {
 // applyInvariants applies the second pass's decisions to the card. A list is marked judged only when every line was
 // decided and every decision held; a line whose decision fails stays as it was.
 func (f *prFacts) applyInvariants(o Options, cardPath string, discarded bool) error {
+	var noPrinciples error
+	if o.Settings.PrinciplesFile != "" {
+		_, noPrinciples = principlesText(o.Root, o.Settings)
+	}
 	switch {
 	case discarded && o.SecondEnd == "ended":
 		f.invWhy = "the second pass changed files, which were discarded: its decisions were taken on that text"
 	case o.SecondEnd == "" || o.SecondEnd == "skipped":
 		return nil
+	case noPrinciples != nil:
+		// The list waits and the first pass's edit still lands. The prompt command failed for this, which the second
+		// pass's end does not say.
+		f.invWhy = noPrinciples.Error()
 	case o.SecondEnd != "ended":
 		f.invWhy = "the second pass ended: " + o.SecondEnd
 	case strings.TrimSpace(o.SecondFinal) == "":

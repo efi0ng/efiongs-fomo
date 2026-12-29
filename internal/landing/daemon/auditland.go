@@ -29,6 +29,7 @@ const (
 type AuditRecord struct {
 	Head string // the commit the run pushed
 	Card string // the audited card's file name
+	Run  string // the run's id in the schedule's records
 }
 
 // AuditRecords is the audit schedule's records.
@@ -58,6 +59,7 @@ type AuditCheck struct {
 	Held     *Held
 	Recorded bool
 	Broken   string
+	Record   AuditRecord // of a recorded one
 }
 
 // AuditLanding is the audit's limits. Make it with the fields set; Check is the loop's Hooks.Audit.
@@ -68,7 +70,8 @@ type AuditLanding struct {
 	Author   string // the login that opens audit pull requests
 	Target   string
 	// Tree is the tree of the daemon's own trial merge of second into first, for a pull request; ErrTreeConflict when the
-	// two conflict, any other error when the trial could not be made.
+	// two conflict, any other error when the trial could not be made. Nil where the daemon updates no audit's branch: then
+	// any commit after the run's is outside the limits.
 	Tree func(ctx context.Context, number int, first, second string) (string, error)
 	Now  func() time.Time
 
@@ -96,7 +99,7 @@ func (a *AuditLanding) Check(ctx context.Context, pr githubapp.Pull) (AuditCheck
 		return AuditCheck{}, nil
 	}
 	if done, ok := a.checked[pr.Number]; ok && done.head == pr.Head.SHA {
-		return AuditCheck{Recorded: true, Broken: done.broken}, nil
+		return AuditCheck{Recorded: true, Broken: done.broken, Record: record}, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 4*CallLimit)
 	defer cancel()
@@ -108,7 +111,7 @@ func (a *AuditLanding) Check(ctx context.Context, pr githubapp.Pull) (AuditCheck
 		a.checked = map[int]checked{}
 	}
 	a.checked[pr.Number] = checked{pr.Head.SHA, broken}
-	return AuditCheck{Recorded: true, Broken: broken}, nil
+	return AuditCheck{Recorded: true, Broken: broken, Record: record}, nil
 }
 
 // Recognises is how a project that does not land audits by itself (`land` off) tells its own audit's pull request: a
@@ -164,6 +167,9 @@ func (a *AuditLanding) commits(ctx context.Context, pr githubapp.Pull, record Au
 	i := slices.IndexFunc(commits, func(c githubapp.Commit) bool { return c.SHA == record.Head })
 	if i < 0 {
 		return fmt.Sprintf("its first commit is not the audit's recorded %.7s", record.Head), nil
+	}
+	if a.Tree == nil && (len(commits) != 1 || pr.Head.SHA != record.Head) {
+		return fmt.Sprintf("it has commits after the audit's recorded %.7s, and nothing updates its branch here", record.Head), nil
 	}
 	previous, used := commits[i], 1
 	for {

@@ -94,6 +94,9 @@ func mapPrompt(root string, s Settings, card, acceptCommand string, from *Droppe
 	return text + wordRule + length + "\n\n" + fmt.Sprintf(acceptRule, acceptCommand) + primer + cardsHeading + "\n" + cardPath + "\n", nil
 }
 
+// principlesNote tells the second pass where the principles are when the settings name a file for them.
+const principlesNote = "## Principles\n\nRead the principles from the file `%s`: where this prompt says the principles card, read that file.\n\n"
+
 // InvariantPrompt is the second pass's prompt: the package's prompt with the card's name and its present text after its
 // last heading, then the list's lines as the check numbers them. A bullet that only introduces nested ones counts as a
 // line there; a model counting by its own reading skipped it, and every number after it was off by one, so the check
@@ -107,7 +110,14 @@ func InvariantPrompt(root string, s Settings, card string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("%s is not a file of the clone", s.CardPath(card))
 	}
-	return text + cardsHeading + "\n" + s.CardPath(card) + "\n\n" + body + numberedLines(body), nil
+	principles := ""
+	if s.PrinciplesFile != "" {
+		if _, err := principlesText(root, s); err != nil {
+			return "", err
+		}
+		principles = fmt.Sprintf(principlesNote, s.PrinciplesFile)
+	}
+	return text + principles + cardsHeading + "\n" + s.CardPath(card) + "\n\n" + body + numberedLines(body), nil
 }
 
 // numberedLines is the card's invariant lines, each with its number and first words, or nothing for a card with none.

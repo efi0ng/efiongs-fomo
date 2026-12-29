@@ -356,6 +356,22 @@ func TestAProjectThatRunsNowAndFailsUnderTheNewProgramRefusesIt(t *testing.T) {
 	}
 }
 
+// A caretaker entry that fails its own check, its login or its settings, is said and holds back no update.
+func TestACaretakerEntryThatFailsItsCheckDoesNotHoldBackTheUpdate(t *testing.T) {
+	o := newOrigin(t)
+	base := head(t, o.work)
+	a, b := o.clone(base), o.clone(base)
+	r := newRig(t, a, b)
+	said := r.said()
+	r.began()
+	r.fail["check acme/p2"], r.exit = "no login", daemon.EntryCheckFailed
+	r.newest, r.placed[r.release] = "v2.0.0", "v2.0.0"
+	r.later()
+	if !r.update() || !strings.Contains(strings.Join(*said, "\n"), "acme/p2, a caretaker entry, failed") {
+		t.Fatalf("not updated, or not said: %v", *said)
+	}
+}
+
 // Only this daemon's own tests run and a newer tip is known: the projects start nothing new until they end, then the move happens.
 func TestOwnTestsHoldTheProjectsBackThenTheUpdateRuns(t *testing.T) {
 	o := newOrigin(t)

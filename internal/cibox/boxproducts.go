@@ -45,19 +45,23 @@ const (
 	maxKind = 55
 )
 
-func (c *BoxCaretaker) validate(f *BoxFile) error {
+// validate is of the caretaker of a product and of a [[caretaker]] entry alike; table names it in a refusal. Entries may
+// share one caretaker App's key, never the landing App's: one App would then both write a pull request and approve it.
+func (c *BoxCaretaker) validate(f *BoxFile, table string) error {
 	switch {
 	case !filepath.IsLocal(filepath.FromSlash(c.Session)):
-		return fmt.Errorf("product.caretaker.session %q must be a path inside the product's repository", c.Session)
+		return fmt.Errorf("%s.session %q must be a path inside the repository", table, c.Session)
+	case c.KeyFileSecret == f.App.KeyFileSecret:
+		return fmt.Errorf("%s.key_file_secret %q names another App's key file", table, c.KeyFileSecret)
 	}
 	for _, n := range [][2]string{{"client_id_secret", c.ClientIDSecret}, {"model_key_secret", c.ModelKeySecret}} {
 		if n[1] != "" && !slices.Contains(f.Secrets.Box, n[1]) {
-			return fmt.Errorf("product.caretaker.%s %q is not in secrets.box: the box would never be sent it", n[0], n[1])
+			return fmt.Errorf("%s.%s %q is not in secrets.box: the box would never be sent it", table, n[0], n[1])
 		}
 	}
 	for _, n := range [][2]string{{"pod_cap_setting", c.PodCapSetting}, {"model_cap_setting", c.ModelCapSetting}} {
 		if n[1] != "" && !slices.Contains(f.Names.Box, n[1]) {
-			return fmt.Errorf("product.caretaker.%s %q is not in settings.box: the box would never hold it", n[0], n[1])
+			return fmt.Errorf("%s.%s %q is not in settings.box: the box would never hold it", table, n[0], n[1])
 		}
 	}
 	return nil
@@ -70,37 +74,18 @@ func SuiteKind(p Product) string               { return boxjob.SuiteKind(p.Box) 
 func CheckKind(p Product, check string) string { return boxjob.CheckKind(p.Box, check) }
 func CaretakerKind(p Product) string           { return "map-caretaker-" + p.Box }
 
-// ProductFolders are a product's folders on a central Droplet: the copy of its repository that is only read, its queue's
-// job folder and the clone the daemon works in.
+// ProductFolders are a repository's folders on a central Droplet: the copy of it that is only read, the job folder of its
+// queue or caretaker and the clone the daemon works in.
 type ProductFolders struct{ Copy, Queue, Work string }
 
 // ProductFolders is where p's folders are.
 func (b *Box) ProductFolders(p Product) ProductFolders {
-	base := path.Join(b.Folders.Home, "products", p.Repo)
+	return foldersAt(path.Join(b.Folders.Home, "products", p.Repo))
+}
+
+func foldersAt(base string) ProductFolders {
 	return ProductFolders{Copy: path.Join(base, "copy"), Queue: path.Join(base, "queue"), Work: path.Join(base, "work")}
 }
 
 // CloneURL is where a central Droplet clones a product from, with the read-only deploy key.
 func CloneURL(repo string) string { return "git@github.com:" + repo + ".git" }
-
-// KeyFile is one caretaker App's key: the setting that names its file on this computer and its place on the box.
-type KeyFile struct{ Setting, OnBox string }
-
-// CaretakerKeys are the caretaker Apps' key files the box holds: one for each product of a central Droplet that has a caretaker, none on a product box.
-func (b *Box) CaretakerKeys() []KeyFile {
-	if b.Central == nil {
-		return nil
-	}
-	var keys []KeyFile
-	for _, p := range b.Central.Products {
-		if p.Caretaker != nil {
-			keys = append(keys, KeyFile{p.Caretaker.KeyFileSecret, b.CaretakerKeyOf(p)})
-		}
-	}
-	return keys
-}
-
-// CaretakerKeyOf is the place of p's caretaker App key on a central Droplet.
-func (b *Box) CaretakerKeyOf(p Product) string {
-	return path.Join(b.Folders.Home, "github-app-caretaker-"+p.Box+".pem")
-}

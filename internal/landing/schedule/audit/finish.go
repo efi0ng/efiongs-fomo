@@ -116,7 +116,7 @@ func (t *Task) fileDropped(ctx context.Context, r mapcaretaker.Result) map[strin
 			}
 			t.issues, t.issuesRead = open, true
 		}
-		id, err := t.file(ctx, droppedTitle(card, why), droppedBody(card, why))
+		id, err := t.file(ctx, droppedTitle(card, why)+t.Suffix, droppedBody(card, why))
 		if err != nil {
 			t.tell(fmt.Sprintf("%s: no issue filed for the card left out, %s: %v", t.Name, card, err))
 			continue

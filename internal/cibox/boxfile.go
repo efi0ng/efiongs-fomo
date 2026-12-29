@@ -24,8 +24,10 @@ type BoxFile struct {
 	Pods BoxPods `toml:"pods"`
 	// Products are those whose landing queue the central daemon keeps.
 	Products []Product `toml:"product"`
-	Review   BoxReview `toml:"review"`
-	Secrets  struct {
+	// Caretakers are the repositories with a map caretaker and no landing queue: no product box runs their code.
+	Caretakers []RepoCaretaker `toml:"caretaker" optional:"true"`
+	Review     BoxReview       `toml:"review"`
+	Secrets    struct {
 		Box           []string `toml:"box"`
 		Required      []string `toml:"required"`
 		Trial         []string `toml:"trial"`
@@ -186,6 +188,9 @@ func (f *BoxFile) validate() error {
 	if err := f.validateProducts(); err != nil {
 		return err
 	}
+	if err := f.validateCaretakers(); err != nil {
+		return err
+	}
 	if err := f.validateReview(); err != nil {
 		return err
 	}
@@ -193,7 +198,7 @@ func (f *BoxFile) validate() error {
 }
 
 func (f *BoxFile) validateProducts() error {
-	repos, boxes, places, keys := map[string]bool{}, map[string]bool{f.Droplet.Name: true}, map[string]bool{}, map[string]bool{f.App.KeyFileSecret: true}
+	repos, boxes, places := map[string]bool{}, map[string]bool{f.Droplet.Name: true}, map[string]bool{}
 	deployKeys := map[string]bool{}
 	for _, p := range f.Products {
 		switch {
@@ -225,13 +230,9 @@ func (f *BoxFile) validateProducts() error {
 			return fmt.Errorf("product.log_prefix %q is another product's: each product has its own place", p.LogPrefix)
 		}
 		if c := p.Caretaker; c != nil {
-			if err := c.validate(f); err != nil {
+			if err := c.validate(f, "product.caretaker"); err != nil {
 				return fmt.Errorf("product %s: %w", p.Repo, err)
 			}
-			if keys[c.KeyFileSecret] {
-				return fmt.Errorf("product.caretaker.key_file_secret %q names another App's key file", c.KeyFileSecret)
-			}
-			keys[c.KeyFileSecret] = true
 		}
 		repos[strings.ToLower(p.Repo)], boxes[p.Box], places[path.Clean(p.LogPrefix)], deployKeys[path.Clean(p.DeployKey)] = true, true, true, true
 	}

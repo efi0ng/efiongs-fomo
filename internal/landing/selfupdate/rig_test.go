@@ -90,6 +90,7 @@ type rig struct {
 	release string // the folder that holds the Factory's release
 	calls   []string
 	fail    map[string]string // a step (install, fill, check, setup) to its failure text
+	exit    int               // what a failing step exits with; 1 when 0
 	placed  map[string]string // checkout to the package a fake install places there
 	running []string
 	jobs    []daemon.Job
@@ -145,7 +146,7 @@ func (r *rig) exec(_ context.Context, dir string, argv ...string) (int, string) 
 	r.log(step)
 	key := strings.Fields(step)[0]
 	if text, ok := r.fail[step]; ok {
-		return 1, text
+		return max(1, r.exit), text
 	} else if text, ok := r.fail[key]; ok {
 		return 1, text
 	}

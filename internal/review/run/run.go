@@ -188,9 +188,10 @@ func Run(ctx context.Context, d Deps, j Job) int {
 		facts.NotRun = "the review was interrupted"
 	}
 	prog.enter(stageReleasing)
+	remove := st.inactive || len(j.Secrets) > 0 && !s.removeSecrets(context.WithoutCancel(ctx))
 	relCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
-	rel, err := d.Pool.Release(relCtx, pool.LeaseIn{V: pool.ProtocolVersion, Lease: reply.Lease, Remove: st.inactive, Ran: ranOf(facts), Trial: j.Trial})
+	rel, err := d.Pool.Release(relCtx, pool.LeaseIn{V: pool.ProtocolVersion, Lease: reply.Lease, Remove: remove, Ran: ranOf(facts), Trial: j.Trial})
 	if err == nil && !rel.OK {
 		err = errors.New(rel.Error)
 	}
