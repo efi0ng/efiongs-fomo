@@ -229,7 +229,7 @@ func (t *Task) replace(ctx context.Context, now time.Time) string {
 			continue // the card is known once the run's result is settled: a conflict recorded now would lose it
 		}
 		fresh, found := t.current(ctx, p)
-		if !found || orphaned && fresh.Approved || unmergeable && (fresh.Mergeable == nil || *fresh.Mergeable) { // pushed to, changed on or mergeable since it was read
+		if !found || orphaned && fresh.Approved || reported && fresh.EverAsked && daemon.AgeReason(why) || unmergeable && (fresh.Mergeable == nil || *fresh.Mergeable) { // pushed to, changed on or mergeable since it was read
 			continue
 		}
 		p = fresh

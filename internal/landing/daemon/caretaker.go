@@ -45,7 +45,7 @@ type CaretakerLoop struct {
 	Interval time.Duration
 	GitHub   CaretakerGitHub
 	Rules    CaretakerRules
-	// Reload gives the rules of the copy as it is now; a failure keeps the ones the loop has.
+	// Reload gives the rules of the copy as it is now; while it fails the loop approves nothing.
 	Reload func() (CaretakerRules, error)
 	// Sweeps is the entry's scheduler; a line it returns is said.
 	Sweeps func(ctx context.Context) (string, error)
@@ -61,6 +61,8 @@ type CaretakerLoop struct {
 	bot        string // the landing App's login
 	reloadSaid string
 	said       map[string]bool
+	// refused and refusedBefore are when each head GitHub refuses was first seen refused, as of this pass and the last.
+	refused, refusedBefore map[string]time.Time
 }
 
 // NewCaretakerLoop is a loop with the real clock and pause, saying nothing until it is told where.
@@ -94,18 +96,23 @@ func (c *CaretakerLoop) safePass(ctx context.Context) (err error) {
 	return c.Pass(ctx)
 }
 
-// Pass is one pass: the copy follows the target, then the schedule, then the caretaker's pull requests.
+// Pass is one pass: the copy follows the target, then the schedule, then the caretaker's pull requests. With rules that cannot
+// be read again the pull requests are left alone, so that none is judged by old limits.
 func (c *CaretakerLoop) Pass(ctx context.Context) error {
 	if c.Stopping() || c.update(ctx) {
 		return nil
 	}
-	c.reload()
+	c.refusedBefore, c.refused = c.refused, map[string]time.Time{}
+	current := c.reload()
 	if c.Sweeps != nil {
 		if line, err := c.Sweeps(ctx); err != nil {
 			c.Say(err.Error())
 		} else if line != "" {
 			c.Say(line)
 		}
+	}
+	if !current {
+		return nil
 	}
 	return c.pulls(ctx)
 }
@@ -131,20 +138,22 @@ func (c *CaretakerLoop) update(ctx context.Context) bool {
 	return updated
 }
 
-func (c *CaretakerLoop) reload() {
+// reload says whether the loop's rules are the copy's as it is now.
+func (c *CaretakerLoop) reload() bool {
 	if c.Reload == nil {
-		return
+		return true
 	}
 	rules, err := c.Reload()
 	if err != nil {
 		if text := err.Error(); text != c.reloadSaid {
 			c.reloadSaid = text
-			c.Say("the copy's settings could not be read again; the loop keeps the ones it has: " + text)
+			c.Say("the copy's settings could not be read again, so no pull request is judged until they are: " + text)
 		}
-		return
+		return false
 	}
 	c.reloadSaid = ""
 	c.Rules = rules
+	return true
 }
 
 // tell says a line once.

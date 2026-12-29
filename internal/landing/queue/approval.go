@@ -18,6 +18,11 @@ func dismissal(pr githubapp.Pull, review githubapp.Review) (state string) {
 	return ""
 }
 
+// DismissedChangeRequest says the dismissed review was a request for changes, by the event that dismissed it.
+func DismissedChangeRequest(pr githubapp.Pull, review githubapp.Review) bool {
+	return dismissal(pr, review) == "changes_requested"
+}
+
 // LatestReview is the owner's newest decision on the pull request, or nil: an approving or rejecting review, or a
 // dismissed one that was not a change request (an approval withdrawn by hand is the newest decision and means no
 // go-ahead; one dismissed with no event to say what it was is treated the same). A dismissed change request is no

@@ -41,6 +41,8 @@ type Pull struct {
 	Mergeable *bool
 	// ChangesRequested is true when the project's owner asked for changes: the pull request then waits for them.
 	ChangesRequested bool
+	// EverAsked is true when the owner asked for changes at any time: a close for the pull request's age is then held.
+	EverAsked bool
 	// Approved is true when the project's owner approved its head: such a pull request is the owner's to land or close.
 	Approved bool
 	// Opened is when the pull request was opened.

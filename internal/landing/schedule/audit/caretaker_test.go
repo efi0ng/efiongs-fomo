@@ -159,6 +159,15 @@ func TestAPullRequestTheOwnerEverAskedToChangeIsNeverClosedForItsAge(t *testing.
 			ev.DismissedReview.ReviewID, ev.DismissedReview.State = 2, "changes_requested"
 			e.events[41] = []githubapp.Event{ev}
 		},
+		// reported for its age, then asked and withdrawn, and the close reads the pull request before the loop does
+		"asked between the report and the close": func(e *entry) {
+			e.now = e.now.Add(6 * time.Hour)
+			e.task.remoteAt = e.now
+			e.pass()
+			e.review(41, projectOwner, "CHANGES_REQUESTED", "abc123")
+			e.review(41, projectOwner, "APPROVED", "abc123")
+			e.forge.pulls[0].EverAsked = true
+		},
 		// reported for its age, then asked and withdrawn before the schedule acted on the report
 		"asked after it was reported": func(e *entry) {
 			e.now = e.now.Add(6 * time.Hour)

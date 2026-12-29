@@ -23,7 +23,11 @@ type caretakerHub struct {
 	calls   []string
 	bodies  []string
 	// onReread runs before a single pull request is read again: what happens on GitHub between the two reads.
-	onReread   func()
+	onReread func()
+	// onReviews runs before each read of a pull request's reviews.
+	onReviews func()
+	// refuses is what GitHub answers every approval with; nil approves.
+	refuses    error
 	approveErr error
 }
 
@@ -45,6 +49,9 @@ func (h *caretakerHub) Pull(_ context.Context, n int) (githubapp.Pull, error) {
 	return githubapp.Pull{}, errors.New("no such pull request")
 }
 func (h *caretakerHub) PullReviews(_ context.Context, n int) ([]githubapp.Review, error) {
+	if h.onReviews != nil {
+		h.onReviews()
+	}
 	h.calls = append(h.calls, fmt.Sprintf("reviews %d", n))
 	return slices.Clone(h.reviews[n]), nil
 }
@@ -65,6 +72,9 @@ func (h *caretakerHub) Approve(_ context.Context, n int, head, body string) erro
 	if err := h.approveErr; err != nil {
 		h.approveErr = nil
 		return err
+	}
+	if h.refuses != nil {
+		return h.refuses
 	}
 	h.calls = append(h.calls, fmt.Sprintf("approve %d %s", n, head))
 	h.bodies = append(h.bodies, body)
@@ -170,6 +180,9 @@ func TestACaretakerPullRequestThatBreaksOneLimitGetsNoApproval(t *testing.T) {
 		}, "which an audit may not"},
 		"the owner asked for changes": {func(r *caretakerRig) { r.hub.review(11, owner, "CHANGES_REQUESTED", sha('a'), t0) }, ""},
 		"no record of the run":        {func(r *caretakerRig) { delete(r.records, 11) }, ""},
+		"the rules cannot be read again": {func(r *caretakerRig) {
+			r.loop.Reload = func() (CaretakerRules, error) { return CaretakerRules{}, errors.New("no settings") }
+		}, ""},
 	} {
 		r := newCaretakerRig()
 		c.set(r)
@@ -194,6 +207,11 @@ func TestACaretakerApprovesItsOwnGoodPullRequestOnceAndTouchesNoOther(t *testing
 	// An approval of the landing App on an older head, and anyone else's review of this one, are not "already approved".
 	r.hub.review(11, bot, "APPROVED", sha('9'), t0.Add(-48*time.Hour))
 	r.hub.review(11, "someone", "APPROVED", sha('a'), t0)
+	// Nor is a request for changes of the App's own that was dismissed.
+	r.hub.review(11, bot, "DISMISSED", sha('a'), t0)
+	dismissed := githubapp.Event{Event: "review_dismissed"}
+	dismissed.DismissedReview.ReviewID, dismissed.DismissedReview.State = r.hub.reviews[11][2].ID, "changes_requested"
+	r.hub.events = map[int][]githubapp.Event{11: {dismissed}}
 	r.pass(t)
 	r.pass(t)
 	if r.hub.did("auto-merge node-11 map-caretaker-2026-12-21") != 1 || r.hub.did("approve 11 "+sha('a')) != 1 || r.hub.did("approve") != 1 {
@@ -211,13 +229,29 @@ func TestACaretakerApprovesItsOwnGoodPullRequestOnceAndTouchesNoOther(t *testing
 
 func TestAChangeSinceTheCaretakerJudgedAPullRequestGivesNoApproval(t *testing.T) {
 	for name, between := range map[string]func(r *caretakerRig){
-		"a commit pushed":       func(r *caretakerRig) { r.hub.open[0].Head.SHA = sha('c') },
-		"the owner's review":    func(r *caretakerRig) { r.hub.review(11, owner, "COMMENTED", sha('a'), t0) },
-		"the owner asks change": func(r *caretakerRig) { r.hub.review(11, owner, "CHANGES_REQUESTED", sha('a'), t0) },
-		"retargeted":            func(r *caretakerRig) { r.hub.open[0].Base.Ref = "other" },
+		"a commit pushed": func(r *caretakerRig) { r.hub.open[0].Head.SHA = sha('c') },
+		"retargeted":      func(r *caretakerRig) { r.hub.open[0].Base.Ref = "other" },
 	} {
 		r := newCaretakerRig()
 		r.hub.onReread = func() { between(r); r.hub.onReread = nil }
+		r.pass(t)
+		if r.hub.did("approve") != 0 {
+			t.Errorf("%s: approved all the same: %v", name, r.hub.calls)
+		}
+	}
+	// The owner's reviews and the pull request are read again after auto-merge, the pull request last.
+	for name, between := range map[string]func(r *caretakerRig){
+		"the owner's review":                func(r *caretakerRig) { r.hub.review(11, owner, "COMMENTED", sha('a'), t0) },
+		"the owner asks change":             func(r *caretakerRig) { r.hub.review(11, owner, "CHANGES_REQUESTED", sha('a'), t0) },
+		"a push while the reviews are read": func(r *caretakerRig) { r.hub.open[0].Head.SHA = sha('c') },
+	} {
+		r := newCaretakerRig()
+		reads := 0
+		r.hub.onReviews = func() {
+			if reads++; reads == 2 {
+				between(r)
+			}
+		}
 		r.pass(t)
 		if r.hub.did("approve") != 0 {
 			t.Errorf("%s: approved all the same: %v", name, r.hub.calls)
@@ -314,5 +348,45 @@ func TestACaretakerEntryOfTheDaemonFileIsCheckedAndListed(t *testing.T) {
 		if code != 0 || !strings.Contains(out.String(), want) {
 			t.Errorf("exit %d, the check lacks %q:\n%s", code, want, out.String())
 		}
+	}
+	checker.BuildCaretaker = func(context.Context, Host, CaretakerEntry) (CaretakerWiring, error) {
+		return CaretakerWiring{}, errors.New("no login")
+	}
+	if code := checker.Check(context.Background(), []File{f}); code != EntryCheckFailed {
+		t.Errorf("an entry that fails its check: exit %d, want %d", code, EntryCheckFailed)
+	}
+	if _, err := LoadFile(daemonFile(t, t.TempDir(), "d", "/srv/d", entry)); err != nil {
+		t.Errorf("a daemon of caretakers alone: %v", err)
+	}
+}
+
+func TestAnApprovalGitHubKeepsRefusingIsReportedOnceSixHoursAndAnHourHavePassed(t *testing.T) {
+	r := newCaretakerRig()
+	r.hub.open[0].CreatedAt = t0
+	r.hub.refuses = errors.New("reviews are forbidden")
+	at := func(d time.Duration) string {
+		r.now = t0.Add(d)
+		r.pass(t)
+		return r.told[11]
+	}
+	for _, d := range []time.Duration{0, 2 * time.Hour} {
+		if got := at(d); got != "" {
+			t.Fatalf("open %s: %q before it was open six hours", d, got)
+		}
+	}
+	r.restart()
+	for _, d := range []time.Duration{30 * time.Hour, 30*time.Hour + 30*time.Minute} {
+		if got := at(d); got != "" {
+			t.Fatalf("after a restart and a pause: %q before an hour of refusals was seen", got)
+		}
+	}
+	got := at(31 * time.Hour)
+	if !AgeReason(got) || !strings.Contains(got, "reviews are forbidden") {
+		t.Fatalf("told %q, want an age reason with GitHub's own", got)
+	}
+	r.hub.review(11, owner, "CHANGES_REQUESTED", sha('a'), t0)
+	r.hub.review(11, owner, "APPROVED", sha('a'), t0)
+	if got := at(40 * time.Hour); got != "" {
+		t.Fatalf("the owner asked for a change, yet told %q", got)
 	}
 }
