@@ -106,26 +106,21 @@ func passed(from, poolLogin, deployKeyFile string) []string {
 	return args
 }
 
-// keysFrom reads the model key and the deploy key the way review run does (the environment, then the secrets files; the deploy
-// key then its file), only to remove them from what the job says, posts and keeps.
-func keysFrom(from, home, deployKeyFile string) func(modelEnv, deployEnv string) []string {
-	return func(modelEnv, deployEnv string) []string {
-		lookup, err := secretfile.Lookup(from, os.Environ(), home)
-		if err != nil {
-			return nil
-		}
+// keysFrom reads the keys the desk sends: the model key under the repository's granted secret, the way review run reads it,
+// and the deploy key file given for all. Only to remove them from what the job says, posts and keeps; a repository's own
+// deploy key file the job reads itself.
+func keysFrom(from, home, deployKeyFile string) func(modelKeySecret string) []string {
+	return func(modelKeySecret string) []string {
 		var keys []string
-		if modelEnv != "" {
-			keys = append(keys, lookup(modelEnv))
-		}
-		if deployEnv != "" {
-			key := lookup(deployEnv)
-			if key == "" && deployKeyFile != "" {
-				if data, err := os.ReadFile(deployKeyFile); err == nil {
-					key = string(data)
-				}
+		if modelKeySecret != "" {
+			if lookup, err := secretfile.Lookup(from, os.Environ(), home); err == nil {
+				keys = append(keys, lookup(modelKeySecret))
 			}
-			keys = append(keys, key)
+		}
+		if deployKeyFile != "" {
+			if data, err := os.ReadFile(deployKeyFile); err == nil {
+				keys = append(keys, string(data))
+			}
 		}
 		return keys
 	}

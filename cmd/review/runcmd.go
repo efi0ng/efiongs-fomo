@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
@@ -24,7 +23,6 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/review/prmarker"
 	"github.com/efi0ng/efiongs-fomo/internal/review/publish"
 	"github.com/efi0ng/efiongs-fomo/internal/review/run"
-	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
 	"github.com/nats-io/nats.go"
 )
 
@@ -35,6 +33,10 @@ func runCommand(args []string, out, errs io.Writer) (int, error) {
 		q.commonFlags(f)
 		f.StringVar(&q.prompt, "prompt", "", "the review prompt")
 		f.StringVar(&q.triagePrompt, "triage-prompt", "", "the triage prompt")
+		f.Func("model-key-secret", "the name of the secret that holds the model key (never its value). Given, also empty (no paid key): model_key_env and deploy_key_env of the config are not looked up, and the deploy key comes from --deploy-key-file only", func(v string) error {
+			q.modelKeySecret = &v
+			return nil
+		})
 		f.IntVar(&q.pr, "pr", 0, "optional: the pull request to guard and comment on (needs [github] in the config): a head with a marker there is not run again, and a run that leased a pod leaves its cost marker")
 	}, "config", "plan", "branch", "head", "prompt", "triage-prompt", "result"); err != nil {
 		return 0, err
@@ -64,8 +66,9 @@ type request struct {
 	configFile, plan, branch, head, resultPath, heartbeatPath string
 	prompt, triagePrompt                                      string // files
 	poolLogin, settingsFrom, deployKeyFile, podTools          string
-	hostPackage                                               string // the daemon's Factory release, handed on by `review answer`
-	factoryFile                                               string // optional: the default branch's factory.toml, already fetched
+	modelKeySecret                                            *string // --model-key-secret; nil: not given, the config names the keys
+	hostPackage                                               string  // the daemon's Factory release, handed on by `review answer`
+	factoryFile                                               string  // optional: the default branch's factory.toml, already fetched
 	pr                                                        int
 	trial, session                                            bool
 	afterArgs                                                 []string
@@ -191,7 +194,7 @@ func launch(q request, errs io.Writer) (int, error) {
 		deps.Model = modelSource(nc, cfg.Model, deps.Say)
 	}
 	code := run.Run(ctx, deps, run.Job{Config: cfg, Plan: q.plan, Branch: q.branch, Head: q.head, Prompt: text["prompt"], TriagePrompt: text["triage prompt"],
-		ModelKey: modelKey, DeployKey: deployKey, ResultPath: q.resultPath, HeartbeatPath: q.heartbeatPath, Trial: q.trial, Origin: asked,
+		ModelKey: modelKey, ModelKeyName: q.modelKeyName(), DeployKey: deployKey, ResultPath: q.resultPath, HeartbeatPath: q.heartbeatPath, Trial: q.trial, Origin: asked,
 		Session: q.session, AfterArgs: q.afterArgs, Secrets: secrets, UsageTool: usage, HostPackage: q.hostPackage})
 	if gh != nil && leftACost(code) {
 		postCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second) // an interrupted run still leaves its marker
@@ -218,37 +221,6 @@ func modelSource(nc *nats.Conn, model string, say func(string)) *modellogin.Sour
 		Switch: modellogin.DefaultSwitchFile(),
 		Say:    say,
 	}
-}
-
-// keys reads the model key, and the deploy key of an ssh repo_url, from the environment, else from the secrets files
-// of the settings checkout's .env; the deploy key then from --deploy-key-file. A refusal names a variable, never a value.
-func (q request) keys(cfg config.Config) (modelKey, deployKey string, err error) {
-	from := q.settingsFrom
-	if from == "" {
-		from = "."
-	}
-	home, _ := os.UserHomeDir()
-	lookup, err := secretfile.Lookup(from, os.Environ(), home)
-	if err != nil {
-		return "", "", err
-	}
-	if modelKey = lookup(cfg.ModelKeyEnv); modelKey == "" && !cfg.ModelLogin.Set() { // a subscription run needs no paid key
-		return "", "", fmt.Errorf("%s (the model key) is set neither in the environment nor in the secrets files of %s", cfg.ModelKeyEnv, from)
-	}
-	if !cfg.NeedsDeployKey() {
-		return modelKey, "", nil
-	}
-	if deployKey = lookup(cfg.DeployKeyEnv); deployKey == "" && q.deployKeyFile != "" {
-		data, rerr := os.ReadFile(q.deployKeyFile)
-		if rerr != nil {
-			return "", "", fmt.Errorf("the deploy key file cannot be read: %w", rerr)
-		}
-		deployKey = string(data)
-	}
-	if strings.TrimSpace(deployKey) == "" {
-		return "", "", fmt.Errorf("%s (the deploy key) is set neither in the environment, the secrets files of %s nor --deploy-key-file", cfg.DeployKeyEnv, from)
-	}
-	return modelKey, deployKey, nil
 }
 
 // preflight is `run`'s refusals before any lease: caps above the base branch's, and a head origin does not have.

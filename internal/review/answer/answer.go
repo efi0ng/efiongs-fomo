@@ -43,14 +43,15 @@ type Job struct {
 	Progress []string // the command that gives the plan's progress link
 	Plans    func() (Plans, error)
 	Store    Store // nil: the record stays in the folder
-	// Keys are the secrets the review's environment holds, for the config's key names (the model key, the deploy key).
-	Keys func(modelKeyEnv, deployKeyEnv string) []string
+	// Keys are the secrets the desk sends to a repository's review besides its own deploy key file: the model key under the
+	// secret the daemon file grants it ("" for none) and the deploy key given for all.
+	Keys func(modelKeySecret string) []string
 	// Review runs `review run` with args in dir and gives what it said to log; its status is the review's: 0 ran, 1 not run, 2
 	// usage and 3 refused (these two: nothing leased), anything else may have leased a pod.
 	Review func(ctx context.Context, dir string, args []string, log io.Writer) int
 	Run    landing.Runner // the progress command
 	Git    landing.Git    // the checkout's git
-	Pass   []string       // options handed on to `review run`: --pool-login, --settings-from, --deploy-key-file
+	Pass   []string       // options handed on to `review run` for every repository: --pool-login, --settings-from, --deploy-key-file
 	Say    func(string)
 }
 

@@ -58,6 +58,7 @@ type Repo struct {
 	// DeployKeyFile and SSHCommand are the repository's own deploy key, for the review job; "" for a daemon with one key
 	// for all, and for a public repository.
 	DeployKeyFile, SSHCommand string
+	ModelKeySecret            string // the secret that holds this repository's model key; "" for no paid key
 }
 
 // Desk is the review desk. Make it with New and set what a daemon or a test needs after.

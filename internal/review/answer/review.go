@@ -51,6 +51,8 @@ func (j *Job) review(ctx context.Context, it item, p prepared, secrets *secretSe
 	if it.repo.DeployKeyFile != "" { // the last one given counts: this repository's, not one handed to all of them
 		args = append(args, "--deploy-key-file", it.repo.DeployKeyFile)
 	}
+	// always given, also empty: the repository's settings then name no key of this machine's
+	args = append(args, "--model-key-secret", it.repo.ModelKeySecret)
 	out := &lineWriter{out: sink, secrets: secrets}
 	code := j.Review(ctx, p.checkout, args, out)
 	_ = out.Flush()

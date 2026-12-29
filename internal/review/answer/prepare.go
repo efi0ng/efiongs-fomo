@@ -15,6 +15,7 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/reviewdesk"
+	"github.com/efi0ng/efiongs-fomo/internal/review/config"
 	"github.com/efi0ng/efiongs-fomo/internal/review/prmarker"
 )
 
@@ -41,31 +42,33 @@ func (j *Job) prepare(ctx context.Context, it item, secrets *secretSet, say func
 		}
 		secrets.add(string(key))
 	}
+	if j.Keys != nil {
+		secrets.add(j.Keys(repo.ModelKeySecret)...)
+	}
 	raw, err := repo.GitHub.DefaultBranchFile(ctx, repo.Config)
 	if err != nil {
 		return prepared{}, notRun{public: reasonSettings, log: err.Error()}
 	}
 	factory, _ := repo.GitHub.DefaultBranchFile(ctx, "factory.toml") // none: the settings give their own logins
-	config := prmarker.FillMarks(raw, prmarker.SessionMarks(j.Marks, factory))
+	filled := prmarker.FillMarks(raw, prmarker.SessionMarks(j.Marks, factory))
 	var settings struct {
-		ModelKeyEnv  string `toml:"model_key_env"`
-		DeployKeyEnv string `toml:"deploy_key_env"`
-		RecordDir    string `toml:"record_dir"`
-		Store        struct {
+		ModelLogin config.ModelLogin `toml:"model_login"`
+		RecordDir  string            `toml:"record_dir"`
+		Store      struct {
 			Prefix string `toml:"prefix"`
 		} `toml:"store"`
 		Git struct {
 			RepoURL string `toml:"repo_url"`
 		} `toml:"git"`
 	}
-	if _, err := toml.Decode(config, &settings); err != nil {
+	if _, err := toml.Decode(filled, &settings); err != nil {
 		return prepared{}, notRun{public: reasonSettings, log: "the review settings are not TOML"}
 	}
-	if again, err := prmarker.ReadAnswering(config, nil, it.set.Service, factory); err != nil || again.Name != it.set.Name {
+	if again, err := prmarker.ReadAnswering(filled, nil, it.set.Service, factory); err != nil || again.Name != it.set.Name {
 		return prepared{}, notRun{public: reasonSettings, log: "the review settings changed while the request waited"}
 	}
-	if j.Keys != nil {
-		secrets.add(j.Keys(settings.ModelKeyEnv, settings.DeployKeyEnv)...)
+	if !settings.ModelLogin.Set() { // without it the paid key is spent whatever the owner's paid-key switch says
+		return prepared{}, notRun{public: reasonNoModelLogin}
 	}
 	holder := j.holder(repo.TemplateFrom, repo.Name)
 	if holder == nil {
@@ -89,7 +92,7 @@ func (j *Job) prepare(ctx context.Context, it item, secrets *secretSet, say func
 		return prepared{}, err
 	}
 	p := prepared{recordDir: settings.RecordDir, recordPrefix: recordPrefix(settings.Store.Prefix), config: filepath.Join(folder, "review.toml"), review: filepath.Join(folder, "review.md"), triage: filepath.Join(folder, "triage.md"), factory: filepath.Join(folder, "factory.toml")}
-	for path, text := range map[string]string{p.config: config, p.review: review, p.triage: triage, p.factory: factory} {
+	for path, text := range map[string]string{p.config: filled, p.review: review, p.triage: triage, p.factory: factory} {
 		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 			return prepared{}, err
 		}

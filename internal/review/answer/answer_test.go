@@ -314,7 +314,7 @@ func TestSecretsAndTheProgressLinkAreRemovedFromWhatIsSaidPostedAndKept(t *testi
 	}
 }
 
-// A daemon of several repositories names each one's own deploy key: its review and its checkout are read with it, not with
+// A daemon of several repositories names each one's own model key and deploy key: its review and its checkout are read with it, not with
 // one handed to all of them, and it is scrubbed like any key. A key that cannot be read stops before the lease.
 func TestARepositorysOwnDeployKeyGoesToItsReviewAndItsCheckout(t *testing.T) {
 	w := one(t)
@@ -327,10 +327,19 @@ func TestARepositorysOwnDeployKeyGoesToItsReviewAndItsCheckout(t *testing.T) {
 		git = append(git, strings.Join(args, " "))
 		return 0, ""
 	}
+	w.job.Repos[0].ModelKeySecret = "GRANTED_KEY"
+	var asked []string
+	w.job.Keys = func(name string) []string {
+		asked = append(asked, name)
+		return nil
+	}
 	w.output = "the pod got OWN-KEY-LINE-0123456789\n"
 	w.do()
 	if len(w.reviews) != 1 || w.reviews[0].args["--deploy-key-file"] != own {
 		t.Fatalf("the review was given %v (%v)", w.reviews, w.said)
+	}
+	if got := w.reviews[0].args["--model-key-secret"]; got != "GRANTED_KEY" || !slices.Equal(asked, []string{"GRANTED_KEY"}) {
+		t.Errorf("the granted secret: the review was given %q, the scrub asked for %q", got, asked)
 	}
 	if !slices.Contains(git, "config core.sshCommand ssh -i "+own) {
 		t.Errorf("the checkout's git: %v", git)
@@ -344,6 +353,15 @@ func TestARepositorysOwnDeployKeyGoesToItsReviewAndItsCheckout(t *testing.T) {
 	w.do()
 	if len(w.reviews) != 0 || !slices.Equal(w.hub().answers(), []string{reasonCheckout}) {
 		t.Errorf("with no key: ran %v, answers %q", w.reviews, w.hub().answers())
+	}
+
+	w = one(t) // a repository granted no model key: the flag still goes, empty, so its settings name none
+	w.do()
+	if len(w.reviews) != 1 {
+		t.Fatalf("no granted secret: %v (%v)", w.reviews, w.said)
+	}
+	if got, given := w.reviews[0].args["--model-key-secret"]; !given || got != "" {
+		t.Errorf("no granted secret: the flag given %v as %q", given, got)
 	}
 }
 
@@ -414,6 +432,12 @@ func TestWhatCannotBeBuiltStopsBeforeTheLeaseWithAFixedReason(t *testing.T) {
 			w.hub().files["review.toml"] = strings.Replace(settingsText("0.5"), marker, "other", 1)
 		}, reasonSettings},
 		"settings are junk": {func(w *world) { w.hub().files["review.toml"] = "= = =" }, ""},
+		"no [model_login]": {func(w *world) {
+			w.hub().files["review.toml"] = strings.Replace(settingsText("0.5"), "[model_login]\nsubject = \"models.login\"\n", "", 1)
+		}, reasonNoModelLogin},
+		"an empty [model_login]": {func(w *world) {
+			w.hub().files["review.toml"] = strings.Replace(settingsText("0.5"), "subject = \"models.login\"\n", "", 1)
+		}, reasonNoModelLogin},
 	} {
 		w := one(t)
 		w.onLinear = nil
