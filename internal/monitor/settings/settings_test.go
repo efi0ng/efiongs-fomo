@@ -80,7 +80,7 @@ func TestLoadFillsTheThreeKeysFromTheFactorysFoldersWhenTheFileLeavesThemOut(t *
 		return s
 	}
 	s := load(project)
-	want := []string{filepath.Join(base, "secrets", "settings.env"), filepath.Join(base, "secrets", "secrets.env"), filepath.Join(base, "secrets", "secrets.eva.env")}
+	want := []string{filepath.Join(base, "secrets", "settings.env"), filepath.Join(base, "secrets", "secrets.env"), filepath.Join(base, "secrets", "secrets.eva.env"), filepath.Join(base, "secrets", "settings.eva.env")}
 	if s.LoginFolder != filepath.Join(base, "logins") || s.BrokerLoginFolder != filepath.Join(base, "ci") || strings.Join(s.SecretsFiles, "|") != strings.Join(want, "|") ||
 		!s.Default.LoginFolder || !s.Default.BrokerLoginFolder || !s.Default.SecretsFiles {
 		t.Errorf("defaults read as %+v", s)

@@ -58,7 +58,7 @@ the push of the record; on Windows the key file's path is given to ssh with forw
 
 A `git.repo_url` that starts with `https://` (a public repository) is cloned with no key: `deploy_key_env` may be left out, no deploy key file goes up, `GIT_SSH_COMMAND` is not set and `REVIEW_DEPLOY_KEY_FILE` is not defined; the pod then needs only `git`. A record pushed with `git.record_ref` to an https repository uses the caller's own git credentials. An ssh `repo_url` still needs `deploy_key_env` and its key.
 
-Where the keys come from (never printed, never on a command line): the model key, and an ssh config's deploy key, are read from the process environment (the variable `model_key_env` / `deploy_key_env` names), else from the secrets files that `SECRETS_FILES` names (that variable from the environment, else the layers `internal/secretfile/lookup.go` reads: the base secrets folder first (`settings.env`, `secrets.env`, `secrets.<FOMO_IDENTITY>.env`), then the `.env` of the settings checkout (`--settings-from CHECKOUT`, else the working repository), then the project's own files); the deploy key else from `--deploy-key-file FILE`.
+Where the keys come from (never printed, never on a command line): the model key, and an ssh config's deploy key, are read from the process environment (the variable `model_key_env` / `deploy_key_env` names), else from the secrets files that `SECRETS_FILES` names (that variable from the environment, else the layers `internal/secretfile/lookup.go` reads: the base secrets folder first (`settings.env`, `secrets.env`, `secrets.<FOMO_IDENTITY>.env`, `settings.<FOMO_IDENTITY>.env`), then the `.env` of the settings checkout (`--settings-from CHECKOUT`, else the working repository), then the project's own files); the deploy key else from `--deploy-key-file FILE`.
 
 Pool login: `--pool-login DIR` (default the environment variable `POD_POOL_LOGIN`) is a folder holding `pod-pool.toml` (`[broker] url`), `agent.json` (the agent login `pod-pool broker-config` wrote) and `agent_ssh_key` (this machine's private key). With it the config leaves out `[pool]` and `ssh_key_file` (giving both is an error); without it the config must have them. A missing file is refused, named, before any lease. `record_dir` may be relative: it resolves against the working folder the command is run in.
 
@@ -345,7 +345,7 @@ Further keys: each `[[secret_files]]` entry names a variable on the caller (`env
 (`file`). The tool uploads the variable's text there as it does the model key (mode 600, never on a command line, scrubbed
 from the record, the result and what it says), and, with a `work_user`, hands the file to that user once `install` has
 run. Its folder must be one the work user can enter: put it under a folder `setup` makes reachable (`$REVIEW_ROOT/keys/`
-is the model key's own). A variable that is empty refuses the session (exit 3). An `--after-arg` is on the pod's command
+is the model key's own). A variable that is empty refuses the session (exit 3). The files are deleted before the pod is released for another lease, however the run ended; a pod whose files cannot be deleted is removed instead. An `--after-arg` is on the pod's command
 line and in no key's place: never give a key in one.
 
 The record has `session.out` (the pass's output), `after.out` (the after command's), the install output and the prompt.

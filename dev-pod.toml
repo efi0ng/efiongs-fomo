@@ -54,9 +54,9 @@ path = "denylist"
 optional = true
 file = "/home/agent/.config/efiongs-fomo/denylist.txt"
 
-# Held before any pod is rented: agent-one's secrets file by name, and the bucket's writing key by value, under whatever name a value is sent.
+# Held before any pod is rented: agent-one's secrets and settings files by name, and the bucket's writing key by value, under whatever name a value is sent.
 [never_send]
-files = ["secrets.agent-one.env"]
+files = ["secrets.agent-one.env", "settings.agent-one.env"]
 equal_to = [{ path = "secrets", key = "CI_STORE_WRITE_KEY_ID" }, { path = "secrets", key = "CI_STORE_WRITE_SECRET" }]
 
 # The session (the Factory's launcher, `fomo-session`, runs it: the model file, the needs-you format, OpenCode's model check, `fomo-agents run`; the project's own hooks are `factory.toml`'s [account]).

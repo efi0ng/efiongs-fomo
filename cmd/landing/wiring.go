@@ -53,10 +53,13 @@ func (w *projectWiring) reload() (queue.Facts, error) {
 }
 
 // head is the commit the copy is at; "" when git cannot say, which then never counts as a move on its own.
-func (w *projectWiring) head() string {
+func (w *projectWiring) head() string { return copyHead(w.e.Checkout) }
+
+// copyHead is the commit a release copy is at; "" when git cannot say.
+func copyHead(checkout string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), daemon.CallLimit)
 	defer cancel()
-	if code, out := landing.ExecGit(ctx, w.e.Checkout, "rev-parse", "HEAD"); code == 0 {
+	if code, out := landing.ExecGit(ctx, checkout, "rev-parse", "HEAD"); code == 0 {
 		return out
 	}
 	return ""

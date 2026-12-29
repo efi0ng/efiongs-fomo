@@ -64,7 +64,7 @@ type auditForge struct {
 var _ audit.Forge = auditForge{}
 
 func (f auditForge) Pulls(ctx context.Context) ([]audit.Pull, error) {
-	open, err := f.Read.OpenPRs(ctx)
+	open, err := f.Read.OpenPulls(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -78,9 +78,19 @@ func (f auditForge) Pulls(ctx context.Context) ([]audit.Pull, error) {
 		if err != nil {
 			return nil, err
 		}
+		// Head, state and mergeability are of this one read: a push since the list must not be judged by the old head.
+		if one.State != "open" {
+			continue
+		}
+		if pr.Reviews, err = f.Read.PullReviews(ctx, pr.Number); err != nil { // only for its own: the list reads no other's
+			return nil, err
+		}
+		if pr.Events, err = f.Read.PullEvents(ctx, pr.Number); err != nil {
+			return nil, err
+		}
 		latest := queue.LatestReview(pr, f.Owner)
-		found = append(found, audit.Pull{Number: pr.Number, Branch: pr.Head.Ref, Head: pr.Head.SHA, Mergeable: one.Mergeable,
-			ChangesRequested: latest != nil && latest.State == "CHANGES_REQUESTED", Approved: latest != nil && latest.State == "APPROVED", Opened: pr.CreatedAt})
+		found = append(found, audit.Pull{Number: pr.Number, Branch: pr.Head.Ref, Head: one.Head.SHA, Mergeable: one.Mergeable,
+			EverAsked: queue.EverAskedChanges(pr, f.Owner), ChangesRequested: latest != nil && latest.State == "CHANGES_REQUESTED", Approved: latest != nil && latest.State == "APPROVED", Opened: pr.CreatedAt})
 	}
 	return found, nil
 }

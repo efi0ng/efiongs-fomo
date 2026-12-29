@@ -70,6 +70,18 @@ settings = "tools/box/product-box.toml" # in the product's repository
 # model_key_secret = "..."                     # in secrets.box; left out: the subscription only
 # pod_cap_setting = "..."                      # in settings.box, as model_cap_setting
 
+# One per public repository that has a map caretaker ([[daemon.caretaker]] in its factory.toml) and no landing queue: the
+# central Droplet reads it over https and builds no box for it. A repository that is a [[product]] is refused, as are two of
+# one name under different owners.
+# [[caretaker]]
+# repo = "example-owner/example-tools"
+# log_prefix = "caretakers/example-tools"      # its own place in the log store
+# days = 7                                     # the period, required; 0 turns the entry off
+# session = "caretaker-review.toml"            # the audit's session settings, in the repository
+# client_id_secret = "CARETAKER_CLIENT_ID"     # in secrets.box
+# key_file_secret = "CARETAKER_KEY_FILE"       # may be another caretaker's; never the [app]'s
+# pod_cap_setting = "..."                      # in settings.box, as model_cap_setting; left out: the session's caps
+
 # One per repository whose reviews the desk answers; the App above is installed on each. The desk reads a repository's
 # review settings, templates and pull requests through the App. The review's pod clones it over https when its review
 # settings give an https repo_url (a public repository), else with a read-only deploy key: a product's repository has the

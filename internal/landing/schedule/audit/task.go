@@ -49,6 +49,9 @@ type Task struct {
 	Tracker  suite.Tracker // files into the project's team with its labels and priority; no assignee
 	NoOKDays int           // the days with no audit that ended ok after which an issue is filed
 	Say      func(string)
+	// Suffix ends the title of every issue of this audit, so that several audits may file into one team: only titles with
+	// it stop this one or skip its cards. Empty for a landing project.
+	Suffix string
 
 	mu      sync.Mutex
 	reports map[int]report // pull request -> why the merge side says it cannot land
@@ -88,10 +91,15 @@ func New(name string, days int, store schedule.Store, prefix, folder, answer str
 // CannotLand is what the merge side tells the task when an audit's pull request cannot land (red tests, a broken limit, a
 // refused merge): the task closes it with a comment, deletes its branch, counts a failure and lets the next audit replace it.
 // A pull request the owner asked changes on is left alone. Safe to call from another goroutine.
-// The reason is of the head it names: once the pull request is pushed again, it is no reason.
+// The reason is of the head it names: once the pull request is pushed again, it is no reason. An empty reason takes back
+// one reported before and not yet acted on.
 func (t *Task) CannotLand(number int, head, why string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if why == "" {
+		delete(t.reports, number)
+		return
+	}
 	t.reports[number] = report{head, why}
 }
 
@@ -221,7 +229,7 @@ func (t *Task) replace(ctx context.Context, now time.Time) string {
 			continue // the card is known once the run's result is settled: a conflict recorded now would lose it
 		}
 		fresh, found := t.current(ctx, p)
-		if !found || orphaned && fresh.Approved || unmergeable && (fresh.Mergeable == nil || *fresh.Mergeable) { // pushed to, changed on or mergeable since it was read
+		if !found || orphaned && fresh.Approved || reported && fresh.EverAsked && daemon.AgeReason(why) || unmergeable && (fresh.Mergeable == nil || *fresh.Mergeable) { // pushed to, changed on or mergeable since it was read
 			continue
 		}
 		p = fresh
@@ -342,7 +350,7 @@ func (t *Task) stop(ctx context.Context, now time.Time) string {
 		return ""
 	}
 	failed = failed[:FailedInARow]
-	id, err := t.file(ctx, stoppedTitle, stopBody(t.Name, failed))
+	id, err := t.file(ctx, stoppedTitle+t.Suffix, stopBody(t.Name, failed))
 	if err != nil {
 		t.tell(fmt.Sprintf("%s: could not file the stop after %d failed runs in a row: %v", t.Name, FailedInARow, err))
 		return ""
@@ -401,7 +409,7 @@ func (t *Task) noGood(ctx context.Context, now time.Time) string {
 	if i := slices.IndexFunc(t.history, func(r schedule.Record) bool { return r.Str("result") != schedule.ResultRunning }); i >= 0 {
 		newest = t.history[i]
 	}
-	title := fmt.Sprintf(noGoodTitleFormat, t.NoOKDays)
+	title := fmt.Sprintf(noGoodTitleFormat, t.NoOKDays) + t.Suffix
 	if t.openIssue(title) != "" {
 		return ""
 	}
@@ -428,7 +436,7 @@ func (t *Task) clear(ctx context.Context, now time.Time) bool {
 		return false
 	}
 	failed, stopped := tally(t.history)
-	if len(failed) >= FailedInARow || stopped != nil && t.isOpen(stopped.Str("issue")) || t.openIssue(stoppedTitle) != "" {
+	if len(failed) >= FailedInARow || stopped != nil && t.isOpen(stopped.Str("issue")) || t.openIssue(stoppedTitle+t.Suffix) != "" {
 		return false // the open stop issue holds the audit, whether or not its record was written
 	}
 	return len(t.pulls) == 0
@@ -442,7 +450,8 @@ func (t *Task) isOpen(id string) bool {
 func (t *Task) skip() []string {
 	var cards []string
 	for _, i := range t.issues {
-		if card, ok := cardOf(i.Title); ok {
+		title, ours := strings.CutSuffix(i.Title, t.Suffix)
+		if card, ok := cardOf(title); ours && ok {
 			cards = append(cards, card)
 		}
 	}

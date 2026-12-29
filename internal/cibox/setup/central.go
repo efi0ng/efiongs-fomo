@@ -52,43 +52,83 @@ func (l layout) centralReviewRepos(clientID string) []daemon.ReviewRepo {
 	return repos
 }
 
-// caretakerCommand is the job of the product whose caretaker's kind is job: the daemon's user reads the target and the
-// audit's settings from the product's copy when the job runs. The schedule adds the run's id and the card.
+// caretakerCommand is the job of the caretaker whose kind is job, a [[caretaker]] entry's or a product's: the daemon's
+// user reads the target and the audit's settings from the repository's copy when the job runs. The schedule adds the run's
+// id and the card. An entry's repository is public, so its job is given no deploy key.
 func (l layout) caretakerCommand(job string) []string {
+	for _, c := range l.Central.Caretakers {
+		if cibox.RepoCaretakerKind(c.Repo) == job {
+			return l.caretakerArgv(l.CaretakerFolders(c), cibox.PublicCloneURL(c.Repo), c.Job(), "")
+		}
+	}
 	i := slices.IndexFunc(l.Central.Products, func(p cibox.Product) bool { return cibox.CaretakerKind(p) == job })
 	p := l.Central.Products[i]
-	c, f := p.Caretaker, l.ProductFolders(p)
-	argv := []string{l.Program(programMapCaretaker), "run", "--dir", f.Queue, "--project", f.Copy, "--repo", cibox.CloneURL(p.Repo), "--session", c.Session,
+	return l.caretakerArgv(l.ProductFolders(p), cibox.CloneURL(p.Repo), *p.Caretaker, l.RepoKey(p).Key)
+}
+
+func (l layout) caretakerArgv(f cibox.ProductFolders, repo string, c cibox.BoxCaretaker, deployKey string) []string {
+	argv := []string{l.Program(programMapCaretaker), "run", "--dir", f.Queue, "--project", f.Copy, "--repo", repo, "--session", c.Session,
 		"--secrets", l.SecretsFile(), "--client-id-secret", c.ClientIDSecret, "--key-file-secret", c.KeyFileSecret,
-		"--review", l.Program(programReview), "--pool-login", l.CredsDir(), "--deploy-key-file", l.RepoKey(p).Key, "--release-from", l.Folders.App}
+		"--review", l.Program(programReview), "--pool-login", l.CredsDir()}
+	if deployKey != "" {
+		argv = append(argv, "--deploy-key-file", deployKey)
+	}
+	argv = append(argv, "--release-from", l.Folders.App)
 	return withOptional(argv, [][2]string{{"--model-key-secret", c.ModelKeySecret}, {"--pod-cap-env", c.PodCapSetting}, {"--model-cap-env", c.ModelCapSetting}})
 }
 
-// ensureProducts makes each product's folders, its copy and the daemon's work clone, all as the daemon's user with the
-// product's own read-only deploy key. The daemon cannot run a project with no copy, so a copy that cannot be made fails the set-up; a
-// landing makes a missing work clone. A plain trial box has no deploy key and makes none.
-func (r *run) ensureProducts() error {
+// centralCaretakers are the daemon's [[caretaker]] tables: one for each entry of the box file, its period its own.
+func (l layout) centralCaretakers(clientID string) []daemon.CaretakerEntry {
+	var entries []daemon.CaretakerEntry
+	for _, c := range l.Central.Caretakers {
+		f := l.CaretakerFolders(c)
+		entries = append(entries, daemon.CaretakerEntry{
+			Repo: c.Repo, Checkout: f.Copy, Dir: f.Queue, Work: f.Work, LogPrefix: c.LogPrefix, ClientID: clientID, KeyFile: l.appKey(),
+			Kind: cibox.RepoCaretakerKind(c.Repo), Days: *c.Days,
+		})
+	}
+	return entries
+}
+
+// ensureRepos makes each product's and each caretaker entry's folders, copy and daemon's work clone, all as the daemon's
+// user: a product's with its own read-only deploy key, an entry's over https with no credential. The daemon cannot run
+// with no copy, so a copy that cannot be made fails the set-up. A landing makes a missing work clone; nothing else does,
+// so an entry, which never lands, fails the set-up without its own. A plain trial box runs no daemon and makes none.
+func (r *run) ensureRepos() error {
 	if !r.lands() {
 		return nil
 	}
-	// A product's tracked symlink could point at a file of the Factory's, which the daemon would then read as the
-	// product's: with core.symlinks=false git writes it as a plain file, at the clone and at every later checkout.
-	const noLinks = "core.symlinks=false"
-	ci := r.l.ci()
 	for _, p := range r.box.Central.Products {
-		f := r.box.ProductFolders(p)
-		base := path.Dir(f.Copy)
-		if err := sh(r.h, "install", "-d", "-o", ci, "-g", ci, "-m", "0755",
-			path.Dir(path.Dir(base)), path.Dir(base), base, f.Queue); err != nil {
+		if err := r.ensureRepo(p.Repo, r.box.ProductFolders(p), cibox.CloneURL(p.Repo), r.box.SSHCommandFor(r.box.RepoKey(p).Key), true); err != nil {
 			return err
 		}
-		ssh := r.box.SSHCommandFor(r.box.RepoKey(p).Key)
-		if code, out := r.clone(cibox.CloneURL(p.Repo), f.Copy, ssh, noLinks); code != 0 {
-			return fmt.Errorf("the copy of %s was not made: %s", p.Repo, oneLine(out, 300))
+	}
+	for _, c := range r.box.Central.Caretakers {
+		if err := r.ensureRepo(c.Repo, r.box.CaretakerFolders(c), cibox.PublicCloneURL(c.Repo), "", false); err != nil {
+			return err
 		}
-		if code, out := r.clone(cibox.CloneURL(p.Repo), f.Work, ssh, noLinks); code != 0 {
-			r.h.Say(fmt.Sprintf("provision: the landing clone %s was not made (%s); a landing makes it", f.Work, oneLine(out, 200)))
+	}
+	return nil
+}
+
+func (r *run) ensureRepo(repo string, f cibox.ProductFolders, url, sshCommand string, lands bool) error {
+	// A repository's tracked symlink could point at a file of the Factory's, which the daemon would then read as the
+	// repository's: with core.symlinks=false git writes it as a plain file, at the clone and at every later checkout.
+	const noLinks = "core.symlinks=false"
+	ci := r.l.ci()
+	base := path.Dir(f.Copy)
+	if err := sh(r.h, "install", "-d", "-o", ci, "-g", ci, "-m", "0755",
+		path.Dir(path.Dir(base)), path.Dir(base), base, f.Queue); err != nil {
+		return err
+	}
+	if code, out := r.clone(url, f.Copy, sshCommand, noLinks); code != 0 {
+		return fmt.Errorf("the copy of %s was not made: %s", repo, oneLine(out, 300))
+	}
+	if code, out := r.clone(url, f.Work, sshCommand, noLinks); code != 0 {
+		if !lands {
+			return fmt.Errorf("the work clone of %s was not made: %s", repo, oneLine(out, 300))
 		}
+		r.h.Say(fmt.Sprintf("provision: the landing clone %s was not made (%s); a landing makes it", f.Work, oneLine(out, 200)))
 	}
 	return nil
 }

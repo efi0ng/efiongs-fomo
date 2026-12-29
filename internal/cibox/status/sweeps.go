@@ -7,6 +7,7 @@ import (
 	"path"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule"
@@ -22,7 +23,7 @@ func ifExists(path string) string {
 }
 
 // productSweepLines are a central Droplet's: each product's schedules as the daemon noted them when it took them, with
-// their periods, and the records below the product's place in the log store.
+// their periods, and the records below the product's place in the log store; then each caretaker entry's.
 func (d Deps) productSweepLines(ctx context.Context, ip string, say func(string, ...any)) {
 	for _, p := range d.Box.Central.Products {
 		var schedules []daemon.Schedule
@@ -42,6 +43,11 @@ func (d Deps) productSweepLines(ctx context.Context, ip string, say func(string,
 			}
 			say("%s", d.sweepLine(ctx, sweep, p.LogPrefix, s.Name, s.Days))
 		}
+	}
+	// An entry's period is the box file's own, so nothing on the box need say it.
+	for _, c := range d.Box.Central.Caretakers {
+		sweep := Sweep{Name: cibox.CaretakerSweep + " (" + c.Repo + ")"}
+		say("%s", d.sweepLine(ctx, sweep, c.LogPrefix, cibox.CaretakerSweep, *c.Days))
 	}
 }
 

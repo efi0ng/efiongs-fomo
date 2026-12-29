@@ -16,7 +16,10 @@ const logPrefixName = "log-prefix"
 // in the job service's file cfg. A command of the landing program's `test` or `suite` with no --log-prefix writes at the
 // root ("."); any other command is looked at only when it names a --log-prefix.
 func PlaceRefusals(cfg jobs.Config, e Entry) []string {
-	kinds := []string{e.JobKind}
+	var kinds []string
+	if e.JobKind != "" { // a caretaker entry has no test
+		kinds = append(kinds, e.JobKind)
+	}
 	for _, sc := range e.Schedule {
 		kinds = append(kinds, sc.Kind)
 	}

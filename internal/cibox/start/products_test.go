@@ -186,14 +186,7 @@ func TestOneTimeLimitCoversEveryBoxWithRoomToCleanUp(t *testing.T) {
 	b.w.droplets, b.w.answers = nil, nil
 	ctx, stop := context.WithTimeout(context.Background(), 2*time.Second)
 	defer stop()
-	then := b.w.onSSH
-	b.w.onSSH = func(ip, command string) error {
-		if ip == boxIP && command == startJobs {
-			<-ctx.Done()
-			return ctx.Err()
-		}
-		return then(ip, command)
-	}
+	b.w.hangs = func(ip, command string) bool { return ip == boxIP && command == startJobs }
 	err = start.Run(ctx, b.d, start.Options{})
 	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "example-product: the start's 170 minutes ran out") ||
 		!strings.Contains(err.Error(), "example-other: not started, the start's 170 minutes ran out") {

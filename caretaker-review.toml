@@ -1,0 +1,110 @@
+# The Factory's own map caretaker session: `map-caretaker run` on the box (the box file's session settings) fills the caps and
+# the record folder and starts it with `review session`. One OpenCode pass checks one card against the code, a second judges the
+# card's invariant list (`second_prompt`), then `after` runs the checks of caretaker.toml, commits as the caretaker's App,
+# pushes the branch and opens the pull request. The pod has no Python and the caretaker needs no Go.
+# setup, install and check run as root; the rest run as work_user. A public repository is cloned over https: no deploy key.
+model = "gpt-6.2-sol"
+harness = "opencode"             # `map-caretaker run` refuses any other
+model_key_env = "MAP_CARETAKER_OPENAI_KEY"  # the loader needs a name; the caretaker never pays for the model and `run` refuses the paid route
+refuse_if_full = true            # a full pool answers `no pod` at once: the run is recorded and nothing is paid
+wait_minutes = 5                 # how long a pool with room may take to rent a pod
+renew_minutes = 5
+inactive_minutes = 35            # longer than every limit below
+model_cap_usd = 3.00             # both passes together, at list price; a raise is a pull request the owner approves
+pod_cap_usd = 0.50               # a run's pod cost; a raise is a pull request the owner approves
+work_dir = "/work/review"
+base_branch = "main"             # `map-caretaker run` refuses a session whose base is not its target
+work_user = "agent"              # the passes, the checks and the push run as this user, never root
+record_dir = "tmp/review/_records" # replaced by the job
+
+[model_login]                    # the owner's ChatGPT subscription, asked for over the broker
+subject = "models.login"
+
+[git]
+repo_url = "https://github.com/efi0ng/efiongs-fomo.git"
+author_name = "map-caretaker"
+author_email = "map-caretaker@users.noreply.github.com"
+
+[commands]
+# setup: makes the work user, adds curl and xz-utils when the pod lacks them, hands the run folder to the work user and makes
+# the folders above it and the uploaded keys' folder (root-made) traversable; the key files stay mode 600.
+# Last, the work user places the Factory's package in the clone's .fomo-bin/ and .fomo/ (both git-excluded by the install) and
+# makes `map-caretaker` and `map-check` shims in $REVIEW_ROOT/bin that run the launcher's tools; a failure stops the run
+# before the paid pass.
+setup = '''
+{ id agent >/dev/null 2>&1 || useradd -m -s /bin/bash agent; } &&
+{ { command -v curl && command -v xz; } >/dev/null ||
+  timeout -k 10 170 sh -c 'o="-o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"; apt-get $o update -qq && apt-get $o install -y -qq --no-install-recommends ca-certificates curl xz-utils >/dev/null' ||
+  { echo "Error: the download of curl and xz-utils by apt-get failed (30 s to start, 3 min to finish)"; false; }; } &&
+chown -R -h agent:agent "$REVIEW_ROOT" && chmod 711 /work/review/keys &&
+p="$(dirname "$REVIEW_ROOT")" && while [ "$p" != / ]; do chmod o+x "$p" || exit 1; p="$(dirname "$p")"; done &&
+{ setpriv --reuid=agent --regid=agent --init-groups env HOME=/home/agent timeout -s KILL 179 sh -c 'f=$(mktemp) && trap "rm -f $f" EXIT && curl -fsSL --connect-timeout 30 --speed-limit 1 --speed-time 30 --max-time 180 https://github.com/efi0ng/efiongs-fomo/releases/latest/download/first-download.sh -o "$f" && sh "$f" "$PWD" && mkdir -p "$REVIEW_ROOT/bin" && for t in map-caretaker map-check; do printf "#!/bin/sh\nexec %s/.fomo-bin/fomo %s \"\$@\"\n" "$PWD" "$t" > "$REVIEW_ROOT/bin/$t" && chmod +x "$REVIEW_ROOT/bin/$t" || exit 1; done && "$REVIEW_ROOT/bin/map-caretaker" --version && "$REVIEW_ROOT/bin/map-check" --version' ||
+  { echo "Error: the download of the Factory's package from github.com failed (30 s to start, 3 min to finish)"; false; }; }
+'''
+# install: review.toml's, whose comments say why, but for one word: only bin/opencode is removed, so setup's shims stay. A test
+# holds the two equal.
+install = '''
+NODE24_VERSION=24.23.0 &&
+NODE24_URL=https://nodejs.org/dist/v24.23.0/node-v24.23.0-linux-x64.tar.xz &&
+NODE24_SHA256=2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369 &&
+export PATH="$REVIEW_ROOT/node/bin:$PATH" &&
+{ { command -v fd && command -v rg; } >/dev/null || {
+  { timeout -k 10 170 sh -c 'o="-o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"; apt-get $o update -qq && apt-get $o install -y -qq --no-install-recommends fd-find ripgrep >/dev/null' ||
+    { echo "Error: the download of fd-find and ripgrep by apt-get failed (30 s to start, 3 min to finish)"; false; }; } &&
+  ln -sf "$(command -v fdfind)" /usr/local/bin/fd; }; } &&
+if node_have="$(/opt/node24/bin/node --version 2>/dev/null)" && [ "$node_have" = "v$NODE24_VERSION" ]; then
+  ln -sfn /opt/node24 "$REVIEW_ROOT/node" && echo "node $NODE24_VERSION: from the image" >> "$REVIEW_ROOT/sources"
+else
+  mkdir -p "$REVIEW_ROOT/node" &&
+  { curl -fsSL --connect-timeout 30 --speed-limit 1 --speed-time 30 --max-time 180 "$NODE24_URL" -o "$REVIEW_ROOT/node24.tar.xz" ||
+    { echo "Error: the download of $NODE24_URL failed (30 s to start, 3 min to finish)"; false; }; } &&
+  echo "$NODE24_SHA256  $REVIEW_ROOT/node24.tar.xz" | sha256sum -c - &&
+  tar -xJ --no-same-owner -C "$REVIEW_ROOT/node" --strip-components=1 -f "$REVIEW_ROOT/node24.tar.xz" &&
+  rm -f "$REVIEW_ROOT/node24.tar.xz" &&
+  echo "node $NODE24_VERSION: downloaded" >> "$REVIEW_ROOT/sources"
+fi &&
+{ out="$(setpriv --reuid=agent --regid=agent --init-groups env -C / HOME=/home/agent opencode --version 2>/dev/null)" && have="$(awk '{print $NF}' <<<"$out")" || have=; } &&
+have="${have#v}" && rm -rf "$REVIEW_ROOT/opencode-kept" "$REVIEW_ROOT/opencode" "$REVIEW_ROOT/bin/opencode" &&
+s=$SECONDS &&
+if [ "$have" = 2.6.7 ]; then
+  echo "opencode 2.6.7: from the image" >> "$REVIEW_ROOT/sources"
+elif why="$({ curl -sS -o /dev/null --connect-timeout 30 --max-time 30 https://registry.npmjs.org/@opencode/cli/2.6.7 && setpriv --reuid=agent --regid=agent --init-groups env -C / HOME="$REVIEW_ROOT/npm-home" timeout -s KILL $((179 - SECONDS + s)) npm install -g --prefix "$REVIEW_ROOT/opencode" @opencode/cli@2.6.7 ; } 2>&1)" &&
+  out="$(setpriv --reuid=agent --regid=agent --init-groups env -C / HOME=/home/agent timeout -s KILL 20 "$REVIEW_ROOT/opencode/bin/opencode" --version 2>/dev/null)" &&
+  got="$(awk '{print $NF}' <<<"$out")" && [ "${got#v}" = 2.6.7 ]; then
+  mkdir -p "$REVIEW_ROOT/bin" && ln -sfn "$REVIEW_ROOT/opencode/bin/opencode" "$REVIEW_ROOT/bin/opencode" && rm -rf "$REVIEW_ROOT/npm-home" && echo "opencode 2.6.7: downloaded" >> "$REVIEW_ROOT/sources"
+else
+  rm -rf "$REVIEW_ROOT/npm-home" "$REVIEW_ROOT/opencode-kept"
+  reason="$(grep -E '^(curl|npm error)' <<<"$why" | head -n 3 | tr '\n' ' ')"
+  reason="${reason:-it did not finish within 3 minutes, or does not run and print its version}"
+  if [ -n "$have" ]; then
+    echo "opencode $have kept: opencode 2.6.7 could not be installed: $reason" > "$REVIEW_ROOT/opencode-kept"
+  else
+    echo "Error: the download of @opencode/cli@2.6.7 failed (30 s to start, 3 min to finish): $reason"
+    false
+  fi
+fi
+'''
+# check: review.toml's, then where Node and OpenCode came from: a session has no report.
+check = '''export PATH="$REVIEW_ROOT/bin:$REVIEW_ROOT/node/bin:$PATH"; want=2.6.7; kept=; f="$REVIEW_ROOT/opencode-kept"; [ -f "$f" ] && [ ! -L "$f" ] && [ -O "$f" ] && kept="$(cat "$f")"; out="$(setpriv --reuid=agent --regid=agent --init-groups env -C / HOME=/home/agent opencode --version)" && have="$(awk '{print $NF}' <<<"$out")" && have="${have#v}" && [ -n "$have" ] && { [ "$have" = "$want" ] || case "$kept" in "opencode $have kept: opencode $want "*) echo "$kept" ;; *) echo "Error: installed opencode $have is not the pinned $want"; false ;; esac; } && cat "$REVIEW_ROOT/sources"'''
+# run: as review.toml's, without Go, the paid route or the fallback for a `review` that names no pass folder: the spend is read
+# from $REVIEW_PASS_DIR/data.
+run = '''export PATH="$REVIEW_ROOT/bin:$REVIEW_ROOT/node/bin:$PATH" OPENCODE_DISABLE_PROJECT_CONFIG=1 OPENCODE_DISABLE_CLAUDE_CODE=1 OPENCODE_DISABLE_AUTOUPDATE=1; [ "$REVIEW_MODEL_ROUTE" = subscription ] || { echo "Error: the map caretaker runs on the subscription login only"; exit 1; }; d="$REVIEW_PASS_DIR"; [ -n "$d" ] || exit 1; trap 'exit 143' HUP INT TERM && export XDG_DATA_HOME="$REVIEW_PASS_DIR/data" XDG_CONFIG_HOME="$d/config" && mkdir -m 700 "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" || exit 1; node -e 'const fs=require("fs");const a=fs.readFileSync(process.env.REVIEW_MODEL_KEY_FILE,"utf8").trim();fs.writeFileSync(process.argv[1],JSON.stringify([{id:"cred_review",integrationID:"openai",label:"review",active:true,value:{type:"oauth",methodID:"chatgpt-token-sharing",refresh:"unused",access:a,expires:Date.now()+864e5,metadata:{clientID:"unused",scopes:[]}}}]),{mode:0o600,flag:"wx"})' "$d/entry.json" && opencode auth import --standalone "$d/entry.json" >/dev/null && rm -f "$d/entry.json" || exit 1; opencode run --format json --auto --standalone --title review --model "openai/$REVIEW_MODEL#medium"'''
+# @CARD@ is the card's file name, written by `map-caretaker run`. The App's key and client id are the secret files below.
+second_prompt = '''export PATH="$REVIEW_ROOT/bin:$PATH"; map-caretaker invariant-prompt --settings caretaker.toml --card @CARD@'''
+after = '''export PATH="$REVIEW_ROOT/bin:$PATH"; map-caretaker submit --settings caretaker.toml --card @CARD@ --client-id "$(cat /work/review/keys/client_id)" --key-file /work/review/keys/app.pem'''
+
+[limits]
+setup_seconds = 600
+install_seconds = 300
+harness_seconds = 1800           # the first pass
+second_seconds = 900             # the invariant pass
+after_seconds = 300              # the checks, the commit, the push and the pull request
+
+# The caretaker App's login, uploaded from the box's files (`map-caretaker run` refuses a session without both).
+[[secret_files]]
+env = "MAP_CARETAKER_APP_KEY"
+file = "/work/review/keys/app.pem"
+
+[[secret_files]]
+env = "MAP_CARETAKER_CLIENT_ID"
+file = "/work/review/keys/client_id"

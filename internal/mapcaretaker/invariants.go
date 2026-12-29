@@ -45,10 +45,14 @@ type Invariants struct {
 // whose decision fails stays as it is. A decision file map-check refuses as a whole changes nothing.
 func ApplyInvariants(root string, s Settings, mapCheck, card, decisions string) (Invariants, error) {
 	var out, errs bytes.Buffer
+	principles, err := principlesPath(root, s, filepath.Dir(decisions))
+	if err != nil {
+		return Invariants{}, err
+	}
 	cmd := command.New(mapCheck, "invariants", "apply", "--root", root, "--card", filepath.Join(root, s.CardPath(card)),
-		"--decisions", decisions, "--principles", filepath.Join(root, s.CardPath(s.PrinciplesCard)))
+		"--decisions", decisions, "--principles", principles)
 	cmd.Stdout, cmd.Stderr = &out, &errs
-	err := cmd.Run()
+	err = cmd.Run()
 	var exit *exec.ExitError
 	if err != nil && !errors.As(err, &exit) {
 		return Invariants{}, fmt.Errorf("%s could not run: %w", mapCheck, err)

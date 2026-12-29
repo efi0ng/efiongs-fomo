@@ -84,26 +84,48 @@ var Systems = []string{"windows", "darwin", "linux"}
 
 // Load reads and checks the [plan] table of root's factory.toml. A refusal names the key it is about.
 func Load(root string) (Plan, error) {
+	plan, file, err := read(root)
+	if err != nil {
+		return Plan{}, err
+	}
+	if err := plan.validate(); err != nil {
+		return Plan{}, fmt.Errorf("%s: %w", file, err)
+	}
+	return plan, nil
+}
+
+// LoadBase reads [plan] base alone, for a repository that runs no plan tool: no other key of the table is needed, and an
+// unknown one is still refused.
+func LoadBase(root string) (string, error) {
+	plan, file, err := read(root)
+	if err != nil {
+		return "", err
+	}
+	if plan.Base == "" {
+		return "", fmt.Errorf("%s: [plan] base is missing", file)
+	}
+	return plan.Base, nil
+}
+
+// read is the [plan] table as written, with the file's name.
+func read(root string) (Plan, string, error) {
 	file := filepath.Join(root, "factory.toml")
 	var doc struct {
 		Plan *Plan `toml:"plan"`
 	}
 	md, err := toml.DecodeFile(file, &doc)
 	if err != nil {
-		return Plan{}, fmt.Errorf("%s: %w", file, err)
+		return Plan{}, "", fmt.Errorf("%s: %w", file, err)
 	}
 	if doc.Plan == nil {
-		return Plan{}, fmt.Errorf("%s has no [plan] table", file)
+		return Plan{}, "", fmt.Errorf("%s has no [plan] table", file)
 	}
 	for _, k := range md.Undecoded() {
 		if len(k) > 0 && k[0] == "plan" {
-			return Plan{}, fmt.Errorf("%s: [plan] has an unknown key %s", file, k)
+			return Plan{}, "", fmt.Errorf("%s: [plan] has an unknown key %s", file, k)
 		}
 	}
-	if err := doc.Plan.validate(); err != nil {
-		return Plan{}, fmt.Errorf("%s: %w", file, err)
-	}
-	return *doc.Plan, nil
+	return *doc.Plan, file, nil
 }
 
 func (p Plan) validate() error {
