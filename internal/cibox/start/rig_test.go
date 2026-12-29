@@ -85,6 +85,7 @@ type world struct {
 	files                       map[string]map[string][]byte // by address: what `cat` reads there, and what was written
 	answers                     func(ip string) bool         // whether the job service at ip answers; nil: it does
 	onSSH                       func(ip, command string) error
+	hangs                       func(ip, command string) bool // whether ssh hangs there until its call's own context ends
 	listFailedProvider          bool
 }
 
@@ -383,6 +384,10 @@ func (s *fakeSSH) Run(ctx context.Context, ip, command string, stdin []byte, _ t
 	if w.cancelOn != "" && (strings.Contains(command, w.cancelOn) || strings.Contains(string(stdin), w.cancelOn)) {
 		w.cancel()
 		return remote.Result{}, context.Canceled
+	}
+	if w.hangs != nil && w.hangs(ip, command) {
+		<-ctx.Done()
+		return remote.Result{}, ctx.Err()
 	}
 	if w.onSSH != nil {
 		if err := w.onSSH(ip, command); err != nil {
