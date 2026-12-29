@@ -188,6 +188,22 @@ func (s *session) runIn(ctx context.Context, command, what string, seconds int) 
 	return buf.String(), 0, ""
 }
 
+// removeSecrets deletes the secret files, which lie outside the run's folder, before the pod can go to another lease. It
+// says whether they are gone: a pod that may still hold one is removed, not reused.
+func (s *session) removeSecrets(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	files := make([]string, len(s.j.Secrets))
+	for i, sec := range s.j.Secrets {
+		files[i] = sec.File
+	}
+	_, _, why := s.run(ctx, "remove the secret files", 60, "rm -f "+quoteAll(files))
+	if why != "" {
+		s.say("review: the secret files could not be removed, so the pod is removed: " + why)
+	}
+	return why == ""
+}
+
 // work runs every stage and then removes the keys and fetches the record; what stops it is in s.notRun.
 func (s *session) work(ctx context.Context) {
 	if s.notRun = s.stages(ctx); s.notRun != "" {

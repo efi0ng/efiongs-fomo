@@ -206,3 +206,27 @@ func TestAFailedSessionStillReleasesTheLeaseAndReportsItsCost(t *testing.T) {
 		t.Fatalf("exit %d, %d requests", code, len(r.pool.requests))
 	}
 }
+
+// A secret file lies outside the run's folder: it is gone before the pod can go to another lease, or the pod is removed.
+func TestASecretFileNeverStaysOnAPodThatGoesBackForReuse(t *testing.T) {
+	for name, c := range map[string]struct {
+		fails   string
+		removed bool
+	}{
+		"the pass ends":            {"", false},
+		"the setup fails":          {"setup", false},
+		"the install fails":        {"install", false},
+		"the removal itself fails": {"secrets", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := sessionRig(t)
+			if c.fails != "" {
+				r.pod.on[c.fails] = exits(1, "no")
+			}
+			r.run()
+			if r.pod.count("secrets") != 1 || r.pool.Releases() != 1 || r.pool.removed != c.removed {
+				t.Fatalf("removals of the file %d, releases %d, pod removed %v: %q", r.pod.count("secrets"), r.pool.Releases(), r.pool.removed, r.pod.cmds)
+			}
+		})
+	}
+}

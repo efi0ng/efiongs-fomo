@@ -345,7 +345,7 @@ Further keys: each `[[secret_files]]` entry names a variable on the caller (`env
 (`file`). The tool uploads the variable's text there as it does the model key (mode 600, never on a command line, scrubbed
 from the record, the result and what it says), and, with a `work_user`, hands the file to that user once `install` has
 run. Its folder must be one the work user can enter: put it under a folder `setup` makes reachable (`$REVIEW_ROOT/keys/`
-is the model key's own). A variable that is empty refuses the session (exit 3). An `--after-arg` is on the pod's command
+is the model key's own). A variable that is empty refuses the session (exit 3). The files are deleted before the pod is released for another lease, however the run ended; a pod whose files cannot be deleted is removed instead. An `--after-arg` is on the pod's command
 line and in no key's place: never give a key in one.
 
 The record has `session.out` (the pass's output), `after.out` (the after command's), the install output and the prompt.
