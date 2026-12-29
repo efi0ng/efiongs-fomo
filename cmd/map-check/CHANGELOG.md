@@ -1,5 +1,9 @@
 # map-check changelog
 
+## 1.10.1
+
+`map-check invariants` finds a file whose path starts with a dot (`.github/workflows/release.yml`, `./src/thing.go`) when a BEHAVIOUR decision names it. Before, it cut the dot and answered "names no path that exists in the repository".
+
 ## 1.10.0
 
 New command `map-check words [--root DIR] [--limit N] PATH...`: prints `<path> <words> <limit>` for each card, counting the words after the front matter (limit 6000 unless `--limit` says otherwise). A card over the limit exits 0; a path it cannot read is named on stderr and exits 1. It can be a map caretaker settings file's `word_limit_command`.
