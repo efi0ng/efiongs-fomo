@@ -58,21 +58,26 @@ The session sets these variables itself on the pod: `REVIEW_HEAD`, `REVIEW_OUT`,
 
 ## The settings file
 
-TOML, every key required:
+TOML, every key required except `principles_file`, and `principles_card` where `principles_file` is named:
 
 ```toml
 protected = ["principles.md", "quality-profile.md"]  # cards never offered and never changed
 branch_prefix = "wip/map-caretaker-"                    # with land = true branches must be wip/<plan>-shaped (the queue takes only wip/<plan>)
 card_dir = "docs/map"
 principles_card = "principles.md"                    # never changed either
+# principles_file = "/path/to/principles.md"         # for a repository with no principles card (see below)
 map_prompt = "path/to/map-prompt.md"                 # relative to the repository root; each ends with the line "## Cards"
 invariant_prompt = "path/to/invariant-prompt.md"
-word_limit_command = "count-words"                   # run with sh in the root with card paths appended; prints "<path> <words> <limit>" for each
+word_limit_command = "map-check words"               # run with sh in the root with card paths appended; prints "<path> <words> <limit>" for each
 
 [[checks]]                                           # the project's own checks, run in the root with sh after the passes
 name = "map"
 command = "map-check check"
 ```
+
+`map-check words [--root DIR] [--limit N] PATH...` is the Factory's word counter: it counts the words after the front matter, with a limit of 6000 unless `--limit` says otherwise. A card over the limit is printed like any other (exit 0); a path it cannot read is named on stderr (exit 1).
+
+`principles_file` is a path, relative to the repository root or absolute, that holds the principles when the repository has no principles card. `principles_card` may then be left out (one of the two is required). When it is named, the invariant pass is told to read it and `map-check invariants apply` is given it, even beside a `principles_card`, which stays protected. A relative file is read as the audited head has it, so it must be committed; an absolute one is read from disk, and lets the file sit where the passes cannot write (the pod must be able to read it, the pass included). A file that cannot be read stops the invariant pass with that reason in the pull request; the first pass's edit still lands. An older release of `map-caretaker`, `landing` or `ci-box` refuses the key: move those first.
 
 ## run: the job on the box
 

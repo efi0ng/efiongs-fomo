@@ -172,7 +172,10 @@ name = "n"
 command = "c"
 `
 	for text, want := range map[string]string{good: "", good + "extra = 1\n": "unknown key", strings.Replace(good, `"docs/map"`, `"../x"`, 1): "card_dir",
-		strings.Replace(good, `"principles.md"`, `"a/b.md"`, 1): "not a card file name"} {
+		strings.Replace(good, `"principles.md"`, `"a/b.md"`, 1):                                                     "not a card file name",
+		strings.Replace(good, "principles_card = \"principles.md\"\n", "", 1):                                       "principles_card or principles_file",
+		strings.Replace(good, `principles_card = "principles.md"`, `principles_file = "docs/map/principles.md"`, 1): "",
+		strings.Replace(good, `principles_card`, `principles_path`, 1):                                              "unknown key"} {
 		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
