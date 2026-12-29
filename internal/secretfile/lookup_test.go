@@ -49,6 +49,7 @@ func TestEachLayerBeatsTheOnesBeforeIt(t *testing.T) {
 	f.base("settings.env", "K1=base-settings\nK2=base-settings\nK3=base-settings\nK4=base-settings\nK5=base-settings\nK6=base-settings\nK7=base-settings\n")
 	f.base("secrets.env", "K2=base-secrets\nK3=base-secrets\nK4=base-secrets\nK5=base-secrets\nK6=base-secrets\nK7=base-secrets\n")
 	f.base("secrets.alice.env", "K3=base-identity\nK4=base-identity\nK5=base-identity\nK6=base-identity\nK7=base-identity\n")
+	f.base("settings.alice.env", "K3=identity-settings\nK4=identity-settings\n")
 	s1, s2 := f.project("settings1.env", "K4=project-settings1\nK5=project-settings1\nK6=project-settings1\nK7=project-settings1\n"), f.project("settings2.env", "K5=project-settings2\nK6=project-settings2\nK7=project-settings2\n")
 	sec := f.project("secrets.env", "K6=project-secrets\nK7=project-secrets\n")
 	f.dotEnv("FOMO_IDENTITY=alice\nSETTINGS_FILE=" + s1 + ";" + s2 + "\nSECRETS_FILES=" + sec + "\nK4=stale-dotenv\nK3=dotenv\nK5=stale-dotenv\nK6=stale-dotenv\n")
@@ -64,10 +65,10 @@ func TestEachLayerBeatsTheOnesBeforeIt(t *testing.T) {
 			t.Errorf("%s is %q, want %q", name, v, want)
 		}
 	}
-	// The identity file beats secrets.env when no .env key says otherwise.
+	// The identity's files beat secrets.env when no .env key says otherwise.
 	f.dotEnv("FOMO_IDENTITY=alice\n")
-	if got, _ = f.resolve(Source{}); got.Get("K3") != "base-identity" {
-		t.Errorf("K3 is %q, want the identity file's", got.Get("K3"))
+	if got, _ = f.resolve(Source{}); got.Get("K3") != "identity-settings" || got.Get("K5") != "base-identity" {
+		t.Errorf("K3 is %q and K5 %q, want the identity's settings and secrets files", got.Get("K3"), got.Get("K5"))
 	}
 	// A project's default settings file is read when SETTINGS_FILE is not set, and is left out when it is.
 	def := f.project("default.env", "K1=default-settings\n")
@@ -130,6 +131,31 @@ func TestTheIdentityPicksItsFileAndAPathIsRefused(t *testing.T) {
 	}
 }
 
+// An identity's settings file is read with its secrets file and wins over it; both are its own, which a later layer beats in
+// Get and not in Own. No other identity's is read.
+func TestAnIdentitysSettingsFileIsItsOwn(t *testing.T) {
+	f := newFixture(t)
+	f.base("secrets.env", "BOTH=shared\nOWN=shared\nSHARED=shared\n")
+	f.base("secrets.bob.env", "BOTH=one\n")
+	f.base("settings.bob.env", "BOTH=two\nOWN=two\n")
+	f.base("settings.carol.env", "CAROL=1\n")
+	f.dotEnv("FOMO_IDENTITY=bob\n")
+	got, err := f.resolve(Source{Environ: []string{"OWN=environment"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string][2]string{
+		"BOTH": {"two", "two"}, "OWN": {"environment", "two"}, "SHARED": {"shared", ""}, "CAROL": {"", ""},
+	} {
+		if v := [2]string{got.Get(name), got.Own(name)}; v != want {
+			t.Errorf("%s is %q (Get, Own), want %q", name, v, want)
+		}
+	}
+	if got.Identity() != "bob" {
+		t.Errorf("identity is %q", got.Identity())
+	}
+}
+
 // A refusal names a file and a line and carries no value, from every layer; a missing file is no refusal.
 func TestARefusalNamesAFileAndALineNeverAValue(t *testing.T) {
 	f := newFixture(t)
@@ -138,7 +164,11 @@ func TestARefusalNamesAFileAndALineNeverAValue(t *testing.T) {
 	}
 	bad := "KEY=fine\nsentinel-secret-on-a-bad-line\n"
 	for name, place := range map[string]func() []string{
-		"base":     func() []string { f.base("secrets.env", bad); return nil },
+		"base": func() []string { f.base("secrets.env", bad); return nil },
+		"identity settings": func() []string {
+			f.base("settings.bob.env", bad)
+			return []string{"FOMO_IDENTITY=bob"}
+		},
 		".env":     func() []string { f.dotEnv(bad); return nil },
 		"settings": func() []string { return []string{"SETTINGS_FILE=" + f.project("s.env", bad)} },
 		"secrets":  func() []string { return []string{"SECRETS_FILES=" + f.project("k.env", bad)} },

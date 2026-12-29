@@ -21,6 +21,11 @@ func askedKeys(request string) map[string]string {
 // A dot component ("..") passes the pattern but names no repository; refused too (stricter than the Python helper).
 var repoPath = regexp.MustCompile(`^[\w.-]+/[\w.-]+$`)
 
+// ValidRepo is whether repo names a repository as "owner/name".
+func ValidRepo(repo string) bool {
+	return repoPath.MatchString(repo) && !strings.Contains(repo, "../") && !strings.HasPrefix(repo, "./") && !strings.HasSuffix(repo, "/.") && !strings.HasSuffix(repo, "/..")
+}
+
 // CredentialTarget is the repository and permissions a "credential get" is answered for; ok is false for no answer.
 // named is the --repo option (it wins, contents write only); else the path git sends under credential.useHttpPath
 // ("owner/name", a final ".git" dropped), a malformed one getting no answer; with no path key, own, the checkout's
@@ -30,7 +35,7 @@ func CredentialTarget(request, named, own string) (repo string, perms Permission
 	repo = named
 	if repo == "" && hasPath {
 		repo = strings.TrimSuffix(path, ".git")
-		if !repoPath.MatchString(repo) || strings.Contains(repo, "../") || strings.HasPrefix(repo, "./") || strings.HasSuffix(repo, "/.") || strings.HasSuffix(repo, "/..") {
+		if !ValidRepo(repo) {
 			return "", nil, false
 		}
 	}

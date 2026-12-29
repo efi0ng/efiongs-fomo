@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"os/exec"
@@ -87,6 +88,28 @@ func TestTokenIsKeptUntilAMinuteBeforeItExpires(t *testing.T) {
 	c.Token(ctx)
 	if s.count() != 4 {
 		t.Errorf("an expired token was not minted again: %d requests", s.count())
+	}
+}
+
+func TestTokenIsRefusedForAMovedRepositoryAndAnEmptyReply(t *testing.T) {
+	moved := newStub(t)
+	moved.route("GET /repos/old/r/installation", func(w http.ResponseWriter, _ map[string]any) {
+		w.Header().Set("Location", "/repos/o/r/installation")
+		w.WriteHeader(http.StatusMovedPermanently)
+	})
+	empty := newStub(t)
+	empty.json("POST /app/installations/7/access_tokens", 201, map[string]any{})
+	for _, tc := range []struct {
+		s          *stub
+		repo, want string
+		requests   int // the stub's log: the handshake alone, the redirect never followed
+	}{{moved, "old/r", "old/r has moved", 1}, {empty, "o/r", "holds no token", 2}} {
+		keyFile, _ := writeKey(t, false)
+		c := &Client{ClientID: "Iv1.fake", KeyFile: keyFile, Repo: tc.repo, Permissions: ReadWrite, BaseURL: tc.s.srv.URL}
+		token, err := c.Token(ctx)
+		if token != "" || err == nil || !strings.Contains(err.Error(), tc.want) || len(tc.s.log) != tc.requests {
+			t.Errorf("%s: token %q, error %v, requests %v", tc.repo, token, err, tc.s.log)
+		}
 	}
 }
 
@@ -482,5 +505,35 @@ func TestLoadSettingsFindsTheFactorysSecretsFolderAlone(t *testing.T) {
 	got, err := LoadSettings(t.TempDir(), nil, dir)
 	if want := (Settings{"Iv1.fake", "/k/app.pem", "owner-x"}); got != want || err != nil {
 		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+// Where the identity's own files name a client id, no other layer may put another App in its place, also when only the
+// checkout's .env names the identity. Files that name none refuse nothing.
+func TestLoadSettingsRefusesAnAppThatIsNotTheIdentitys(t *testing.T) {
+	home := t.TempDir()
+	folder, _ := machinedir.System{GOOS: runtime.GOOS, Getenv: machinedir.Lookup(runtime.GOOS, nil), Home: func() (string, error) { return home, nil }}.Secrets()
+	os.MkdirAll(folder, 0o755)
+	write := func(path, text string) { os.WriteFile(path, []byte(text), 0o600) }
+	write(filepath.Join(folder, "secrets.env"), "GITHUB_AGENT_APP_KEY_FILE=/k/app.pem\nGITHUB_OWNER_LOGIN=owner-x\n")
+	write(filepath.Join(folder, "settings.one.env"), "GITHUB_AGENT_CLIENT_ID=Iv1.one\n")
+	write(filepath.Join(folder, "secrets.two.env"), "LINEAR_CLIENT_ID=two\n")
+	other := filepath.Join(home, "project.env")
+	write(other, "GITHUB_AGENT_CLIENT_ID=Iv1.other\n")
+	checkout := t.TempDir()
+	write(filepath.Join(checkout, ".env"), "FOMO_IDENTITY=one\n")
+
+	if got, err := LoadSettings(checkout, nil, home); err != nil || got.ClientID != "Iv1.one" {
+		t.Fatalf("the identity's own App: %+v %v", got, err)
+	}
+	for _, environ := range [][]string{{"SECRETS_FILES=" + other}, {"GITHUB_AGENT_CLIENT_ID=Iv1.other"}} {
+		_, err := LoadSettings(checkout, environ, home)
+		if err == nil || errors.As(err, new(*NotSetError)) || !strings.Contains(err.Error(), "identity one") ||
+			!strings.Contains(err.Error(), "GITHUB_AGENT_CLIENT_ID") || strings.Contains(err.Error(), "Iv1.") {
+			t.Errorf("another App: %v", err)
+		}
+	}
+	if got, err := LoadSettings(t.TempDir(), []string{"FOMO_IDENTITY=two", "GITHUB_AGENT_CLIENT_ID=Iv1.other"}, home); err != nil || got.ClientID != "Iv1.other" {
+		t.Errorf("an identity whose own files name no App: %+v %v", got, err)
 	}
 }

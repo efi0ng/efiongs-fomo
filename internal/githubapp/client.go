@@ -89,6 +89,11 @@ func (c *Client) request(ctx context.Context, method, path, bearer string, body 
 // exchange makes one call and gives GitHub's answer whatever its status; only a call that got no usable answer is an error.
 // ifNoneMatch, when set, asks GitHub to answer 304 while the thing is unchanged.
 func (c *Client) exchange(ctx context.Context, method, path, bearer, ifNoneMatch string, body any) (reply, error) {
+	return c.exchangeBy(ctx, c.httpClient(), method, path, bearer, ifNoneMatch, body)
+}
+
+// exchangeBy is exchange through the HTTP client given.
+func (c *Client) exchangeBy(ctx context.Context, client *http.Client, method, path, bearer, ifNoneMatch string, body any) (reply, error) {
 	if c.Limit > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, c.Limit)
@@ -113,7 +118,7 @@ func (c *Client) exchange(ctx context.Context, method, path, bearer, ifNoneMatch
 		req.Header.Set("If-None-Match", ifNoneMatch)
 	}
 	label := method + " " + strings.SplitN(path, "?", 2)[0]
-	resp, err := c.httpClient().Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		// A transport error carries the url, never the headers; still drop the cause's text.
 		return reply{}, &APIError{Message: label + ": no reply from GitHub"}
@@ -141,6 +146,11 @@ func (c *Client) send(ctx context.Context, method, path, bearer string, body, ou
 	if err != nil {
 		return err
 	}
+	return c.read(method, path, bearer, r, out)
+}
+
+// read is the outcome of a reply: its refusal, or its body read into out when given.
+func (c *Client) read(method, path, bearer string, r reply, out any) error {
 	if r.status >= 300 {
 		return c.failure(method, path, bearer, r)
 	}
@@ -176,7 +186,7 @@ func (c *Client) Token(ctx context.Context) (string, error) {
 	var installation struct {
 		ID int64 `json:"id"`
 	}
-	if err := c.send(ctx, "GET", "/repos/"+c.Repo+"/installation", jwt, nil, &installation); err != nil {
+	if err := c.installation(ctx, jwt, &installation); err != nil {
 		return "", err
 	}
 	name := c.Repo[strings.LastIndex(c.Repo, "/")+1:]
@@ -188,8 +198,28 @@ func (c *Client) Token(ctx context.Context) (string, error) {
 	if err := c.send(ctx, "POST", fmt.Sprintf("/app/installations/%d/access_tokens", installation.ID), jwt, grant, &made); err != nil {
 		return "", err
 	}
+	if made.Token == "" {
+		return "", &APIError{Message: "the reply to the token request for " + c.Repo + " holds no token", Malformed: true}
+	}
 	c.token, c.expires = made.Token, made.ExpiresAt
 	return c.token, nil
+}
+
+// installation reads the App's installation on the repository. GitHub redirects a moved repository's old name, and the
+// token is asked for by name, so a followed redirect could give one for another repository of that name under the new
+// owner: the redirect is refused.
+func (c *Client) installation(ctx context.Context, jwt string, out any) error {
+	client := *c.httpClient()
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	path := "/repos/" + c.Repo + "/installation"
+	r, err := c.exchangeBy(ctx, &client, "GET", path, jwt, "", nil)
+	if err != nil {
+		return err
+	}
+	if r.status >= 300 && r.status < 400 {
+		return &APIError{Message: c.Repo + " has moved or been renamed: give its new name", Status: r.status}
+	}
+	return c.read("GET", path, jwt, r, out)
 }
 
 // call is one call with the installation token.

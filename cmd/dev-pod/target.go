@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -226,8 +227,9 @@ func targetSession(source *config.Source, name, harness, plan, quickFix, words, 
 	return target.Start(ctx, req)
 }
 
-// cloneToken makes a read-only token for one repository from the App's settings of this checkout; with none the clone is anonymous,
-// and say is told why, once, so a private repository's failed clone is not left with only git's message.
+// cloneToken makes a read-only token for one repository from the App's settings of this checkout. With no App set the clone is
+// anonymous, and say is told why, once, so a private repository's failed clone is not left with only git's message; any other
+// refusal of the settings (another identity's App among them) stops the clone.
 func cloneToken(say func(string)) func(ctx context.Context, address string) (string, error) {
 	home, _ := os.UserHomeDir()
 	return cloneTokenFrom(".", os.Environ(), home, say)
@@ -237,11 +239,15 @@ func cloneTokenFrom(dir string, env []string, home string, say func(string)) fun
 	app, appErr := githubapp.LoadSettings(dir, env, home)
 	var once sync.Once
 	return func(ctx context.Context, address string) (string, error) {
-		if appErr != nil {
+		var notSet *githubapp.NotSetError
+		if errors.As(appErr, &notSet) {
 			once.Do(func() {
 				say(fmt.Sprintf("note: clones are anonymous: the App's settings were not found in %s (%v)", dir, appErr))
 			})
 			return "", nil
+		}
+		if appErr != nil {
+			return "", fmt.Errorf("the App's settings in %s: %w", dir, appErr)
 		}
 		return target.MintCloneToken(ctx, &app, address, "")
 	}
