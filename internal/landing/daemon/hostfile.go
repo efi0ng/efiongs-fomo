@@ -106,6 +106,8 @@ type Host struct {
 	// Reviews is the daemon's review desk; without the table it answers no review.
 	Reviews  *Reviews `toml:"reviews"`
 	Projects []Entry  `toml:"project"`
+	// Caretakers are the repositories with a map caretaker and no landing queue.
+	Caretakers []CaretakerEntry `toml:"caretaker,omitempty"`
 }
 
 // File is a daemon's file as read: its path, the daemon's name (the file's name without .toml) and its content.
@@ -126,7 +128,8 @@ func LoadFile(path string) (File, error) {
 		return File{}, fmt.Errorf("%s: %w", path, err)
 	}
 	var raw struct {
-		Project []map[string]any `toml:"project"`
+		Project   []map[string]any `toml:"project"`
+		Caretaker []map[string]any `toml:"caretaker"`
 	}
 	if _, err := toml.DecodeFile(path, &raw); err != nil {
 		return File{}, fmt.Errorf("%s: %w", path, err)
@@ -199,6 +202,9 @@ func LoadFile(path string) (File, error) {
 		if err := checkSchedules(entry, raw.Project[n]["schedule"]); err != nil {
 			return File{}, fmt.Errorf("%s: [[project]] %d (%s): %w", path, n+1, entry.Repo, err)
 		}
+	}
+	if err := checkCaretakerEntries(host.Caretakers, raw.Caretaker, host.LogStore != nil); err != nil {
+		return File{}, fmt.Errorf("%s: %w", path, err)
 	}
 	return File{Path: path, Name: strings.TrimSuffix(filepath.Base(path), ".toml"), Host: host}, nil
 }

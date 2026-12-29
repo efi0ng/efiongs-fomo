@@ -37,6 +37,15 @@ func Refusals(files []File) []string {
 			}
 			prefixes.add(path.Clean(p.LogPrefix), who) // the keys it makes: "store/./one" and "store/one" are one place
 		}
+		for _, c := range f.Host.Caretakers {
+			who := f.Name + ": " + c.Repo
+			repos.add(strings.ToLower(c.Repo), f.Name)
+			for _, dir := range []string{c.Checkout, c.Dir, c.Work} {
+				folders.add(filepath.Clean(dir), who)
+			}
+			kinds.add(c.Kind, who)
+			prefixes.add(path.Clean(c.LogPrefix), who)
+		}
 	}
 	var out []string
 	for _, t := range []*tally{repos, folders, kinds, prefixes, desks} {

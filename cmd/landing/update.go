@@ -44,6 +44,12 @@ func newUpdater(file daemon.File, running interface {
 			up.Kinds = append(up.Kinds, sc.Kind)
 		}
 	}
+	for _, c := range file.Host.Caretakers {
+		p := selfupdate.Project{Repo: c.Repo, Checkout: c.Checkout, Current: func() string { return caretakerTarget(c.Checkout) }}
+		p.Target = caretakerTarget(c.Checkout)
+		up.Projects = append(up.Projects, p)
+		up.Kinds = append(up.Kinds, c.Kind)
+	}
 	if r := file.Host.Reviews; r != nil {
 		up.Kinds = append(up.Kinds, r.Kind)
 	}

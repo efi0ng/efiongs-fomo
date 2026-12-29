@@ -104,17 +104,31 @@ func (c *Client) OpenPRs(ctx context.Context) ([]Pull, error) {
 		if prs[i].Reviews, err = getAll[Review](ctx, c, fmt.Sprintf("/repos/%s/pulls/%d/reviews", c.Repo, prs[i].Number)); err != nil {
 			return nil, err
 		}
-		events, err := getAll[Event](ctx, c, fmt.Sprintf("/repos/%s/issues/%d/events", c.Repo, prs[i].Number))
-		if err != nil {
+		if prs[i].Events, err = c.PullEvents(ctx, prs[i].Number); err != nil {
 			return nil, err
-		}
-		for _, e := range events {
-			if e.Event == "labeled" || e.Event == "unlabeled" || e.Event == "review_dismissed" {
-				prs[i].Events = append(prs[i].Events, e)
-			}
 		}
 	}
 	return prs, nil
+}
+
+// PullEvents is the label and review-dismissal events of the pull request's issue.
+func (c *Client) PullEvents(ctx context.Context, number int) ([]Event, error) {
+	events, err := getAll[Event](ctx, c, fmt.Sprintf("/repos/%s/issues/%d/events", c.Repo, number))
+	if err != nil {
+		return nil, err
+	}
+	var kept []Event
+	for _, e := range events {
+		if e.Event == "labeled" || e.Event == "unlabeled" || e.Event == "review_dismissed" {
+			kept = append(kept, e)
+		}
+	}
+	return kept, nil
+}
+
+// Approve gives an approving review of the pull request's commit sha, with body as its text.
+func (c *Client) Approve(ctx context.Context, number int, sha, body string) error {
+	return c.call(ctx, "POST", fmt.Sprintf("/repos/%s/pulls/%d/reviews", c.Repo, number), map[string]any{"event": "APPROVE", "commit_id": sha, "body": body}, nil)
 }
 
 // Pull is one pull request, in any state.

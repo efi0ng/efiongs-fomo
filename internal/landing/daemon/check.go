@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/jobs"
 )
 
@@ -14,6 +15,8 @@ import (
 type Checker struct {
 	Build Builder
 	Out   io.Writer
+	// BuildCaretaker is Build for a [[caretaker]] entry.
+	BuildCaretaker CaretakerBuilder
 	// Notes are more lines for the end of the report, each a thing the owner should know before the daemons run, such
 	// as the project that needs a daemon of its own because its release range picks another Factory release. Nil says none.
 	Notes func(files []File) []string
@@ -52,12 +55,23 @@ func (c Checker) Check(ctx context.Context, files []File) int {
 					return 1
 				}
 			}
+			for _, e := range f.Host.Caretakers {
+				if e.Repo == c.Only {
+					if c.caretaker(ctx, f, e) {
+						return 0
+					}
+					return 1
+				}
+			}
 		}
 		fmt.Fprintf(c.Out, "no project %s in the daemon files\n", c.Only)
 		return 1
 	}
 	for _, f := range files {
 		fmt.Fprintf(c.Out, "daemon %s (%s) serves %s\n", f.Name, f.Path, names(f.Host.Projects))
+		for _, e := range f.Host.Caretakers {
+			fmt.Fprintf(c.Out, "daemon %s runs the map caretaker of %s\n", f.Name, e.Repo)
+		}
 	}
 	for _, line := range Refusals(files) {
 		fmt.Fprintf(c.Out, "refused: %s\n", line)
@@ -66,6 +80,11 @@ func (c Checker) Check(ctx context.Context, files []File) int {
 	for _, f := range files {
 		for _, e := range f.Host.Projects {
 			if !c.project(ctx, f, e) {
+				code = 1
+			}
+		}
+		for _, e := range f.Host.Caretakers {
+			if !c.caretaker(ctx, f, e) {
 				code = 1
 			}
 		}
@@ -96,8 +115,8 @@ func names(entries []Entry) string {
 	return strings.Join(repos, ", ")
 }
 
-func (c Checker) project(ctx context.Context, f File, e Entry) bool {
-	fmt.Fprintf(c.Out, "%s (daemon %s)\n", e.Repo, f.Name)
+// places says whether the entry's job commands write the log store where the daemon reads it.
+func (c Checker) places(f File, e Entry) bool {
 	cfg, err := jobs.LoadConfig(f.Host.Service.Config)
 	if err != nil { // the job service's file may be on another box: the places are then not compared
 		fmt.Fprintf(c.Out, "  note: the job service's file cannot be read, so its commands' log-store places are not compared: %v\n", err)
@@ -105,6 +124,46 @@ func (c Checker) project(ctx context.Context, f File, e Entry) bool {
 		for _, line := range refused {
 			fmt.Fprintf(c.Out, "  refused: %s\n", line)
 		}
+		return false
+	}
+	return true
+}
+
+func (c Checker) caretaker(ctx context.Context, f File, e CaretakerEntry) bool {
+	fmt.Fprintf(c.Out, "%s (daemon %s, the map caretaker only)\n", e.Repo, f.Name)
+	if !c.places(f, e.Entry()) {
+		return false
+	}
+	w, err := c.BuildCaretaker(ctx, f.Host, e)
+	if err == nil && w.Verify != nil {
+		err = w.Verify(ctx)
+	}
+	var open []githubapp.Pull
+	if err == nil {
+		open, err = w.Loop.Open(ctx)
+	}
+	if err != nil {
+		fmt.Fprintf(c.Out, "  check failed: %v\n", err)
+		return false
+	}
+	fmt.Fprintf(c.Out, "  open caretaker pull requests: %d\n", len(open))
+	for _, pr := range open {
+		fmt.Fprintf(c.Out, "    #%d %s\n", pr.Number, pr.Head.Ref)
+	}
+	for _, note := range w.Notes {
+		fmt.Fprintf(c.Out, "  note: %s\n", note)
+	}
+	if w.Schedules != nil {
+		for _, line := range w.Schedules(ctx) {
+			fmt.Fprintf(c.Out, "  %s\n", line)
+		}
+	}
+	return true
+}
+
+func (c Checker) project(ctx context.Context, f File, e Entry) bool {
+	fmt.Fprintf(c.Out, "%s (daemon %s)\n", e.Repo, f.Name)
+	if !c.places(f, e) {
 		return false
 	}
 	w, err := c.Build(ctx, f.Host, e)

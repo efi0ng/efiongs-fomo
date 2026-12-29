@@ -98,3 +98,14 @@ func ApprovalAt(ctx context.Context, pr githubapp.Pull, owner string, preserved 
 	}
 	return review.SubmittedAt, nil
 }
+
+// EverAskedChanges says the owner has at some time asked for changes on the pull request, withdrawn or not: a change
+// request that still stands among its reviews, or one the events say was dismissed.
+func EverAskedChanges(pr githubapp.Pull, owner string) bool {
+	for _, r := range pr.Reviews {
+		if r.User.Login == owner && (r.State == "CHANGES_REQUESTED" || r.State == "DISMISSED" && dismissal(pr, r) == "changes_requested") {
+			return true
+		}
+	}
+	return false
+}

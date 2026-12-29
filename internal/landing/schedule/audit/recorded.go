@@ -28,7 +28,7 @@ func (t *Task) Recorded(ctx context.Context, now time.Time, branch string, numbe
 	}
 	for _, r := range t.history {
 		if r.Str("result") == resultOK && r.Str("branch") == branch && whole(r["pr"]) == number {
-			return daemon.AuditRecord{Head: r.Str("head"), Card: r.Str("card")}, daemon.AuditRecordedOK, nil
+			return daemon.AuditRecord{Head: r.Str("head"), Card: r.Str("card"), Run: r.Str("run_id")}, daemon.AuditRecordedOK, nil
 		}
 	}
 	return daemon.AuditRecord{}, daemon.NotRecorded, nil

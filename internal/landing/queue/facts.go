@@ -51,26 +51,43 @@ type Suite struct {
 	Priority string   `toml:"priority"`
 }
 
-// LoadDaemon reads and checks the [daemon] table of folder's factory.toml; other tools' tables are ignored.
-func LoadDaemon(folder string) (Daemon, error) {
-	file := filepath.Join(folder, "factory.toml")
+// decodeDaemon reads the [daemon] table of folder's factory.toml and refuses an unknown key; other tools' tables are
+// ignored. file is the path a refusal names.
+func decodeDaemon(folder string) (table Daemon, md toml.MetaData, file string, err error) {
+	file = filepath.Join(folder, "factory.toml")
 	var doc struct {
 		Daemon *Daemon `toml:"daemon"`
 	}
-	md, err := toml.DecodeFile(file, &doc)
-	if err != nil {
-		return Daemon{}, fmt.Errorf("%s: %w", file, err)
+	if md, err = toml.DecodeFile(file, &doc); err != nil {
+		return Daemon{}, md, file, fmt.Errorf("%s: %w", file, err)
 	}
 	if doc.Daemon == nil {
-		return Daemon{}, fmt.Errorf("%s has no [daemon] table", file)
+		return Daemon{}, md, file, fmt.Errorf("%s has no [daemon] table", file)
 	}
 	for _, k := range md.Undecoded() {
 		// soak_marker is read by nothing, but a release from before 2026-12-26 refuses a file without it, so files keep it.
 		if len(k) > 0 && k[0] == "daemon" && k.String() != "daemon.soak_marker" {
-			return Daemon{}, fmt.Errorf("%s: [daemon] has an unknown key %s", file, k)
+			return Daemon{}, md, file, fmt.Errorf("%s: [daemon] has an unknown key %s", file, k)
 		}
 	}
-	typ, value := reflect.TypeOf(Daemon{}), reflect.ValueOf(*doc.Daemon)
+	return *doc.Daemon, md, file, nil
+}
+
+// audit is the settings of the one caretaker, nil with none.
+func (d Daemon) audit() *Audit {
+	if len(d.Caretaker) != 1 {
+		return nil
+	}
+	return &d.Caretaker[0].Audit
+}
+
+// LoadDaemon reads and checks the [daemon] table of folder's factory.toml; other tools' tables are ignored.
+func LoadDaemon(folder string) (Daemon, error) {
+	table, md, file, err := decodeDaemon(folder)
+	if err != nil {
+		return Daemon{}, err
+	}
+	typ, value := reflect.TypeOf(Daemon{}), reflect.ValueOf(table)
 	for i := 0; i < typ.NumField(); i++ {
 		key, _, _ := strings.Cut(typ.Field(i).Tag.Get("toml"), ",")
 		if typ.Field(i).Type.Kind() != reflect.String {
@@ -83,19 +100,19 @@ func LoadDaemon(folder string) (Daemon, error) {
 			return Daemon{}, fmt.Errorf("%s: [daemon] %s is empty", file, key)
 		}
 	}
-	if err := release.ValidateLines(doc.Daemon.Release); err != nil {
+	if err := release.ValidateLines(table.Release); err != nil {
 		return Daemon{}, fmt.Errorf("%s: %w", file, err)
 	}
-	if err := checkSuite(file, md, doc.Daemon.Suite); err != nil {
+	if err := checkSuite(file, md, table.Suite); err != nil {
 		return Daemon{}, err
 	}
-	if err := checkChecks(file, doc.Daemon.Check); err != nil {
+	if err := checkChecks(file, table.Check); err != nil {
 		return Daemon{}, err
 	}
-	if err := checkCaretakers(file, folder, md, doc.Daemon.Caretaker); err != nil {
+	if err := checkCaretakers(file, folder, md, table.Caretaker); err != nil {
 		return Daemon{}, err
 	}
-	return *doc.Daemon, nil
+	return table, nil
 }
 
 // Facts are what the queue needs to know of a project, each read from the table that owns it: the target branch and
@@ -127,13 +144,9 @@ func LoadFacts(folder string) (Facts, error) {
 	if err != nil {
 		return Facts{}, err
 	}
-	var audit *Audit
-	if len(daemon.Caretaker) == 1 {
-		audit = &daemon.Caretaker[0].Audit
-	}
 	return Facts{Target: plan.Base, DraftMarker: plan.PR.DraftMarker, Owner: daemon.Owner, AcceptLabel: daemon.AcceptLabel,
 		Markers: Markers{Result: daemon.ResultMarker, Review: daemon.ReviewMarker, HeadResult: daemon.HeadResultMarker,
-			LandingBot: settings.BotLogin, SessionBot: daemon.SessionBot}, Releases: daemon.Release, Suite: daemon.Suite, Checks: daemon.Check, Audit: audit}, nil
+			LandingBot: settings.BotLogin, SessionBot: daemon.SessionBot}, Releases: daemon.Release, Suite: daemon.Suite, Checks: daemon.Check, Audit: daemon.audit()}, nil
 }
 
 // checkSuite refuses a [daemon.suite] table with its hour or priority left out or out of range: the daemon would

@@ -53,6 +53,13 @@ gives none, come from the dev_bot and dev_bot_id of the repository's factory.tom
 "review answer --daemon-file FILE"; its progress command is run with the plan's slug as its last argument and prints the
 progress log's link on its first line (nothing: the plan has no entries).
 
+A [[caretaker]] table (repo, checkout, dir, work, log_prefix, client_id, key_file, kind, days; needs [logstore]) is a
+repository with a map caretaker and no landing queue: its factory.toml needs [plan] base, [daemon] owner and
+[[daemon.caretaker]] alone. The daemon runs a card in the period and, with land on, turns auto-merge on and approves a
+recorded pull request inside the limits as the file's App; GitHub merges it. It starts no test, updates no branch and
+reads no other pull request. One approved and still open after 6 hours, which the owner never asked to change, is closed
+as a failed run.
+
 A daemon file with an [update] table follows each project's target branch, then the Factory package, with
 these keys: program (the start path), setup (a command and its arguments), tools (more tools for the cache) and release
 (the folder that holds the Factory's release, the only one installed into). A swap ends
@@ -106,7 +113,7 @@ func startDaemon(path string, every time.Duration, once bool, out io.Writer) int
 	service := jobService(file.Host.Service)
 	boxes := boxJobs(file.Host)
 	up := newUpdater(file, daemon.EveryJobs{Here: service, Boxes: boxes}, say)
-	sup := &daemon.Supervisor{Host: file.Host, Build: projectBuilder(service, boxes, every, up), Boxes: asServices(boxes), Say: say}
+	sup := &daemon.Supervisor{Host: file.Host, Build: projectBuilder(service, boxes, every, up), BuildCaretaker: caretakerBuilder(service, every, up), Boxes: asServices(boxes), Say: say}
 	if desk := newDesk(file, service, up, every, say); desk != nil {
 		sup.Desk = runDesk(desk)
 	}
@@ -123,7 +130,7 @@ func startDaemon(path string, every time.Duration, once bool, out io.Writer) int
 		release()
 		sup.Stop()
 	}()
-	say(fmt.Sprintf("daemon up: %s, %d project(s), every %s", file.Name, len(file.Host.Projects), every))
+	say(fmt.Sprintf("daemon up: %s, %d project(s), every %s", file.Name, len(file.Host.Projects)+len(file.Host.Caretakers), every))
 	code := sup.Run(context.Background(), once)
 	if up != nil && up.Swapped() {
 		say("daemon replaced by its new release; the service manager starts it")
@@ -159,7 +166,10 @@ func checkDaemons(dir, file, project string, out io.Writer) int {
 	build := func(ctx context.Context, host daemon.Host, e daemon.Entry) (daemon.Wiring, error) {
 		return projectBuilder(jobService(host.Service), boxJobs(host), 30*time.Second, nil)(ctx, host, e)
 	}
-	return daemon.Checker{Build: build, Out: out, Notes: func([]daemon.File) []string { return hostHeldNotes() }, Only: project, Siblings: siblings, Desk: deskCheck}.Check(context.Background(), files)
+	caretaker := func(ctx context.Context, host daemon.Host, c daemon.CaretakerEntry) (daemon.CaretakerWiring, error) {
+		return caretakerBuilder(jobService(host.Service), 30*time.Second, nil)(ctx, host, c)
+	}
+	return daemon.Checker{Build: build, Out: out, BuildCaretaker: caretaker, Notes: func([]daemon.File) []string { return hostHeldNotes() }, Only: project, Siblings: siblings, Desk: deskCheck}.Check(context.Background(), files)
 }
 
 // loadProject reads a project's facts and its [landing] settings from its release copy.

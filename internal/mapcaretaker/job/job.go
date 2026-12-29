@@ -180,7 +180,7 @@ func (r *runner) run(ctx context.Context, a *audit.Answer) {
 
 // fromProject takes the target and the audit's settings file from the project's copy.
 func (r *runner) fromProject() string {
-	facts, err := queue.LoadFacts(r.o.Project)
+	facts, err := queue.LoadCaretakerFacts(r.o.Project)
 	switch {
 	case err != nil:
 		return "the project's copy cannot be read: " + err.Error()

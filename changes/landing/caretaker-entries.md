@@ -1,0 +1,3 @@
+MINOR
+
+The daemon's file takes `[[caretaker]]` tables (`repo`, `checkout`, `dir`, `work`, `log_prefix`, `client_id`, `key_file`, `kind`, `days`): a repository with a map caretaker and no landing queue. With `land` on, the daemon turns auto-merge on and approves a recorded caretaker pull request inside its limits as the file's App, and GitHub merges it; one still open 6 hours after that, which the owner never asked to change, is closed as a failed run. Its issue titles end with the repository's name in brackets. `daemon check` lists each entry. The caretaker of a landing project now reads the reviews of its own pull requests only. Install this release before a daemon file gets such a table: an older one refuses it.

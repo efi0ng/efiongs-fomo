@@ -64,7 +64,7 @@ type auditForge struct {
 var _ audit.Forge = auditForge{}
 
 func (f auditForge) Pulls(ctx context.Context) ([]audit.Pull, error) {
-	open, err := f.Read.OpenPRs(ctx)
+	open, err := f.Read.OpenPulls(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -76,6 +76,12 @@ func (f auditForge) Pulls(ctx context.Context) ([]audit.Pull, error) {
 		}
 		one, err := f.Read.Pull(ctx, pr.Number) // the list does not say whether GitHub can merge it
 		if err != nil {
+			return nil, err
+		}
+		if pr.Reviews, err = f.Read.PullReviews(ctx, pr.Number); err != nil { // only for its own: the list reads no other's
+			return nil, err
+		}
+		if pr.Events, err = f.Read.PullEvents(ctx, pr.Number); err != nil {
 			return nil, err
 		}
 		latest := queue.LatestReview(pr, f.Owner)
