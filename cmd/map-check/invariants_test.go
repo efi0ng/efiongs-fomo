@@ -41,6 +41,7 @@ func newInvRepo(t *testing.T, subject string) invRepo {
 	write(t, root, "docs/map/other.md", otherCard)
 	write(t, root, "docs/map/subject.md", subject)
 	write(t, root, "src/thing.go", codeFile)
+	write(t, root, ".github/workflows/merge.yml", "jobs:\n  merge_pure:\n    runs-on: x\n")
 	git(t, root, "init", "-q")
 	git(t, root, "add", "-A")
 	git(t, root, "commit", "-q", "-m", "x")
@@ -103,6 +104,11 @@ func TestEachKindOfWrongReasonIsRefusedAndNamesItsRule(t *testing.T) {
 		{"BEHAVIOUR path:name", "BEHAVIOUR", "-", "src/thing.go:TestThing", "-", ""},
 		{"BEHAVIOUR no such path", "BEHAVIOUR", "-", "`src/gone.go`, `Thing`", "-", "names no path"},
 		{"BEHAVIOUR function not in file", "BEHAVIOUR", "-", "`src/thing.go`, `Other`", "-", "Other is not in"},
+		{"BEHAVIOUR dot path", "BEHAVIOUR", "-", "`.github/workflows/merge.yml`, `merge_pure`", "-", ""},
+		{"BEHAVIOUR dot path:name, in brackets", "BEHAVIOUR", "-", "the job (.github/workflows/merge.yml:merge_pure).", "-", ""},
+		{"BEHAVIOUR no such dot path", "BEHAVIOUR", "-", "`.github/workflows/gone.yml`, `merge_pure`", "-", "names no path"},
+		{"BEHAVIOUR path ends the sentence", "BEHAVIOUR", "-", "`Thing` is in src/thing.go.", "-", ""},
+		{"BEHAVIOUR dot path ends the sentence", "BEHAVIOUR", "-", "`merge_pure` is in .github/workflows/merge.yml.", "-", ""},
 		{"BEHAVIOUR no function", "BEHAVIOUR", "-", "`src/thing.go`", "-", "names no function"},
 		{"RECORDED quote", "RECORDED", "-", `other.md: "A retry repeats the write only on request."`, "-", ""},
 		{"RECORDED quote not on card", "RECORDED", "-", `other.md: "A retry never repeats the write."`, "-", "is not on other.md"},
