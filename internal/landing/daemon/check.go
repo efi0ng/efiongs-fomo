@@ -10,6 +10,10 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/jobs"
 )
 
+// EntryCheckFailed is the exit of a check of one [[caretaker]] entry that the entry itself failed, its login or its
+// settings, with the daemon file sound: the daemon's update goes on past it.
+const EntryCheckFailed = 3
+
 // Checker is `landing daemon check`: it reads, and writes nothing to GitHub, git, the job service or the disk (Build
 // must make a loop without creating anything).
 type Checker struct {
@@ -32,7 +36,8 @@ type Checker struct {
 }
 
 // Check prints which daemon serves which project, each project's open pull requests and what would be done next. It
-// gives 0 when every file is sound and every project could run, else 1.
+// gives 0 when every file is sound and every project could run, else 1; with Only naming an entry that could not,
+// EntryCheckFailed.
 func (c Checker) Check(ctx context.Context, files []File) int {
 	code := 0
 	if c.Only != "" {
@@ -60,7 +65,7 @@ func (c Checker) Check(ctx context.Context, files []File) int {
 					if c.caretaker(ctx, f, e) {
 						return 0
 					}
-					return 1
+					return EntryCheckFailed
 				}
 			}
 		}
@@ -68,7 +73,9 @@ func (c Checker) Check(ctx context.Context, files []File) int {
 		return 1
 	}
 	for _, f := range files {
-		fmt.Fprintf(c.Out, "daemon %s (%s) serves %s\n", f.Name, f.Path, names(f.Host.Projects))
+		if len(f.Host.Projects) > 0 {
+			fmt.Fprintf(c.Out, "daemon %s (%s) serves %s\n", f.Name, f.Path, names(f.Host.Projects))
+		}
 		for _, e := range f.Host.Caretakers {
 			fmt.Fprintf(c.Out, "daemon %s runs the map caretaker of %s\n", f.Name, e.Repo)
 		}

@@ -343,7 +343,10 @@ func (u *Updater) checked(ctx context.Context) (string, outcome, string) {
 	}
 	for _, repo := range u.RunningNow() {
 		code, text := u.run(ctx, u.Limits.Check, u.Dir, program, "daemon", "check", "--file", u.Daemon, "--project", repo)
-		if code != 0 {
+		switch {
+		case code == daemon.EntryCheckFailed: // one repository's caretaker must not hold back the daemon every repository runs on
+			u.say("check of %s, a caretaker entry, failed; the update goes on: %s", repo, why(text))
+		case code != 0:
 			return "", refused, "check of " + repo + " failed (" + strconv.Itoa(code) + "): " + why(text)
 		}
 	}

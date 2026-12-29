@@ -21,6 +21,9 @@ func TestARepositoryWithNoQueueNeedsOnlyTheCaretakersFactsAndALandingProjectItsF
 	if err != nil || f.Target != "trunk" || f.Owner != "o" || f.Audit == nil || f.Audit.Settings != "a.toml" {
 		t.Fatalf("%+v, %v", f, err)
 	}
+	if _, _, err := read(strings.Replace(small, "worktrees = \"../w\"\n", "", 1)); err != nil {
+		t.Errorf("a [plan] table of the base alone: %v", err)
+	}
 	if _, err := LoadFacts(dir); err == nil || !strings.Contains(err.Error(), "[landing]") {
 		t.Errorf("a landing project with no [landing]: %v", err)
 	}

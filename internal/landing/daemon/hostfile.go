@@ -171,8 +171,8 @@ func LoadFile(path string) (File, error) {
 	if strings.TrimSpace(host.Dir) == "" {
 		return File{}, fmt.Errorf("%s: dir is missing or empty", path)
 	}
-	if len(host.Projects) == 0 {
-		return File{}, fmt.Errorf("%s lists no [[project]]", path)
+	if len(host.Projects) == 0 && len(host.Caretakers) == 0 {
+		return File{}, fmt.Errorf("%s lists no [[project]] and no [[caretaker]]", path)
 	}
 	typ := reflect.TypeOf(Entry{})
 	for n, entry := range host.Projects {
