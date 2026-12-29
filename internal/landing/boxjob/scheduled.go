@@ -14,10 +14,11 @@ import (
 // keeps it in the job's own folder of the log store (AnswerKey) and says its end as a test's does; an answer it could not
 // keep travels in End.Result.
 
-// SuiteKind and CheckKind are the job kinds of a product box's scheduled jobs, as the central daemon and the box name
-// them: each box's own, so no two share a job id.
+// SuiteKind and CheckKind are the job kinds of a product box's scheduled jobs, and UpdateKind the one that starts its
+// self-update, as the central daemon and the box name them: each box's own, so no two share a job id.
 func SuiteKind(box string) string        { return "full-suite-" + box }
 func CheckKind(box, check string) string { return "check-" + check + "-" + box }
+func UpdateKind(box string) string       { return "box-update-" + box }
 
 // AnswerKey is where a product box keeps a scheduled job's answer, below ci-logs/: the folder of the job's own token.
 func AnswerKey(job string) string { return path.Join("runs", job, "answer.json") }

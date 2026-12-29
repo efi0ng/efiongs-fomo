@@ -79,7 +79,7 @@ func TestAProductBoxSetUpMakesItsJobsAndNoServiceOfTheCentralDroplets(t *testing
 		}
 	}
 	slices.Sort(kinds)
-	if !slices.Equal(kinds, []string{"check-downloads-example-product", "full-suite-example-product", "pr-test-example-product"}) || config.Broker.URL != "nats://100.64.0.5:4222" || config.Box != "example-product" {
+	if !slices.Equal(kinds, []string{"box-update-example-product", "check-downloads-example-product", "full-suite-example-product", "pr-test-example-product"}) || config.Broker.URL != "nats://100.64.0.5:4222" || config.Box != "example-product" {
 		t.Errorf("kinds %v at %s for box %q", kinds, config.Broker.URL, config.Box)
 	}
 	// The test takes the central daemon's request as arguments, and knows from the box's job file and Factory folder that it
@@ -101,6 +101,15 @@ func TestAProductBoxSetUpMakesItsJobsAndNoServiceOfTheCentralDroplets(t *testing
 		" --box-jobs /srv/factory/.config/efiongs-fomo-ci/job-runner.toml --factory /srv/factory/app --cistore /usr/local/bin/cistore"+
 		" --cistore-config /etc/pod-pool/cistore.toml --cistore-secrets /srv/factory/secrets.env" {
 		t.Errorf("the check's command %v", check)
+	}
+	// The central daemon's ask takes no argument, and runs exactly what the sudo rule allows.
+	update := config.Kinds["box-update-example-product"]
+	allowed, ran := strings.CutPrefix(strings.Join(update.Command, " "), "sudo -n ")
+	if !ran || !strings.Contains(w.host.Text(sudoers), "factory ALL=(root) NOPASSWD: "+allowed+"\n") || len(update.Args)+len(update.ArgsMatch) != 0 || update.TimeLimitSeconds != 60 {
+		t.Errorf("the update's kind %+v", update)
+	}
+	if timer := w.host.Text("/etc/systemd/system/factory-update.timer"); !strings.Contains(timer, "OnBootSec=300\nOnUnitActiveSec=1200\n") {
+		t.Errorf("the self-update's timer:\n%s", timer)
 	}
 	for _, program := range []string{"nats-server", "pod-pool", "needs-you", "review", "map-caretaker"} {
 		if _, there := w.host.Files["/usr/local/bin/"+program]; there {

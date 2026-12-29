@@ -446,7 +446,7 @@ func (r *run) putJobConfig() (bool, error) {
 	if err != nil || url == "" {
 		return false, err
 	}
-	changed, err := writeIfChanged(r.h, r.l.JobConfig(), r.l.jobConfigText(url), 0o600)
+	changed, err := writeIfChanged(r.h, r.l.JobConfig(), r.l.jobConfigText(url, !r.lands()), 0o600)
 	if err != nil || !changed {
 		return false, err
 	}
