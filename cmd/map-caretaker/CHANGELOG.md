@@ -1,5 +1,9 @@
 # map-caretaker changelog
 
+## 0.5.1
+
+No change in what this tool does: it is built with the product box code, which gained the job that starts a box's self-update.
+
 ## 0.5.0
 
 `run --project` asks the project's `factory.toml` only for `[plan]`, `[daemon] owner` and `[[daemon.caretaker]]`, so a repository with no landing queue can be run.

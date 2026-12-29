@@ -1,5 +1,9 @@
 # monitor changelog
 
+## 0.12.2
+
+No change in what this tool does: it is built with the product box code, which gained the job that starts a box's self-update.
+
 ## 0.12.1
 
 Reads a box file with `[[dev_pod.targets]]`.
