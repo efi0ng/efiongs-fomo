@@ -13,13 +13,13 @@ import (
 // the caller's environment variable Env, or the local file Path; Keys, Rename and Set make an env-format file from lines
 // of a local file. Several entries with the same File merge into the one pod file.
 type SecretFile struct {
-	Env      string            `toml:"env"`      // the caller's variable holding the text
-	Path     string            `toml:"path"`     // a local file: "~" and "{config}" (the user config folder) expanded, or a key of [files]
-	Optional bool              `toml:"optional"` // with Path: a missing or empty file is skipped with one line
-	Keys     []string          `toml:"keys"`     // with Path: send only these lines of the env-format file
-	Rename   map[string]string `toml:"rename"`   // with Path: send a line's value under another name (FROM = "TO")
-	Set      map[string]string `toml:"set"`      // lines that are no secret, added as they are (a path on the pod)
-	File     string            `toml:"file"`     // an absolute path on the pod
+	Env      string            `toml:"env,omitempty"`      // the caller's variable holding the text
+	Path     string            `toml:"path,omitempty"`     // a local file: "~" and "{config}" (the user config folder) expanded, or a key of [files]
+	Optional bool              `toml:"optional,omitempty"` // with Path: a missing or empty file is skipped with one line
+	Keys     []string          `toml:"keys,omitempty"`     // with Path: send only these lines of the env-format file
+	Rename   map[string]string `toml:"rename,omitempty"`   // with Path: send a line's value under another name (FROM = "TO")
+	Set      map[string]string `toml:"set,omitempty"`      // lines that are no secret, added as they are (a path on the pod)
+	File     string            `toml:"file,omitempty"`     // an absolute path on the pod
 }
 
 // LineForm is whether the pod file is made of env-format lines (the entry filters, renames or sets, or shares its file).
@@ -74,6 +74,16 @@ func (c Config) validateSecretFiles() error {
 		"an absolute plain path on the pod (letters, digits, . _ - and /, no ..)")
 }
 
+// fileError is what is wrong with a list of secret files, with the key at fault.
+type fileError struct {
+	key string
+	error
+}
+
+func atKey(key, format string, args ...any) error {
+	return &fileError{key, fmt.Errorf(format, args...)}
+}
+
 // validateFiles holds a list of secret files to the rules of the project's: where names the list in a message, fileOK says
 // whether a file is a path the machine that gets it can have, and form says what that is.
 func (c Config) validateFiles(where string, files []SecretFile, fileOK func(string) bool, form string) error {
@@ -81,14 +91,14 @@ func (c Config) validateFiles(where string, files []SecretFile, fileOK func(stri
 	users := map[string][]int{}
 	for i, f := range files {
 		if !fileOK(f.File) {
-			return fmt.Errorf("%s[%d]: file is %s", where, i, form)
+			return atKey("file", "%s[%d]: file is %s", where, i, form)
 		}
 		if err := f.validateSource(where, i, c); err != nil {
 			return err
 		}
 		if f.Env != "" {
 			if envs[f.Env] {
-				return fmt.Errorf("%s[%d]: %s is used twice", where, i, f.Env)
+				return atKey("env", "%s[%d]: %s is used twice", where, i, f.Env)
 			}
 			envs[f.Env] = true
 		}
@@ -100,7 +110,7 @@ func (c Config) validateFiles(where string, files []SecretFile, fileOK func(stri
 		}
 		for _, i := range at {
 			if files[i].Env != "" {
-				return fmt.Errorf("%s[%d]: %s is used twice (an env entry is the whole file; merge lines with path or set)", where, i, file)
+				return atKey("file", "%s[%d]: %s is used twice (an env entry is the whole file; merge lines with path or set)", where, i, file)
 			}
 		}
 	}
@@ -110,35 +120,35 @@ func (c Config) validateFiles(where string, files []SecretFile, fileOK func(stri
 func (f SecretFile) validateSource(where string, i int, c Config) error {
 	switch {
 	case f.Env != "" && (f.Path != "" || len(f.Keys) > 0 || len(f.Rename) > 0 || len(f.Set) > 0 || f.Optional):
-		return fmt.Errorf("%s[%d]: env stands alone: path, keys, rename, set and optional go with a path", where, i)
+		return atKey("env", "%s[%d]: env stands alone: path, keys, rename, set and optional go with a path", where, i)
 	case f.Env != "" && !envRe.MatchString(f.Env):
-		return fmt.Errorf("%s[%d]: env is a variable name", where, i)
+		return atKey("env", "%s[%d]: env is a variable name", where, i)
 	case f.Env == "" && f.Path == "" && len(f.Set) == 0:
-		return fmt.Errorf("%s[%d]: env, path or set is needed", where, i)
+		return atKey("path", "%s[%d]: env, path or set is needed", where, i)
 	case f.Path == "" && (len(f.Keys) > 0 || len(f.Rename) > 0 || f.Optional):
-		return fmt.Errorf("%s[%d]: keys, rename and optional need a path", where, i)
+		return atKey("path", "%s[%d]: keys, rename and optional need a path", where, i)
 	}
 	if f.Path != "" {
 		if _, err := c.LocalPath(f.Path); err != nil {
-			return fmt.Errorf("%s[%d]: path %w", where, i, err)
+			return atKey("path", "%s[%d]: path %w", where, i, err)
 		}
 	}
 	for _, k := range f.Keys {
 		if !envRe.MatchString(k) {
-			return fmt.Errorf("%s[%d]: keys: %q is not a key name", where, i, k)
+			return atKey("keys", "%s[%d]: keys: %q is not a key name", where, i, k)
 		}
 	}
 	for from, to := range f.Rename {
 		if !envRe.MatchString(from) || !envRe.MatchString(to) {
-			return fmt.Errorf("%s[%d]: rename: %q = %q is not a pair of key names", where, i, from, to)
+			return atKey("rename", "%s[%d]: rename: %q = %q is not a pair of key names", where, i, from, to)
 		}
 		if len(f.Keys) > 0 && !slices.Contains(f.Keys, from) {
-			return fmt.Errorf("%s[%d]: rename: %s is not in keys", where, i, from)
+			return atKey("rename", "%s[%d]: rename: %s is not in keys", where, i, from)
 		}
 	}
 	for k := range f.Set {
 		if !envRe.MatchString(k) {
-			return fmt.Errorf("%s[%d]: set: %q is not a key name", where, i, k)
+			return atKey("set", "%s[%d]: set: %q is not a key name", where, i, k)
 		}
 	}
 	return nil

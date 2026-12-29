@@ -125,6 +125,8 @@ func TestTheDevPodPartIsOptionalAndRefusedByItsKey(t *testing.T) {
 		"the app key's name": {"[dev_pod.files]\napp_key = \"x\"\n", "dev_pod.files.app_key"},
 		"token, no model":    {"[dev_pod]\nclaude_token_file = \"a.json\"\n", "dev_pod.model is needed"},
 		"unknown key":        {"[dev_pod]\nnote = \"x\"\n", "unknown key dev_pod.note"},
+		"a target":           {"[[dev_pod.targets]]\nname = \"a\"\n[[dev_pod.targets.secret_files]]\nfile = \"/a\"\n", ""},
+		"a target's key":     {"[[dev_pod.targets]]\nname = \"a\"\nnote = \"x\"\n", "unknown key dev_pod.targets.note"},
 	}
 	for name, c := range cases {
 		_, err := cibox.ParseBoxFile(boxtest.CentralText+"\n"+c.table, "central.toml")

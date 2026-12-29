@@ -97,7 +97,7 @@ func startCommand(args []string, out io.Writer) error {
 		Preflight: func(context.Context) error { return preflight(box.Root) },
 		Launcher:  func() (string, string, error) { return pinnedLauncher(box.Root) },
 		DevPodSettings: func(context.Context, string) (string, error) {
-			computer, err := devPodComputer(box)
+			computer, err := devPodComputer(box, out)
 			if err != nil {
 				return "", err
 			}

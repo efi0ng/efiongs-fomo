@@ -218,7 +218,7 @@ Several entries with the same `file` merge into one pod file, their lines in the
 
 ## The machine file
 
-`--machine F`, else `<user config folder>/efiongs-fomo/dev-pod.toml`, holds this machine's facts, so the project's file can be committed without them. TOML; unknown keys are refused:
+`--machine F`, else `<user config folder>/efiongs-fomo/dev-pod.toml`, holds this machine's facts, so the project's file can be committed without them. A computer with a box file has it written by `ci-box dev-pod-settings`, its `[[targets]]` from the box file and its extra file (see "Making an account"). TOML; unknown keys are refused:
 
 ```toml
 ssh_key_file      = "~/.ssh/dev-pod"   # the caller's key, made (readable by its user alone, on Windows too) when missing
@@ -357,7 +357,7 @@ An account is made once, by its owner, and then `dev-pod target setup` sets it u
    * the work folder `--folder`: full rights for the account, SYSTEM and Administrators, read for the caller, nothing inherited; a folder that already exists is left as it is;
    * an ssh login as the account (`whoami`) as the last check.
    It changes no rights on a folder or file it did not make, and removes nothing.
-4. It ends by printing the `[[targets]]` entry for the machine file: the machine's name, the ssh port, the key file, the ssh server's own host key (the public half of its ed25519 key, read on the machine itself: a target is never trusted at first sight) and the work folder, with no secret. Add it to the machine file (see "The machine file"; the file also needs `known_hosts_file`), add `products = { "repo" = '<folder>\repo' }` and, where the project is not the caller's own checkout, `clone_from`.
+4. It ends by printing the `[[targets]]` entry for the machine file: the machine's name, the ssh port, the key file, the ssh server's own host key (the public half of its ed25519 key, read on the machine itself: a target is never trusted at first sight) and the work folder, with no secret. Add it to the machine file (see "The machine file"; the file also needs `known_hosts_file`). On a computer whose machine file `ci-box dev-pod-settings` writes, put it in the box file instead, as `[[dev_pod.targets]]` (its secret files as `[[dev_pod.targets.secret_files]]`): the next write replaces the machine file, and a project's extra file then adds only its own secret files, in a `[[targets]]` entry with that `name` and nothing else. In either place add `products = { "repo" = '<folder>\repo' }` and, where the project is not the caller's own checkout, `clone_from`.
 5. From the caller's side: `dev-pod target setup --target worker`, then `dev-pod target login --target worker --harness claude`.
 
 To move an account whose tools and clones were put there another way to `target setup`: add its `[[targets]]` entry as in step 4 (its `products` folders are the clones it has), run `dev-pod target setup --target T`. A tool already at its pin and a clone already there are left as they are (a clone is moved forward only on its default branch with no local change), `fomo-agents settings` writes the harness settings, and each product's `setup` hook runs; a rerun that has nothing to do says `nothing changed`. Its old set-up scripts then have nothing left to do.

@@ -1,6 +1,7 @@
 package devpodsettings_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -290,6 +291,93 @@ func TestAClaudeTokenWithNoFileIsTheFactorysLoginFile(t *testing.T) {
 		got, err := own.computer().Text()
 		if err != nil || !strings.Contains(got, filepath.ToSlash(filepath.Join(own.local, "example/claude.json"))) {
 			t.Errorf("a named file: %v\n%s", err, got)
+		}
+	}
+}
+
+// boxTarget is a box file entry that leaves out all an entry may leave out, but for one secret file of its own.
+const boxTarget = `
+[[dev_pod.targets]]
+name = "account"
+address = "localhost"
+port = 22
+user = "account"
+host_key = "ssh-ed25519 AAAAexample"
+os = "linux"
+folder = "/home/account"
+[[dev_pod.targets.secret_files]]
+path = "secrets"
+keys = ["FIRST_KEY"]
+file = "/home/account/first.env"
+`
+
+const addition = `[[targets]]
+name = "account"
+[[targets.secret_files]]
+path = "settings"
+file = "/home/account/second.env"
+`
+
+// The box file's entry is written with the secret files the extra file adds after its own, beside the extra file's full entries and other tables. Without the
+// extra file one line says so and the box file's entry is written alone.
+func TestABoxFilesTargetIsWrittenWithWhatTheExtraFileAdds(t *testing.T) {
+	p := newPC(t, devPodTable+boxTarget)
+	p.write(filepath.Join(p.local, "example/account.toml"), addition+strings.Replace(account, `name = "account"`, `name = "other"`, 1)+"[report]\nbroker = \"nats://100.64.0.9:4222\"\ndriver_credentials_file = \"/keys/driver.json\"\n")
+	os.Remove(filepath.Join(p.folder, "driver.json")) // so the machine's own keys give no [report], and the extra file's is the only one
+	var said []string
+	computer := p.computer()
+	computer.Say = func(line string) { said = append(said, line) }
+	machine := filepath.Join(t.TempDir(), "dev-pod.toml")
+	if _, err := computer.Write(machine); err != nil {
+		t.Fatal(err)
+	}
+	got, err := p.load(machine)
+	if err != nil || len(got.Targets) != 2 || got.Targets[0].Name != "account" || got.Targets[1].Name != "other" || len(said) != 0 {
+		t.Fatalf("%v, said %q, %+v", err, said, got.Targets)
+	}
+	if got.Report == nil || got.Report.Broker != "nats://100.64.0.9:4222" {
+		t.Errorf("the extra file's other table: %+v", got.Report)
+	}
+	if files := got.Targets[0].SecretFiles; len(files) != 2 || files[0].File != "/home/account/first.env" || files[1].File != "/home/account/second.env" {
+		t.Errorf("secret files %+v", files)
+	}
+
+	os.Remove(filepath.Join(p.local, "example/account.toml"))
+	if _, err := computer.Write(machine); err != nil {
+		t.Fatal(err)
+	}
+	got, err = p.load(machine)
+	if err != nil || len(got.Targets) != 1 || len(got.Targets[0].SecretFiles) != 1 {
+		t.Fatalf("without the extra file: %v, %+v", err, got.Targets)
+	}
+	if len(said) != 1 || !strings.Contains(said[0], "account.toml is missing") {
+		t.Errorf("said %q", said)
+	}
+}
+
+// Targets dev-pod would refuse, and an addition with more than secret files, leave the old machine file as it was; the line names the entry and the key and no
+// value.
+func TestARefusedTargetLeavesTheOldFileAndShowsNoValue(t *testing.T) {
+	for name, c := range map[string]struct{ box, extra, want string }{
+		"an addition's other key":   {boxTarget, addition[:strings.Index(addition, "[[targets.")] + "user = \"sentinel\"\n", "the target account: user "},
+		"no entry of that name":     {"", addition, "the target account: address "},
+		"an unknown [files] name":   {boxTarget, strings.Replace(addition, `"settings"`, `"sentinel"`, 1), "the target account: secret_files.path "},
+		"a set value":               {boxTarget, addition + "set = { \"sentinel key\" = \"sentinel\" }\n", "the target account: secret_files.set "},
+		"an unknown key":            {"", account + "extra_free = \"sentinel\"\n", "the target account: extra_free "},
+		"a value of the wrong type": {"", strings.Replace(account, "port = 22", `port = "sentinel"`, 1), "the target account: port "},
+		"a box entry not complete":  {boxTarget + "[[dev_pod.targets]]\nname = \"second\"\n", "", "the target second: address "},
+	} {
+		p := newPC(t, devPodTable+c.box)
+		p.write(filepath.Join(p.local, "example/account.toml"), c.extra)
+		machine := filepath.Join(t.TempDir(), "dev-pod.toml")
+		p.write(machine, "old = true\n")
+		_, err := p.computer().Write(machine)
+		var refused devpodsettings.Refused
+		if !errors.As(err, &refused) || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "sentinel") || strings.Contains(err.Error(), "\n") {
+			t.Errorf("%s: %v, want %q", name, err, c.want)
+		}
+		if text, _ := os.ReadFile(machine); string(text) != "old = true\n" {
+			t.Errorf("%s: the old file is now %q", name, text)
 		}
 	}
 }

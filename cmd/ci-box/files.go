@@ -150,7 +150,7 @@ func devPodSettingsCommand(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	computer, err := devPodComputer(box)
+	computer, err := devPodComputer(box, out)
 	if err != nil {
 		return err
 	}
@@ -168,14 +168,15 @@ func devPodSettingsCommand(args []string, out io.Writer) error {
 }
 
 // devPodComputer is this computer as the machine file is made from it.
-func devPodComputer(box *cibox.Box) (devpodsettings.Computer, error) {
+func devPodComputer(box *cibox.Box, out io.Writer) (devpodsettings.Computer, error) {
 	home, _ := os.UserHomeDir()
 	where := cibox.Where{Root: box.Root, Environ: os.Environ(), Home: home, GOOS: runtime.GOOS}
 	computer, err := box.Computer(where)
 	if err != nil {
 		return devpodsettings.Computer{}, err
 	}
-	return devpodsettings.Computer{Box: box, Where: where, Get: computer.Get, Denylist: globalGitSetting(box.Root, devpodsettings.DenylistSetting)}, nil
+	return devpodsettings.Computer{Box: box, Where: where, Get: computer.Get, Denylist: globalGitSetting(box.Root, devpodsettings.DenylistSetting),
+		Say: func(line string) { fmt.Fprintf(out, "dev-pod-settings: %s\n", line) }}, nil
 }
 
 // globalGitSetting reads a setting of this computer's global git configuration ("" when it is not set or git cannot be run).

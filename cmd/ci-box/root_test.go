@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -110,7 +111,7 @@ func TestTheBoxFilesFolderGivesThePinAndSettingsFromAnyFolder(t *testing.T) {
 		if want := filepath.Join(cache, "v1.0.0-box", "cistore"); store.Program != want || len(store.Secrets) != 1 || !sameFile(t, store.Secrets[0], filepath.Join(folder, "secrets.env")) {
 			t.Errorf("from %s: log store %q with %q", c.cwd, store.Program, store.Secrets)
 		}
-		pc, err := devPodComputer(box)
+		pc, err := devPodComputer(box, io.Discard)
 		if err != nil {
 			t.Fatal(err)
 		}

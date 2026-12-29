@@ -1,12 +1,11 @@
 // Package devpodsettings is `ci-box dev-pod-settings`: the machine file the Factory's `dev-pod` reads, written from this computer's pool login and the
 // box file's own part (its `[dev_pod]` table). The file names files and keys and holds no value: it reads the two files that hold an
 // address (the pool's and the log store's settings) and, when the box file names one, the dev bot's secrets file for one path (the App's key file); never a
-// value.
+// value. Its [[targets]] are the box file's, with the secret files the extra file adds, and the extra file's own.
 package devpodsettings
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -46,6 +45,8 @@ type Computer struct {
 	Get   func(name string) string
 	// Denylist is the path the global git setting DenylistSetting gives, "" when it is not set.
 	Denylist func() string
+	// Say takes a line about what the file is written without; nil says nothing.
+	Say func(line string)
 }
 
 type modelLogin struct {
@@ -80,7 +81,7 @@ type machine struct {
 }
 
 // Text is the machine file for the pool login in this computer's credentials folder for the live box: a refusal when the login is incomplete or the pool's
-// address is not in its settings. The box file's extra text is added after the file's own, when its file is there.
+// address is not in its settings. The targets and the extra file's tables follow the file's own keys (withTargets).
 func (c Computer) Text() (string, error) {
 	box := c.Box
 	folder := box.Credentials(c.Where)
@@ -124,15 +125,7 @@ func (c Computer) Text() (string, error) {
 	if err := toml.NewEncoder(&out).Encode(m); err != nil {
 		return "", err
 	}
-	text := out.String()
-	if box.DevPod != nil && box.DevPod.ExtraFile != "" {
-		extra, err := c.extra(text)
-		if err != nil {
-			return "", err
-		}
-		text += extra
-	}
-	return text, nil
+	return c.withTargets(out.String())
 }
 
 func isFile(p string) bool {
@@ -206,37 +199,6 @@ func (c Computer) denylist() string {
 		return ""
 	}
 	return c.Denylist()
-}
-
-// extra is the box file's extra text, from its file below this computer's local folder, to go after the file's own: tables only, so no key of the machine file
-// can be given twice. A file that is not there adds nothing (its tooling writes it when it has something to say).
-func (c Computer) extra(own string) (string, error) {
-	rel := c.Box.DevPod.ExtraFile
-	file := filepath.Join(cibox.LocalFolder(c.Where), filepath.FromSlash(rel))
-	data, err := os.ReadFile(file)
-	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
-	}
-	if err != nil {
-		return "", Refused(fmt.Sprintf("the extra text %s cannot be read", path.Base(rel)))
-	}
-	text := cibox.LF(string(data))
-	var tables map[string]any
-	if _, err := toml.Decode(text, &tables); err != nil {
-		return "", Refused(fmt.Sprintf("the extra text %s is not TOML", path.Base(rel)))
-	}
-	for key, v := range tables {
-		switch v.(type) {
-		case map[string]any, []map[string]any:
-		default:
-			return "", Refused(fmt.Sprintf("the extra text %s gives the key %s: it holds tables only", path.Base(rel), key))
-		}
-	}
-	text = "\n" + strings.TrimRight(text, "\n") + "\n"
-	if _, err := toml.Decode(own+text, &map[string]any{}); err != nil {
-		return "", Refused(fmt.Sprintf("the extra text %s does not fit the file: a table is given twice", path.Base(rel)))
-	}
-	return text, nil
 }
 
 // brokerURL is the broker's address in a settings file's [broker] table.
