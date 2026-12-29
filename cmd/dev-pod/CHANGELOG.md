@@ -1,5 +1,9 @@
 # dev-pod changelog
 
+## 2.6.2
+
+dev-pod no longer refuses a pod when a secret or settings file saved with a byte-order mark lacks its first key only because of that mark.
+
 ## 2.6.1
 
 The target check is also offered to `ci-box dev-pod-settings`; `dev-pod` behaves as before.
