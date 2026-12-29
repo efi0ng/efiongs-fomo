@@ -74,8 +74,6 @@ func (c Config) validateSecretFiles() error {
 		"an absolute plain path on the pod (letters, digits, . _ - and /, no ..)")
 }
 
-// validateFiles holds a list of secret files to the rules of the project's: where names the list in a message, fileOK says
-// whether a file is a path the machine that gets it can have, and form says what that is.
 // fileError is what is wrong with a list of secret files, with the key at fault.
 type fileError struct {
 	key string
@@ -86,6 +84,8 @@ func atKey(key, format string, args ...any) error {
 	return &fileError{key, fmt.Errorf(format, args...)}
 }
 
+// validateFiles holds a list of secret files to the rules of the project's: where names the list in a message, fileOK says
+// whether a file is a path the machine that gets it can have, and form says what that is.
 func (c Config) validateFiles(where string, files []SecretFile, fileOK func(string) bool, form string) error {
 	envs := map[string]bool{}
 	users := map[string][]int{}
