@@ -1,5 +1,13 @@
 # ci-box changelog
 
+## 1.8.0
+
+The box file takes `[[caretaker]]` tables: a public repository whose map caretaker the central Droplet runs on its own period, with no landing queue and no product box; `status` shows each one's schedule. Caretakers may now share one caretaker App key. Install this release before the box file holds the table.
+
+Also reads `settings.<identity>.env` from the Factory's secrets folder, after `secrets.<identity>.env` and winning over it; nothing needs to move; on Windows, a name in the checkout's `.env` and two spellings of a name in one file now match in any case.
+
+No change in behaviour: the map caretaker settings package this tool is built with takes a new optional key.
+
 ## 1.7.3
 
 No change in what it does: the shared GitHub package gained a read of workflow runs for `plan runs`.

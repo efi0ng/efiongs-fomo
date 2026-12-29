@@ -1,5 +1,9 @@
 # hooks changelog
 
+## 0.1.2
+
+No change in behaviour: the reader of `[plan]` this tool is built with also reads `base` on its own.
+
 ## 0.1.1
 
 Where the main checkout has no launcher, the hooks and `hooks on` say to run the first-download script. A clone gets the new words when `fomo hooks on` next runs in it; its present hooks work as before.

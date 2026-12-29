@@ -1,5 +1,9 @@
 # quality changelog
 
+## 0.5.0
+
+Also reads `settings.<identity>.env` from the Factory's secrets folder, after `secrets.<identity>.env` and winning over it; nothing needs to move; on Windows, a name in the checkout's `.env` and two spellings of a name in one file now match in any case.
+
 ## 0.4.4
 
 Rebuilt with the Linear client whose open filter leaves out Duplicate issues. Nothing else changes in this tool.

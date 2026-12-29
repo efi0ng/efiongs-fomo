@@ -1,5 +1,9 @@
 # fomo-agents changelog
 
+## 2.4.0
+
+Also reads `settings.<identity>.env` from the Factory's secrets folder, after `secrets.<identity>.env` and winning over it; nothing needs to move.
+
 ## 2.3.2
 
 OpenCode's read-only agents may run `map-check lookup` by the Windows launcher name, `.fomo-bin/fomo.exe`, too. An installed project's `.fomo` is placed again (layout 6).

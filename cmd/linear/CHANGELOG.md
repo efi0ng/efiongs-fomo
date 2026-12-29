@@ -1,5 +1,9 @@
 # linear changelog
 
+## 0.6.0
+
+Also reads `settings.<identity>.env` from the Factory's secrets folder, after `secrets.<identity>.env` and winning over it; nothing needs to move; on Windows, a name in the checkout's `.env` and two spellings of a name in one file now match in any case.
+
 ## 0.5.4
 
 `list --open` now leaves out Duplicate issues, as it does Done and Canceled. `status --with-steps` no longer moves a Duplicate sub-issue. `file-advisories` no longer counts a Duplicate issue as open.

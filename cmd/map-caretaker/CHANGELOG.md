@@ -1,5 +1,13 @@
 # map-caretaker changelog
 
+## 0.5.0
+
+`run --project` asks the project's `factory.toml` only for `[plan]`, `[daemon] owner` and `[[daemon.caretaker]]`, so a repository with no landing queue can be run.
+
+Also reads `settings.<identity>.env` from the Factory's secrets folder, after `secrets.<identity>.env` and winning over it; nothing needs to move; on Windows, a name in the checkout's `.env` and two spellings of a name in one file now match in any case; a repository asked for by the name it had before a move or rename is now refused.
+
+The settings file takes an optional key `principles_file` (a path in the repository or absolute) for a repository with no principles card; `principles_card` may then be left out. The invariant pass is told to read it and its decisions are judged against it; a file that cannot be read leaves the invariant list unjudged, with the reason in the pull request, and the first pass's edit still lands. Settings without the key behave as before. Older releases refuse the key: install this one (and `landing` and `ci-box`) before adding it.
+
 ## 0.4.6
 
 No change in what it does: the shared GitHub package gained a read of workflow runs for `plan runs`.

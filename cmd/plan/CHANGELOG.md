@@ -1,5 +1,12 @@
 # plan changelog
 
+## 0.6.0
+
+No change in behaviour: the GitHub package this tool is built with gained calls the landing daemon uses.
+
+Also reads `settings.<identity>.env` from the Factory's secrets folder, after `secrets.<identity>.env` and winning over it; nothing needs to move; an App whose client id is not the one the identity's own files name is now refused; on Windows, a name in the checkout's `.env` and two spellings of a name in one file now match in any case; a repository asked for by the name it had before a move or rename is now refused.
+New: `plan as-app --repo OWNER/NAME [--allow NAME=LEVEL]... [--settings-from CHECKOUT] -- PROGRAM ARGS` runs a program as the identity's GitHub App, with a token for that repository in `GH_TOKEN` and `GITHUB_TOKEN` and the repository in `GH_REPO`, with `gh`'s host set to github.com, so `gh` works as the App from any folder; the token may comment on and approve pull requests and read the code, and more is named with `--allow`; a `git push` inside it keeps git's own sign-in.
+
 ## 0.5.0
 
 New: `plan runs [--branch BRANCH | --commit COMMIT] [--repo OWNER/NAME] [--lines N]` shows a branch's or a commit's GitHub Actions runs, each with its status or conclusion, and for a failed one the failed step and the end of its log. It works without `gh` and only reads, with a token of `actions: read` and `metadata: read`. The App needs the Actions: Read-only permission, accepted on its installation.

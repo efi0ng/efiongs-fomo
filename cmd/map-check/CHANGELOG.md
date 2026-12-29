@@ -1,5 +1,9 @@
 # map-check changelog
 
+## 1.10.0
+
+New command `map-check words [--root DIR] [--limit N] PATH...`: prints `<path> <words> <limit>` for each card, counting the words after the front matter (limit 6000 unless `--limit` says otherwise). A card over the limit exits 0; a path it cannot read is named on stderr and exits 1. It can be a map caretaker settings file's `word_limit_command`.
+
 ## 1.9.3
 
 The pull request message check reads the caretaker's title "Map caretaker: <card>" (it was "Map audit: <card>"); `Card-reviewed:` and `Card-invariants-judged:` keep their names and are still allowed only on the caretaker's branch.
