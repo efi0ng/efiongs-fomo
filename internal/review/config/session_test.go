@@ -49,8 +49,8 @@ func TestASessionFileNeedsAfterAndSecretFilesAreHeldToPlainNames(t *testing.T) {
 	}
 }
 
-// Claim 3: [store] is all or nothing: four variable names (never a value) and a plain relative folder.
-func TestStoreNeedsFourVariableNamesAndAPlainFolder(t *testing.T) {
+// Claim 3: [store] is all or nothing: four variable names (never a value). Its prefix is ignored.
+func TestStoreNeedsFourVariableNames(t *testing.T) {
 	good := config.Store{EndpointEnv: "S_ENDPOINT", BucketEnv: "S_BUCKET", KeyIDEnv: "S_ID", SecretEnv: "S_SECRET", Prefix: "catching"}
 	c := sessionConfig()
 	c.Store = good
@@ -60,8 +60,6 @@ func TestStoreNeedsFourVariableNamesAndAPlainFolder(t *testing.T) {
 	for want, mutate := range map[string]func(*config.Store){
 		"store.endpoint_env": func(s *config.Store) { s.EndpointEnv = "" },
 		"store.secret_env":   func(s *config.Store) { s.SecretEnv = "a secret value" },
-		"store.prefix":       func(s *config.Store) { s.Prefix = "../up" },
-		"store.prefix empty": func(s *config.Store) { s.Prefix = "" },
 	} {
 		c := sessionConfig()
 		c.Store = good

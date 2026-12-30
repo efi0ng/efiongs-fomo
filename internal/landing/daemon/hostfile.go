@@ -130,6 +130,9 @@ func LoadFile(path string) (File, error) {
 	var raw struct {
 		Project   []map[string]any `toml:"project"`
 		Caretaker []map[string]any `toml:"caretaker"`
+		Reviews   struct {
+			Repo []map[string]any `toml:"repo"`
+		} `toml:"reviews"`
 	}
 	if _, err := toml.DecodeFile(path, &raw); err != nil {
 		return File{}, fmt.Errorf("%s: %w", path, err)
@@ -191,6 +194,13 @@ func LoadFile(path string) (File, error) {
 	}
 	if err := checkReviews(host.Reviews); err != nil {
 		return File{}, fmt.Errorf("%s: %w", path, err)
+	}
+	for n, repo := range raw.Reviews.Repo {
+		for key, value := range repo { // every spelling: the decoder takes Model_Key_Secret for model_key_secret
+			if v, ok := value.(string); ok && strings.EqualFold(key, "model_key_secret") && strings.TrimSpace(v) == "" {
+				return File{}, fmt.Errorf("%s: [[reviews.repo]] %d (%v): model_key_secret is empty", path, n+1, repo["name"])
+			}
+		}
 	}
 	if host.Reviews != nil && host.LogStore == nil {
 		return File{}, fmt.Errorf("%s: [reviews] needs the daemon's [logstore]: the review jobs' records are kept there", path)

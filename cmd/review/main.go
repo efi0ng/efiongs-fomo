@@ -1,7 +1,8 @@
 // review runs a code review of a branch on a leased pod and keeps its record. See README.md for the config and the
-// result.
+// result. A record's folder (record_dir) is optional, default tmp/review/_records; `answer` and `ask` choose their own
+// folders of the log store and, for `answer`, of this machine, whatever the settings say.
 //
-//	review run --config F --plan P --branch B --head SHA --prompt FILE --triage-prompt FILE --result FILE [--heartbeat FILE] [--trial] [--pr N] [--asked-by session|daemon|schedule] [--asked-for WHAT] [--pool-login DIR] [--settings-from CHECKOUT] [--deploy-key-file FILE] [--pod-tools DIR]
+//	review run --config F --plan P --branch B --head SHA --prompt FILE --triage-prompt FILE --result FILE [--heartbeat FILE] [--trial] [--pr N] [--asked-by session|daemon|schedule] [--asked-for WHAT] [--pool-login DIR] [--settings-from CHECKOUT] [--deploy-key-file FILE] [--model-key-secret NAME] [--pod-tools DIR]
 //	review ask --config F --pr N --plan P --head SHA --result FILE [--settings-from CHECKOUT]
 //	review ask --config F --fetch RUN_ID --result FILE [--settings-from CHECKOUT]
 //	review answer --daemon-file FILE [--settings-from CHECKOUT] [--pool-login DIR] [--deploy-key-file FILE]
@@ -20,7 +21,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/review/run"
 )
 
-const usage = `usage: review run --config F --plan P --branch B --head SHA --prompt FILE --triage-prompt FILE --result FILE [--heartbeat FILE] [--trial] [--pr N] [--asked-by session|daemon|schedule] [--asked-for WHAT] [--pool-login DIR] [--settings-from CHECKOUT] [--deploy-key-file FILE] [--pod-tools DIR]
+const usage = `usage: review run --config F --plan P --branch B --head SHA --prompt FILE --triage-prompt FILE --result FILE [--heartbeat FILE] [--trial] [--pr N] [--asked-by session|daemon|schedule] [--asked-for WHAT] [--pool-login DIR] [--settings-from CHECKOUT] [--deploy-key-file FILE] [--model-key-secret NAME] [--pod-tools DIR]
        review ask --config F --pr N --plan P --head SHA --result FILE [--settings-from CHECKOUT]
        review ask --config F --fetch RUN_ID --result FILE [--settings-from CHECKOUT]
        review answer --daemon-file FILE [--settings-from CHECKOUT] [--pool-login DIR] [--deploy-key-file FILE]

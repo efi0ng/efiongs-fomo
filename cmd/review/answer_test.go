@@ -44,7 +44,7 @@ func TestACentralDropletsReviewJobTakesItsOwnSecretsAndNoProductsKey(t *testing.
 		filepath.Join(release, ".env"): "SECRETS_FILES=" + secrets + "\n",
 		daemonFile: fmt.Sprintf("dir = %q\n[jobs]\nrunner = \"/bin/r\"\nconfig = \"/etc/r.toml\"\ncredentials = \"/etc/c.json\"\n[logstore]\nprogram = \"/bin/cistore\"\nconfig = \"/etc/s.toml\"\n"+
 			"[reviews]\nkind = \"review\"\ndir = %q\nprogress = [\"/bin/progress\", \"link\"]\n[[reviews.repo]]\nname = \"acme/private\"\nconfig = \"review.toml\"\ntemplate = \"docs/p.md\"\n"+
-			"client_id = \"Iv1.x\"\nkey_file = \"/etc/k.pem\"\ndeploy_key_file = \"/srv/keys/private\"\nssh_command = \"ssh -i /srv/keys/private\"\n"+
+			"client_id = \"Iv1.x\"\nkey_file = \"/etc/k.pem\"\nmodel_key_secret = \"MODEL_KEY_X\"\ndeploy_key_file = \"/srv/keys/private\"\nssh_command = \"ssh -i /srv/keys/private\"\n"+
 			"[[project]]\nrepo = \"acme/widgets\"\ncheckout = \"/srv/c\"\ndir = \"/srv/j\"\nwork = \"/srv/w\"\njob_kind = \"w-test\"\nlog_prefix = \"w\"\nclient_id = \"Iv1.x\"\nkey_file = \"/etc/k.pem\"\nbox = \"example-product\"\n", home, home),
 	} {
 		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
@@ -63,11 +63,44 @@ func TestACentralDropletsReviewJobTakesItsOwnSecretsAndNoProductsKey(t *testing.
 	if _, err := job.Plans(); err != nil {
 		t.Errorf("the Linear login of the box's secrets file: %v", err)
 	}
-	if keys := job.Keys("MODEL_KEY_X", "DEPLOY_KEY_X"); !slices.Contains(keys, "model-central") {
+	if job.Repos[0].ModelKeySecret != "MODEL_KEY_X" {
+		t.Errorf("the repository's granted secret: %q", job.Repos[0].ModelKeySecret)
+	}
+	if keys := job.Keys(job.Repos[0].ModelKeySecret); !slices.Contains(keys, "model-central") {
 		t.Errorf("the keys %d do not hold the box's model key", len(keys))
+	}
+	if keys := job.Keys(""); len(keys) != 0 {
+		t.Errorf("no secret granted and no key for all, yet %d keys", len(keys))
+	}
+	forAll := filepath.Join(home, "for-all")
+	if err := os.WriteFile(forAll, []byte("deploy-for-all"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	given, err := answerJob([]string{"--daemon-file", daemonFile, "--settings-from", release, "--deploy-key-file", forAll}, &out, &errs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if keys := given.Keys("MODEL_KEY_X"); !slices.Equal(keys, []string{"model-central", "deploy-for-all"}) {
+		t.Errorf("with a deploy key file for all, %d keys are scrubbed, not both", len(keys))
 	}
 	if slices.Contains(job.Pass, "--deploy-key-file") || job.Repos[0].DeployKeyFile != "/srv/keys/private" || job.Repos[0].SSHCommand == "" {
 		t.Errorf("handed to every review %v; the repository %q %q", job.Pass, job.Repos[0].DeployKeyFile, job.Repos[0].SSHCommand)
+	}
+	// a relative [reviews] dir is made absolute: review run starts in the checkout, where it would name another folder
+	central, err := os.ReadFile(daemonFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	relative := strings.Replace(string(central), fmt.Sprintf("kind = \"review\"\ndir = %q", home), "kind = \"review\"\ndir = \"reviews\"", 1)
+	if err := os.WriteFile(daemonFile, []byte(relative), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.Abs("reviews")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moved, err := answerJob([]string{"--daemon-file", daemonFile, "--settings-from", release}, &out, &errs); err != nil || moved.Dir != want {
+		t.Errorf("a relative [reviews] dir: %+v, %v", moved, err)
 	}
 	if err := os.WriteFile(secrets, nil, 0o600); err != nil {
 		t.Fatal(err)

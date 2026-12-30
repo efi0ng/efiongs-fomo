@@ -66,9 +66,13 @@ func answerJob(args []string, out, errs io.Writer) (*answer.Job, error) {
 	if deployKeyFile, err = absolute(deployKeyFile, ""); err != nil {
 		return nil, err
 	}
+	dir, err := absolute(reviews.Dir, "") // the prompts, the config and the result are handed on from it
+	if err != nil {
+		return nil, err
+	}
 	home, _ := os.UserHomeDir()
 	job := &answer.Job{
-		Repos: reviewdesk.Repos(reviews), Marks: reviews.Marks, Dir: reviews.Dir, Progress: reviews.Progress,
+		Repos: reviewdesk.Repos(reviews), Marks: reviews.Marks, Dir: dir, Progress: reviews.Progress,
 		Plans: func() (answer.Plans, error) { return linear.ClientFromEnv(linear.NewEnv(os.Environ(), home, from)) },
 		Keys:  keysFrom(from, home, deployKeyFile), Review: reviewProcess, Run: landing.ExecRunner, Git: landing.ExecGit,
 		Say: func(line string) { fmt.Fprintln(out, line) },
@@ -106,26 +110,21 @@ func passed(from, poolLogin, deployKeyFile string) []string {
 	return args
 }
 
-// keysFrom reads the model key and the deploy key the way review run does (the environment, then the secrets files; the deploy
-// key then its file), only to remove them from what the job says, posts and keeps.
-func keysFrom(from, home, deployKeyFile string) func(modelEnv, deployEnv string) []string {
-	return func(modelEnv, deployEnv string) []string {
-		lookup, err := secretfile.Lookup(from, os.Environ(), home)
-		if err != nil {
-			return nil
-		}
+// keysFrom reads the keys the desk sends: the model key under the repository's granted secret, the way review run reads it,
+// and the deploy key file given for all. Only to remove them from what the job says, posts and keeps; a repository's own
+// deploy key file the job reads itself.
+func keysFrom(from, home, deployKeyFile string) func(modelKeySecret string) []string {
+	return func(modelKeySecret string) []string {
 		var keys []string
-		if modelEnv != "" {
-			keys = append(keys, lookup(modelEnv))
-		}
-		if deployEnv != "" {
-			key := lookup(deployEnv)
-			if key == "" && deployKeyFile != "" {
-				if data, err := os.ReadFile(deployKeyFile); err == nil {
-					key = string(data)
-				}
+		if modelKeySecret != "" {
+			if lookup, err := secretfile.Lookup(from, os.Environ(), home); err == nil {
+				keys = append(keys, lookup(modelKeySecret))
 			}
-			keys = append(keys, key)
+		}
+		if deployKeyFile != "" {
+			if data, err := os.ReadFile(deployKeyFile); err == nil {
+				keys = append(keys, string(data))
+			}
 		}
 		return keys
 	}

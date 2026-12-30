@@ -80,6 +80,7 @@ type Job struct {
 	Plan, Branch, Head   string
 	Prompt, TriagePrompt string // the files' text
 	ModelKey, DeployKey  string
+	ModelKeyName         string // what a message calls the paid key when the config does not name it; "": Config.ModelKeyEnv
 	ResultPath           string
 	HeartbeatPath        string       // optional: a JSON file replaced once a minute and at each stage change
 	Trial                bool         // marks the record, so the rates leave it out

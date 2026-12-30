@@ -31,7 +31,7 @@ type Config struct {
 	WorkDir      string       `toml:"work_dir"`       // on the pod; every run gets a fresh folder in it
 	CatchDir     string       `toml:"catch_dir"`      // one test entry's folder (with commands.test); see Tests
 	BaseBranch   string       `toml:"base_branch"`    // what the branch is reviewed against: origin/<base_branch>
-	RecordDir    string       `toml:"record_dir"`     // without git.record_ref: the local folder a run's record is written to, as <record_dir>/<run id>/
+	RecordDir    string       `toml:"record_dir"`     // optional, not with git.record_ref: the local folder a run's record is written to, as <record_dir>/<run id>/; see DefaultRecordDir
 	WorkUser     string       `toml:"work_user"`      // optional: the pod user the harness, report, tests and the review's own git run as; setup, install and check stay root
 	Tests        []Test       `toml:"tests"`          // the test entries, instead of catch_dir and commands.test
 	SecretFiles  []SecretFile `toml:"secret_files"`   // `review session` only: further keys uploaded as files for the after command
@@ -82,14 +82,14 @@ type GitHub struct {
 }
 
 // Store is the CI bucket a result's record is read from by `review ask`: the names of the variables (environment or secrets
-// files) that hold the endpoint, the bucket and the machine's read key, and the folder the records are under (<prefix>/<run id>/).
-// No value of a variable is in the file. Left out, `ask` is refused.
+// files) that hold the endpoint, the bucket and the machine's read key. Where the records are is StoreFolder. No value of a
+// variable is in the file. Left out, `ask` is refused.
 type Store struct {
 	EndpointEnv string `toml:"endpoint_env"`
 	BucketEnv   string `toml:"bucket_env"`
 	KeyIDEnv    string `toml:"key_id_env"`
 	SecretEnv   string `toml:"secret_env"`
-	Prefix      string `toml:"prefix"`
+	Prefix      any    `toml:"prefix"` // ignored, whatever it holds; an older review needs it
 }
 
 // Git is the repository and where records go.
@@ -146,7 +146,7 @@ func LoadSessionWith(path string, source Source) (Config, error) { return load(p
 // triage.
 func LoadSession(path string) (Config, error) { return load(path, true, nil) }
 
-func load(path string, session bool, source Source) (Config, error) {
+func load(path string, session bool, source Source, adjust ...func(*Config)) (Config, error) {
 	var c Config
 	meta, err := toml.DecodeFile(path, &c)
 	if err != nil {
@@ -167,6 +167,12 @@ func load(path string, session bool, source Source) (Config, error) {
 			}
 			c.fill(bots)
 		}
+	}
+	for _, change := range adjust {
+		change(&c)
+	}
+	if c.RecordDir == "" && c.Git.RecordRef == "" {
+		c.RecordDir = DefaultRecordDir
 	}
 	if err := c.validate(session); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", path, err)
@@ -229,8 +235,8 @@ func (c Config) validate(session bool) error {
 	if c.Git.RecordRef != "" && (c.Git.RecordFolder == "" || c.RecordDir != "") {
 		return errors.New("git.record_ref needs git.record_folder and no record_dir")
 	}
-	if c.Git.RecordRef == "" && (c.RecordDir == "" || c.Git.RecordFolder != "") {
-		return errors.New("record_dir is needed (with no git.record_ref, nothing is pushed), and git.record_folder is only for a record_ref")
+	if c.Git.RecordRef == "" && c.Git.RecordFolder != "" {
+		return errors.New("git.record_folder is only for a record_ref")
 	}
 	if err := c.ModelLogin.validate(); err != nil {
 		return err
@@ -407,9 +413,9 @@ func (g GitHub) validate() error {
 
 var loginRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*(\[bot\])?$`)
 
-// validate holds [store], when given, to all five keys: variable names and a plain folder.
+// validate holds [store], when given, to its four variable names.
 func (s Store) validate() error {
-	if s == (Store{}) {
+	if !s.Given() {
 		return nil
 	}
 	for name, v := range map[string]string{"endpoint_env": s.EndpointEnv, "bucket_env": s.BucketEnv, "key_id_env": s.KeyIDEnv, "secret_env": s.SecretEnv} {
@@ -417,14 +423,14 @@ func (s Store) validate() error {
 			return fmt.Errorf("store.%s is needed: the name of a variable", name)
 		}
 	}
-	if s.Prefix == "" || !plainDir(s.Prefix) {
-		return errors.New("store.prefix is needed: a plain relative folder")
-	}
 	return nil
 }
 
-// Given is whether the file has a [store] table.
-func (s Store) Given() bool { return s != (Store{}) }
+// Given is whether the file has a [store] table that says anything: the ignored prefix does not count.
+func (s Store) Given() bool {
+	s.Prefix = nil
+	return s != (Store{})
+}
 
 // HarnessName is the harness the review runs in: the file's harness key.
 func (c Config) HarnessName() string { return c.Harness }

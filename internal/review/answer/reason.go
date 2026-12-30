@@ -14,6 +14,8 @@ const (
 	reasonNotPosted  = "the result could not be posted"
 	reasonUnfinished = "an earlier review run for this head did not finish"
 	reasonCheckout   = "the review could not be set up"
+
+	reasonNoModelLogin = "the repository's review settings give no [model_login] subject"
 )
 
 const (

@@ -1,5 +1,11 @@
 # monitor changelog
 
+## 0.12.3
+
+Reads a daemon file whose `[[reviews.repo]]` names `model_key_secret`, and refuses an empty value.
+
+Reads a box file whose `[review]` or `[[review.repo]]` names `model_key_secret`. Order: the release on the Droplet, and `ci-box` and the Monitor on this computer, first; then the box file's line, `ci-box box push` and a set-up.
+
 ## 0.12.2
 
 No change in what this tool does: it is built with the product box code, which gained the job that starts a box's self-update.

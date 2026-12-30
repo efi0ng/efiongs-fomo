@@ -31,10 +31,6 @@ type Store interface {
 	PutDir(ctx context.Context, prefix, folder string) error
 }
 
-// DefaultRecordPrefix is where a run's record is kept in the log store when the repository's config names no [store] prefix:
-// below it, one folder for each run id, which is where `review ask --fetch` reads it.
-const DefaultRecordPrefix = "catching"
-
 // Job is one answering of a request. Make it with the daemon file's [reviews] table and set what a test fakes.
 type Job struct {
 	Repos    []reviewdesk.Repo
@@ -43,14 +39,15 @@ type Job struct {
 	Progress []string // the command that gives the plan's progress link
 	Plans    func() (Plans, error)
 	Store    Store // nil: the record stays in the folder
-	// Keys are the secrets the review's environment holds, for the config's key names (the model key, the deploy key).
-	Keys func(modelKeyEnv, deployKeyEnv string) []string
+	// Keys are the secrets the desk sends to a repository's review besides its own deploy key file: the model key under the
+	// secret the daemon file grants it ("" for none) and the deploy key given for all.
+	Keys func(modelKeySecret string) []string
 	// Review runs `review run` with args in dir and gives what it said to log; its status is the review's: 0 ran, 1 not run, 2
 	// usage and 3 refused (these two: nothing leased), anything else may have leased a pod.
 	Review func(ctx context.Context, dir string, args []string, log io.Writer) int
 	Run    landing.Runner // the progress command
 	Git    landing.Git    // the checkout's git
-	Pass   []string       // options handed on to `review run`: --pool-login, --settings-from, --deploy-key-file
+	Pass   []string       // options handed on to `review run` for every repository: --pool-login, --settings-from, --deploy-key-file
 	Say    func(string)
 }
 

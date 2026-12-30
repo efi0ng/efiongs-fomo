@@ -9,7 +9,7 @@ import (
 // Reviews is the daemon's review desk: the reviews sessions ask for on their pull requests, answered for the repositories
 // listed here. It is the daemon's own, not a project's: the list does not depend on which projects land here. Each
 // repository's bots and marker are read from its own review settings on its default branch, so nothing is written twice.
-// Every key but template_from is required.
+// Every key but template_from, model_key_secret and the deploy key's two is required.
 type Reviews struct {
 	Kind     string   `toml:"kind"`     // the job service's kind of a review: it takes no argument and finds its request itself
 	Dir      string   `toml:"dir"`      // the review job's folder
@@ -32,6 +32,9 @@ type ReviewRepo struct {
 	// ssh command with that key, for the review job's checkout.
 	DeployKeyFile string `toml:"deploy_key_file,omitempty"`
 	SSHCommand    string `toml:"ssh_command,omitempty"`
+	// Optional: the name of the secret that holds this repository's model key, never its value; without it the desk's review
+	// has no paid key. The repository's own settings choose no key.
+	ModelKeySecret string `toml:"model_key_secret,omitempty"`
 }
 
 var markRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)

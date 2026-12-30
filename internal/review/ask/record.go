@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/efi0ng/efiongs-fomo/internal/review/config"
 	"github.com/efi0ng/efiongs-fomo/internal/review/result"
 	"github.com/efi0ng/efiongs-fomo/internal/s3"
 )
@@ -29,10 +30,13 @@ const (
 
 var runIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
-// Fetch reads the record <prefix>/<run id>/ from the bucket into <recordDir>/<run id>/ and puts its result at
+// bucketFolder is the folder of the bucket the log store keeps its objects in.
+const bucketFolder = "ci-logs/"
+
+// Fetch reads the record <config.StoreFolder>/<run id>/ of the log store from the bucket into <recordDir>/<run id>/ and puts its result at
 // resultPath, the places a local run uses. The record is written beside its place and moved there whole, and the result
 // comes last: a record that cannot be read leaves neither.
-func Fetch(ctx context.Context, store Store, prefix, runID, recordDir, resultPath string) (result.Result, error) {
+func Fetch(ctx context.Context, store Store, runID, recordDir, resultPath string) (result.Result, error) {
 	var res result.Result
 	if !runIDRe.MatchString(runID) {
 		return res, errors.New("the run id is not a plain name")
@@ -41,7 +45,7 @@ func Fetch(ctx context.Context, store Store, prefix, runID, recordDir, resultPat
 	if _, err := os.Stat(dest); err == nil {
 		return res, fmt.Errorf("%s exists already", dest)
 	}
-	folder := prefix + "/" + runID + "/"
+	folder := bucketFolder + config.StoreFolder + "/" + runID + "/"
 	objects, err := store.List(ctx, folder)
 	if err != nil {
 		return res, err

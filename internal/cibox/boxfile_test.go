@@ -51,6 +51,8 @@ func TestABoxFileRefusesByNameAConstantAnUnknownAMissingOrAnUnsafeKey(t *testing
 		"a caretaker's id":                    {strings.Replace(boxtest.CentralCaretakerText(), "\"CARETAKER_CLIENT_ID\", ", "", 1), "client_id_secret \"CARETAKER_CLIENT_ID\" is not in secrets.box"},
 		"the App's key":                       {strings.Replace(boxtest.CentralCaretakerText(), "key_file_secret = \"CARETAKER_KEY_FILE\"", "key_file_secret = \"APP_KEY_FILE\"", 1), "names another App's key file"},
 		"an entry with the landing App's key": {entry("key_file_secret = \"CARETAKER_KEY_FILE\"", "key_file_secret = \"APP_KEY_FILE\""), "caretaker.key_file_secret \"APP_KEY_FILE\" names another App's key file"},
+		"a shared model key not sent":         {change("[[review.repo]]", "[review]\nmodel_key_secret = \"OTHER_KEY\"\n\n[[review.repo]]"), "review.model_key_secret \"OTHER_KEY\" is not in secrets.box"},
+		"a repository's model key not sent":   {change("name = \"acme/factory\"", "name = \"acme/factory\"\nmodel_key_secret = \"OTHER_KEY\""), "review.repo.model_key_secret \"OTHER_KEY\" is not in secrets.box"},
 		"an entry with no period":             {entry("days = 1\n", ""), "caretaker.days is missing"},
 		"an entry that is a product":          {entry("acme/tools", "Acme/Project"), "already a product or a caretaker"},
 		"two entries of one name":             {entry("acme/skills", "other/Tools"), "cannot be told from \"acme/tools\""},

@@ -48,11 +48,3 @@ func TestAPlanWithNoStepsSaysSo(t *testing.T) {
 		t.Errorf("err %v", err)
 	}
 }
-
-func TestTheRecordGoesWhereTheRepositorysOwnStorePrefixSaysBelowTheBucketFolder(t *testing.T) {
-	for configured, want := range map[string]string{"ci-logs/catching": "catching", "ci-logs/a/b/": "a/b", "": "catching", "elsewhere/x": "catching", "ci-logs/": "catching"} {
-		if got := recordPrefix(configured); got != want {
-			t.Errorf("%q: %q, want %q", configured, got, want)
-		}
-	}
-}

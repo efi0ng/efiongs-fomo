@@ -1,6 +1,7 @@
 package run
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 
@@ -17,7 +18,7 @@ func chooseRoute(ctx context.Context, d Deps, j Job, say func(string), keys *key
 	if d.Model == nil {
 		return modellogin.Route{}, "the config asks for the model login (model_login) and no source of it was given"
 	}
-	route, why := d.Model.Choose(ctx, j.ModelKey, j.Config.ModelKeyEnv)
+	route, why := d.Model.Choose(ctx, j.ModelKey, cmp.Or(j.ModelKeyName, j.Config.ModelKeyEnv))
 	if why != "" {
 		return modellogin.Route{}, scrub.Text(why, keys.all()...)
 	}

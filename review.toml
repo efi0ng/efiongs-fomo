@@ -31,7 +31,7 @@ endpoint_env = "CI_STORE_ENDPOINT"
 bucket_env = "CI_STORE_BUCKET"
 key_id_env = "CI_STORE_READ_KEY_ID"
 secret_env = "CI_STORE_READ_SECRET"
-prefix = "ci-logs/catching"       # the answering service keeps records under ci-logs/; the read key covers only that folder
+prefix = "ci-logs/catching"       # ignored: records are always in ci-logs/catching/, the folder the read key covers; an older `review` needs the key
 
 [[tests]]
 dir = "catch"
