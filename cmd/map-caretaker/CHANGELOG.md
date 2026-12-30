@@ -1,5 +1,11 @@
 # map-caretaker changelog
 
+## 0.5.2
+
+Reads a daemon file whose `[[reviews.repo]]` names `model_key_secret`, and refuses an empty value.
+
+A card audit's session file holds only the job's own caps, record folder and filled `after` and `second_prompt` commands: another spelling of those keys' case in the project's session settings (`Model_Cap_USD`) no longer competes with them.
+
 ## 0.5.1
 
 No change in what this tool does: it is built with the product box code, which gained the job that starts a box's self-update.

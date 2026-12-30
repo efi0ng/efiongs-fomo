@@ -1,5 +1,9 @@
 # dev-pod changelog
 
+## 2.6.3
+
+No change in what `dev-pod` does: the code it shares with `review` to remove keys from text also removes them from the names of a review record's files.
+
 ## 2.6.2
 
 dev-pod no longer refuses a pod when a secret or settings file saved with a byte-order mark lacks its first key only because of that mark.

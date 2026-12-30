@@ -1,5 +1,11 @@
 # landing changelog
 
+## 1.9.0
+
+A daemon file's `[[reviews.repo]]` takes an optional `model_key_secret`: the name of the secret that holds that repository's model key. Without it the repository's desk reviews have no paid fallback. An empty value is refused by name. Install this release before a daemon file names the key: an older one refuses it as unknown.
+
+An empty `model_key_secret` is refused in any spelling of its case (`Model_Key_Secret`).
+
 ## 1.8.0
 
 The central daemon, when its file has an `[update]` table, asks each product box to update itself each time it starts, and again whenever a test waits because the box runs another or an older Factory release; such a wait also makes it look for a newer release at once. A waiting test is asked again after at most 4 minutes, and the looks for a newer release or project tip run every 20 minutes instead of every hour.

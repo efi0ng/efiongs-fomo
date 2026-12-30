@@ -1,5 +1,13 @@
 # ci-box changelog
 
+## 1.11.0
+
+A central Droplet's box file chooses the model key of the desk's reviews.
+
+* `[review]` takes an optional `model_key_secret`, the name of the shared model key, and a `[[review.repo]]` an optional one of its own in its place. Either name must be in `secrets.box`, or the box file is refused by name.
+* The set-up writes each `[[reviews.repo]]` of the daemon file with the repository's own name, else the shared one, else none. Without a name a repository's desk reviews have no paid fallback.
+* Order: the release on the Droplet, and `ci-box` and the Monitor on this computer, first; then the box file's line, `ci-box box push` and a set-up. An older release refuses the new keys as unknown.
+
 ## 1.10.0
 
 A product box has one more job, `box-update-<box>`, which takes no argument and starts its self-update, and its sudo rule allows that one command. It looks for a newer Factory release every 20 minutes, not hourly, still first 5 minutes after boot. A plain trial box has no such job.
