@@ -1,5 +1,9 @@
 # review changelog
 
+## 1.6.1
+
+Nothing to do and no change in behaviour: it is built from the shared daemon code, which changed for the product box of a landing project.
+
 ## 1.6.0
 
 A repository's review settings no longer choose which secrets `review answer` sends to a review's pod.

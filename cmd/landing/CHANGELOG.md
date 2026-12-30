@@ -1,5 +1,9 @@
 # landing changelog
 
+## 1.10.0
+
+While a project's product box does not answer, the daemon starts nothing of that product and files nothing about it: its map caretaker waits and uses up no day, closes no pull request and files no issue, and its pull request is not merged. After such a silence, the issue for days with no good run waits until the caretaker's schedule has a newer record. A `[[caretaker]]` entry behaves as before.
+
 ## 1.9.0
 
 A daemon file's `[[reviews.repo]]` takes an optional `model_key_secret`: the name of the secret that holds that repository's model key. Without it the repository's desk reviews have no paid fallback. An empty value is refused by name. Install this release before a daemon file names the key: an older one refuses it as unknown.

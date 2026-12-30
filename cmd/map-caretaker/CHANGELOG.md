@@ -1,5 +1,9 @@
 # map-caretaker changelog
 
+## 0.5.3
+
+Nothing to do and no change in behaviour: it is built from the shared daemon code, which changed for the product box of a landing project.
+
 ## 0.5.2
 
 Reads a daemon file whose `[[reviews.repo]]` names `model_key_secret`, and refuses an empty value.
