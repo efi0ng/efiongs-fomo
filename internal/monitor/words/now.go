@@ -217,9 +217,10 @@ func mergingGroup(in Inputs, withPR bool, levels map[string]string, ph runnerPha
 		if r.OK && !r.Up && phase != phaseBooting {
 			continue
 		}
-		stepHere := step
-		if withPR {
-			stepHere = ""
+		// The Droplet's own row on the Merges tab keeps the run's words: a box that is off is said of the pull request.
+		stepHere := ""
+		if !withPR && busy {
+			stepHere = in.DropletMerge.V.Step
 		}
 		row := runnerRow(r, busy, levels[r.Source], phase, stepHere, tools)
 		if withPR && phase != phaseStopping && phase != phaseBooting {

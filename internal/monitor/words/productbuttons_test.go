@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
@@ -79,6 +80,7 @@ func TestEachStateOfAProductBoxGivesItsRowButtonAndWarning(t *testing.T) {
 	}{
 		{"off, central ready", "ready", productDroplet(acme, off), sources.Result{}, "off", "", "Start start:box:sample-acme", nil},
 		{"off, central down", "down", productDroplet(acme, off), sources.Result{}, "off", "", "", nil},
+		{"off, the size lookup failed", "down", productDroplet(acme, sources.Droplet{PriceUnknown: true}), sources.Result{}, "off", "", "", nil},
 		{"off, central starting", "starting", productDroplet(acme, off), sources.Result{}, "off", "", "", nil},
 		{"off, central not answering", "not answering", productDroplet(acme, off), sources.Result{}, "off", "", "", nil},
 		{"off, central unreadable", "unreadable", productDroplet(acme, off), sources.Result{}, "off", "", "", nil},
@@ -115,7 +117,7 @@ func TestEachStateOfAProductBoxGivesItsRowButtonAndWarning(t *testing.T) {
 		}
 		now := boxRow(t, v, acme)
 		if row.Sub != c.sub || row.Figure != c.figure || button != c.button || !reflect.DeepEqual(warnings, c.warnings) || row.Memory != nil ||
-			now.Sub != c.sub || now.Figure != c.figure || now.Action != nil || (c.sub == "off" && now.Memory != nil) {
+			now.Sub != c.sub || now.Figure != c.figure || now.Action != nil || (now.Memory != nil) != (c.figure != "" && c.sub != "down · powered off") {
 			t.Errorf("%s: row %q %q button %q warnings %q (Now %+v); want %q %q %q %q", c.name, row.Sub, row.Figure, button, warnings, now, c.sub, c.figure, c.button, c.warnings)
 		}
 		if _, offered := v.Offers()[strings.TrimPrefix(c.button[strings.Index(c.button, " ")+1:], " ")]; c.button != "" && !offered {
@@ -234,6 +236,30 @@ func TestTheActivityLineNamesTheProductBox(t *testing.T) {
 			t.Errorf("%s %v %d reads %+v", c.action, c.running, c.code, got)
 		}
 	}
+	// A box's command that failed after the newest one started is said in its place, until another command is started.
+	const failedLog, newestLog = "20261125-110000-000.log", "20261125-115000-000.log"
+	for _, c := range []struct {
+		name, newest string
+		failedAgo    time.Duration
+		want         string
+	}{
+		{"the newest still runs", boxLog("stop:box:"+beta, "2", false), 5 * time.Minute, "Couldn't stop sample-acme"},
+		{"the newest ended well", boxLog("stop:box:"+beta, "2", true), 5 * time.Minute, "Couldn't stop sample-acme"},
+		{"the newest started after it failed", boxLog("stop:box:"+beta, "2", false), 15 * time.Minute, "Stopping sample-beta…"},
+		{"the newest failed too", boxLog("stop:box:"+beta, "2", false) + "# exit 1\n", 5 * time.Minute, "Couldn't stop sample-beta"},
+	} {
+		a, err := sources.ReadActivity([]sources.LogDir{{FS: fstest.MapFS{
+			failedLog: {Data: []byte(boxLog("stop:box:"+acme, "1", false) + "# exit 1\n"), ModTime: now.Add(-c.failedAgo)},
+			newestLog: {Data: []byte(c.newest), ModTime: now},
+		}}}, func(pid int) bool { return pid == 2 }, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := activityView(inputs(ok("activity", "Last command", a)))
+		if got == nil || got.Text != c.want || strings.HasPrefix(c.want, "Couldn't stop sample-acme") && (got.State != "failed" || got.Log != failedLog) {
+			t.Errorf("%s: %+v, want %q", c.name, got, c.want)
+		}
+	}
 }
 
 func TestAPullRequestAndTheLandingLineSayTheBoxIsOffOnlyWhereATestWaitsForIt(t *testing.T) {
@@ -252,8 +278,18 @@ func TestAPullRequestAndTheLandingLineSayTheBoxIsOffOnlyWhereATestWaitsForIt(t *
 		}
 		return pr
 	}
-	unapproved := func() sources.OpenPull { return pull(5, "wip/plan-%d-demo", "", false) }
-	approved := func() sources.OpenPull { return pull(5, "wip/plan-%d-demo", "current", false) }
+	unapproved := func() sources.OpenPull {
+		pr := pull(5, "wip/plan-%d-demo", "", false)
+		pr.Head.Repo.FullName = "Example-Org/Sample-App"
+		return pr
+	}
+	approved := func() sources.OpenPull {
+		pr := pull(5, "wip/plan-%d-demo", "current", false)
+		pr.Head.Repo.FullName, pr.AutoMerge = "Example-Org/Sample-App", &struct{}{}
+		return pr
+	}
+	fork, byHand := unapproved(), approved()
+	fork.Head.Repo.FullName, byHand.AutoMerge = "someone-else/sample-app", nil
 	conflicting, no := approved(), false
 	conflicting.Mergeable = &no
 	refusedUpdate := with(approved())
@@ -274,6 +310,8 @@ func TestAPullRequestAndTheLandingLineSayTheBoxIsOffOnlyWhereATestWaitsForIt(t *
 		{"broke twice, the label set since", relabelled, off, "Waits its turn", "the landing's words", "Test run broke"},
 		{"a refused branch update", refusedUpdate, landingqueue.UpdateError, "Test run broke", landingqueue.UpdateError, "Test run broke"},
 		{"failed", with(unapproved(), "failure", "pending"), "the landing's words", "Tests failed", "the landing's words", "Tests failed"},
+		{"a fork, which the queue cannot take", fork, "waiting for tests", "Waits its turn", "waiting for tests", "Waits its turn"},
+		{"passed, approved, auto-merge off", with(byHand, "success"), "approved · waiting for GitHub to merge", "Waits its turn", "approved · waiting for GitHub to merge", "Waits its turn"},
 		{"passed, approved", with(approved(), "success"), waits, "Waits its turn", "approved · waiting for GitHub to merge", "Waits its turn"},
 		{"passed", with(unapproved(), "success"), "waiting for your approval", "Needs your review", "waiting for your approval", "Needs your review"},
 		{"a draft", pull(5, "wip/plan-%d-demo", "", true), "still a draft", "Draft", "still a draft", "Draft"},
@@ -314,6 +352,9 @@ func TestAPullRequestAndTheLandingLineSayTheBoxIsOffOnlyWhereATestWaitsForIt(t *
 		v := decideBoxes(s, dropletUp, merge, queue(unapproved()), productDroplet(acme, sources.Droplet{}), productDroplet(beta, boxUpSince(time.Hour)))
 		if rows := v.Now.Merging.Rows; len(rows) < 2 || rows[1].Sub != c.want {
 			t.Errorf("%s: %+v, want %q", c.name, rows, c.want)
+		}
+		if row := v.Merges.Runner.Rows[0]; strings.Contains(row.Sub, "is off") || !strings.Contains(row.Sub, "waiting for the product box") {
+			t.Errorf("%s: the central Droplet's row on Merges: %+v", c.name, row)
 		}
 	}
 }

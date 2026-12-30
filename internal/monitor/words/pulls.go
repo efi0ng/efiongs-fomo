@@ -70,6 +70,18 @@ func retryLeft(q sources.PullRequests, pr sources.OpenPull) bool {
 		queue.Retry(queue.Candidate{PR: pr.Pull, Statuses: pr.Statuses, Approval: pr.Approval, LabelAt: pr.LabelAt})
 }
 
+// queueTakes is whether the queue would test or merge the pull request at all, by its own rules, so that only its box can
+// be what it waits for. A test already pending runs its course.
+func queueTakes(q sources.PullRequests, pr sources.OpenPull) bool {
+	repo := q.Repository
+	if strings.EqualFold(repo, pr.Head.Repo.FullName) { // the settings may write the name in another case than GitHub
+		repo = pr.Head.Repo.FullName
+	}
+	eligible, _ := queue.Eligible(pr.Pull, repo, q.Target, q.DraftMarker)
+	byHand := !pr.Approval.IsZero() && !pr.AutoMergeOn() && landingStatus(pr).State != "pending"
+	return eligible && !byHand
+}
+
 // stateFor is a pull request's state. off is the name of its product's box when that is off, else "".
 func stateFor(q sources.PullRequests, pr sources.OpenPull, held bool, off string) prState {
 	approved := !pr.Approval.IsZero()
@@ -92,6 +104,9 @@ func stateFor(q sources.PullRequests, pr sources.OpenPull, held bool, off string
 		return stateOf(q, pr, stHeld, "its branch is not named wip/<plan>, so it cannot be merged")
 	}
 	status := landingStatus(pr)
+	if off != "" && !queueTakes(q, pr) {
+		off = ""
+	}
 	if off != "" && (status.State == "" || status.State == "pending" || status.State == "error" && retryLeft(q, pr)) {
 		return stateOf(q, pr, stTurn, boxOffWords(off))
 	}

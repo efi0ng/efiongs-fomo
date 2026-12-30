@@ -1,2 +1,2 @@
 MINOR
-A product box with no Droplet is off. A central `ci-box start` refreshes the product boxes that are up and no longer builds a missing one: only `ci-box start --product P` builds it. `ci-box status` says `off` for such a box, with that command, where it said `down`.
+A product box with no Droplet is off. A central `ci-box start` refreshes the product boxes that are up and no longer builds a missing one: only `ci-box start --product P` builds it. `ci-box status` and `ci-box status --product P` say `off` for such a box, with that command, where they said `down`. A central start that runs out of time says `not looked at` of each product box it did not reach.

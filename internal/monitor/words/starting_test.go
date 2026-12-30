@@ -2,6 +2,7 @@ package words
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -30,7 +31,7 @@ func commandLogs(t *testing.T, running map[int]bool, logs ...string) sources.Res
 // never the one that ends the Start and destroys a Droplet that may be landing, the words say what the Start is doing,
 // and no product box is called down or silent.
 func TestAStartOnItsProductBoxesLeavesTheDropletsUsualStopAndNeverForcesOne(t *testing.T) {
-	const box, words = "sample-acme", "Starting the product boxes…"
+	const box, words = "sample-acme", "Refreshing the product boxes…"
 	const central = "# {\"action\": \"start:droplet\", \"title\": \"Start on the Droplet\"}\n# pid 1\ncreating s-4vcpu-8gb in fra1\n"
 	const ready = central + "box ready: ssh root@100.64.0.7\n" + cibox.ProductBoxesLine + "\nproduct box sample-acme\n"
 	stop := "# {\"action\": \"stop_after:droplet\", \"title\": \"Stop after this run\"}\n# pid 2\n"
@@ -75,7 +76,7 @@ func TestAStartOnItsProductBoxesLeavesTheDropletsUsualStopAndNeverForcesOne(t *t
 
 	// The Start over, a box it did not bring back is off and has its own Start, and the line says which part failed.
 	v := decideBoxes(withBoxFile(box), dropletUp, dropletIdle(), commandLogs(t, nil, ready+"# exit 1\n"), productDroplet(box, sources.Droplet{}), boxReport(answered(nil)))
-	if v.Activity.Text != "A product box didn't start" || v.Activity.State != "failed" || v.Activity.Log == "" ||
+	if v.Activity.Text != "Couldn't refresh a product box" || v.Activity.State != "failed" || v.Activity.Log == "" ||
 		len(titles(v)) != 0 || v.Merges.Runner.Note != "" || offerIDs(v) != "start:box:sample-acme stop:droplet" {
 		t.Errorf("after a failed Start: %+v %q %q", v.Activity, titles(v), offerIDs(v))
 	}
@@ -84,10 +85,19 @@ func TestAStartOnItsProductBoxesLeavesTheDropletsUsualStopAndNeverForcesOne(t *t
 	ended := commandLogs(t, nil, ready+"# exit 0\n")
 	for age, want := range map[time.Duration][]string{0: nil, 3 * time.Minute: {"No health reading from " + box + "."}} {
 		a := ended.Value.(sources.Activity)
-		a.Age = age
+		a.Age, a.Ended = age, slices.Clone(a.Ended)
+		a.Ended[0].Age = age
 		v = decideBoxes(withBoxFile(box), dropletUp, dropletIdle(), ok("activity", "Last command", a), productDroplet(box, boxUpSince(5*time.Hour)), boxReport(answered(nil)))
 		if !reflect.DeepEqual(titles(v), want) {
 			t.Errorf("%v after the Start: warnings %q, want %q", age, titles(v), want)
 		}
+	}
+
+	// Another box's Start pressed right after keeps the grace for the boxes the central Start gave their logins.
+	both := commandLogs(t, map[int]bool{3: true}, ready+"# exit 0\n", "# {\"action\": \"start:box:sample-beta\", \"title\": \"Start\"}\n# pid 3\n")
+	v = decideBoxes(withBoxFile(box, "sample-beta"), dropletUp, dropletIdle(), both, productDroplet(box, boxUpSince(5*time.Hour)),
+		productDroplet("sample-beta", sources.Droplet{}), boxReport(answered(nil)))
+	if len(titles(v)) != 0 {
+		t.Errorf("another box's Start right after the Start: warnings %q", titles(v))
 	}
 }

@@ -36,12 +36,10 @@ func leftBehind(line string) (n int, ok bool) {
 	return droplets + firewalls, true
 }
 
-// runningStarts are the wrappers of the Droplet's Start commands that still run, from the command logs (the newest few: a Start runs for
-// hours, so no age is too old). ready says one of them has said the Droplet is ready and it is on the product boxes.
+// runningStarts are the wrappers of the Droplet's Start commands that still run, from every command log the folder keeps. ready says one of them has said the Droplet is ready and it is on the product boxes.
 func runningStarts(logs string, alive func(int) bool) (pids []int, ready bool) {
 	files, _ := filepath.Glob(filepath.Join(logs, "[0-9]*.log"))
 	sort.Strings(files)
-	files = files[max(0, len(files)-keepLogs):]
 	for _, f := range files {
 		text, err := os.ReadFile(f)
 		if err != nil {

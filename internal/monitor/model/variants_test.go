@@ -110,7 +110,12 @@ func productButtons(t *testing.T, central sources.Droplet, merge sources.Droplet
 	t.Helper()
 	setup, readings := productBoxes(t)
 	setup.BoxOf = map[string]string{"example-org/sample-app": "sample-beta"}
-	change(t, readings, sources.SourceName("pulls", "app"), func(p *sources.PullRequests) { p.Repository = "example-org/sample-app" })
+	change(t, readings, sources.SourceName("pulls", "app"), func(p *sources.PullRequests) {
+		p.Repository = "example-org/sample-app"
+		for i := range p.Pulls { // as GitHub sends them: the queue takes neither a fork nor, once approved, one with auto-merge off
+			p.Pulls[i].Head.Repo.FullName, p.Pulls[i].AutoMerge = p.Repository, &struct{}{}
+		}
+	})
 	change(t, readings, "droplet", func(d *sources.Droplet) {
 		if !central.Up {
 			*d = central

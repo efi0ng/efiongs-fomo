@@ -17,7 +17,7 @@ import (
 // carries on if the window closes and the next window shows how it went. Go's own logs and the ones the Python `detached` wrapper
 // writes have the same format, and both folders are read, so a window never offers what a command in either is running.
 const (
-	keepLogs    = 20               // logs kept; also how many are looked at for a command still running (a log of any age: a command runs for hours)
+	keepLogs    = 20               // the newest logs looked at whatever their age
 	startingFor = 20 * time.Second // a log with no pid line yet is a command just started, for this long
 	headerMark  = "# {"
 	pidMark     = "# pid "
@@ -26,6 +26,10 @@ const (
 	// UnreadableID is the id of a command whose log cannot be read while it may still run: it blocks every conflicting action.
 	UnreadableID = "unreadable"
 )
+
+// MayRunFor is how long after its last line a log may still be a running command's: the longest limit of a button's command
+// and a minute for the wrapper to end it. A younger log is never pruned or left unread, however many are newer.
+const MayRunFor = 3*time.Hour + time.Minute
 
 // Activity is one command's log read: its title, whether it still runs, how it ended.
 type Activity struct {
@@ -46,13 +50,17 @@ type Activity struct {
 	StartOnProducts bool
 	// Ended are the commands that have ended, in any folder asked, oldest first in each: the newest one of a box says whether it was just stopped.
 	Ended []Ended
+	// Since is how long ago the newest command of the own folder started; a command that ended more lately ended after it.
+	Since time.Duration
 }
 
-// Ended is a command that runs no more: what it was, whether it ended with exit 0 and how long ago.
+// Ended is a command that runs no more: what it was, whether it ended with exit 0, how long ago, and its log's name.
 type Ended struct {
-	Action string
-	Well   bool
-	Age    time.Duration
+	Action     string
+	Well       bool
+	Age        time.Duration
+	Log        string
+	OnProducts bool // it said it was on the product boxes (a Start)
 }
 
 // ParseLog is an Activity from a log's text; alive says whether the wrapper's pid still runs, age how old the file is.
@@ -167,13 +175,28 @@ func (f logFile) parse(alive func(int) bool) Activity {
 	return a
 }
 
+// sinceStart is how long ago the command of this log started, by the local time its name is (see commands.NewLog); 0 for a
+// name that is no time.
+func sinceStart(name string, now time.Time) time.Duration {
+	stamp, _, _ := strings.Cut(name, ".")
+	if len(stamp) < len("20060102-150405-000") {
+		return 0
+	}
+	at, err := time.ParseInLocation("20060102-150405", stamp[:len("20060102-150405")], now.Location())
+	if err != nil {
+		return 0
+	}
+	return now.Sub(at)
+}
+
 // ReadActivity is the newest command of the first (own) folder with the one before it, and the actions of every command still
-// running in any of the folders (the newest keepLogs of each, whatever their age: a wrapper that lives is running).
+// running in any of the folders (the newest keepLogs of each whatever their age, and every one younger than MayRunFor).
 func ReadActivity(dirs []LogDir, alive func(int) bool, now time.Time) (Activity, error) {
 	var own Activity
 	var running []string
 	var ended []Ended
 	onProducts := false
+	var since time.Duration
 	for i, d := range dirs {
 		files, err := logs(d.FS, now)
 		if err != nil {
@@ -181,22 +204,26 @@ func ReadActivity(dirs []LogDir, alive func(int) bool, now time.Time) (Activity,
 		}
 		if i == 0 && len(files) > 0 {
 			own = files[len(files)-1].parse(alive)
+			since = sinceStart(own.Log, now)
 			if len(files) > 1 {
 				before := files[len(files)-2].parse(alive)
 				own.Previous = &before
 			}
 		}
-		for _, f := range files[max(0, len(files)-keepLogs):] {
+		for j, f := range files {
+			if j < len(files)-keepLogs && f.age >= MayRunFor {
+				continue
+			}
 			a := f.parse(alive)
 			if !a.Running {
-				ended = append(ended, Ended{Action: a.Action, Well: a.ExitCode != nil && *a.ExitCode == 0, Age: a.Age})
+				ended = append(ended, Ended{Action: a.Action, Well: a.ExitCode != nil && *a.ExitCode == 0, Age: a.Age, Log: a.Log, OnProducts: a.OnProducts})
 				continue
 			}
 			running = append(running, a.Action)
 			onProducts = onProducts || a.Action == "start:droplet" && a.OnProducts
 		}
 	}
-	own.RunningActions, own.StartOnProducts, own.Ended = running, onProducts, ended
+	own.RunningActions, own.StartOnProducts, own.Ended, own.Since = running, onProducts, ended, since
 	return own, nil
 }
 

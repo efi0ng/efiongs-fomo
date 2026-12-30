@@ -88,7 +88,7 @@ func runnerControls(in Inputs, running []string) (found []Action, note string) {
 	reading, up := in.runnerUp(source)
 	merging, busy := mergingOf(in)
 	if up && in.onProducts() {
-		note = startingProducts // beside the usual Stop choices, unless a Stop is running
+		note = refreshingProducts // beside the usual Stop choices, unless a Stop is running
 	}
 	switch {
 	case !reading:

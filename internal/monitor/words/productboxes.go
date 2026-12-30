@@ -50,7 +50,15 @@ func (in Inputs) starting() bool { return contains(in.running(), startDropletID)
 // have had no minute to send a reading.
 func (in Inputs) justStarted() bool {
 	a := in.Activity
-	return a.OK() && a.V.Action == startDropletID && a.V.OnProducts && !a.V.Running && a.V.Age < memoryStale
+	if !a.OK() {
+		return false
+	}
+	for _, e := range a.V.Ended { // not only the newest: another box's Start may have been pressed since
+		if e.Action == startDropletID && e.OnProducts && e.Age < memoryStale {
+			return true
+		}
+	}
+	return false
 }
 
 // centralReady is whether a product box can report at all: not while the central Droplet is stopped, starting or unreadable.
@@ -121,8 +129,8 @@ func productWarnings(in Inputs) []Warning {
 	return found
 }
 
-// productRows are a row for each product box. The Now tab's (withPR) has the box's memory while it is up, or while none
-// can report; the Merges tab's has the box's button.
+// productRows are a row for each product box. The Now tab's (withPR) has the box's memory while it is up or has a Droplet
+// that is starting or stopping, or while none can report; the Merges tab's has the box's button.
 func productRows(in Inputs, levels map[string]string, withPR bool) []Row {
 	var rows []Row
 	for _, p := range in.Products {
@@ -134,6 +142,7 @@ func productRows(in Inputs, levels map[string]string, withPR bool) []Row {
 		case stateOff:
 			row.Dot, row.Sub = "down", "off"
 		case stateStarting, stateStopping:
+			memory = d.OK() && d.V.Up
 			row.Dot, row.Sub = "busy", "starting…"
 			if state == stateStopping {
 				row.Sub = "stopping…"
@@ -154,7 +163,7 @@ func productRows(in Inputs, levels map[string]string, withPR bool) []Row {
 		switch {
 		case !withPR:
 			row.Action = boxButton(in, p, state)
-			if d.V.PriceUnknown {
+			if d.V.Up && d.V.PriceUnknown {
 				row.Figure = "can't tell" // the Merges tab's cost column is narrow
 			}
 		case memory:
