@@ -28,6 +28,7 @@ func TestTheReviewsTableIsCheckedAndARepositoryOfTwoDaemonsIsRefused(t *testing.
 		"unusable kind":     {w + reviewsToml("Review Kind", "/srv/rev", "acme/docs"), `[reviews] kind "Review Kind"`},
 		"no key file":       {w + strings.Replace(sound, "key_file = \"/etc/app.pem\"\n", "", 1), "key_file is missing or empty"},
 		"empty model key":   {w + strings.Replace(sound, "key_file = \"/etc/app.pem\"\n", "key_file = \"/etc/app.pem\"\nmodel_key_secret = \"\"\n", 1), "model_key_secret is empty"},
+		"empty, other case": {w + strings.Replace(sound, "key_file = \"/etc/app.pem\"\n", "key_file = \"/etc/app.pem\"\nModel_Key_Secret = \"\"\n", 1), "model_key_secret is empty"},
 		"bad name":          {w + reviewsToml("review", "/srv/rev", "docs"), "name is owner/name"},
 		"listed twice":      {w + reviewsToml("review", "/srv/rev", "acme/docs", "Acme/Docs"), "the repository is listed twice"},
 		"bad mark":          {w + sound + "\n[reviews.marks]\ndev-bot = \"x[bot]\"\n", `[reviews.marks] "dev-bot"`},

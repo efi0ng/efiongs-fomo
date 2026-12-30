@@ -196,8 +196,10 @@ func LoadFile(path string) (File, error) {
 		return File{}, fmt.Errorf("%s: %w", path, err)
 	}
 	for n, repo := range raw.Reviews.Repo {
-		if v, ok := repo["model_key_secret"].(string); ok && strings.TrimSpace(v) == "" {
-			return File{}, fmt.Errorf("%s: [[reviews.repo]] %d (%v): model_key_secret is empty", path, n+1, repo["name"])
+		for key, value := range repo { // every spelling: the decoder takes Model_Key_Secret for model_key_secret
+			if v, ok := value.(string); ok && strings.EqualFold(key, "model_key_secret") && strings.TrimSpace(v) == "" {
+				return File{}, fmt.Errorf("%s: [[reviews.repo]] %d (%v): model_key_secret is empty", path, n+1, repo["name"])
+			}
 		}
 	}
 	if host.Reviews != nil && host.LogStore == nil {
