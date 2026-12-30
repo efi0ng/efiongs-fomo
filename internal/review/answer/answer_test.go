@@ -4,9 +4,12 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/BurntSushi/toml"
 
 	"github.com/efi0ng/efiongs-fomo/internal/review/result"
 )
@@ -55,7 +58,7 @@ func TestARequestEndsInOneCostCommentAndAnUploadedRecord(t *testing.T) {
 	if strings.Contains(w.uploaded["catching/"+run], "tool-output.log") {
 		t.Error("the tool's output was uploaded with the record")
 	}
-	if !strings.Contains(file(t, filepath.Join(w.reviews[0].dir, "rec", run, "tool-output.log")), "the tool says hello") {
+	if !strings.Contains(file(t, filepath.Join(w.records, run, "tool-output.log")), "the tool says hello") {
 		t.Error("the tool's output is not kept beside the record")
 	}
 	// the prompts are built from the repository's template, the plan and the steps
@@ -115,9 +118,15 @@ func TestTheConfigIsTheDefaultBranchsNotTheCheckoutsNorTheRequests(t *testing.T)
 	if filepath.Dir(path) == decoy || filepath.Dir(filepath.Dir(path)) == decoy {
 		t.Errorf("the config is the checkout's: %s", path)
 	}
-	want := strings.Replace(settingsText("0.5"), "@DEV@", session, 1)
-	if got := w.seen[path]; got != want {
-		t.Errorf("the config given to review run:\n%s\nwant (the default branch's, bot filled):\n%s", got, want)
+	// the desk writes its own copy: the default branch's settings, the bot filled, with its own record folder
+	var got, want map[string]any
+	_, err := toml.Decode(w.seen[path], &got)
+	must(t, err)
+	_, err = toml.Decode(strings.Replace(settingsText("0.5"), "@DEV@", session, 1), &want)
+	must(t, err)
+	want["record_dir"] = filepath.Join(w.job.Dir, "tmp", "review", "records")
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the config given to review run: %v\nwant: %v", got, want)
 	}
 }
 

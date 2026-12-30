@@ -6,3 +6,9 @@ A repository's review settings no longer choose which secrets `review answer` se
 * The deploy key of a desk review comes from the repository's `deploy_key_file`, or the `--deploy-key-file` given to `answer`. `model_key_env` and `deploy_key_env` of the settings are not read by the desk.
 * A repository whose settings give no `[model_login]` subject is answered "not run", and nothing is leased.
 * `review run` takes `--model-key-secret NAME` (also empty) to choose the keys the same way. Without the flag, `run` and `session` read their keys as before.
+
+A review's record always goes to one fixed folder, so no folder name in a repository's settings chooses where a desk review writes, or stops a review.
+
+* `review answer` writes a run's record to `<dir>/tmp/review/records` and uploads it to `ci-logs/catching/<run id>/`. It ignores `record_dir`, `git.record_ref`, `git.record_folder` and `[store] prefix`; a repository that asks for a records branch gets none from the desk.
+* `review ask` and `ask --fetch` read `ci-logs/catching/<run id>/`, and no longer refuse a config with `git.record_ref`: they keep their copy in `tmp/review/_records`.
+* `record_dir` is optional: with none and no `git.record_ref`, a record goes to `tmp/review/_records` below the folder `review` runs in. `[store] prefix` is optional and ignored.

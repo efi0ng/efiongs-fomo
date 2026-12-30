@@ -24,8 +24,7 @@ type prepared struct {
 	config, review, triage string // files
 	factory                string // the default branch's factory.toml, where the config's bots come from; "" for none
 	checkout               string // the folder `review run` runs in: its origin is the repository, for the head check
-	recordDir              string // the config's record_dir, as the config says it
-	recordPrefix           string // where the record goes in the log store: the config's [store] prefix, where `review ask --fetch` reads it
+	records                string // the folder the config's record_dir names: the desk's own, whatever the repository's settings say
 }
 
 // progressLimit is the longest the project's progress command may take.
@@ -53,11 +52,7 @@ func (j *Job) prepare(ctx context.Context, it item, secrets *secretSet, say func
 	filled := prmarker.FillMarks(raw, prmarker.SessionMarks(j.Marks, factory))
 	var settings struct {
 		ModelLogin config.ModelLogin `toml:"model_login"`
-		RecordDir  string            `toml:"record_dir"`
-		Store      struct {
-			Prefix string `toml:"prefix"`
-		} `toml:"store"`
-		Git struct {
+		Git        struct {
 			RepoURL string `toml:"repo_url"`
 		} `toml:"git"`
 	}
@@ -91,8 +86,16 @@ func (j *Job) prepare(ctx context.Context, it item, secrets *secretSet, say func
 	if err := mkdir(folder); err != nil {
 		return prepared{}, err
 	}
-	p := prepared{recordDir: settings.RecordDir, recordPrefix: recordPrefix(settings.Store.Prefix), config: filepath.Join(folder, "review.toml"), review: filepath.Join(folder, "review.md"), triage: filepath.Join(folder, "triage.md"), factory: filepath.Join(folder, "factory.toml")}
-	for path, text := range map[string]string{p.config: filled, p.review: review, p.triage: triage, p.factory: factory} {
+	records, err := filepath.Abs(filepath.Join(j.folder(), "records"))
+	if err != nil {
+		return prepared{}, err
+	}
+	own, err := config.WithOwnRecordDir(filled, records)
+	if err != nil {
+		return prepared{}, notRun{public: reasonSettings, log: "the review settings cannot be written again: " + err.Error()}
+	}
+	p := prepared{records: records, config: filepath.Join(folder, "review.toml"), review: filepath.Join(folder, "review.md"), triage: filepath.Join(folder, "triage.md"), factory: filepath.Join(folder, "factory.toml")}
+	for path, text := range map[string]string{p.config: own, p.review: review, p.triage: triage, p.factory: factory} {
 		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 			return prepared{}, err
 		}
@@ -186,16 +189,4 @@ func (j *Job) originFolder(ctx context.Context, name, repoURL string) (string, e
 		}
 	}
 	return folder, nil
-}
-
-// bucketFolder is the folder of the bucket the log store keeps its objects in: a config's [store] prefix names it too.
-const bucketFolder = "ci-logs/"
-
-// recordPrefix is where a record goes in the log store: the repository's [store] prefix below the bucket's folder, which is
-// where `review ask --fetch` reads it; DefaultRecordPrefix when the config names none.
-func recordPrefix(configured string) string {
-	if prefix := strings.Trim(strings.TrimPrefix(configured, bucketFolder), "/"); strings.HasPrefix(configured, bucketFolder) && prefix != "" {
-		return prefix
-	}
-	return DefaultRecordPrefix
 }

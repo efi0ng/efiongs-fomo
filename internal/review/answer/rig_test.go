@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BurntSushi/toml"
+
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/reviewdesk"
@@ -55,6 +57,7 @@ type world struct {
 	uploads  []string
 	uploaded map[string]string // upload prefix -> the file names and texts at upload time
 	seen     map[string]string // the prompt and config files as the review found them: the job removes them when it is done
+	records  string            // the record_dir of the settings the last review was given
 	posted   []string          // the cost comments and answers, in the order posted
 
 	// what the fakes do
@@ -129,7 +132,15 @@ func (w *world) reviewRun(_ context.Context, dir string, args []string, log io.W
 	}
 	fmt.Fprint(log, w.output)
 	if res := w.writes(w, given); res != nil {
-		folder := filepath.Join(dir, "rec", res.RunID)
+		var settings struct {
+			RecordDir string `toml:"record_dir"`
+		}
+		_, err := toml.Decode(w.seen[given["--config"]], &settings)
+		must(w.t, err)
+		if w.records = settings.RecordDir; !filepath.IsAbs(w.records) {
+			w.records = filepath.Join(dir, w.records)
+		}
+		folder := filepath.Join(w.records, res.RunID)
 		if res.Published {
 			must(w.t, os.MkdirAll(folder, 0o755))
 			prompt, _ := os.ReadFile(given["--prompt"])

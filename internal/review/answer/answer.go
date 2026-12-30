@@ -31,10 +31,6 @@ type Store interface {
 	PutDir(ctx context.Context, prefix, folder string) error
 }
 
-// DefaultRecordPrefix is where a run's record is kept in the log store when the repository's config names no [store] prefix:
-// below it, one folder for each run id, which is where `review ask --fetch` reads it.
-const DefaultRecordPrefix = "catching"
-
 // Job is one answering of a request. Make it with the daemon file's [reviews] table and set what a test fakes.
 type Job struct {
 	Repos    []reviewdesk.Repo

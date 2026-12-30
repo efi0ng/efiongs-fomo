@@ -45,13 +45,12 @@ type Deps struct {
 
 // Job is one ask. Head is a full commit id.
 type Job struct {
-	Marker      prmarker.Marker
-	PR          int
-	Plan, Head  string
-	ConfigFile  string // for the command that fetches a record again
-	ResultPath  string // where the result goes; a head whose result exists is not asked again
-	RecordDir   string // the record goes to <RecordDir>/<run id>/
-	StorePrefix string
+	Marker     prmarker.Marker
+	PR         int
+	Plan, Head string
+	ConfigFile string // for the command that fetches a record again
+	ResultPath string // where the result goes; a head whose result exists is not asked again
+	RecordDir  string // the record goes to <RecordDir>/<run id>/
 }
 
 // Run asks and waits; the exit status says how it ended.
@@ -168,7 +167,7 @@ func (d Deps) answered(ctx context.Context, j Job, cost prmarker.Cost) int {
 	if !cost.Ran {
 		return d.failed(fmt.Sprintf("the run %s did not finish; a pod was paid, and the PR comment has its cost", cost.RunID))
 	}
-	res, err := Fetch(ctx, d.Store, j.StorePrefix, cost.RunID, j.RecordDir, j.ResultPath)
+	res, err := Fetch(ctx, d.Store, cost.RunID, j.RecordDir, j.ResultPath)
 	if err != nil {
 		return d.failed(fmt.Sprintf("the review ran (run %s) but its record is not here: %v. Fetch it again with: review ask --fetch %s --config %s --result %s",
 			cost.RunID, err, cost.RunID, j.ConfigFile, j.ResultPath))
