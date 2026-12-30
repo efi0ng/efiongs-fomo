@@ -55,8 +55,9 @@ jobs:
         run: go run ./cmd/map-check check
 
       # A change under a card's paths comes with its card or a Card-checked: line; needs the full history.
+      # A draft skips it: its cards may still be on the way. check.yml runs again when the pull request is marked ready.
       - name: Map coupling
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && !github.event.pull_request.draft
         run: go run ./cmd/map-check coupling --base "origin/${{ github.base_ref }}"
 
       # Reads the whole checkout, so it never runs scoped; ./... in the race job runs it again.

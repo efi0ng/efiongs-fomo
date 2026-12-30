@@ -1,7 +1,9 @@
 name: Check
 
 on:
+  # The default types and ready_for_review: a draft skips map coupling (check-jobs.yml), so marking it ready runs the check again.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
     # The release commit (cmd/release prepare) changes only these: version.go and CHANGELOG.md files, and it deletes the change
@@ -40,6 +42,9 @@ jobs:
   # whether the images are there; anything else, including a workflow that was cancelled or never ran, leaves it empty and fails
   # here. On a push the image job is skipped, and only then.
   check:
+    # Named otherwise on a draft: its run skipped map coupling, so its green must not count as the required `check` once the pull
+    # request is ready and its new run has not finished.
+    name: ${{ github.event.pull_request.draft && 'check (draft)' || 'check' }}
     if: always()
     needs: [checks, image]
     runs-on: ubuntu-latest
