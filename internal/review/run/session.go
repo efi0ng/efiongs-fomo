@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -643,11 +644,14 @@ func (s *session) fetch(ctx context.Context) (map[string][]byte, error) {
 	if lost != "" || rc != 0 {
 		return nil, fmt.Errorf("%s exit %d", orElse(lost, "the pod's record could not be packed:"), rc)
 	}
-	files := map[string][]byte{}
+	files, outside := map[string][]byte{}, 0
 	r := tar.NewReader(&tarball)
 	for {
 		h, err := r.Next()
 		if err == io.EOF {
+			if outside > 0 { // not the names: one may hold a key
+				s.say(fmt.Sprintf("review: %d files of the pod's record were left out: their names leave the record's folder", outside))
+			}
 			return files, nil
 		}
 		if err != nil {
@@ -660,8 +664,20 @@ func (s *session) fetch(ctx context.Context) (map[string][]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		files[strings.TrimPrefix(path.Clean(h.Name), "./")] = data
+		name := strings.TrimPrefix(path.Clean(h.Name), "./")
+		if !insideRecord(name) {
+			outside++
+			continue
+		}
+		files[name] = data
 	}
+}
+
+// insideRecord is whether a name the pod gave stays in the record's folder on this machine. The repository's own commands
+// pack the record, so a publisher must never join a name that climbs out of it; a backslash or a drive letter would on Windows.
+func insideRecord(name string) bool {
+	drive := len(name) > 1 && name[1] == ':'
+	return name != "." && !drive && !strings.Contains(name, `\`) && filepath.IsLocal(filepath.FromSlash(name))
 }
 
 // recordNote says when the record has none of the tool's own files, so zeros in the result are not read as findings.
