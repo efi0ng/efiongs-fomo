@@ -85,7 +85,10 @@ type Product struct {
 
 // BoxReview is the review desk.
 type BoxReview struct {
-	Repos []BoxReviewRepo `toml:"repo"`
+	// ModelKeySecret names the shared model key of the desk's reviews; with none, a repository that names no key of its
+	// own has no paid key.
+	ModelKeySecret string          `toml:"model_key_secret" optional:"true"`
+	Repos          []BoxReviewRepo `toml:"repo"`
 }
 
 // BoxReviewRepo is one repository whose reviews the desk answers. The App reads it; its review pod clones it over https
@@ -98,6 +101,8 @@ type BoxReviewRepo struct {
 	// DeployKey is this computer's copy of the repository's key, a path below the user's home: left out for a public
 	// repository, and refused for a product's, which is read with the product's.
 	DeployKey string `toml:"deploy_key" optional:"true"`
+	// ModelKeySecret names the repository's own model key, in place of the shared one.
+	ModelKeySecret string `toml:"model_key_secret" optional:"true"`
 }
 
 // The tables and keys a box file may not name: the Factory's own values, which a central Droplet takes.
@@ -258,7 +263,19 @@ func (f *BoxFile) validateReview() error {
 	for _, p := range f.Products {
 		products[strings.ToLower(p.Repo)], deployKeys[path.Clean(p.DeployKey)] = true, true
 	}
+	sent := func(key, name string) error {
+		if name != "" && !slices.Contains(f.Secrets.Box, name) {
+			return fmt.Errorf("%s %q is not in secrets.box: the box would never be sent it", key, name)
+		}
+		return nil
+	}
+	if err := sent("review.model_key_secret", f.Review.ModelKeySecret); err != nil {
+		return err
+	}
 	for _, r := range f.Review.Repos {
+		if err := sent("review.repo.model_key_secret", r.ModelKeySecret); err != nil {
+			return err
+		}
 		switch {
 		case !ownerName.MatchString(r.Name):
 			return fmt.Errorf("review.repo.name %q is not owner/name", r.Name)

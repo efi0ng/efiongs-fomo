@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"cmp"
 	"fmt"
 	"path"
 	"slices"
@@ -39,11 +40,13 @@ func (l layout) centralEntries(clientID string, settings map[string]string) []da
 	return entries
 }
 
-// centralReviewRepos are the box file's repositories for the review desk, each with its own deploy key where it has one.
+// centralReviewRepos are the box file's repositories for the review desk, each with its own deploy key where it has one,
+// and its own model key's name, else the shared one.
 func (l layout) centralReviewRepos(clientID string) []daemon.ReviewRepo {
 	var repos []daemon.ReviewRepo
 	for _, r := range l.Central.Review.Repos {
 		repo := daemon.ReviewRepo{Name: r.Name, Config: r.Config, Template: r.Template, TemplateFrom: r.TemplateFrom, ClientID: clientID, KeyFile: l.appKey()}
+		repo.ModelKeySecret = cmp.Or(r.ModelKeySecret, l.Central.Review.ModelKeySecret)
 		if k, ok := l.ReviewKey(r); ok {
 			repo.DeployKeyFile, repo.SSHCommand = k.Key, l.SSHCommandFor(k.Key)
 		}

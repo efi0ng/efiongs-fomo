@@ -82,6 +82,12 @@ settings = "tools/box/product-box.toml" # in the product's repository
 # key_file_secret = "CARETAKER_KEY_FILE"       # may be another caretaker's; never the [app]'s
 # pod_cap_setting = "..."                      # in settings.box, as model_cap_setting; left out: the session's caps
 
+# A review takes the model key named here, never one a repository's review settings name: the shared one of [review], or a
+# [[review.repo]]'s own in its place. Each name is in secrets.box. With none, a review has no paid key: it runs on the
+# subscription only, and is answered "not run" when that cannot be used.
+[review]
+model_key_secret = "REVIEW_MODEL_KEY"
+
 # One per repository whose reviews the desk answers; the App above is installed on each. The desk reads a repository's
 # review settings, templates and pull requests through the App. The review's pod clones it over https when its review
 # settings give an https repo_url (a public repository), else with a read-only deploy key: a product's repository has the
@@ -92,11 +98,11 @@ config = "review.toml"
 template = "docs/review-prompt.md"
 # template_from = "example-owner/example-factory"
 # deploy_key = ".ssh/example-factory-deploy" # this computer's read-only deploy key of a private repository, below the home folder
+# model_key_secret = "EXAMPLE_MODEL_KEY"     # this repository's own model key, in place of the shared one; in secrets.box
 
 [secrets]
-# The review desk reads each plan's issue with the Linear login, and a review whose settings have no subscription login
-# takes the model key they name (model_key_env): list both here.
-box = ["APP_CLIENT_ID", "RUNPOD_API_KEY_FOR_POOL", "POD_OAUTH_ID", "POD_OAUTH_SECRET", "CI_STORE_ENDPOINT", "CI_STORE_BUCKET", "CI_STORE_WRITE_KEY_ID", "CI_STORE_WRITE_SECRET", "LINEAR_CLIENT_ID", "LINEAR_CLIENT_SECRET"]
+# The review desk reads each plan's issue with the Linear login, and takes the model keys named above: list both here.
+box = ["APP_CLIENT_ID", "RUNPOD_API_KEY_FOR_POOL", "POD_OAUTH_ID", "POD_OAUTH_SECRET", "CI_STORE_ENDPOINT", "CI_STORE_BUCKET", "CI_STORE_WRITE_KEY_ID", "CI_STORE_WRITE_SECRET", "LINEAR_CLIENT_ID", "LINEAR_CLIENT_SECRET", "REVIEW_MODEL_KEY"]
 required = ["APP_CLIENT_ID", "APP_KEY_FILE", "RUNPOD_API_KEY_FOR_POOL"]
 trial = ["RUNPOD_API_KEY_FOR_POOL", "POD_OAUTH_ID", "POD_OAUTH_SECRET"]
 trial_required = ["RUNPOD_API_KEY_FOR_POOL"]
