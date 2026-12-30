@@ -127,7 +127,7 @@ func newRig(t *testing.T) *rig {
 func (r *rig) run() int {
 	r.t.Helper()
 	return ask.Run(context.Background(), ask.Deps{PR: r.gh, Store: r.store, Clock: r.clock, Say: func(l string) { r.lines = append(r.lines, l) }},
-		ask.Job{Marker: marker, PR: 7, Plan: "demo-plan", Head: head, ConfigFile: "review.toml", ResultPath: r.result, RecordDir: r.dir, StorePrefix: "catching"})
+		ask.Job{Marker: marker, PR: 7, Plan: "demo-plan", Head: head, ConfigFile: "review.toml", ResultPath: r.result, RecordDir: r.dir})
 }
 
 func (r *rig) said(want string) bool {
@@ -143,9 +143,9 @@ func (r *rig) said(want string) bool {
 func (r *rig) storeRecord(runID string) {
 	res := result.Result{RunID: runID, Head: head, Ran: true, Published: true, Counts: result.Counts{Confirmed: 1, Correctness: 1}}
 	data, _ := json.Marshal(res)
-	r.store.files["catching/"+runID+"/result.json"] = string(data)
-	r.store.files["catching/"+runID+"/findings.json"] = `{"findings":[]}`
-	r.store.files["catching/"+runID+"/tests/go/catch_test.go"] = "package catch"
+	r.store.files["ci-logs/catching/"+runID+"/result.json"] = string(data)
+	r.store.files["ci-logs/catching/"+runID+"/findings.json"] = `{"findings":[]}`
+	r.store.files["ci-logs/catching/"+runID+"/tests/go/catch_test.go"] = "package catch"
 }
 
 func costComment(h, runID string, ran bool) string {
@@ -153,7 +153,7 @@ func costComment(h, runID string, ran bool) string {
 }
 
 // Claims 1, 3, 4, 5: the request holds the plan key and the head under its marker and nothing else; the start window
-// and the answer window are polled a minute apart; a result's record is read from <prefix>/<run id>/ with the store's
+// and the answer window are polled a minute apart; a result's record is read from ci-logs/catching/<run id>/ with the store's
 // calls only and lands where a local run puts it; exit 0.
 func TestAskPostsOneRequestWaitsAndKeepsTheRecord(t *testing.T) {
 	r := newRig(t)
@@ -199,7 +199,7 @@ func TestAskPostsOneRequestWaitsAndKeepsTheRecord(t *testing.T) {
 		t.Errorf("result file: %v %s", err, data)
 	}
 	for _, k := range r.store.reads {
-		if !strings.HasPrefix(k, "catching/run-9/") {
+		if !strings.HasPrefix(k, "ci-logs/catching/run-9/") {
 			t.Errorf("read %s outside the run's folder", k)
 		}
 	}
@@ -333,11 +333,11 @@ func TestARecordThatCannotBeReadIsNotASuccess(t *testing.T) {
 		"nothing stored": func(r *rig) {},
 		"name leaves the folder": func(r *rig) {
 			r.storeRecord("run-9")
-			r.store.files["catching/run-9/../../secret"] = "x"
+			r.store.files["ci-logs/catching/run-9/../../secret"] = "x"
 		},
 		"hash mismatch": func(r *rig) {
 			r.storeRecord("run-9")
-			r.store.corrupt["catching/run-9/findings.json"] = true
+			r.store.corrupt["ci-logs/catching/run-9/findings.json"] = true
 		},
 	} {
 		r := newRig(t)
@@ -358,7 +358,7 @@ func TestARecordThatCannotBeReadIsNotASuccess(t *testing.T) {
 	}
 	r := newRig(t)
 	r.storeRecord("run-9")
-	if _, err := ask.Fetch(context.Background(), r.store, "catching", "run-9", r.dir, r.result); err != nil {
+	if _, err := ask.Fetch(context.Background(), r.store, "run-9", r.dir, r.result); err != nil {
 		t.Errorf("fetching again: %v", err)
 	}
 	// A result that cannot be written (its folder is a file) is a failure and leaves no record.
@@ -368,7 +368,7 @@ func TestARecordThatCannotBeReadIsNotASuccess(t *testing.T) {
 	if err := os.WriteFile(blocker, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ask.Fetch(context.Background(), r.store, "catching", "run-9", r.dir, filepath.Join(blocker, "result.json")); err == nil {
+	if _, err := ask.Fetch(context.Background(), r.store, "run-9", r.dir, filepath.Join(blocker, "result.json")); err == nil {
 		t.Error("an unwritable result was taken as fetched")
 	}
 	if _, err := os.Stat(filepath.Join(r.dir, "run-9")); err == nil {

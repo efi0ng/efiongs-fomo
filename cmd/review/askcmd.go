@@ -40,14 +40,12 @@ func askCommand(args []string, out, errs io.Writer) (int, error) {
 	if fetch == "" && (pr == 0 || plan == "" || head == "") {
 		return 0, usageError("--pr, --plan and --head are needed")
 	}
-	cfg, err := config.LoadWith(configFile, preflight.FactorySource(context.Background(), configFile, factoryFile))
+	cfg, err := config.LoadAskWith(configFile, preflight.FactorySource(context.Background(), configFile, factoryFile))
 	switch {
 	case err != nil:
 		return 0, usageError(err.Error())
 	case !cfg.Store.Given():
 		return 0, usageError("ask needs a [store] table in the config")
-	case cfg.Git.RecordRef != "":
-		return 0, usageError("ask keeps the record in record_dir: a config with git.record_ref has none")
 	}
 	if cfg, err = cfg.WithAbsRecordDir(); err != nil {
 		return ask.ExitRefused, err
@@ -75,7 +73,7 @@ func askCommand(args []string, out, errs io.Writer) (int, error) {
 		return ask.ExitRefused, err
 	}
 	code := ask.Run(ctx, ask.Deps{PR: gh, Store: store, Clock: client.RealClock{}, Say: func(line string) { fmt.Fprintln(errs, line) }},
-		ask.Job{Marker: marker, PR: pr, Plan: plan, Head: head, ConfigFile: configFile, ResultPath: resultPath, RecordDir: cfg.RecordDir, StorePrefix: cfg.Store.Prefix})
+		ask.Job{Marker: marker, PR: pr, Plan: plan, Head: head, ConfigFile: configFile, ResultPath: resultPath, RecordDir: cfg.RecordDir})
 	return code, nil
 }
 
@@ -84,7 +82,7 @@ func fetchAgain(ctx context.Context, store ask.Store, cfg config.Config, runID, 
 	if _, err := os.Stat(resultPath); err == nil {
 		return ask.ExitRefused, fmt.Errorf("%s already exists", resultPath)
 	}
-	res, err := ask.Fetch(ctx, store, cfg.Store.Prefix, runID, cfg.RecordDir, resultPath)
+	res, err := ask.Fetch(ctx, store, runID, cfg.RecordDir, resultPath)
 	if err != nil {
 		return ask.ExitFailed, fmt.Errorf("the record of run %s is not here: %w", runID, err)
 	}

@@ -26,8 +26,8 @@ func TestTheKeysReachThePodOnlyAsFilesAndLeaveNoTraceInWhatIsKept(t *testing.T) 
 		t.Helper()
 		var kept []string
 		for _, files := range r.pub.files {
-			for _, data := range files {
-				kept = append(kept, string(data))
+			for name, data := range files {
+				kept = append(kept, name, string(data))
 			}
 		}
 		data, _ := os.ReadFile(r.job.ResultPath)
@@ -42,6 +42,7 @@ func TestTheKeysReachThePodOnlyAsFilesAndLeaveNoTraceInWhatIsKept(t *testing.T) 
 		r.job.ModelKey = " \t" + sentinel + " \n"
 		r.pod.on["writer"] = writes(message(0.1, 100), leak+"\n")
 		r.pod.record["harness.out"] = []byte(leak)
+		r.pod.record["tests/"+sentinel+"/seen.txt"] = []byte("a file named by a key")
 		r.pod.record["findings.json"] = []byte(`{"correctness":[{"id":"c1","title":"` + leak + `","test":""}]}`)
 		if code, _ := r.run(); code != run.ExitRan {
 			t.Fatalf("exit %d: %s", code, r.output())
@@ -65,7 +66,7 @@ func TestTheKeysReachThePodOnlyAsFilesAndLeaveNoTraceInWhatIsKept(t *testing.T) 
 	})
 	t.Run("a record too large to scrub is not published", func(t *testing.T) {
 		r := newRig(t)
-		r.pod.record["harness.out"] = append([]byte(sentinel), make([]byte, scrub.MaxFileBytes)...)
+		r.pod.record["tests/"+sentinel+".out"] = append([]byte(sentinel), make([]byte, scrub.MaxFileBytes)...)
 		code, res := r.run()
 		if code != run.ExitRan || res.Published || !strings.Contains(res.PublishNote, "scrub") {
 			t.Fatalf("exit %d, published %v, note %q", code, res.Published, res.PublishNote)
@@ -73,6 +74,7 @@ func TestTheKeysReachThePodOnlyAsFilesAndLeaveNoTraceInWhatIsKept(t *testing.T) 
 		if len(r.pub.files) != 1 || len(r.pub.files[0]) != 1 || r.pub.files[0]["result.json"] == nil || !strings.Contains(string(r.pub.files[0]["result.json"]), "scrub_failed") {
 			t.Fatalf("more than the outcome was published: %v", r.pub.files)
 		}
+		check(t, r)
 		check(t, r)
 	})
 }

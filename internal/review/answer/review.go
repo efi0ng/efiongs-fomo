@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/efi0ng/efiongs-fomo/internal/review/config"
 	"github.com/efi0ng/efiongs-fomo/internal/review/result"
 	"github.com/efi0ng/efiongs-fomo/internal/review/run"
 	"github.com/efi0ng/efiongs-fomo/internal/review/scrub"
@@ -51,6 +52,8 @@ func (j *Job) review(ctx context.Context, it item, p prepared, secrets *secretSe
 	if it.repo.DeployKeyFile != "" { // the last one given counts: this repository's, not one handed to all of them
 		args = append(args, "--deploy-key-file", it.repo.DeployKeyFile)
 	}
+	// always given, also empty: the repository's settings then name no key of this machine's
+	args = append(args, "--model-key-secret", it.repo.ModelKeySecret)
 	out := &lineWriter{out: sink, secrets: secrets}
 	code := j.Review(ctx, p.checkout, args, out)
 	_ = out.Flush()
@@ -139,7 +142,7 @@ func heartbeatNote(path string) string {
 
 var runID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
-// keep scrubs the run's record and uploads it to catching/<run id>/ of the log store. A failure is said and stops nothing: the
+// keep scrubs the run's record and uploads it to <config.StoreFolder>/<run id>/ of the log store. A failure is said and stops nothing: the
 // run is paid for, and the comment must still be posted.
 func (j *Job) keep(ctx context.Context, p prepared, res result.Result, f files, secrets *secretSet, say func(string)) {
 	if !res.Published {
@@ -150,18 +153,14 @@ func (j *Job) keep(ctx context.Context, p prepared, res result.Result, f files, 
 		say("review answer: the result's run id is not one a folder can have; the record is not uploaded")
 		return
 	}
-	dir := p.recordDir
-	if !filepath.IsAbs(dir) {
-		dir = filepath.Join(p.checkout, dir)
-	}
-	folder := filepath.Join(dir, res.RunID)
+	folder := filepath.Join(p.records, res.RunID)
 	if err := scrubFolder(folder, secrets.all()); err != nil {
 		say(fmt.Sprintf("review answer: the record in %s is not uploaded: %v", folder, err))
 		return
 	}
 	if j.Store == nil {
 		say(fmt.Sprintf("review answer: no log store is set; the record is in %s", folder))
-	} else if err := j.Store.PutDir(ctx, p.recordPrefix+"/"+res.RunID, folder); err != nil {
+	} else if err := j.Store.PutDir(ctx, config.StoreFolder+"/"+res.RunID, folder); err != nil {
 		say(fmt.Sprintf("review answer: the record could not be uploaded (%v); it is in %s", err, folder))
 	}
 	if log, err := os.ReadFile(f.log); err == nil { // the tool's output stays with its record, here only

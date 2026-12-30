@@ -15,6 +15,7 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/reviewdesk"
+	"github.com/efi0ng/efiongs-fomo/internal/review/config"
 	"github.com/efi0ng/efiongs-fomo/internal/review/prmarker"
 )
 
@@ -23,8 +24,7 @@ type prepared struct {
 	config, review, triage string // files
 	factory                string // the default branch's factory.toml, where the config's bots come from; "" for none
 	checkout               string // the folder `review run` runs in: its origin is the repository, for the head check
-	recordDir              string // the config's record_dir, as the config says it
-	recordPrefix           string // where the record goes in the log store: the config's [store] prefix, where `review ask --fetch` reads it
+	records                string // the folder the config's record_dir names: the desk's own, whatever the repository's settings say
 }
 
 // progressLimit is the longest the project's progress command may take.
@@ -34,38 +34,41 @@ const progressLimit = 2 * time.Minute
 // a notRun: a reason fit for the pull request.
 func (j *Job) prepare(ctx context.Context, it item, secrets *secretSet, say func(string)) (prepared, error) {
 	repo := it.repo
+	// every key is registered for the scrub before anything is said; a deploy key that cannot be read is answered after the
+	// settings, so that it does not hide their fixed reason
+	var keyErr error
 	if repo.DeployKeyFile != "" {
-		key, err := os.ReadFile(repo.DeployKeyFile)
-		if err != nil {
-			return prepared{}, notRun{public: reasonCheckout, log: fmt.Sprintf("the repository's deploy key cannot be read: %v", err)}
+		var key []byte
+		if key, keyErr = os.ReadFile(repo.DeployKeyFile); keyErr == nil {
+			secrets.add(string(key))
 		}
-		secrets.add(string(key))
+	}
+	if j.Keys != nil {
+		secrets.add(j.Keys(repo.ModelKeySecret)...)
 	}
 	raw, err := repo.GitHub.DefaultBranchFile(ctx, repo.Config)
 	if err != nil {
 		return prepared{}, notRun{public: reasonSettings, log: err.Error()}
 	}
 	factory, _ := repo.GitHub.DefaultBranchFile(ctx, "factory.toml") // none: the settings give their own logins
-	config := prmarker.FillMarks(raw, prmarker.SessionMarks(j.Marks, factory))
+	filled := prmarker.FillMarks(raw, prmarker.SessionMarks(j.Marks, factory))
 	var settings struct {
-		ModelKeyEnv  string `toml:"model_key_env"`
-		DeployKeyEnv string `toml:"deploy_key_env"`
-		RecordDir    string `toml:"record_dir"`
-		Store        struct {
-			Prefix string `toml:"prefix"`
-		} `toml:"store"`
-		Git struct {
+		ModelLogin config.ModelLogin `toml:"model_login"`
+		Git        struct {
 			RepoURL string `toml:"repo_url"`
 		} `toml:"git"`
 	}
-	if _, err := toml.Decode(config, &settings); err != nil {
+	if _, err := toml.Decode(filled, &settings); err != nil {
 		return prepared{}, notRun{public: reasonSettings, log: "the review settings are not TOML"}
 	}
-	if again, err := prmarker.ReadAnswering(config, nil, it.set.Service, factory); err != nil || again.Name != it.set.Name {
+	if again, err := prmarker.ReadAnswering(filled, nil, it.set.Service, factory); err != nil || again.Name != it.set.Name {
 		return prepared{}, notRun{public: reasonSettings, log: "the review settings changed while the request waited"}
 	}
-	if j.Keys != nil {
-		secrets.add(j.Keys(settings.ModelKeyEnv, settings.DeployKeyEnv)...)
+	if !settings.ModelLogin.Set() { // without it the paid key is spent whatever the owner's paid-key switch says
+		return prepared{}, notRun{public: reasonNoModelLogin}
+	}
+	if keyErr != nil {
+		return prepared{}, notRun{public: reasonCheckout, log: fmt.Sprintf("the repository's deploy key cannot be read: %v", keyErr)}
 	}
 	holder := j.holder(repo.TemplateFrom, repo.Name)
 	if holder == nil {
@@ -88,8 +91,16 @@ func (j *Job) prepare(ctx context.Context, it item, secrets *secretSet, say func
 	if err := mkdir(folder); err != nil {
 		return prepared{}, err
 	}
-	p := prepared{recordDir: settings.RecordDir, recordPrefix: recordPrefix(settings.Store.Prefix), config: filepath.Join(folder, "review.toml"), review: filepath.Join(folder, "review.md"), triage: filepath.Join(folder, "triage.md"), factory: filepath.Join(folder, "factory.toml")}
-	for path, text := range map[string]string{p.config: config, p.review: review, p.triage: triage, p.factory: factory} {
+	records, err := filepath.Abs(filepath.Join(j.folder(), "records"))
+	if err != nil {
+		return prepared{}, err
+	}
+	own, err := config.WithOwnRecordDir(filled, records)
+	if err != nil {
+		return prepared{}, notRun{public: reasonSettings, log: "the review settings cannot be written again: " + err.Error()}
+	}
+	p := prepared{records: records, config: filepath.Join(folder, "review.toml"), review: filepath.Join(folder, "review.md"), triage: filepath.Join(folder, "triage.md"), factory: filepath.Join(folder, "factory.toml")}
+	for path, text := range map[string]string{p.config: own, p.review: review, p.triage: triage, p.factory: factory} {
 		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 			return prepared{}, err
 		}
@@ -183,16 +194,4 @@ func (j *Job) originFolder(ctx context.Context, name, repoURL string) (string, e
 		}
 	}
 	return folder, nil
-}
-
-// bucketFolder is the folder of the bucket the log store keeps its objects in: a config's [store] prefix names it too.
-const bucketFolder = "ci-logs/"
-
-// recordPrefix is where a record goes in the log store: the repository's [store] prefix below the bucket's folder, which is
-// where `review ask --fetch` reads it; DefaultRecordPrefix when the config names none.
-func recordPrefix(configured string) string {
-	if prefix := strings.Trim(strings.TrimPrefix(configured, bucketFolder), "/"); strings.HasPrefix(configured, bucketFolder) && prefix != "" {
-		return prefix
-	}
-	return DefaultRecordPrefix
 }

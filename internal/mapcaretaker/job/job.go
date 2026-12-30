@@ -170,7 +170,7 @@ func (r *runner) run(ctx context.Context, a *audit.Answer) {
 		r.refuse(a, "the run's folder could not be cleared: %v", err)
 		return
 	}
-	files, err := r.prepare(run, clone, settings, pod, model, r.dropped(ctx, clone, settings, keys))
+	files, err := r.prepare(run, clone, settings, cfg.Commands, pod, model, r.dropped(ctx, clone, settings, keys))
 	if err != nil {
 		r.refuse(a, "%v", err)
 		return
@@ -349,7 +349,7 @@ func (r *runner) caps(cfg config.Config) (pod, model float64, why string) {
 type runFiles struct{ dir, session, prompt, result, heartbeat, log, record string }
 
 // prepare writes the filled session settings and the first pass's prompt.
-func (r *runner) prepare(run, clone string, settings mapcaretaker.Settings, pod, model float64, from *mapcaretaker.Dropped) (runFiles, error) {
+func (r *runner) prepare(run, clone string, settings mapcaretaker.Settings, approved config.Commands, pod, model float64, from *mapcaretaker.Dropped) (runFiles, error) {
 	f := runFiles{dir: run, session: filepath.Join(run, "session.toml"), prompt: filepath.Join(run, "prompt.md"), result: filepath.Join(run, "result.json"),
 		heartbeat: filepath.Join(run, "heartbeat.json"), log: filepath.Join(run, "tool-output.log"), record: filepath.Join(run, "record")}
 	if err := os.MkdirAll(f.record, 0o750); err != nil {
@@ -359,16 +359,22 @@ func (r *runner) prepare(run, clone string, settings mapcaretaker.Settings, pod,
 	if _, err := toml.DecodeFile(filepath.Join(clone, filepath.FromSlash(r.o.Session)), &doc); err != nil {
 		return f, err
 	}
+	// The job's own keys are the only ones: another spelling of one in the project's file would win or lose by chance.
+	config.DropKeys(doc, "pod_cap_usd", "model_cap_usd", "record_dir")
 	doc["pod_cap_usd"], doc["model_cap_usd"], doc["record_dir"] = pod, model, f.record
-	commands, _ := doc["commands"].(map[string]any)
-	for _, name := range []string{"after", "second_prompt"} {
-		if text, ok := commands[name].(string); ok {
-			commands[name] = strings.ReplaceAll(text, CardMark, r.o.Card)
-			if name == "after" && r.o.Trial {
-				commands[name] = commands[name].(string) + " --trial"
-			}
-		}
+	for _, table := range config.Tables(doc, "commands") {
+		config.DropKeys(table, "after", "second_prompt")
 	}
+	commands, ok := doc["commands"].(map[string]any)
+	if !ok {
+		commands = map[string]any{}
+		doc["commands"] = commands
+	}
+	after := strings.ReplaceAll(approved.After, CardMark, r.o.Card)
+	if r.o.Trial {
+		after += " --trial"
+	}
+	commands["after"], commands["second_prompt"] = after, strings.ReplaceAll(approved.SecondPrompt, CardMark, r.o.Card)
 	var text strings.Builder
 	if err := toml.NewEncoder(&text).Encode(doc); err != nil {
 		return f, err

@@ -4,7 +4,7 @@ A code review of a branch on a leased pod, one pass over everything the branch c
 agent run by the project's own commands) reads the branch's diff against its base, with the full source checked out for
 context, and writes `findings.json`: whether each claim of the plan's evidence plan is shown, correctness findings
 each with a catching test, and push-back points. The tests run, a second pass judges each failure (code bug or wrong
-test), and a correctness finding is confirmed only when its test failed and was judged a code bug. The record is kept in a local folder (`record_dir`; nothing is pushed), or on
+test), and a correctness finding is confirmed only when its test failed and was judged a code bug. The record is kept in a local folder (`record_dir`, default `tmp/review/_records`; nothing is pushed), or on
 a branch of the project's repository with `git.record_ref`; a result file says what was found and what it cost.
 
 The pod comes from [`pod-pool`](../pod-pool): `review` requests a lease, renews it every `renew_minutes`, runs the job
@@ -21,7 +21,7 @@ lost broker connection) exits 1 and writes no result: the pool may already have 
 read it as "nothing was paid".
 
 ```
-review run --config F --plan P --branch B --head SHA --prompt FILE --triage-prompt FILE --result FILE [--heartbeat FILE] [--trial] [--pr N] [--asked-by session|daemon|schedule] [--asked-for WHAT] [--pool-login DIR] [--settings-from CHECKOUT] [--deploy-key-file FILE] [--pod-tools DIR]
+review run --config F --plan P --branch B --head SHA --prompt FILE --triage-prompt FILE --result FILE [--heartbeat FILE] [--trial] [--pr N] [--asked-by session|daemon|schedule] [--asked-for WHAT] [--pool-login DIR] [--settings-from CHECKOUT] [--deploy-key-file FILE] [--model-key-secret NAME] [--pod-tools DIR]
 review ask --config F --pr N --plan P --head SHA --result FILE [--settings-from CHECKOUT]
 review ask --config F --fetch RUN_ID --result FILE [--settings-from CHECKOUT]
 review answer --daemon-file FILE [--settings-from CHECKOUT] [--pool-login DIR] [--deploy-key-file FILE]
@@ -50,7 +50,7 @@ run under `work_dir`:
 5. when tests failed, runs `commands.run` again on the triage prompt, the failures and their output; the pass must not
    edit: if the clone or the catch folder differ after it, its verdicts are dropped;
 6. brings the record back, scrubs both keys from every file (whole, and line by line for a multi-line key), writes it to
-   `<record_dir>/<run id>/`, or, with `git.record_ref`, pushes it there under `git.record_folder/<run id>/` (the same layout); a record that cannot be scrubbed is not pushed, only its outcome.
+   `<record_dir>/<run id>/` (`record_dir` is optional: `tmp/review/_records` when left out), or, with `git.record_ref`, pushes it there under `git.record_folder/<run id>/` (the same layout); a record that cannot be scrubbed is not pushed, only its outcome.
 
 The pod's image must provide `git` and an ssh client (the run needs them before any setup; nothing is bootstrapped): a pod
 without them fails the run with "git is not installed on the pod image". Locally, `git` and `ssh` must be on the PATH for
@@ -60,7 +60,17 @@ A `git.repo_url` that starts with `https://` (a public repository) is cloned wit
 
 Where the keys come from (never printed, never on a command line): the model key, and an ssh config's deploy key, are read from the process environment (the variable `model_key_env` / `deploy_key_env` names), else from the secrets files that `SECRETS_FILES` names (that variable from the environment, else the layers `internal/secretfile/lookup.go` reads: the base secrets folder first (`settings.env`, `secrets.env`, `secrets.<FOMO_IDENTITY>.env`, `settings.<FOMO_IDENTITY>.env`), then the `.env` of the settings checkout (`--settings-from CHECKOUT`, else the working repository), then the project's own files); the deploy key else from `--deploy-key-file FILE`.
 
-Pool login: `--pool-login DIR` (default the environment variable `POD_POOL_LOGIN`) is a folder holding `pod-pool.toml` (`[broker] url`), `agent.json` (the agent login `pod-pool broker-config` wrote) and `agent_ssh_key` (this machine's private key). With it the config leaves out `[pool]` and `ssh_key_file` (giving both is an error); without it the config must have them. A missing file is refused, named, before any lease. `record_dir` may be relative: it resolves against the working folder the command is run in.
+`review run --model-key-secret NAME` is for a caller that reviews other people's settings with its own secrets (`answer` uses it): the caller chooses the keys, so a config cannot name one of the machine's secrets. Given, also with an empty NAME:
+
+* the model key is looked up under NAME only, in the same places; an empty NAME means no paid key;
+* the config needs a `[model_login]` subject, or the run is refused before anything is leased: the paid key is only the subscription's fallback, spent only with the owner's paid-key switch on;
+* `model_key_env` and `deploy_key_env` of the config are not looked up anywhere;
+* the deploy key of an ssh `repo_url` comes from `--deploy-key-file` only;
+* a message about a missing key names NAME, `no model key granted` or `--deploy-key-file`, never a variable of the config.
+
+Only the name is on the command line, never a key. `review session` has no such flag.
+
+Pool login: `--pool-login DIR` (default the environment variable `POD_POOL_LOGIN`) is a folder holding `pod-pool.toml` (`[broker] url`), `agent.json` (the agent login `pod-pool broker-config` wrote) and `agent_ssh_key` (this machine's private key). With it the config leaves out `[pool]` and `ssh_key_file` (giving both is an error); without it the config must have them. A missing file is refused, named, before any lease. `record_dir` may be relative or left out (then `tmp/review/_records`): a relative one resolves against the working folder the command is run in.
 
 With `work_user` (optional, a user name that exists on the pod once `setup` has run) every command after `install`
 and `check` runs as that user (`setpriv`, its own groups and home): both passes, `report`, `test`, the triage's git
@@ -163,7 +173,7 @@ pod_cap_usd = 0.50
 work_dir = "/work/review"
 base_branch = "main"
 work_user = "worker"               # optional
-record_dir = "/home/me/records"    # with no git.record_ref: where each run's record goes, as <record_dir>/<run id>/
+record_dir = "/home/me/records"    # optional, with no git.record_ref: where each run's record goes, as <record_dir>/<run id>/; default tmp/review/_records
 
 [pool]                            # leave out with --pool-login
 url = "nats://100.64.0.1:4222"
@@ -206,7 +216,7 @@ triage_seconds = 300
 
 ### The model login (the ChatGPT subscription)
 
-With a `[model_login]` table (`subject = "models.login"`, the one subject the broker exports) `run` and `session` take the model from the owner's ChatGPT subscription instead of the paid key, the way a dev pod gets its login. An older `review` refuses the table as an unknown key; without it nothing here applies and the key route (`model_key_env`) is as it always was. The paid key named by `model_key_env` is then only a fallback, and a subscription run is not refused for lacking it.
+With a `[model_login]` table (`subject = "models.login"`, the one subject the broker exports) `run` and `session` take the model from the owner's ChatGPT subscription instead of the paid key, the way a dev pod gets its login. An older `review` refuses the table as an unknown key; without it nothing here applies and the key route (`model_key_env`) is as it always was. The paid key named by `model_key_env` (or the secret of `--model-key-secret`) is then only a fallback, and a subscription run is not refused for lacking it.
 
 Before any lease `review` asks the owner's Monitor on the broker, with the pool login it already holds (every pool login is an AGENT login; the MONITOR account exports the subject to AGENT only), waiting at most 10 seconds. The request holds the version; the answer holds the one-hour access token, or none with the reason, and the value of the Monitor's paid-key switch:
 
@@ -219,7 +229,7 @@ no token  {"v":1,"reason":"no ChatGPT login is stored","use_paid_key":true}
 The route is chosen once, before the lease:
 
 1. **Subscription** when the answer has a token and one tiny Responses answer with it (the config's `model`, `store` false, `stream` true, `input` a list, no `max_output_tokens`) ends in `response.completed`.
-2. **Paid key** (the variable `model_key_env` names, from the environment or the settings checkout's secrets files) only when the subscription is unavailable (no token, HTTP 401, or the plan's limit: HTTP 429 or a failed stream with code `subscription_sharing_usage_limit_exceeded`), the switch is on and the key is held.
+2. **Paid key** (the variable `model_key_env` names, or the secret `--model-key-secret` names, from the environment or the settings checkout's secrets files) only when the subscription is unavailable (no token, HTTP 401, or the plan's limit: HTTP 429 or a failed stream with code `subscription_sharing_usage_limit_exceeded`), the switch is on and the key is held.
 3. Anything else is `review: not run (<reason>)`, exit 3, nothing leased: the reason names OpenAI's code and message (never the token) and the Monitor's fix (open the Monitor and sign in; wait for the limit, or turn on the paid-key setting); another code, a cut stream, or an open switch with no key held is never answered with the key.
 
 With no answer (the PC is off or rebooting) the switch value `review` last received on this machine counts, kept (value and time, never a token) in `model-login-switch.json` under `efiongs-fomo` in the user's cache folder, so a new process has it; none ever received counts as off.
@@ -266,7 +276,7 @@ The tool appends to the prompt where to write it. Prompt templates to start from
 
 ## ask
 
-`review ask --config F --pr N --plan P --head SHA --result FILE [--settings-from CHECKOUT]` is `run` for a machine with no pool login (a dev pod): it never leases a pod or holds the model key. It asks the answering service (a daemon that holds the pool login) on pull request N, waits for its answers, and on a result reads the run's record from the CI bucket and keeps it where a local run does: the result at `--result`, the record in `<record_dir>/<run id>/`. It needs `[github]` (marker and logins), `[store]` and a `record_dir` (no `git.record_ref`) in the config. `--head` is the full commit id and `--plan` a plain name.
+`review ask --config F --pr N --plan P --head SHA --result FILE [--settings-from CHECKOUT]` is `run` for a machine with no pool login (a dev pod): it never leases a pod or holds the model key. It asks the answering service (a daemon that holds the pool login) on pull request N, waits for its answers, and on a result reads the run's record from the CI bucket and keeps it where a local run does: the result at `--result`, the record in `<record_dir>/<run id>/`. It pushes nothing, so no record setting of the config is refused: with `git.record_ref`, or with no `record_dir`, the copy goes to `tmp/review/_records/<run id>/`. It needs `[github]` (marker and logins) and `[store]` in the config. `--head` is the full commit id and `--plan` a plain name.
 
 The exchange is comments on the pull request, each ending with a hidden marker as its last line (`<marker>` is `[github] marker`). A comment counts only when one of `[github] logins` wrote it, as its last line, for exactly this head: anyone can comment on a public pull request.
 
@@ -281,7 +291,7 @@ No prompt, plan text, path or link is in any of them. `ran` is false for a run t
 
 `ask` refuses (exit 3, nothing posted) when `--result` exists, when the comments cannot be read, or when the head already has a cost marker or a started note (the refusal for a cost marker names `review ask --fetch`). A request of this head's own that nobody has answered is waited on, not posted again. It waits at most 30 minutes from the request for "started", then at most 90 minutes from the started note for the result, reading the comments once a minute, and says `review: asked`, `review: started` and `review: answered` as they come. A time-out ends with `review: not run (<reason>)`.
 
-On a result `ask` reads `<store.prefix>/<run id>/` from the bucket with the machine's read key (the variables `[store]` names, from the environment or the settings checkout's secrets files; no `cistore` command), into a folder beside the record's place that moves there whole, and the result last: a record that cannot be read (nothing stored, a file name that leaves the folder, a hash that does not match) leaves neither. `review ask --config F --fetch RUN_ID --result FILE` reads it again.
+On a result `ask` reads `ci-logs/catching/<run id>/` from the bucket with the machine's read key (the variables `[store]` names, from the environment or the settings checkout's secrets files; no `cistore` command), into a folder beside the record's place that moves there whole, and the result last: a record that cannot be read (nothing stored, a file name that leaves the folder, a hash that does not match) leaves neither. `review ask --config F --fetch RUN_ID --result FILE` reads it again.
 
 Exit status: 0 a result with its record; 1 "not run" after "started", a run that leased a pod and did not run, the 90-minute time-out, or a record not read (a pod may have been paid); 2 usage; 3 refused, "not run" before "started", an interrupt before it, or the 30-minute time-out (nothing paid). `run --pr` also refuses (exit 3) a head with a started note, so a run on a machine with a pool login and the service's never both pay for one head.
 
@@ -295,16 +305,18 @@ endpoint_env = "STORE_ENDPOINT"
 bucket_env = "STORE_BUCKET"
 key_id_env = "STORE_READ_KEY_ID"
 secret_env = "STORE_READ_SECRET"
-prefix = "ci-logs/catching"   # where the answering service keeps records: `review answer` writes below ci-logs/, and `ask` reads this exact prefix
+# prefix is optional and ignored, whatever it holds: records are in ci-logs/catching/ (an older `review` needs the key)
 ```
 
 ## answer
 
 `review answer --daemon-file FILE [--settings-from CHECKOUT] [--pool-login DIR] [--deploy-key-file FILE]` is the job the landing daemon's review desk starts for a request a session made (`ask`). It takes no request data: it finds, itself, the oldest request on the daemon file's `[reviews]` repositories that was started and has no answer, and checks it again just before the run (the request still unanswered, its plan the branch's `wip/<plan>`, its head the branch's present head, its own started note the only one, no result for the head). It reads, from each repository's default branch only (never from the request or the pull request's head, so neither can set a cap or a command), the review settings (`[reviews.repo] config`, with the daemon file's `[reviews.marks]` filled, and `@DEV_BOT@` and `@DEV_EMAIL@`, where those give none, from the `dev_bot` and `dev_bot_id` of the repository's `factory.toml` on that branch) and the two prompt templates (`template`, from `template_from` when set; the headings `## Review prompt template` and `## Triage prompt template`, each with one fenced block holding the blanks `<branch>`, `<the plan's description>`, `<each step's text and evidence plan>`, `<the progress log's path>`; a template that lacks one is not run). The plan and its steps (the sub-issues titled `Step N`) come from Linear (the login of `--settings-from`'s environment, as `linear` has it). The progress log's link comes from the `[reviews] progress` command, run with the plan's slug as its last argument: its first output line is the link, no output means the plan has no entries, and a failure or anything but a link is one sentence in the prompt (the review still runs).
 
-It then runs `review run` once for the head, as a child of this program in a git folder of its own (`<dir>/tmp/review/checkouts/<owner>_<name>`, `origin` the config's `repo_url`), with `--asked-by daemon`, and answers on the pull request with the run's cost comment, or `Review: not run: <reason>` (naming the request) when it did not run, with a reason from a fixed list; what a tool, GitHub or Linear said goes to the job's output only. A result file is used whatever the exit status. Without one, exit statuses 2 and 3 mean nothing was leased; any other leaves `<dir>/tmp/review/catching-<head>.running`, and the head is never run again until that file is deleted by hand. The record the run wrote goes to `catching/<run id>/` of the log store (the `ci-logs/` folder of `[store] prefix` of the repository's config; `catching` when it names none), without the tool's output, which is kept beside it. A comment that cannot be posted is kept in `<dir>/tmp/review/catching-<head>.comment.md`. The review's keys (the model key and the deploy key, read as `run` reads them) and the progress link are removed from everything said, posted and kept.
+The settings must give a `[model_login]` `subject`: without one the paid key would be spent whatever the owner's paid-key switch says, so the request is answered `Review: not run` before anything is claimed, started or leased.
 
-A `[[reviews.repo]]` may name its own key with `deploy_key_file` and `ssh_command` (both or neither): the job's checkout then reads the repository with that ssh command, `review run` is handed the key as `--deploy-key-file` in place of one given to `answer`, and the key is removed from what is kept like the others. A central Droplet's daemon file names them, and its job takes no `--deploy-key-file`; its `--settings-from` is the Factory's own folder, whose `.env` names the box's secrets file.
+It then runs `review run` once for the head, as a child of this program in a git folder of its own (`<dir>/tmp/review/checkouts/<owner>_<name>`, `origin` the config's `repo_url`), with `--asked-by daemon`, and answers on the pull request with the run's cost comment, or `Review: not run: <reason>` (naming the request) when it did not run, with a reason from a fixed list; what a tool, GitHub or Linear said goes to the job's output only. A result file is used whatever the exit status. Without one, exit statuses 2 and 3 mean nothing was leased; any other leaves `<dir>/tmp/review/catching-<head>.running`, and the head is never run again until that file is deleted by hand. The record goes to `catching/<run id>/` of the log store (below its `ci-logs/` folder), one fixed folder that no setting names, without the tool's output, which is kept beside it. No setting chooses where the run writes on this machine either: the copy of the settings `run` is given has `record_dir` set to `<dir>/tmp/review/records` and no `git.record_ref` or `git.record_folder`, so nothing is pushed, and a missing or wrong one of them refuses no review. A comment that cannot be posted is kept in `<dir>/tmp/review/catching-<head>.comment.md`. It hands `run` `--model-key-secret` with the repository's `model_key_secret` from the daemon file, empty when it names none, so the repository's settings choose no key (`model_key_env` and `deploy_key_env` are ignored). With none, the review has no paid fallback: it runs on the subscription only. The keys it sends (the model key under `model_key_secret`, the text of the repository's `deploy_key_file` and of the `--deploy-key-file` given to `answer`) and the progress link are removed from everything said, posted and kept.
+
+A `[[reviews.repo]]` may name the secret that holds its model key with `model_key_secret` (the name, never the key; the secret is found as `run` finds a key). It may name its own deploy key with `deploy_key_file` and `ssh_command` (both or neither): the job's checkout then reads the repository with that ssh command, `review run` is handed the key as `--deploy-key-file` in place of one given to `answer`, and the key is removed from what is kept like the others. A central Droplet's daemon file names them, and its job takes no `--deploy-key-file`; its `--settings-from` is the Factory's own folder, whose `.env` names the box's secrets file.
 
 A config key this `review` does not know (the repository's config needs a newer one) makes the child `run` refuse before leasing, and the request is answered `not run` with the refused reason.
 

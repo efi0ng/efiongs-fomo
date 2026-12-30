@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BurntSushi/toml"
+
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/reviewdesk"
@@ -38,7 +40,7 @@ func head(c byte) string { return strings.Repeat(string(c), 40) }
 
 // settingsText is the repository's review settings on its default branch, with a bot named by a mark.
 func settingsText(cap string) string {
-	return fmt.Sprintf("model = \"m\"\nmodel_key_env = \"MODEL_KEY_X\"\ndeploy_key_env = \"DEPLOY_KEY_X\"\nmodel_cap_usd = %s\nrecord_dir = \"rec\"\n[git]\nrepo_url = \"https://example.test/acme/widgets.git\"\n[store]\nprefix = \"ci-logs/catching\"\n[github]\nmarker = %q\nlogins = [\"@DEV@\", %q]\n",
+	return fmt.Sprintf("model = \"m\"\nmodel_key_env = \"MODEL_KEY_X\"\ndeploy_key_env = \"DEPLOY_KEY_X\"\nmodel_cap_usd = %s\nrecord_dir = \"rec\"\n[model_login]\nsubject = \"models.login\"\n[git]\nrepo_url = \"https://example.test/acme/widgets.git\"\n[store]\nprefix = \"ci-logs/catching\"\n[github]\nmarker = %q\nlogins = [\"@DEV@\", %q]\n",
 		cap, marker, service)
 }
 
@@ -55,6 +57,7 @@ type world struct {
 	uploads  []string
 	uploaded map[string]string // upload prefix -> the file names and texts at upload time
 	seen     map[string]string // the prompt and config files as the review found them: the job removes them when it is done
+	records  string            // the record_dir of the settings the last review was given
 	posted   []string          // the cost comments and answers, in the order posted
 
 	// what the fakes do
@@ -86,7 +89,7 @@ func newWorld(t *testing.T) *world {
 		Repos: []reviewdesk.Repo{{Name: h.name, Config: "review.toml", Template: "docs/review.md", GitHub: h}},
 		Marks: map[string]string{"DEV": session}, Dir: t.TempDir(), Progress: []string{"/bin/progress", "link"},
 		Plans: func() (Plans, error) { return fakePlans{w}, nil },
-		Keys:  func(model, deploy string) []string { return []string{modelK, deployKey} },
+		Keys:  func(string) []string { return []string{modelK, deployKey} },
 		Store: fakeStore{w}, Review: w.reviewRun, Git: func(context.Context, string, ...string) (int, string) { return 0, "" },
 		Say: func(line string) { w.said = append(w.said, line) },
 	}
@@ -129,7 +132,15 @@ func (w *world) reviewRun(_ context.Context, dir string, args []string, log io.W
 	}
 	fmt.Fprint(log, w.output)
 	if res := w.writes(w, given); res != nil {
-		folder := filepath.Join(dir, "rec", res.RunID)
+		var settings struct {
+			RecordDir string `toml:"record_dir"`
+		}
+		_, err := toml.Decode(w.seen[given["--config"]], &settings)
+		must(w.t, err)
+		if w.records = settings.RecordDir; !filepath.IsAbs(w.records) {
+			w.records = filepath.Join(dir, w.records)
+		}
+		folder := filepath.Join(w.records, res.RunID)
 		if res.Published {
 			must(w.t, os.MkdirAll(folder, 0o755))
 			prompt, _ := os.ReadFile(given["--prompt"])

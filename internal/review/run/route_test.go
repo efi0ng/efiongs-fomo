@@ -165,6 +165,12 @@ func TestTheRouteIsTheSubscriptionAndThePaidKeyOnlyWhenItIsUnavailableTheSwitchI
 			}
 		})
 	}
+	// a caller that grants the key (`--model-key-secret`) has the refusal name its secret, not the config's variable
+	l := newLoginRig(t, 429, limitMsg, tok(true))
+	l.job.ModelKey, l.job.ModelKeyName = "", "GRANTED_KEY"
+	if code, said := l.run(); code != run.ExitRefused || !strings.Contains(said, "no paid key (GRANTED_KEY)") || strings.Contains(said, "MODEL_KEY)") {
+		t.Fatalf("a granted name: exit %d: %s", code, said)
+	}
 }
 
 // Claim 2 and 4 (the pass side): the login is asked for before the lease and again before each pass, each pass reads the

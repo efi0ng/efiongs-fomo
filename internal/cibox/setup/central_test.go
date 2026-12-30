@@ -235,6 +235,44 @@ func TestACentralSetUpRunsNothingOfAProductAndGivesItsGolden(t *testing.T) {
 	}
 }
 
+// The daemon file gives each review repository its own model key, else the shared one, else none; a product's repository
+// may name its own.
+func TestACentralDaemonFileNamesEachReviewRepositorysModelKey(t *testing.T) {
+	keyed := strings.NewReplacer(
+		"[[product]]\nrepo = \"acme/other\"", "[review]\nmodel_key_secret = \"SHARED_MODEL_KEY\"\n\n[[product]]\nrepo = \"acme/other\"",
+		"name = \"acme/other\"\n", "name = \"acme/other\"\nmodel_key_secret = \"OTHER_MODEL_KEY\"\n",
+		`box = ["APP_CLIENT_ID", `, `box = ["APP_CLIENT_ID", "SHARED_MODEL_KEY", "OTHER_MODEL_KEY", `,
+	).Replace(centralText())
+	for name, c := range map[string]struct {
+		text string
+		want []string
+	}{
+		"shared and own": {keyed, []string{"acme/factory SHARED_MODEL_KEY", "acme/private SHARED_MODEL_KEY", "acme/other OTHER_MODEL_KEY"}},
+		"neither":        {centralText(), []string{"acme/factory ", "acme/private ", "acme/other "}},
+	} {
+		w := centralWorld(t, c.text)
+		w.started(t)
+		if err := w.run(setup.Options{}); err != nil {
+			t.Fatal(err, w.host.Said())
+		}
+		file := filepath.Join(t.TempDir(), "factory.toml")
+		if err := os.WriteFile(file, []byte(w.host.Text("/etc/landing/daemons/factory.toml")), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		loaded, err := daemon.LoadFile(file)
+		if err != nil {
+			t.Fatal(name, ": ", err)
+		}
+		var got []string
+		for _, r := range loaded.Host.Reviews.Repos {
+			got = append(got, r.Name+" "+r.ModelKeySecret)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: the review repositories and model keys: %q", name, got)
+		}
+	}
+}
+
 // The App's key is the daemon user's alone, and a box that has its daemon fails its set-up without it, naming it.
 func TestACentralSetUpWithoutTheAppKeyFailsAndNamesIt(t *testing.T) {
 	w := centralWorld(t, centralText())

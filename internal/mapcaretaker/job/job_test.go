@@ -7,9 +7,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/BurntSushi/toml"
 
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule/audit"
 	"github.com/efi0ng/efiongs-fomo/internal/mapcaretaker"
@@ -560,5 +563,39 @@ func TestAProjectCopyNamesTheBranchAndTheSettingsFile(t *testing.T) {
 		if r.launched != 1 || arg(r.argv, "--branch") != "master" {
 			t.Errorf("%s: launched %d on %q, refused %q", name, r.launched, arg(r.argv, "--branch"), a.Refused)
 		}
+	}
+}
+
+// Claim: the box's caps, the job's record folder and its filled commands are the only ones in the session file: the decoder takes
+// Model_Cap_USD for model_cap_usd, so another spelling in the project's settings would win or lose by chance.
+func TestNoOtherSpellingOfTheJobsKeysReachesTheSessionFile(t *testing.T) {
+	r := newRig(t)
+	r.env["POD_CAP"], r.env["MODEL_CAP"] = "0.25", "0.75"
+	text := strings.Replace(sessionSettings, "record_dir = \"records\"\n", "record_dir = \"records\"\nPod_Cap_USD = 99\nMODEL_CAP_USD = 99\nRecord_Dir = \"/elsewhere\"\n", 1)
+	r.files["tools/session.toml"] = strings.Replace(text, "[limits]", "After = \"map-caretaker submit --card @CARD@\"\n[Commands]\nSecond_Prompt = \"map-caretaker invariant-prompt --card @CARD@\"\n\n[limits]", 1)
+	r.opts.Trial = true
+	var written map[string]any
+	r.review = func(r *rig, argv []string, _ func(string)) (int, error) {
+		if _, err := toml.DecodeFile(arg(argv, "--config"), &written); err != nil {
+			r.t.Fatal(err)
+		}
+		session(r, argv, result.Result{Ran: true}, nil)
+		return 0, nil
+	}
+	r.run()
+	commands, _ := written["commands"].(map[string]any)
+	got := map[string]any{}
+	for _, table := range []map[string]any{written, commands} {
+		for key, value := range table {
+			switch strings.ToLower(key) {
+			case "pod_cap_usd", "model_cap_usd", "record_dir", "after", "second_prompt":
+				got[key] = value
+			}
+		}
+	}
+	want := map[string]any{"pod_cap_usd": 0.25, "model_cap_usd": 0.75, "record_dir": filepath.Join(r.dir, "map-caretaker", "run", "record"),
+		"after": "map-caretaker submit --card a.md --trial", "second_prompt": "map-caretaker invariant-prompt --card a.md"}
+	if !reflect.DeepEqual(got, want) || len(config.Tables(written, "commands")) != 2 || len(written["Commands"].(map[string]any)) != 0 {
+		t.Errorf("the session file holds %v (and [Commands] %v), want only %v", got, written["Commands"], want)
 	}
 }
