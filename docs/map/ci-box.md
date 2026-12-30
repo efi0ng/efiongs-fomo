@@ -59,7 +59,7 @@ DigitalOcean's API, Tailscale's control API and the tailnet, the box over ssh, t
 * `status` calls the pool only when this computer's pool settings name this box; logins of another box give one line and no probe.
 * A central live `start` is refused while this computer's pool logins are for another box still on the tailnet; one the box file does not name is stopped in DigitalOcean's console.
 * A product box's logins reach further than its jobs need, accepted until a second product's box: its pool login may ask for any landing pod within the pool's caps and for the owner's ChatGPT login; its log-store driver login hears every job's uploads and may ask a token for any job id not issued in the last 12 h, which reaches that id's `needsyou.pod` subjects too; it holds the pool's pod ssh key, so it can reach any pool pod whose address it learns.
-* `stop --product` asks no daemon to hold back jobs: one started after its last look is lost with the box (accepted; a test is asked again, a scheduled run uses its day).
+* `stop --product` asks no daemon to hold back jobs: one started after its last look is lost with the box (accepted; a test is asked again, a scheduled run uses its day). A job that `--wait` finds ended just after its 60 minutes still has the box stopped (accepted).
 * `status` shows the periods the daemon runs with (its note on the box), not the settings file's staged values; a caretaker entry's comes from this computer's box file.
 * From another computer, `status`, `stop` and the pushes treat a serving trial as a plain one.
 * The set-up never restarts the daemon's service: its own update does, and a changed unit file takes effect then.
