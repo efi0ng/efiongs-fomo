@@ -8,25 +8,25 @@ paths:
 ## What it is
 The checks that keep secrets and private terms out of this public repository: the Factory's hooks ([hooks](hooks.md)) at commit and push, and the workflows' scans.
 
-* `factory.toml` `[hooks]` turns on `private_terms` and `noreply_identity` beside the secret scan, with no steps of its own. The repository tracks no hook file.
+* `factory.toml` `[hooks]` turns on `private_terms` and `noreply_identity` beside the secret scan, with no steps of its own.
 * `.github/scripts/denylist-scan.sh [--required] FILE...`: the workflows' scan. It reads the terms from the `DENYLIST` environment variable (a repository secret) and fails naming only the file, never the term or the line. Without the secret it warns and skips, unless `--required`.
-* `.github/scripts/denylist-scan-test.sh`: tries the scan with a made-up term; the `check` workflow runs it.
-* `.github/scripts/install-gitleaks.sh`: installs the `GITLEAKS_VERSION` Linux build into `/usr/local/bin` after checking the archive against the release's checksums.
+* `.github/scripts/denylist-scan-test.sh`: the `check` workflow's denylist scan test.
+* `.github/scripts/install-gitleaks.sh`: installs gitleaks.
 
 ## Runs on
-The hooks in a clone where `fomo hooks on` has run, its worktrees included; the scripts on the GitHub runners (`ubuntu-latest`).
+The hooks in [clones with hooks enabled](hooks.md); the scripts on GitHub runners (`ubuntu-latest`).
 
 ## Used by
-Every commit and push in such a clone; the `check` workflow (full-history secret and denylist scans, the scan's test) and the release job's scan of the release commit, tag and binaries ([release](release.md)).
+Every commit and push in such a clone; the [`check` workflow](quality-profile.md) and the [release workflow](release.md).
 
 ## Touches
-The denylist file, outside the repository: its path comes from `git config aft.denylist` or `AFT_DENYLIST`, never from a committed default. The terms are one per line, case-insensitive plain text, `#` starts a comment.
+The denylist file, outside the repository: its path comes from `git config aft.denylist` or `AFT_DENYLIST`, with no fallback in the hook itself. The terms are one per line, case-insensitive plain text, `#` starts a comment.
 
 ## Gotchas
-* Turning them on: place the launcher ([A fresh machine](../../cmd/fomo-agents/README.md#a-fresh-machine)), `git config aft.denylist <path>`, `.fomo-bin/fomo hooks on`; `plan new`, `dev-pod up` and `target setup` run the last one. A clone with `core.hooksPath` set runs `git config --unset core.hooksPath` first: where it names a folder that is gone, git runs no hook and says nothing.
+* See [Commit checks](../../README.md#commit-checks) to turn the hooks on. Where `core.hooksPath` names a folder that is gone, git runs no hook and says nothing [off-repo].
 * The hooks name the matching term in their refusal (the committer's own list); the workflows' scan never does, because its terms are a secret.
-* The workflows' scan without the secret passes with a warning, so on a pull request from a fork it checks nothing; the release job uses `--required`.
-* The workflows' `DENYLIST` secret is a copy of the denylist file: after a change the owner updates it by hand (an agent cannot set it); until then the scans use the old list.
+* The release job uses `--required`.
+* The workflows' `DENYLIST` secret is a copy of the denylist file: after a change the owner updates it by hand (an agent cannot set it); until then the scans use the old list [off-repo].
 
 ## Avoid
 * `--no-verify`, or any change to `core.hooksPath`, to get a commit through.
