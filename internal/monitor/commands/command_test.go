@@ -19,7 +19,7 @@ func sample(goos string, present ...string) Resolver {
 	acme, bolt := filepath.Join(root, "acme"), filepath.Join(root, "bolt")
 	return Resolver{
 		Exe: filepath.Join(root, "monitor"), Settings: filepath.Join(root, "monitor.toml"), Logs: filepath.Join(root, "logs"),
-		Checkouts: map[string]string{"acme": acme, "bolt": bolt}, DropProject: "acme", BoxFile: filepath.Join(root, "ops", "box.toml"), GOOS: goos, NeedLauncher: goos != "windows",
+		Checkouts: map[string]string{"acme": acme, "bolt": bolt}, DropProject: "acme", ProductBoxes: []string{"sample-acme", "sample-beta"}, BoxFile: filepath.Join(root, "ops", "box.toml"), GOOS: goos, NeedLauncher: goos != "windows",
 		Names: sources.PodNamesOf(&project.Box{Pods: []project.Pod{{Kind: "session", Begin: "acme-dev-"}, {Kind: "landing", Begin: "acme-ci-"},
 			{Kind: "session", Begin: "bolt-dev-"}}}),
 		Exists: func(path string) bool { return slices.Contains(present, path) },
@@ -53,6 +53,9 @@ func TestEachButtonRunsItsExactCommandLineFromItsProjectsCheckoutWithItsLimit(t 
 		{"drop_force:bolt-dev-1", launcherOf("acme"), []string{"dev-pod", "drop", "--json", "--force", "bolt-dev-1"}, acme, 40 * time.Minute},
 		{"remove:runpod:p-1", exe, []string{"remove", "--settings", settingsFile, "runpod", "p-1"}, logs, 10 * time.Minute},
 		{"remove:vastai:123456", exe, []string{"remove", "--settings", settingsFile, "vastai", "123456"}, logs, 10 * time.Minute},
+		{"start:box:sample-acme", launcherOf("ops"), []string{"ci-box", "start", "--box", box, "--product", "sample-acme"}, ops, 3 * time.Hour},
+		{"stop:box:sample-beta", launcherOf("ops"), []string{"ci-box", "stop", "--box", box, "--product", "sample-beta", "--wait"}, ops, 90 * time.Minute},
+		{"stop_now:box:sample-acme", launcherOf("ops"), []string{"ci-box", "stop", "--box", box, "--product", "sample-acme", "--force"}, ops, 20 * time.Minute},
 	} {
 		got, err := r.Command(c.id)
 		want := Command{Program: c.program, Args: c.args, Dir: c.dir, Limit: c.limit}
@@ -69,6 +72,7 @@ func TestEachButtonRunsItsExactCommandLineFromItsProjectsCheckoutWithItsLimit(t 
 	}
 	for _, id := range []string{"", "install:tools-v1.0.0", "deploy:v1.4.0", "release:production", "restart:monitor", "stop:daemon", "start:daemon", "stop:nobody", "start_droplet", "stop_now:",
 		"remove:runpod", "remove:runpod:", "remove:nowhere:p1", "remove:runpod:p1 --x", "remove:runpod:a&calc", "signin:claude",
+		"start:box:", "stop:box:sample-gamma", "start:box:sample-gamma", "stop_now:box:sample-acme --force", "stop:box:droplet", "stop_start:box:sample-acme", "stop_after:box:sample-acme", "stop:sample-acme",
 		"drop:", "drop:acme-dev-AB", "drop:acme-dev-1 --x", "drop_force:acme-dev-1&calc", "drop:other-dev-1"} {
 		if got, err := r.Command(id); err == nil {
 			t.Errorf("%s runs %+v: a button this window has no command for must run nothing", id, got)
@@ -76,7 +80,7 @@ func TestEachButtonRunsItsExactCommandLineFromItsProjectsCheckoutWithItsLimit(t 
 	}
 	noBox := r
 	noBox.DropProject, noBox.BoxFile = "", ""
-	for _, id := range []string{"start:droplet", "drop:acme-dev-1", "drop_force:acme-dev-1"} {
+	for _, id := range []string{"start:droplet", "start:box:sample-acme", "stop:box:sample-acme", "drop:acme-dev-1", "drop_force:acme-dev-1"} {
 		if got, err := noBox.Command(id); err == nil {
 			t.Errorf("with no box file %s runs %+v", id, got)
 		}
@@ -96,7 +100,8 @@ func TestTheWrappedCommandLineIsTheMonitorsOwnProgramWithTheLimitAndNoOtherComma
 // The Droplet's buttons are offered only where the box file's folder holds the launcher, on Windows and the Mac, whatever the listed
 // projects hold; a project's button needs its launcher on the Mac only, and a machine's Remove needs none.
 func TestTheDropletsButtonsNeedTheBoxFoldersLauncherAndAProjectsButtonNeedsItsOnTheMac(t *testing.T) {
-	droplet := []string{"start:droplet", "stop:droplet", "stop_after:droplet", "stop_now:droplet", "stop_start:droplet"}
+	droplet := []string{"start:droplet", "stop:droplet", "stop_after:droplet", "stop_now:droplet", "stop_start:droplet",
+		"start:box:sample-acme", "stop:box:sample-acme", "stop_now:box:sample-beta"}
 	drops := []string{"drop:acme-dev-1", "drop:bolt-dev-1", "drop_force:bolt-dev-1"}
 	for _, goos := range []string{"darwin", "windows"} {
 		// Windows names its launcher otherwise.
@@ -142,7 +147,8 @@ func TestADropStartsWithItsProjectsIdentityAndTheDropletsButtonsWithoutAnyInheri
 	t.Setenv("KEPT_BY_ALL", "yes")
 	r := sample("linux")
 	r.Identities = map[string]string{"acme": "agent-one"}
-	for _, id := range []string{"start:droplet", "stop:droplet", "stop_after:droplet", "stop_now:droplet", "stop_start:droplet"} {
+	for _, id := range []string{"start:droplet", "stop:droplet", "stop_after:droplet", "stop_now:droplet", "stop_start:droplet",
+		"start:box:sample-acme", "stop:box:sample-acme", "stop_now:box:sample-acme"} {
 		c, err := r.Command(id)
 		if err != nil {
 			t.Fatal(err)

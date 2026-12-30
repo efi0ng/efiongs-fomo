@@ -10,9 +10,11 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/monitor/sources"
 )
 
-// keepLogs is how many command logs a folder keeps; the folder also holds monitor.log, which is not one.
+// keepLogs is how many command logs a folder keeps, and more while the older ones may still be running; the folder also holds monitor.log, which is not one.
 const keepLogs = 20
 
 func quoted(s string) string {
@@ -31,9 +33,11 @@ func NewLog(dir, action, title string, now time.Time) (string, error) {
 	}
 	old, _ := filepath.Glob(filepath.Join(dir, "[0-9]*.log"))
 	sort.Strings(old)
-	for len(old) > keepLogs-1 {
-		_ = os.Remove(old[0])
-		old = old[1:]
+	for _, path := range old[:max(0, len(old)-(keepLogs-1))] {
+		if info, err := os.Stat(path); err == nil && now.Sub(info.ModTime()) < sources.MayRunFor {
+			continue
+		}
+		_ = os.Remove(path)
 	}
 	head := "# {\"action\": " + quoted(action) + ", \"title\": " + quoted(title) + "}\n"
 	// A name already taken (two commands in one millisecond) moves this one a millisecond on, so no log overwrites another and the

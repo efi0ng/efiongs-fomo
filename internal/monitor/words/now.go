@@ -2,6 +2,7 @@ package words
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/results"
@@ -10,6 +11,18 @@ import (
 
 // subjects are what a command on a runner is called in a line: lower case in a sentence, capitalised at its start.
 var subjects = map[string]string{"droplet": "the Droplet"}
+
+// subjectOf is what a command's target is called in a sentence and at its start: a product box by its own name, as it is.
+func subjectOf(target string) (subject, atStart string, ok bool) {
+	if name, box := strings.CutPrefix(target, ProductBoxPrefix); box && name != "" {
+		return name, name, true
+	}
+	subject, ok = subjects[target]
+	if ok {
+		atStart = strings.ToUpper(subject[:1]) + subject[1:]
+	}
+	return subject, atStart, ok
+}
 
 // Run is one of the header's three counts of today.
 type Run struct {
@@ -204,9 +217,10 @@ func mergingGroup(in Inputs, withPR bool, levels map[string]string, ph runnerPha
 		if r.OK && !r.Up && phase != phaseBooting {
 			continue
 		}
-		stepHere := step
-		if withPR {
-			stepHere = ""
+		// The Droplet's own row on the Merges tab keeps the run's words: a box that is off is said of the pull request.
+		stepHere := ""
+		if !withPR && busy {
+			stepHere = in.DropletMerge.V.Step
 		}
 		row := runnerRow(r, busy, levels[r.Source], phase, stepHere, tools)
 		if withPR && phase != phaseStopping && phase != phaseBooting {
@@ -228,9 +242,7 @@ func mergingGroup(in Inputs, withPR bool, levels map[string]string, ph runnerPha
 	if len(rows) == 0 {
 		rows = append(rows, Row{Dot: "down", Name: "Merge runner", Sub: "down · approved pull requests wait"})
 	}
-	if withPR {
-		rows = append(rows, productRows(in, levels)...)
-	}
+	rows = append(rows, productRows(in, levels, withPR)...)
 	return MergingView{Status: mergingStatus(in, runners, ph), Rows: rows}
 }
 

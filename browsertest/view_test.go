@@ -5,9 +5,9 @@ package browsertest
 type question struct{ Question, Detail, Confirm, Keep string }
 
 type action struct {
-	ID, Label string
-	Ask, Then *question
-	AskNow    bool
+	ID, Label, Hint string
+	Ask, Then       *question
+	AskNow          bool
 }
 
 type memory struct {
@@ -52,6 +52,16 @@ type view struct {
 		}
 		Pods struct{ Rows []podRow }
 	}
-	Merges  struct{ Factory struct{ Actions []action } }
+	Merges struct {
+		Runner struct {
+			Rows []struct {
+				Name, Sub, Figure string
+				Action            *action
+			}
+			Actions []action
+			Note    string
+		}
+		Factory struct{ Actions []action }
+	}
 	History struct{ Choices []struct{ ID, Label string } }
 }

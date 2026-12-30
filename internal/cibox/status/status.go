@@ -72,7 +72,11 @@ func (l lines) say(format string, a ...any) { fmt.Fprintf(l.out, format+"\n", a.
 func Run(ctx context.Context, d Deps, name string) error {
 	say := lines{d.Out}.say
 	live := name == d.Box.Droplet.Name
-	up, err := d.dropletLine(ctx, name, name, say)
+	none := "down"
+	if d.Box.Product != nil && live {
+		none = d.offWords(name)
+	}
+	up, err := d.dropletLine(ctx, name, name, none, say)
 	if err != nil {
 		return err
 	}
@@ -87,14 +91,14 @@ func Run(ctx context.Context, d Deps, name string) error {
 	return nil
 }
 
-// dropletLine says whether the Droplet tagged name is up, naming it label.
-func (d Deps) dropletLine(ctx context.Context, name, label string, say func(string, ...any)) (up bool, err error) {
+// dropletLine says whether the Droplet tagged name is up, naming it label; with no Droplet it says none.
+func (d Deps) dropletLine(ctx context.Context, name, label, none string, say func(string, ...any)) (up bool, err error) {
 	found, err := d.Cloud.Droplets(ctx, name)
 	if err != nil {
 		return false, err
 	}
 	if len(found) == 0 {
-		say("%s: down", label)
+		say("%s: %s", label, none)
 		return false, nil
 	}
 	droplet := found[0]

@@ -107,6 +107,9 @@ func (in Inputs) mergeRun() mergeRun {
 // mergeStep is where the merge run stands in words; empty when none says.
 func (in Inputs) mergeStep() string {
 	if in.merging() {
+		if m := in.DropletMerge.V; m.Waits && in.boxOffNamed(m.Box) {
+			return boxOffWords(m.Box)
+		}
 		return in.DropletMerge.V.Step
 	}
 	return ""
@@ -152,8 +155,9 @@ const (
 
 var readinessWords = map[string]string{phaseStarting: "starting… not ready yet", phaseSilent: "up but not answering"}
 
-// startingProducts is what the window says while a Start, its central Droplet ready, is on the product boxes.
-const startingProducts = "Starting the product boxes…"
+// refreshingProducts is what the window says while a Start, its central Droplet ready, is on the product boxes: it gives
+// the ones that are up their logins and builds none.
+const refreshingProducts = "Refreshing the product boxes…"
 
 // onProducts is whether the running Start has said the central Droplet is ready. The Droplet then lands as usual, so it
 // has no phase of the Start's and its Stop is the usual one, which never ends a merge run by force.

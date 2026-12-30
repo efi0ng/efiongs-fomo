@@ -162,7 +162,7 @@ func TestStatusPrintsEachLineOfAnUpBoxInTodaysOrder(t *testing.T) {
 		"broker: answers",
 		"pool: answers, 2 pods, 1 dev pod; vast isn't answering (no answer from it)",
 		"pages: running",
-		"product box example-product (acme/project): down",
+		"product box example-product (acme/project): off, `ci-box start --product example-product` starts it",
 	})
 }
 
@@ -170,15 +170,15 @@ func TestStatusPrintsEachLineOfAnUpBoxInTodaysOrder(t *testing.T) {
 // the box nothing; one that half answers says what it cannot tell and no sweep line claims a period; a trial box has no
 // tooling, sweep, pages or product box line.
 func TestStatusSaysDownNotReachableAndHalfAnswering(t *testing.T) {
-	const productDown = "product box example-product (acme/project): down"
+	const productOff = "product box example-product (acme/project): off, `ci-box start --product example-product` starts it"
 	r := newRig(t)
 	r.deps.Cloud = byName{}
-	check(t, r.run("example-factory"), []string{"example-factory: down", productDown})
+	check(t, r.run("example-factory"), []string{"example-factory: down", productOff})
 
 	r = newRig(t)
 	r.deps.Tailnet = fakeTailnet{status: peers("example-factory-trial")}
 	got := r.run("example-factory")
-	if len(got) != 2 || !strings.HasPrefix(got[0], "example-factory: up (active)") || got[1] != productDown || len(r.box.commands) != 0 {
+	if len(got) != 2 || !strings.HasPrefix(got[0], "example-factory: up (active)") || got[1] != productOff || len(r.box.commands) != 0 {
 		t.Errorf("not reachable: %v, ssh %v", got, r.box.commands)
 	}
 
@@ -196,7 +196,7 @@ func TestStatusSaysDownNotReachableAndHalfAnswering(t *testing.T) {
 		"broker: can't tell (no answer on the tailnet)",
 		"pool: can't tell (no answer)",
 		"pages: can't tell (no answer from the box)",
-		productDown,
+		productOff,
 	})
 
 	r = newRig(t) // a trial box, and logins that belong to another box

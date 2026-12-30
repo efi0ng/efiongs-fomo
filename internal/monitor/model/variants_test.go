@@ -104,6 +104,35 @@ func productBoxes(t *testing.T) (words.Setup, []sources.Result) {
 	return setup, readings
 }
 
+// productButtons is productBoxes with each box as the change says: what each row's button and the central Droplet's are
+// drawn from. The repository's tests run on the second box.
+func productButtons(t *testing.T, central sources.Droplet, merge sources.DropletMerge, running string, off ...string) (words.Setup, []sources.Result) {
+	t.Helper()
+	setup, readings := productBoxes(t)
+	setup.BoxOf = map[string]string{"example-org/sample-app": "sample-beta"}
+	change(t, readings, sources.SourceName("pulls", "app"), func(p *sources.PullRequests) {
+		p.Repository = "example-org/sample-app"
+		for i := range p.Pulls { // as GitHub sends them: the queue takes neither a fork nor, once approved, one with auto-merge off
+			p.Pulls[i].Head.Repo.FullName, p.Pulls[i].AutoMerge = p.Repository, &struct{}{}
+		}
+	})
+	change(t, readings, "droplet", func(d *sources.Droplet) {
+		if !central.Up {
+			*d = central
+		}
+	})
+	change(t, readings, "droplet_merge", func(m *sources.DropletMerge) { *m = merge })
+	if running != "" {
+		change(t, readings, "activity", func(a *sources.Activity) {
+			*a = sources.Activity{Log: "box.log", Action: running, Title: "Stop", Running: true, Found: true, RunningActions: []string{running}}
+		})
+	}
+	for _, name := range off {
+		change(t, readings, sources.SourceName(sources.ProductDropletKind, name), func(d *sources.Droplet) { *d = sources.Droplet{} })
+	}
+	return setup, readings
+}
+
 // refusedDrop is the sample's markup readings and the newest command: the plain drop of the second pod, which dev-pod refused.
 func refusedDrop(t *testing.T) []sources.Result {
 	t.Helper()
@@ -121,6 +150,11 @@ func TestTheVariantsTheBrowserTestsDrawAreTheOnesGoProduces(t *testing.T) {
 	updates.Factory.Install, updates.Factory.Back = "v0.2.0", "v0.0.9"
 	boxesSetup, boxes := productBoxes(t)
 	memorySetup, memory := boxMemory(t)
+	up, idle, number := sources.Droplet{Up: true}, sources.DropletMerge{Up: true}, 5
+	offSetup, off := productButtons(t, up, idle, "", "sample-beta")
+	forcedSetup, forced := productButtons(t, sources.Droplet{CostPerHour: 0.00893}, sources.DropletMerge{}, "")
+	startingSetup, starting := productButtons(t, up, sources.DropletMerge{Up: true, Merging: true, PullRequest: &number}, "start:box:sample-acme", "sample-beta")
+	stoppingSetup, stopping := productButtons(t, up, idle, "stop:box:sample-acme", "sample-beta")
 	for _, v := range []struct {
 		file, want string
 		setup      words.Setup
@@ -130,6 +164,10 @@ func TestTheVariantsTheBrowserTestsDrawAreTheOnesGoProduces(t *testing.T) {
 		{"testdata/model_spend_near_model.json", `"near": true`, sampleSetup(), modelDay(t, 10)},
 		{"testdata/box_memory_model.json", `"memory": {`, memorySetup, memory},
 		{"testdata/product_boxes_model.json", `"title": "No health reading from sample-beta."`, boxesSetup, boxes},
+		{"testdata/product_off_model.json", `"id": "start:box:sample-beta"`, offSetup, off},
+		{"testdata/product_forced_model.json", `"id": "stop_now:box:sample-beta"`, forcedSetup, forced},
+		{"testdata/product_starting_model.json", `"sub": "starting…"`, startingSetup, starting},
+		{"testdata/product_stopping_model.json", `"note": "No Stop while sample-acme is stopping"`, stoppingSetup, stopping},
 		{"testdata/factory_actions_model.json", `"id": "update:back"`, updates, quiet(t, "")},
 		{"testdata/refused_drop_model.json", `"askNow": true`, sampleSetup(), refusedDrop(t)},
 	} {

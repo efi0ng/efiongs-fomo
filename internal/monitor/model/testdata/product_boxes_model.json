@@ -392,6 +392,40 @@
           "name": "Droplet sample-ci",
           "sub": "s-1vcpu-1gb · lon1 · up 1 h 30 min",
           "figure": "$0.013"
+        },
+        {
+          "dot": "busy",
+          "name": "Droplet sample-acme",
+          "sub": "s-4vcpu-8gb · fra1 · up 1 h 30 min",
+          "figure": "$0.210",
+          "action": {
+            "id": "stop:box:sample-acme",
+            "label": "Stop",
+            "tone": "plain",
+            "hint": "",
+            "tooltip": "",
+            "busy": "Stopping…",
+            "ask": null,
+            "then": null,
+            "askNow": false
+          }
+        },
+        {
+          "dot": "busy",
+          "name": "Droplet sample-beta",
+          "sub": "s-2vcpu-4gb · fra1 · up 1 h 30 min",
+          "figure": "$0.110",
+          "action": {
+            "id": "stop:box:sample-beta",
+            "label": "Stop",
+            "tone": "plain",
+            "hint": "",
+            "tooltip": "",
+            "busy": "Stopping…",
+            "ask": null,
+            "then": null,
+            "askNow": false
+          }
         }
       ],
       "actions": [

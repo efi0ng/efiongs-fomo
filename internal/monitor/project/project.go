@@ -26,6 +26,7 @@ type Facts struct {
 	ReviewMarker string         // the name in `<!-- name: {...} -->` of a review run's cost comment; with a landing only
 	ResultMarker string         // the name of the landing's result comment marker; with a landing only
 	Owner        string         // the login whose approval counts; with a landing only
+	AcceptLabel  string         // the label by which the owner accepts a flaky test; with a landing only
 	Releases     []release.Line // the project's release lines ([[daemon.release]]); with a landing only
 }
 
@@ -49,6 +50,7 @@ func Read(root string, withLanding bool) (Facts, error) {
 		}
 		f.Target, f.DraftMarker, f.ReviewMarker = facts.Target, facts.DraftMarker, facts.Markers.Review
 		f.ResultMarker, f.Owner, f.Releases = facts.Markers.Result, facts.Owner, facts.Releases
+		f.AcceptLabel = facts.AcceptLabel
 		f.DevBot, f.LandingBot = facts.Markers.SessionBot, facts.Markers.LandingBot
 	} else {
 		plan, err := planconf.Load(root)

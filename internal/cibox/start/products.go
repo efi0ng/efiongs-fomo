@@ -9,8 +9,8 @@ import (
 )
 
 // A live central Droplet's start ends by seeing to each product box of its box file, in its order: one that is up is
-// given the new logins (see Refresh), one with no Droplet is built. One that fails neither stops the next nor takes the
-// central Droplet down.
+// given the new logins (see Refresh), one with no Droplet is off and stays so: only `ci-box start --product` builds it. One
+// that fails neither stops the next nor takes the central Droplet down.
 
 func (r *run) products(ctx context.Context) error {
 	products := r.d.Box.Central.Products
@@ -33,23 +33,15 @@ func (r *run) products(ctx context.Context) error {
 // product sees to one product box. Its error names the box and the command to run.
 func (r *run) product(ctx context.Context, box string) error {
 	if ctx.Err() != nil {
-		return fmt.Errorf("the product box %s: not started, %w. Run `ci-box start --product %s`", box, cutShort(ctx), box)
+		return fmt.Errorf("the product box %s: not looked at, %w. If it has a Droplet, run `ci-box start --product %s`", box, cutShort(ctx), box)
 	}
 	r.say("product box %s", box)
 	err := Refresh(ctx, r.d, box)
 	if !errors.Is(err, ErrNoBox) {
 		return err
 	}
-	err = Run(ctx, r.d, Options{Product: box})
-	switch {
-	case err == nil:
-		return nil
-	case ctx.Err() != nil:
-		err = cutShort(ctx)
-	case errors.Is(err, ErrRefused): // the reason was said, not returned
-		err = errors.New("it was not built, for the reason said above")
-	}
-	return fmt.Errorf("the product box %s: %w. Run `ci-box start --product %s`", box, err, box)
+	r.say("%s is off (it has no Droplet): `ci-box start --product %s` starts it", box, box)
+	return nil
 }
 
 // cutShort is why a done context ended a start.

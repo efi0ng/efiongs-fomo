@@ -19,6 +19,7 @@ type Pod struct {
 // Product is one product of the box file: its landing queue on the central Droplet and its place in the log store.
 type Product struct {
 	Repository string // owner/name
+	Box        string // the product box its tests run on
 	Project    string // the listed project of that repository, "" when none is
 	Note       string // the daemon's note of the test its queue holds
 	LogPrefix  string // "." is the log store's root
@@ -54,7 +55,7 @@ func Central() (*Box, error) {
 	}
 	central := &Box{Name: box.Droplet.Name, File: file, ToolsFile: box.ToolsFile(), Pods: CentralPods(box), StoreKeys: box.StoreKeys()}
 	for _, p := range box.Central.Products {
-		central.Products = append(central.Products, Product{Repository: p.Repo, Note: path.Join(box.ProductFolders(p).Queue, landing.RequestName), LogPrefix: p.LogPrefix})
+		central.Products = append(central.Products, Product{Repository: p.Repo, Box: p.Box, Note: path.Join(box.ProductFolders(p).Queue, landing.RequestName), LogPrefix: p.LogPrefix})
 		central.ProductBoxes = append(central.ProductBoxes, p.Box)
 	}
 	return central, nil

@@ -70,7 +70,7 @@ func TestEveryStateOfAQueueIsNamedInTheOrderTheListShowsThem(t *testing.T) {
 		{5, "Draft", "waits for the final submit"}, {10, "Can't merge", "its branch is not named wip/<plan>, so it cannot be merged"},
 	}
 	var have []row
-	for _, s := range pullRequestStates([]sources.PullRequests{prs}) {
+	for _, s := range pullRequestStates([]sources.PullRequests{prs}, (Inputs{}).offBox) {
 		have = append(have, row{s.Number, pullRow(s).Chip, s.Detail})
 	}
 	if !reflect.DeepEqual(have, want) {
@@ -82,7 +82,7 @@ func TestADraftIsADraftApprovedOrNotAndAConflictWithMasterIsAWarningApprovedOrNo
 	conflicting := func(pr sources.OpenPull) sources.OpenPull { no := false; pr.Mergeable = &no; return pr }
 	got := pullRequestStates([]sources.PullRequests{queueOf(
 		pull(1, "wip/plan-%d-demo", "", true), pull(2, "wip/plan-%d-demo", "current", true), pull(3, "wip/plan-%d-demo", "old", true),
-		conflicting(plain(4)), conflicting(pull(5, "wip/plan-%d-demo", "", false)), conflicting(withStatus(plain(6), "failure", "conflict")), conflicting(pull(7, "wip/plan-%d-demo", "", true)), plain(8))})
+		conflicting(plain(4)), conflicting(pull(5, "wip/plan-%d-demo", "", false)), conflicting(withStatus(plain(6), "failure", "conflict")), conflicting(pull(7, "wip/plan-%d-demo", "", true)), plain(8))}, (Inputs{}).offBox)
 	have := map[int][2]string{}
 	order := []int{}
 	for _, s := range got {

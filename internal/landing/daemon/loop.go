@@ -401,6 +401,11 @@ func (l *Loop) chooseNext(ctx context.Context, prs []githubapp.Pull, candidates 
 		if l.holding() {
 			return nil
 		}
+		if _, err := l.running(ctx); l.unanswered(err) {
+			return nil
+		} else if err != nil {
+			return err
+		}
 		return l.mergeAudit(ctx, *choice.Candidate)
 	}
 	if choice.Action == queue.ActionUpdate { // starts no job: it asks only whether the projects are held, and keeps no lock through its calls
@@ -430,16 +435,24 @@ func (l *Loop) chooseNext(ctx context.Context, prs []githubapp.Pull, candidates 
 // is no failure: nothing is posted, and it is said once until it answers.
 func (l *Loop) busy(ctx context.Context) (bool, error) {
 	busy, err := l.running(ctx)
+	if l.unanswered(err) {
+		return true, nil
+	}
+	return busy, err
+}
+
+// unanswered says err is a product box that does not answer, which is said once until it answers.
+func (l *Loop) unanswered(err error) bool {
 	var silent NoAnswer
 	if !errors.As(err, &silent) {
 		l.boxSilent = false
-		return busy, err
+		return false
 	}
 	if !l.boxSilent {
 		l.boxSilent = true
 		l.Say(fmt.Sprintf("The product box does not answer, so nothing is started until it does: %v", err))
 	}
-	return true, nil
+	return true
 }
 
 // Hold is hold for a hook that starts a job of its own: release must be called once the job is started, and no call to

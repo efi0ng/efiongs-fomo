@@ -61,7 +61,29 @@ func staleApproval(pr sources.OpenPull, owner string) bool {
 	return latest != nil && latest.State == "APPROVED"
 }
 
-func stateFor(q sources.PullRequests, pr sources.OpenPull, held bool) prState {
+// boxOffWords is what a test that waits for a product box that is off says.
+func boxOffWords(box string) string { return "waiting: " + box + " is off" }
+
+// retryLeft is whether the queue will still try a test run that broke. A refused branch update is no test run.
+func retryLeft(q sources.PullRequests, pr sources.OpenPull) bool {
+	return !queue.IsUpdateError(landingStatus(pr)) &&
+		queue.Retry(queue.Candidate{PR: pr.Pull, Statuses: pr.Statuses, Approval: pr.Approval, LabelAt: pr.LabelAt})
+}
+
+// queueTakes is whether the queue would test or merge the pull request at all, by its own rules, so that only its box can
+// be what it waits for. A test already pending runs its course.
+func queueTakes(q sources.PullRequests, pr sources.OpenPull) bool {
+	repo := q.Repository
+	if strings.EqualFold(repo, pr.Head.Repo.FullName) { // the settings may write the name in another case than GitHub
+		repo = pr.Head.Repo.FullName
+	}
+	eligible, _ := queue.Eligible(pr.Pull, repo, q.Target, q.DraftMarker)
+	byHand := !pr.Approval.IsZero() && !pr.AutoMergeOn() && landingStatus(pr).State != "pending"
+	return eligible && !byHand
+}
+
+// stateFor is a pull request's state. off is the name of its product's box when that is off, else "".
+func stateFor(q sources.PullRequests, pr sources.OpenPull, held bool, off string) prState {
 	approved := !pr.Approval.IsZero()
 	switch {
 	case pr.Draft:
@@ -82,6 +104,12 @@ func stateFor(q sources.PullRequests, pr sources.OpenPull, held bool) prState {
 		return stateOf(q, pr, stHeld, "its branch is not named wip/<plan>, so it cannot be merged")
 	}
 	status := landingStatus(pr)
+	if off != "" && !queueTakes(q, pr) {
+		off = ""
+	}
+	if off != "" && (status.State == "" || status.State == "pending" || status.State == "error" && retryLeft(q, pr)) {
+		return stateOf(q, pr, stTurn, boxOffWords(off))
+	}
 	switch status.State {
 	case "pending":
 		return stateOf(q, pr, stTesting, status.Description)
@@ -90,6 +118,9 @@ func stateFor(q sources.PullRequests, pr sources.OpenPull, held bool) prState {
 	case "error":
 		return stateOf(q, pr, stBroke, status.Description)
 	case "success":
+		if approved && off != "" { // it may still need an update of its branch, which only a test on the box follows
+			return stateOf(q, pr, stTurn, "approved · merges by itself, or waits: "+off+" is off")
+		}
 		if approved {
 			return stateOf(q, pr, stTurn, "approved · waiting for GitHub to merge")
 		}
@@ -117,12 +148,16 @@ func unlandable(pr sources.OpenPull, landing bool) bool {
 	return landing && !pr.Approval.IsZero() && !ok
 }
 
-func pullRequestStates(all []sources.PullRequests) []prState {
+func pullRequestStates(all []sources.PullRequests, offBox func(repository string) string) []prState {
 	var out []prState
 	for i, q := range all {
+		off := ""
+		if q.Landing {
+			off = offBox(q.Repository)
+		}
 		for _, pr := range q.Pulls {
 			if pr.Base.Ref == q.Target {
-				s := stateFor(q, pr, unlandable(pr, q.Landing))
+				s := stateFor(q, pr, unlandable(pr, q.Landing), off)
 				s.order = i
 				out = append(out, s)
 			}

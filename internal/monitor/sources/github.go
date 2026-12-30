@@ -42,6 +42,8 @@ type Repo struct {
 	DraftMark  string // in the body of a draft submit's pull request
 	Bots       results.Bots
 	Releases   []release.Line
+	// AcceptLabel is the label by which the owner accepts a flaky test.
+	AcceptLabel string
 }
 
 // GitHubDeps are what the readings of GitHub are made of: the secrets, the network and the clock. Tests give recorded answers.
@@ -211,6 +213,8 @@ type OpenPull struct {
 	Statuses []githubapp.Status
 	// Approval is when the owner's approval of this head, or of an older one GitHub kept, counts from (queue.ApprovalAt); zero for none.
 	Approval time.Time
+	// LabelAt is when the owner last put the accept-flaky label on, zero for never.
+	LabelAt time.Time
 }
 
 // PullRequests are one repository's open pull requests, with the facts the queue's rules read them against.
@@ -259,6 +263,7 @@ func ReadPullRequests(g *GitHub) (PullRequests, error) {
 			if open.Approval, err = queue.ApprovalAt(ctx, pr, g.Repo.Owner, c.ApprovalPreserved); err != nil {
 				return PullRequests{}, failure(err)
 			}
+			open.LabelAt = queue.OwnerLabelTime(pr, r.AcceptLabel, r.Owner)
 		}
 		out.Pulls = append(out.Pulls, open)
 	}

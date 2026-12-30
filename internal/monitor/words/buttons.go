@@ -88,7 +88,7 @@ func runnerControls(in Inputs, running []string) (found []Action, note string) {
 	reading, up := in.runnerUp(source)
 	merging, busy := mergingOf(in)
 	if up && in.onProducts() {
-		note = startingProducts // beside the usual Stop choices, unless a Stop is running
+		note = refreshingProducts // beside the usual Stop choices, unless a Stop is running
 	}
 	switch {
 	case !reading:
@@ -115,14 +115,24 @@ func runnerControls(in Inputs, running []string) (found []Action, note string) {
 	if len(found) == 0 && note == "" && in.Droplet.OK() && !in.Droplet.Absent {
 		price := ""
 		if in.Droplet.V.CostPerHour != 0 {
-			price = Hourly(in.Droplet.V.CostPerHour) + " an hour"
+			price = Hourly(in.Droplet.V.CostPerHour) + "/h"
 		}
-		start := button(startDropletID, "Start on the Droplet", toneGo, nil)
+		start := button(startDropletID, "Start", toneGo, nil)
 		start.Hint = price
 		found = []Action{start}
 	}
+	// A box says it is idle only to the central Droplet, so the Droplet stays while a box's Stop runs.
+	stopping := stoppingBoxes(in, running)
 	kept := []Action{}
 	for _, a := range found {
+		if len(stopping) > 0 && contains(stopKinds, kindOfID(a.ID)) {
+			verb := " is"
+			if len(stopping) > 1 {
+				verb = " are"
+			}
+			note = "No Stop while " + strings.Join(stopping, " and ") + verb + " stopping"
+			continue
+		}
 		if !contains(running, a.ID) && !(kindOfID(a.ID) == startKind && len(running) > 0) {
 			kept = append(kept, a)
 		}
@@ -175,6 +185,11 @@ func (v View) Offers() map[string]Action {
 		}
 	}
 	add(v.Merges.Runner.Actions...)
+	for _, r := range v.Merges.Runner.Rows {
+		if r.Action != nil {
+			add(*r.Action)
+		}
+	}
 	add(v.Merges.Factory.Actions...)
 	return found
 }
@@ -200,6 +215,11 @@ func (v *View) keepRunnable(runs func(id string) bool) {
 		}
 	}
 	v.Merges.Runner.Actions = keep(v.Merges.Runner.Actions)
+	for i := range v.Merges.Runner.Rows {
+		if a := v.Merges.Runner.Rows[i].Action; a != nil && !runs(a.ID) {
+			v.Merges.Runner.Rows[i].Action = nil
+		}
+	}
 }
 
 // Refusal is why a button is not offered now, in plain words for the window: the page asked for something it was not shown, or
@@ -210,7 +230,7 @@ func Refusal(id string, results []sources.Result, setup Setup) string {
 	if !contains([]string{stopKind, stopAfterKind, stopNowKind, removeKind, startKind, dropKind, dropForceKind}, kind) {
 		return "That isn't available now"
 	}
-	subject, ok := subjects[rest]
+	subject, _, ok := subjectOf(rest)
 	if !ok {
 		subject = "the machine"
 	}

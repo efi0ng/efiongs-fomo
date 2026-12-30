@@ -434,3 +434,18 @@ func TestWithLandOffARecordedAuditKeepsItsCardLinesAndLandsOnlyByApproval(t *tes
 		t.Errorf("comments %v: an unrecorded pull request with the lines is turned back", b.gh.comments[11])
 	}
 }
+
+func TestASilentProductBoxHoldsTheAuditsMergeUntilItAnswers(t *testing.T) {
+	a := newAuditRig(t)
+	a.jobs.listError = NoAnswer{"the job service did not answer"}
+	a.pass()
+	a.pass()
+	if len(a.merger.calls) != 0 {
+		t.Fatalf("merged behind a silent box: %v", a.merger.calls)
+	}
+	a.jobs.listError = nil
+	a.pass()
+	if len(a.merger.calls) != 1 {
+		t.Fatalf("merges %v once the box answers; said %v", a.merger.calls, a.said)
+	}
+}

@@ -99,6 +99,14 @@ main { flex: 1; overflow: auto }
 .row .what.opens:hover b, .row .what.opens:focus-visible b { text-decoration: underline }
 .row .what span { display: block; color: var(--w-muted); font-size: 12px }
 .row.red .what span { color: var(--w-red) }
+/* Runner's rows: the cost has a column of its own, a row's one button sits left of it on the name's line without adding
+   height, and the second line runs below both. */
+.row.run { grid-template-columns: 10px minmax(0, 1fr) auto 76px; row-gap: 0 }
+.row.run .what b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.row.run .button { justify-self: end; align-self: center; display: flex }
+.row.run .button .wb { font-size: 11px; line-height: 14px; padding: 1px 8px }
+.row.run .sub { grid-column: 2 / -1; color: var(--w-muted); font-size: 12px }
+.row.run + .note { margin-left: 18px }
 .chip { font: 500 10.5px var(--mono); padding: 1px 6px; border-radius: 999px; background: var(--w-panel); color: var(--w-muted); white-space: nowrap }
 .chip.amber { color: var(--w-amber) } .chip.red { color: var(--w-red) } .chip.blue { color: var(--w-blue) } .chip.green { color: var(--w-green) }
 .row .num { font: 500 12px var(--mono); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap }
@@ -276,6 +284,33 @@ function row(r) {
   return r.memory ? el("div", {}, line, memory(r.memory)) : line;
 }
 
+// A line of Runner: the Droplet's, then each product box's. One button goes on the name's line; two get a line under the
+// row, where a question opens too. A button's hint stands in the cost's column.
+function runnerRow(r, actions, note, at) {
+  const one = actions.length === 1 ? actions[0] : null;
+  const open = asking?.at === at && actions.some(a => a.id === asking.id);
+  const sub = el("span", { className: "sub" }, r.sub);
+  if (note && note !== r.sub) sub.append(el("span", { className: "fit" }, " \u00b7 " + note));
+  if (note) sub.dataset.note = note;
+  const line = el("div", { className: "row run", title: r.hover || "" }, el("span", { className: "dot " + r.dot }), el("span", { className: "what" }, el("b", {}, r.name)),
+    el("span", { className: "button" }, ...(one ? [actionButton({ ...one, hint: "" }, at)] : [])), el("span", { className: "num" }, r.figure || one?.hint || ""), sub);
+  return el("div", {}, line, ...(actions.length > 1 || open ? [controls(actions, null, at)] : []));
+}
+
+// A note goes in its row's second line where it fits there, else under the row. It is measured once the row is drawn.
+function fitNotes() {
+  for (const span of document.querySelectorAll(".row .fit")) {
+    const sub = span.parentElement;
+    span.hidden = true;
+    const bare = sub.offsetHeight;
+    span.hidden = false;
+    if (sub.offsetHeight > bare) {
+      sub.closest(".row").after(el("div", { className: "note" }, sub.dataset.note));
+      span.remove();
+    }
+  }
+}
+
 // A pod's line in the table: every word is text, never markup (a pod sends some of them).
 // A click opens the row's detail under it: the machine, the unpushed work and the Drop button, if the model gives one.
 function podRow(r) {
@@ -381,10 +416,12 @@ function drawNow(now) {
 }
 
 function drawMerges(m) {
+  // The first row is the Droplet's, whose buttons and note the group holds; each other row holds its own.
+  const runners = m.runner.rows.map((r, i) => i ? runnerRow(r, r.action ? [r.action] : [], "", "runner:" + r.name) : runnerRow(r, m.runner.actions ?? [], m.runner.note, "runner"));
   return [
     el("div", { className: "group" }, spend(m.spend)),
     group("Pull requests", m.pulls.count, el("div", { className: "rows" }, ...m.pulls.rows.map(row)), el("div", { className: "empty" }, m.pulls.note)),
-    group("Runner", m.runner.status, el("div", { className: "rows" }, ...m.runner.rows.map(row)), controls(m.runner.actions ?? [], m.runner.note, "runner")),
+    group("Runner", m.runner.status, el("div", { className: "rows" }, ...runners)),
     group("Factory on this PC", "", el("div", { className: "rows" }, ...m.factory.rows.map(row)), controls(m.factory.actions ?? [], null, "factory")),
   ];
 }
@@ -444,7 +481,7 @@ function draw(m) {
   model = m;
   const drops = (m.now?.pods.rows ?? []).filter(r => r.drop);
   const warnings = m.warnings ?? [];  // no warnings may come as null: the rest of the window is still drawn
-  const offered = [...warnings.flatMap(w => w.actions ?? []), ...drops.map(r => r.drop), ...(m.merges?.runner.actions ?? []), ...(m.merges?.factory.actions ?? [])].map(a => a.id);
+  const offered = [...warnings.flatMap(w => w.actions ?? []), ...drops.map(r => r.drop), ...(m.merges?.runner.actions ?? []), ...(m.merges?.runner.rows ?? []).flatMap(r => r.action ?? []), ...(m.merges?.factory.actions ?? [])].map(a => a.id);
   if (!offered.includes(asking?.id)) asking = null;
   if (!offered.includes(pending)) pending = null;
   dismissed.forEach(id => { if (!offered.includes(id)) dismissed.delete(id); });
@@ -477,6 +514,7 @@ function draw(m) {
   const drawn = { now: () => drawNow(m.now), merges: () => drawMerges(m.merges), history: () => drawHistory(m.history) };
   $("main").replaceChildren(...(settingsOpen ? [drawSettings(m.settings)] : shown && m.now ? drawn[shown.id]() : []));
   drawBalance(m.balance);
+  fitNotes();
 }
 // Go pushes a new model whenever a reading changes it.
 window.update = draw;

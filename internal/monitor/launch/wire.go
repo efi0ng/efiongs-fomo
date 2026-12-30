@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
@@ -81,7 +82,11 @@ func wire(s settings.Settings, c Config, exe, logs, state string) wiring {
 	// pod settings and runs from the first listed project.
 	if central != nil && central.Name == s.Droplet {
 		w.setup.CentralBox, w.setup.ProductBoxes = central.Name, central.ProductBoxes
-		w.commands.BoxFile = central.File
+		w.commands.BoxFile, w.commands.ProductBoxes = central.File, central.ProductBoxes
+		w.setup.BoxOf = map[string]string{}
+		for _, p := range central.Products {
+			w.setup.BoxOf[strings.ToLower(p.Repository)] = p.Box
+		}
 		if len(w.setup.Projects) > 0 {
 			w.setup.BoxProject, w.commands.DropProject = w.setup.Projects[0], w.setup.Projects[0]
 		}

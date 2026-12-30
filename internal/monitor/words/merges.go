@@ -22,7 +22,7 @@ type FactoryView struct {
 func mergesTab(in Inputs, levels map[string]string, ph runnerPhases, now time.Time) MergesView {
 	var states []prState
 	if someRead(in.Pulls) {
-		states = pullRequestStates(in.Pulls.V)
+		states = pullRequestStates(in.Pulls.V, in.offBox)
 	}
 	return MergesView{Spend: spendBar(in.Spend), Pulls: pullsGroup(in.Pulls, states),
 		Runner:  withControls(mergingGroup(in, false, levels, ph, now), in),

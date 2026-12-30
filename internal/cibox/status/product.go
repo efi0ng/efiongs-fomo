@@ -8,14 +8,19 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/landing/selfupdate"
 )
 
-// productBoxLines say which of a central Droplet's product boxes are up.
+// productBoxLines say which of a central Droplet's product boxes are up and which are off.
 func (d Deps) productBoxLines(ctx context.Context, say func(string, ...any)) error {
 	for _, p := range d.Box.Central.Products {
-		if _, err := d.dropletLine(ctx, p.Box, fmt.Sprintf("product box %s (%s)", p.Box, p.Repo), say); err != nil {
+		if _, err := d.dropletLine(ctx, p.Box, fmt.Sprintf("product box %s (%s)", p.Box, p.Repo), d.offWords(p.Box), say); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// offWords are what is said of a product box with no Droplet: it was turned off, not lost.
+func (d Deps) offWords(box string) string {
+	return fmt.Sprintf("off, `%s start --product %s` starts it", d.CommandName, box)
 }
 
 // onProductBox is what is on a product box: the Factory release it is on, its jobs and its swap.

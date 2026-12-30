@@ -2,6 +2,8 @@ package words
 
 import (
 	"strings"
+
+	"github.com/efi0ng/efiongs-fomo/internal/monitor/sources"
 )
 
 // The line under the warnings: where the last command stands in plain words; its output stays in its log, which a failed command
@@ -29,11 +31,10 @@ func progressWords(id, title string) (running, done, failed string) {
 	case kind == removeKind:
 		return "Removing the machine…", "The machine is removed", "Couldn't remove the machine"
 	}
-	subject, ok := subjects[rest]
+	subject, upper, ok := subjectOf(rest)
 	if !ok {
 		return title + "…", title + ": done", title + ": failed"
 	}
-	upper := strings.ToUpper(subject[:1]) + subject[1:]
 	switch kind {
 	case startKind:
 		return "Starting " + subject + "…", upper + " is up", "Couldn't start " + subject
@@ -43,14 +44,36 @@ func progressWords(id, title string) (running, done, failed string) {
 	return "Stopping " + subject + "…", upper + " is stopped", "Couldn't stop " + subject
 }
 
+// failedSince is the product box's command that failed after the newest command started, the last to end, when the newest
+// has not failed itself: another box's command, pressed while it still ran, must not hide how it ended. It is said until
+// a command is started after it.
+func failedSince(a sources.Activity) (found sources.Ended, ok bool) {
+	if !a.Running && (a.ExitCode == nil || *a.ExitCode != 0) {
+		return found, false
+	}
+	for _, e := range a.Ended {
+		if _, on, _ := strings.Cut(e.Action, ":"); !strings.HasPrefix(on, ProductBoxPrefix) || e.Well || e.Age >= a.Since {
+			continue
+		}
+		if !ok || e.Age < found.Age {
+			found, ok = e, true
+		}
+	}
+	return found, ok
+}
+
 func activityView(in Inputs) *ActivityView {
 	a := in.Activity
 	if !a.OK() || a.V.Title == "" {
 		return nil
 	}
+	if e, ok := failedSince(a.V); ok {
+		_, _, failed := progressWords(e.Action, "")
+		return &ActivityView{Text: failed, State: "failed", Note: "details in the log", Log: e.Log}
+	}
 	running, done, failed := progressWords(a.V.Action, a.V.Title)
 	if a.V.Action == startDropletID && a.V.OnProducts { // the central Droplet is up: what is left, and what can fail, is a product box
-		running, failed = startingProducts, "A product box didn't start"
+		running, failed = refreshingProducts, "Couldn't refresh a product box"
 	}
 	state, text := "running", running
 	if !a.V.Running {

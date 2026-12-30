@@ -18,6 +18,8 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/landing/boxjob"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/queue"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule/audit"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/selfupdate"
 	"github.com/efi0ng/efiongs-fomo/internal/pool/client"
 )
@@ -103,6 +105,16 @@ func onBox(e daemon.Entry, box *daemon.ProductBox, say func(string)) map[string]
 		on[sc.Name] = remote
 	}
 	return on
+}
+
+// holdAudits makes the project's map caretaker wait for its product box, though its job runs beside the daemon: nothing
+// of a product runs or is filed while its box does not answer.
+func holdAudits(tasks map[string]schedule.Task, box *daemon.ProductBox) {
+	for _, t := range tasks {
+		if at, ok := t.(*audit.Task); ok {
+			at.Unavailable = daemon.ScheduledJobs{Box: box.Jobs}.Unavailable
+		}
+	}
 }
 
 // noteSchedules writes the schedules the daemon took for a project, for `ci-box status`.

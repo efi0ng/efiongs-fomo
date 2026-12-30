@@ -70,7 +70,9 @@ func TestAPressRunsOnlyWhatIsOfferedNowDetachedWithItsLogAndItsTimeLimit(t *test
 func TestACommandLogIsTheSamplesFormatNamedByItsStartAndOnlyTheNewestAreKept(t *testing.T) {
 	dir := t.TempDir()
 	for i := 0; i < 25; i++ {
-		_ = os.WriteFile(filepath.Join(dir, "20260101-0000"+string(rune('0'+i/10))+string(rune('0'+i%10))+"-000.log"), nil, 0o600)
+		old := filepath.Join(dir, "20260101-0000"+string(rune('0'+i/10))+string(rune('0'+i%10))+"-000.log")
+		_ = os.WriteFile(old, nil, 0o600)
+		_ = os.Chtimes(old, time.Unix(0, 0), time.Unix(0, 0))
 	}
 	_ = os.WriteFile(filepath.Join(dir, "monitor.log"), []byte("kept"), 0o600)
 	path, err := NewLog(dir, "stop:droplet", "Stop", time.Unix(1796377500, 123e6))

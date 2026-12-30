@@ -14,9 +14,9 @@ import (
 )
 
 // A started central Droplet has a new address and new logins, so a product box that stayed up is locked out until it is
-// given them. Nothing here creates or destroys: a product box is only ever built by a start that found no Droplet.
+// given them. Nothing here creates or destroys: a product box is only ever built by `start --product` that found no Droplet.
 
-// ErrNoBox is a product box that has no Droplet: there is nothing to refresh, and a start builds it.
+// ErrNoBox is a product box that has no Droplet: it is off. There is nothing to refresh, and only `start --product` builds it.
 var ErrNoBox = errors.New("it has no Droplet")
 
 // askAgain is the time between two asks of a job service that does not answer, for askMinutes: a job on a box that only
