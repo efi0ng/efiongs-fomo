@@ -444,6 +444,10 @@ func TestWhatCannotBeBuiltStopsBeforeTheLeaseWithAFixedReason(t *testing.T) {
 		"no [model_login]": {func(w *world) {
 			w.hub().files["review.toml"] = strings.Replace(settingsText("0.5"), "[model_login]\nsubject = \"models.login\"\n", "", 1)
 		}, reasonNoModelLogin},
+		"no [model_login] and an unreadable deploy key": {func(w *world) {
+			w.hub().files["review.toml"] = strings.Replace(settingsText("0.5"), "[model_login]\nsubject = \"models.login\"\n", "", 1)
+			w.job.Repos[0].DeployKeyFile = filepath.Join(w.job.Dir, "none")
+		}, reasonNoModelLogin},
 		"an empty [model_login]": {func(w *world) {
 			w.hub().files["review.toml"] = strings.Replace(settingsText("0.5"), "subject = \"models.login\"\n", "", 1)
 		}, reasonNoModelLogin},

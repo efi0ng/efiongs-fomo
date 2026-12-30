@@ -34,12 +34,14 @@ const progressLimit = 2 * time.Minute
 // a notRun: a reason fit for the pull request.
 func (j *Job) prepare(ctx context.Context, it item, secrets *secretSet, say func(string)) (prepared, error) {
 	repo := it.repo
+	// every key is registered for the scrub before anything is said; a deploy key that cannot be read is answered after the
+	// settings, so that it does not hide their fixed reason
+	var keyErr error
 	if repo.DeployKeyFile != "" {
-		key, err := os.ReadFile(repo.DeployKeyFile)
-		if err != nil {
-			return prepared{}, notRun{public: reasonCheckout, log: fmt.Sprintf("the repository's deploy key cannot be read: %v", err)}
+		var key []byte
+		if key, keyErr = os.ReadFile(repo.DeployKeyFile); keyErr == nil {
+			secrets.add(string(key))
 		}
-		secrets.add(string(key))
 	}
 	if j.Keys != nil {
 		secrets.add(j.Keys(repo.ModelKeySecret)...)
@@ -64,6 +66,9 @@ func (j *Job) prepare(ctx context.Context, it item, secrets *secretSet, say func
 	}
 	if !settings.ModelLogin.Set() { // without it the paid key is spent whatever the owner's paid-key switch says
 		return prepared{}, notRun{public: reasonNoModelLogin}
+	}
+	if keyErr != nil {
+		return prepared{}, notRun{public: reasonCheckout, log: fmt.Sprintf("the repository's deploy key cannot be read: %v", keyErr)}
 	}
 	holder := j.holder(repo.TemplateFrom, repo.Name)
 	if holder == nil {
