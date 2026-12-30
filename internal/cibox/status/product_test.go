@@ -22,7 +22,7 @@ func (byName) Size(context.Context, string) (cloud.Size, error) {
 }
 
 // A product box's status is its Droplet, the Factory release it is on, its jobs and its swap. A central Droplet's lines
-// are followed by each of its product boxes, up or down, whether or not it is up itself.
+// are followed by each of its product boxes, up or off, whether or not it is up itself.
 func TestAProductBoxHasItsLinesAndTheCentralDropletListsIt(t *testing.T) {
 	const upLine = ": up (active), s-1vcpu-1gb in ams3, since 2026-12-07T10:30:00Z, up 1 h 30 min, cost so far $0.0134 ($0.00893 an hour)"
 	central := boxtest.Central(t)
@@ -41,6 +41,8 @@ func TestAProductBoxHasItsLinesAndTheCentralDropletListsIt(t *testing.T) {
 		"jobs: none",
 		"swap: none",
 	})
+	r.deps.Cloud = byName{}
+	check(t, r.run("example-product"), []string{"example-product: off, `ci-box start --product example-product` starts it"})
 
 	r = newRig(t)
 	r.deps.Box = central
@@ -49,7 +51,7 @@ func TestAProductBoxHasItsLinesAndTheCentralDropletListsIt(t *testing.T) {
 
 	r.deps.Cloud = byName{"example-factory": up("example-factory")}
 	r.deps.Tailnet = fakeTailnet{status: peers("another")}
-	check(t, r.run("example-factory"), []string{"example-factory" + upLine, "product box example-product (acme/project): down"})
+	check(t, r.run("example-factory"), []string{"example-factory" + upLine, "product box example-product (acme/project): off, `ci-box start --product example-product` starts it"})
 
 	// Up, its sweep lines are each product's: what the daemon noted it runs, with the records below the product's place.
 	r.deps.Tailnet = fakeTailnet{status: peers("example-factory")}
