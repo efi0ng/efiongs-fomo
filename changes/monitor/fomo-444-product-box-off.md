@@ -1,2 +1,2 @@
-PATCH
-Nothing to do and no change in behaviour: a comment on how long a Start may run now says that it refreshes product boxes and builds none.
+MINOR
+Each product box of the box file has its own row under Runner on the Merges tab, with a Start when it has no Droplet and a Stop when it is up (a forced Stop, after a question, while the central Droplet is down). A box with no Droplet reads off and warns of nothing, and a pull request or test that waits for it says so. The central Droplet's Start reads "Start" and sits on its row, with its price an hour beside it.

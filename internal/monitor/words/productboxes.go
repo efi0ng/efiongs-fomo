@@ -6,8 +6,8 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/sources"
 )
 
-// A box file's product boxes: a row for each after the Droplet's and amber warnings naming the box. They have no button and
-// are no merge runner: nothing here changes the runner's status.
+// A box file's product boxes: a row for each after the Droplet's and amber warnings naming the box. They are no merge
+// runner: nothing here changes the runner's status.
 
 // newBoxHour is how long after its creation a product box that has sent no reading is not silent: the longest a build may take.
 const newBoxHour = time.Hour
@@ -19,7 +19,7 @@ type productBox struct {
 }
 
 // source is what a product box's warnings are about, whose row takes their colour.
-func (p productBox) source() string { return "box:" + p.Name }
+func (p productBox) source() string { return ProductBoxPrefix + p.Name }
 
 // takeBoxes reads the box file's product boxes.
 func (in *Inputs) takeBoxes(known map[string]sources.Result) {
@@ -101,12 +101,12 @@ func productWarnings(in Inputs) []Warning {
 		add := func(title, detail string) {
 			found = append(found, Warning{Level: Amber, Title: title, Detail: detail, Source: p.source()})
 		}
-		if p.Droplet.OK() && !p.Droplet.V.Running() && centralReady(in) && !in.starting() {
-			detail := "Its landings wait. Start it with: ci-box start --product " + p.Name
-			if p.Droplet.V.Off { // a start refuses a Droplet that is off
-				detail = "Its landings wait. Its Droplet is powered off: power it on in DigitalOcean, then run: ci-box start --product " + p.Name
-			}
-			add(p.Name+" is down.", detail)
+		state := stateOfBox(in, p)
+		if state == stateStarting || state == stateStopping {
+			continue
+		}
+		if state == statePoweredOff && centralReady(in) && !in.starting() { // a start refuses a Droplet that is off
+			add(p.Name+" is down.", "Its landings wait. Its Droplet is powered off: power it on in DigitalOcean, then run: ci-box start --product "+p.Name)
 		}
 		if silent(in, p) {
 			add("No health reading from "+p.Name+".", "None came for over 3 minutes. Check it with: ci-box status --product "+p.Name)
@@ -121,28 +121,43 @@ func productWarnings(in Inputs) []Warning {
 	return found
 }
 
-// productRows are a row for each product box, up or down, with its memory while it is up, or while none can report.
-func productRows(in Inputs, levels map[string]string) []Row {
+// productRows are a row for each product box. The Now tab's (withPR) has the box's memory while it is up, or while none
+// can report; the Merges tab's has the box's button.
+func productRows(in Inputs, levels map[string]string, withPR bool) []Row {
 	var rows []Row
 	for _, p := range in.Products {
 		d := p.Droplet
+		state := stateOfBox(in, p)
 		row := Row{Dot: "unknown", Name: "Droplet " + p.Name, Sub: unreadWords(d.Pending, d.Why)}
-		switch {
-		case !d.OK():
-		case !d.V.Running():
-			row.Dot, row.Sub = "down", "down"
-			if d.V.Off {
-				row.Sub, row.Figure = "down · powered off", costSoFar(d.V)
+		memory := false
+		switch state {
+		case stateOff:
+			row.Dot, row.Sub = "down", "off"
+		case stateStarting, stateStopping:
+			row.Dot, row.Sub = "busy", "starting…"
+			if state == stateStopping {
+				row.Sub = "stopping…"
 			}
-			if !centralReady(in) {
-				row.Memory = productMemory(in, p)
-			}
-		default:
+		case statePoweredOff:
+			row.Dot, row.Sub = "down", "down · powered off"
+			memory = !centralReady(in)
+		case stateUp:
 			row.Dot, row.Sub = "up", d.V.Place+" · up "+DurationWords(d.V.UpSeconds)
 			if levels[p.source()] != "" {
 				row.Dot = "busy"
 			}
+			memory = true
+		}
+		if d.OK() && d.V.Up {
 			row.Figure = costSoFar(d.V)
+		}
+		switch {
+		case !withPR:
+			row.Action = boxButton(in, p, state)
+			if d.V.PriceUnknown {
+				row.Figure = "can't tell" // the Merges tab's cost column is narrow
+			}
+		case memory:
 			row.Memory = productMemory(in, p)
 		}
 		rows = append(rows, row)

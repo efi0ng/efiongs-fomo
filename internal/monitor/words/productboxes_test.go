@@ -108,13 +108,13 @@ func TestAProductBoxsRowAndWarningsInEachState(t *testing.T) {
 		{"a held reading, serve listening under 3 minutes", productDroplet(box, up), boxReport(heldNewServe), centralUp(), "up", cantTell, nil},
 		{"powered off", productDroplet(box, off), boxReport(answered(reading(time.Minute))), centralUp(), "down", "", []string{downTitle}},
 		{"being created", productDroplet(box, young), boxReport(answered(nil)), centralUp(), "up", cantTell, nil},
-		{"down", productDroplet(box, sources.Droplet{}), boxReport(answered(nil)), centralUp(), "down", "", []string{downTitle}},
+		{"off", productDroplet(box, sources.Droplet{}), boxReport(answered(nil)), centralUp(), "down", "", nil},
 		{"DigitalOcean unreadable", failed(sources.SourceName(sources.ProductDropletKind, box), "Droplet "+box, "no key"), boxReport(answered(nil)), centralUp(),
 			"unknown", "", nil},
-		{"down, the central Droplet stopped", productDroplet(box, sources.Droplet{}), boxReport(noField), nil, "down", cantTell, nil},
+		{"off, the central Droplet stopped", productDroplet(box, sources.Droplet{}), boxReport(noField), nil, "down", "", nil},
 		{"silent, the central Droplet stopped", productDroplet(box, up), boxReport(answered(reading(time.Minute))), nil, "up", cantTell, nil},
 		{"silent, the central Droplet starting", productDroplet(box, up), boxReport(answered(nil)), append(centralUp(), starting), "up", cantTell, nil},
-		{"down, the central Droplet starting", productDroplet(box, sources.Droplet{}), boxReport(answered(nil)), append(centralUp(), starting), "down", cantTell, nil},
+		{"off, the central Droplet starting", productDroplet(box, sources.Droplet{}), boxReport(answered(nil)), append(centralUp(), starting), "down", "", nil},
 		{"silent, the central Droplet unreadable", productDroplet(box, up), boxReport(answered(nil)),
 			[]sources.Result{failed("droplet", "Droplet sample-ci", "no key")}, "up", cantTell, nil},
 	} {
@@ -142,9 +142,8 @@ func TestAProductBoxsRowAndWarningsInEachState(t *testing.T) {
 		t.Errorf("silent: %+v %+v", row, v.Warnings)
 	}
 	v = decideBoxes(withBoxFile(box), append(centralUp(), productDroplet(box, sources.Droplet{}), boxReport(answered(nil)))...)
-	if row = boxRow(t, v, box); row.Sub != "down" || v.Warnings[0].Level != Amber ||
-		v.Warnings[0].Detail != "Its landings wait. Start it with: ci-box start --product sample-acme" {
-		t.Errorf("down: %+v %+v", row, v.Warnings)
+	if row = boxRow(t, v, box); row.Sub != "off" || row.Figure != "" || len(v.Warnings) != 0 {
+		t.Errorf("off: %+v %+v", row, v.Warnings)
 	}
 }
 
@@ -201,7 +200,8 @@ func TestAProductBoxChangesNeitherTheRunnerNorItsButtonsNorTheIdleWarningAndAdds
 	} {
 		v := decideBoxes(withBoxFile("sample-acme"), append(append([]sources.Result{}, central...), box, boxReport(answered(nil)))...)
 		if v.Now.Merging.Status != without.Now.Merging.Status || v.Merges.Runner.Status != without.Merges.Runner.Status ||
-			!reflect.DeepEqual(v.Merges.Runner.Rows, without.Merges.Runner.Rows) || !reflect.DeepEqual(v.Merges.Runner.Actions, without.Merges.Runner.Actions) ||
+			len(v.Merges.Runner.Rows) != len(without.Merges.Runner.Rows)+1 || !reflect.DeepEqual(v.Merges.Runner.Rows[0], without.Merges.Runner.Rows[0]) ||
+			!reflect.DeepEqual(v.Merges.Runner.Actions, without.Merges.Runner.Actions) ||
 			len(v.Now.Merging.Actions) != 0 || len(v.Now.Merging.Rows) != len(without.Now.Merging.Rows)+1 {
 			t.Errorf("%s changed the runner: %+v %+v", name, v.Now.Merging, v.Merges.Runner)
 		}

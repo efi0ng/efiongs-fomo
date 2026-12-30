@@ -44,6 +44,15 @@ type Activity struct {
 	OnProducts     bool     // the command said the central Droplet is ready and it is on the product boxes (a Start)
 	// StartOnProducts is whether a Start that still runs has said so, in any folder asked.
 	StartOnProducts bool
+	// Ended are the commands that have ended, in any folder asked, oldest first in each: the newest one of a box says whether it was just stopped.
+	Ended []Ended
+}
+
+// Ended is a command that runs no more: what it was, whether it ended with exit 0 and how long ago.
+type Ended struct {
+	Action string
+	Well   bool
+	Age    time.Duration
 }
 
 // ParseLog is an Activity from a log's text; alive says whether the wrapper's pid still runs, age how old the file is.
@@ -163,6 +172,7 @@ func (f logFile) parse(alive func(int) bool) Activity {
 func ReadActivity(dirs []LogDir, alive func(int) bool, now time.Time) (Activity, error) {
 	var own Activity
 	var running []string
+	var ended []Ended
 	onProducts := false
 	for i, d := range dirs {
 		files, err := logs(d.FS, now)
@@ -177,13 +187,16 @@ func ReadActivity(dirs []LogDir, alive func(int) bool, now time.Time) (Activity,
 			}
 		}
 		for _, f := range files[max(0, len(files)-keepLogs):] {
-			if a := f.parse(alive); a.Running {
-				running = append(running, a.Action)
-				onProducts = onProducts || a.Action == "start:droplet" && a.OnProducts
+			a := f.parse(alive)
+			if !a.Running {
+				ended = append(ended, Ended{Action: a.Action, Well: a.ExitCode != nil && *a.ExitCode == 0, Age: a.Age})
+				continue
 			}
+			running = append(running, a.Action)
+			onProducts = onProducts || a.Action == "start:droplet" && a.OnProducts
 		}
 	}
-	own.RunningActions, own.StartOnProducts = running, onProducts
+	own.RunningActions, own.StartOnProducts, own.Ended = running, onProducts, ended
 	return own, nil
 }
 

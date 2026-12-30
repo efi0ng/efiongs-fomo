@@ -56,8 +56,8 @@ func TestTheRunnerButtonsFollowWhatTheDropletIsDoing(t *testing.T) {
 	if ask := offers["stop_now:droplet"].Ask; ask == nil || strings.Contains(ask.Detail, "left running") || !strings.Contains(ask.Detail, "lease removes") {
 		t.Errorf("a stopped landing's lease removes its machine: the ask no longer says one may be left running: %+v", ask)
 	}
-	if offers := decide().Offers(); offers["start:droplet"].Hint != "$0.0089 an hour" || offers["start:droplet"].Tone != "go" {
-		t.Errorf("Start on the Droplet says what it costs: %+v", offers["start:droplet"])
+	if offers := decide().Offers(); offers["start:droplet"].Hint != "$0.0089/h" || offers["start:droplet"].Tone != "go" {
+		t.Errorf("the Droplet's Start says what it costs: %+v", offers["start:droplet"])
 	}
 	if a := decide(dropletUp, dropletIdle(), inFlight("start:droplet")).Offers()["stop_start:droplet"]; a.Ask == nil || a.Ask.Confirm != "Stop and remove" {
 		t.Errorf("ending a Start asks first: %+v", a)

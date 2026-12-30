@@ -70,6 +70,8 @@ type DropletMerge struct {
 	Step        string
 	LastMerge   *ObservedMerge
 	Project     string // whose pull request it is, where a central Droplet's note says; "" when not known
+	Box         string // the product box the noted test is for
+	Waits       bool   // the noted test runs nowhere yet: it is asked of its box again later
 }
 
 // ReadDropletMerge is one ssh call, the daemon's notes.
@@ -81,11 +83,12 @@ func ReadDropletMerge(b Box, now time.Time, watch *MergeWatch) (DropletMerge, er
 	if peer == nil {
 		return DropletMerge{LastMerge: watch.last}, nil
 	}
-	running, record, project, known := b.noted(peer.IP)
+	running, record, product, known := b.noted(peer.IP)
 	if !known {
 		return DropletMerge{}, unavailable("the Droplet didn't answer")
 	}
-	m := DropletMerge{Up: true, Merging: running, Step: landingstage.StepWords(record, now), LastMerge: watch.Observe(running, record, now), Project: project}
+	m := DropletMerge{Up: true, Merging: running, Step: landingstage.StepWords(record, now), LastMerge: watch.Observe(running, record, now),
+		Project: product.Project, Box: product.Box, Waits: record["retry_at"] != nil}
 	if n, ok := record["pr"].(json.Number); ok {
 		if v, err := n.Int64(); err == nil {
 			number := int(v)

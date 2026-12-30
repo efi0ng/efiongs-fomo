@@ -73,10 +73,10 @@ func TestAStartOnItsProductBoxesLeavesTheDropletsUsualStopAndNeverForcesOne(t *t
 		}
 	}
 
-	// The Start over, a box it did not bring back is warned of, and the line says which part failed.
+	// The Start over, a box it did not bring back is off and has its own Start, and the line says which part failed.
 	v := decideBoxes(withBoxFile(box), dropletUp, dropletIdle(), commandLogs(t, nil, ready+"# exit 1\n"), productDroplet(box, sources.Droplet{}), boxReport(answered(nil)))
 	if v.Activity.Text != "A product box didn't start" || v.Activity.State != "failed" || v.Activity.Log == "" ||
-		!reflect.DeepEqual(titles(v), []string{box + " is down."}) || v.Merges.Runner.Note != "" || offerIDs(v) != "stop:droplet" {
+		len(titles(v)) != 0 || v.Merges.Runner.Note != "" || offerIDs(v) != "start:box:sample-acme stop:droplet" {
 		t.Errorf("after a failed Start: %+v %q %q", v.Activity, titles(v), offerIDs(v))
 	}
 

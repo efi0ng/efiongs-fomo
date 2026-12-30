@@ -29,11 +29,10 @@ func progressWords(id, title string) (running, done, failed string) {
 	case kind == removeKind:
 		return "Removing the machine…", "The machine is removed", "Couldn't remove the machine"
 	}
-	subject, ok := subjects[rest]
+	subject, upper, ok := subjectOf(rest)
 	if !ok {
 		return title + "…", title + ": done", title + ": failed"
 	}
-	upper := strings.ToUpper(subject[:1]) + subject[1:]
 	switch kind {
 	case startKind:
 		return "Starting " + subject + "…", upper + " is up", "Couldn't start " + subject

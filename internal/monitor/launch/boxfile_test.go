@@ -51,6 +51,9 @@ func TestTheBoxFilesProductBoxesReachTheWordsOnlyForItsOwnDroplet(t *testing.T) 
 		if want != "" {
 			products = []string{box.Central.Products[0].Box}
 		}
+		if want != "" && (!slices.Equal(w.commands.ProductBoxes, products) || w.setup.BoxOf[strings.ToLower(box.Central.Products[0].Repo)] != products[0]) {
+			t.Errorf("%s: the commands' boxes %q, the repositories' %v", droplet, w.commands.ProductBoxes, w.setup.BoxOf)
+		}
 		if w.setup.CentralBox != want || !slices.Equal(w.setup.ProductBoxes, products) {
 			t.Errorf("%s: central %q, product boxes %q", droplet, w.setup.CentralBox, w.setup.ProductBoxes)
 		}

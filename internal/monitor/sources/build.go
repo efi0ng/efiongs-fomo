@@ -105,7 +105,7 @@ func centralOf(central project.Box, listed []Project) *project.Box {
 // product). A project's failure is its own: each source is its own goroutine and its own "can't tell".
 func (d Deps) projectSources(p Project, store Store) []Scheduled {
 	f := p.Facts
-	g := NewGitHub(Repo{Project: p.Name, Repository: p.Repository, Landing: p.Landing != nil && *p.Landing, Owner: f.Owner, Target: f.Target, DraftMark: f.DraftMarker,
+	g := NewGitHub(Repo{Project: p.Name, Repository: p.Repository, Landing: p.Landing != nil && *p.Landing, Owner: f.Owner, Target: f.Target, DraftMark: f.DraftMarker, AcceptLabel: f.AcceptLabel,
 		Bots: results.Bots{Landing: f.LandingBot, Session: f.DevBot, Result: f.ResultMarker, Review: f.ReviewMarker}, Releases: f.Releases},
 		GitHubDeps{Secrets: d.Secrets, HTTP: d.HTTP, BaseURL: d.GitHub, Now: d.Now})
 	var scheduled func(time.Time) ([]results.Record, bool)

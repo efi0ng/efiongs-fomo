@@ -87,10 +87,14 @@ var limits = map[string]time.Duration{
 	"drop": 40 * time.Minute, "drop_force": 40 * time.Minute,
 }
 
-// Limit is how long the button's command may run.
+// Limit is how long the button's command may run; a product box's has the Droplet's.
 func Limit(id string) (time.Duration, error) {
 	kind, _, _ := strings.Cut(id, ":")
-	for _, key := range []string{id, kind} {
+	key := id
+	if _, ok := productBoxOf(id); ok {
+		key = kind + ":droplet"
+	}
+	for _, key := range []string{key, kind} {
 		if d, ok := limits[key]; ok {
 			return d, nil
 		}
@@ -116,6 +120,8 @@ type Resolver struct {
 	// BoxFile is the box file the window was built from: the Droplet's buttons run from its folder and name it to ci-box, so a
 	// ci-box.toml changed meanwhile does not move them to another Droplet. "" when the box file is not the Droplet's.
 	BoxFile string
+	// ProductBoxes are that box file's product boxes, by name: a button of one that is not among them runs nothing.
+	ProductBoxes []string
 	// DropProject is the project whose checkout a pod's Drop runs from, since `dev-pod drop` needs a project's dev pod settings.
 	DropProject string
 	Identities  map[string]string // each listed project's identity, by the project's name; a project with none is not in it
@@ -140,22 +146,33 @@ func (r Resolver) BoxLauncher() (path string, there bool) {
 	return path, r.Exists(path)
 }
 
-// place is where a button's command runs: the folder, the identity it starts with, and whether it is one of the Droplet's buttons.
+// place is where a button's command runs: the folder, the identity it starts with, and whether it is one of the box file's
+// buttons (the Droplet's and the product boxes').
 type place struct {
 	folder, identity string
-	droplet          bool
+	boxFile          bool
 }
 
-// place is the box file's folder for the Droplet's buttons, and the checkout of the Drop's project for a drop of one of the central
+// productBoxOf is the product box a button is about: a Start, a Stop or a forced Stop of one.
+func productBoxOf(id string) (name string, ok bool) {
+	kind, rest, _ := strings.Cut(id, ":")
+	name, box := strings.CutPrefix(rest, words.ProductBoxPrefix)
+	return name, box && (kind == "start" || kind == "stop" || kind == "stop_now")
+}
+
+// place is the box file's folder for the Droplet's and the product boxes' buttons, and the checkout of the Drop's project for a drop of one of the central
 // pool's pods. A removal belongs to none (see Runs).
 func (r Resolver) place(id string) (place, error) {
 	kind, rest, _ := strings.Cut(id, ":")
+	box, isBox := productBoxOf(id)
 	switch {
-	case rest == "droplet" && (kind == "start" || kind == "stop_start" || stopFlags[kind] != nil):
+	case isBox && !slices.Contains(r.ProductBoxes, box):
+		return place{}, fmt.Errorf("%q is not a product box of the box file", box)
+	case isBox || rest == "droplet" && (kind == "start" || kind == "stop_start" || stopFlags[kind] != nil):
 		if r.BoxFile == "" {
 			return place{}, fmt.Errorf("the Droplet's buttons need the box file that names it")
 		}
-		return place{folder: filepath.Dir(r.BoxFile), droplet: true}, nil
+		return place{folder: filepath.Dir(r.BoxFile), boxFile: true}, nil
 	case (kind == "drop" || kind == "drop_force") && words.ValidPodName(rest):
 		if _, ours := r.Names.Of(rest); !ours {
 			return place{}, fmt.Errorf("%q is not a pod of the Factory's", rest)
@@ -195,16 +212,20 @@ func (r Resolver) Command(id string) (Command, error) {
 	}
 	launch := r.launcherIn(at.folder)
 	c := Command{Dir: at.folder, Limit: limit, Identity: at.identity}
-	if at.droplet {
+	if at.boxFile {
 		c.BoxSystem = r.GOOS
 	}
+	var product []string
+	if name, ok := productBoxOf(id); ok {
+		product = []string{"--product", name}
+	}
 	switch {
-	case id == "start:droplet":
-		c.Program, c.Args = launch, []string{"ci-box", "start", "--box", r.BoxFile}
+	case kind == "start":
+		c.Program, c.Args = launch, append([]string{"ci-box", "start", "--box", r.BoxFile}, product...)
 	case kind == "stop_start":
 		c.Program, c.Args = r.Exe, []string{StopStartCommand, "--logs", r.Logs, "--launcher", launch, "--box", r.BoxFile}
 	case stopFlags[kind] != nil:
-		c.Program, c.Args = launch, append([]string{"ci-box", "stop", "--box", r.BoxFile}, stopFlags[kind]...)
+		c.Program, c.Args = launch, append(append([]string{"ci-box", "stop", "--box", r.BoxFile}, product...), stopFlags[kind]...)
 	case kind == "drop": // --json so its refusal is read; --force only for the button offered behind the second question
 		c.Program, c.Args = launch, []string{"dev-pod", "drop", "--json", rest}
 	case kind == "drop_force":
@@ -223,7 +244,7 @@ func (r Resolver) Runs(id string) bool {
 		return true
 	}
 	at, err := r.place(id)
-	if !r.NeedLauncher && !at.droplet {
+	if !r.NeedLauncher && !at.boxFile {
 		return true
 	}
 	return err == nil && r.Exists(r.launcherIn(at.folder))

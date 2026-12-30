@@ -54,6 +54,7 @@ type Setup struct {
 	// health then comes with the pods' reports.
 	CentralBox   string
 	ProductBoxes []string
+	BoxOf        map[string]string    // the product box of each repository (owner/name, lower case), as the box file gives it
 	ReadOnly     bool                 // this computer offers no button (the commands behind them do not run here)
 	Runs         func(id string) bool // which buttons this computer can run (nil: all); the Droplet's need the launcher, and on a Mac a project's too
 	Factory      Factory
@@ -213,4 +214,5 @@ type Row struct {
 	Hover  string      `json:"hover,omitempty"`
 	URL    string      `json:"url,omitempty"`    // a catalog page the line opens in the browser
 	Memory *MemoryView `json:"memory,omitempty"` // a box's memory under its line (the Now tab's Droplet and product box lines)
+	Action *Action     `json:"action,omitempty"` // a product box's one button (the Merges tab's rows)
 }

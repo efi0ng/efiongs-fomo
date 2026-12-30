@@ -107,6 +107,9 @@ func (in Inputs) mergeRun() mergeRun {
 // mergeStep is where the merge run stands in words; empty when none says.
 func (in Inputs) mergeStep() string {
 	if in.merging() {
+		if m := in.DropletMerge.V; m.Waits && in.boxOffNamed(m.Box) {
+			return boxOffWords(m.Box)
+		}
 		return in.DropletMerge.V.Step
 	}
 	return ""
