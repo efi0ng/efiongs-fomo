@@ -415,7 +415,7 @@ var loginRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*(\[bot\])?$`)
 
 // validate holds [store], when given, to its four variable names.
 func (s Store) validate() error {
-	if s == (Store{}) {
+	if !s.Given() {
 		return nil
 	}
 	for name, v := range map[string]string{"endpoint_env": s.EndpointEnv, "bucket_env": s.BucketEnv, "key_id_env": s.KeyIDEnv, "secret_env": s.SecretEnv} {
@@ -426,8 +426,11 @@ func (s Store) validate() error {
 	return nil
 }
 
-// Given is whether the file has a [store] table.
-func (s Store) Given() bool { return s != (Store{}) }
+// Given is whether the file has a [store] table that says anything: the ignored prefix does not count.
+func (s Store) Given() bool {
+	s.Prefix = nil
+	return s != (Store{})
+}
 
 // HarnessName is the harness the review runs in: the file's harness key.
 func (c Config) HarnessName() string { return c.Harness }

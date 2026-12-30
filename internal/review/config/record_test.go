@@ -27,6 +27,10 @@ func TestARecordFolderNameNeverStopsAReview(t *testing.T) {
 			t.Errorf("no record_dir and %q: record_dir %q, %v", prefix, c.RecordDir, err)
 		}
 	}
+	// a [store] with only the ignored prefix asks for nothing: no variable name is needed
+	if c, err := config.Load(file("", "", "[store]\nprefix = \"ci-logs/old\"\n")); err != nil || c.Store.Given() {
+		t.Errorf("a [store] of only a prefix: given %v, %v", c.Store.Given(), err)
+	}
 	const ref, folder = "record_ref = \"records\"\n", "record_folder = \"review\"\n"
 	for name, tc := range map[string]struct{ top, git, want string }{
 		"a record_dir":                {`record_dir = "/mine"`, "", "/mine"},

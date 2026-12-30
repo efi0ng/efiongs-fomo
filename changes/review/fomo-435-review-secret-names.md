@@ -17,3 +17,4 @@ A relative `dir` of the daemon file's `[reviews]` is made absolute, so the revie
 
 * A file in a pod's record whose name leaves the record's folder (`../..`, an absolute path, a backslash or a drive letter) is left out, so a repository's commands cannot write elsewhere on the machine that keeps the record.
 * Keys are removed from the names of a record's files too.
+* A `[store]` holding only the ignored `prefix` no longer asks for the four variable names.
