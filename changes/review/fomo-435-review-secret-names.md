@@ -12,3 +12,5 @@ A review's record always goes to one fixed folder, so no folder name in a reposi
 * `review answer` writes a run's record to `<dir>/tmp/review/records` and uploads it to `ci-logs/catching/<run id>/`. It ignores `record_dir`, `git.record_ref`, `git.record_folder` and `[store] prefix`; a repository that asks for a records branch gets none from the desk.
 * `review ask` and `ask --fetch` read `ci-logs/catching/<run id>/`, and no longer refuse a config with `git.record_ref`: they keep their copy in `tmp/review/_records`.
 * `record_dir` is optional: with none and no `git.record_ref`, a record goes to `tmp/review/_records` below the folder `review` runs in. `[store] prefix` is optional and ignored.
+
+A relative `dir` of the daemon file's `[reviews]` is made absolute, so the review's child finds its settings and prompts.

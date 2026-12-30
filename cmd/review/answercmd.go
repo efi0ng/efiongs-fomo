@@ -66,9 +66,13 @@ func answerJob(args []string, out, errs io.Writer) (*answer.Job, error) {
 	if deployKeyFile, err = absolute(deployKeyFile, ""); err != nil {
 		return nil, err
 	}
+	dir, err := absolute(reviews.Dir, "") // the prompts, the config and the result are handed on from it
+	if err != nil {
+		return nil, err
+	}
 	home, _ := os.UserHomeDir()
 	job := &answer.Job{
-		Repos: reviewdesk.Repos(reviews), Marks: reviews.Marks, Dir: reviews.Dir, Progress: reviews.Progress,
+		Repos: reviewdesk.Repos(reviews), Marks: reviews.Marks, Dir: dir, Progress: reviews.Progress,
 		Plans: func() (answer.Plans, error) { return linear.ClientFromEnv(linear.NewEnv(os.Environ(), home, from)) },
 		Keys:  keysFrom(from, home, deployKeyFile), Review: reviewProcess, Run: landing.ExecRunner, Git: landing.ExecGit,
 		Say: func(line string) { fmt.Fprintln(out, line) },

@@ -86,6 +86,22 @@ func TestACentralDropletsReviewJobTakesItsOwnSecretsAndNoProductsKey(t *testing.
 	if slices.Contains(job.Pass, "--deploy-key-file") || job.Repos[0].DeployKeyFile != "/srv/keys/private" || job.Repos[0].SSHCommand == "" {
 		t.Errorf("handed to every review %v; the repository %q %q", job.Pass, job.Repos[0].DeployKeyFile, job.Repos[0].SSHCommand)
 	}
+	// a relative [reviews] dir is made absolute: review run starts in the checkout, where it would name another folder
+	central, err := os.ReadFile(daemonFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	relative := strings.Replace(string(central), fmt.Sprintf("kind = \"review\"\ndir = %q", home), "kind = \"review\"\ndir = \"reviews\"", 1)
+	if err := os.WriteFile(daemonFile, []byte(relative), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.Abs("reviews")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moved, err := answerJob([]string{"--daemon-file", daemonFile, "--settings-from", release}, &out, &errs); err != nil || moved.Dir != want {
+		t.Errorf("a relative [reviews] dir: %+v, %v", moved, err)
+	}
 	if err := os.WriteFile(secrets, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
