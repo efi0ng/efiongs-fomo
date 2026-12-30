@@ -32,11 +32,9 @@ func WithOwnRecordDir(settings, dir string) (string, error) {
 	if _, err := toml.Decode(settings, &doc); err != nil {
 		return "", err
 	}
-	drop(doc, "record_dir")
-	for key, value := range doc {
-		if git, ok := value.(map[string]any); ok && strings.EqualFold(key, "git") {
-			drop(git, "record_ref", "record_folder")
-		}
+	DropKeys(doc, "record_dir")
+	for _, git := range Tables(doc, "git") {
+		DropKeys(git, "record_ref", "record_folder")
 	}
 	doc["record_dir"] = dir
 	var text strings.Builder
@@ -44,8 +42,20 @@ func WithOwnRecordDir(settings, dir string) (string, error) {
 	return text.String(), err
 }
 
-// drop deletes the names from table in any spelling of their case: the decoder takes `Record_Dir` for record_dir.
-func drop(table map[string]any, names ...string) {
+// Tables is the tables of doc (a settings file decoded into a map) that the decoder reads as name, whatever their case.
+func Tables(doc map[string]any, name string) []map[string]any {
+	var tables []map[string]any
+	for key, value := range doc {
+		if table, ok := value.(map[string]any); ok && strings.EqualFold(key, name) {
+			tables = append(tables, table)
+		}
+	}
+	return tables
+}
+
+// DropKeys deletes the names from table in any spelling of their case: the decoder takes `Record_Dir` for record_dir. A
+// caller that sets a key of its own drops it first, or the file's other spelling wins or loses by chance.
+func DropKeys(table map[string]any, names ...string) {
 	for key := range table {
 		for _, name := range names {
 			if strings.EqualFold(key, name) {
