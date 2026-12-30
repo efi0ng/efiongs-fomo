@@ -2,6 +2,7 @@
 // its result read from the folder the job leaves. It keeps the audit honest on its own, with no owner in the loop: two
 // paid failures in a row file one issue and stop it until the issue closes, a day count with no audit that ended ok files
 // another, a pull request that cannot land is closed and replaced, and a card with an open issue of the audit is skipped.
+// While its project's product box does not answer it starts, closes and files nothing.
 // It reads GitHub and the tracker at most every ten minutes and the log store when its records changed.
 package audit
 
@@ -52,6 +53,9 @@ type Task struct {
 	// Suffix ends the title of every issue of this audit, so that several audits may file into one team: only titles with
 	// it stop this one or skip its cards. Empty for a landing project.
 	Suffix string
+	// Unavailable says why the project's product box cannot be used, "" when it answers; nil for a repository with no box.
+	// Meanwhile no audit starts, and Look closes and files nothing.
+	Unavailable func() string
 
 	mu      sync.Mutex
 	reports map[int]report // pull request -> why the merge side says it cannot land
@@ -80,6 +84,7 @@ var (
 	_ schedule.Task     = (*Task)(nil)
 	_ schedule.Starter  = (*Task)(nil)
 	_ schedule.Rerunner = (*Task)(nil)
+	_ schedule.Blocker  = (*Task)(nil)
 )
 
 // New is the task of the schedule name, with its seams; set NoOKDays and Say before the first pass.
@@ -128,7 +133,7 @@ func (t *Task) Look(ctx context.Context, now time.Time) string {
 		t.asked, t.remoteAt = true, now
 		t.remote(ctx)
 	}
-	if !t.loaded || !refreshed && !changed {
+	if !t.loaded || !refreshed && !changed || t.boxSilent() != "" {
 		return ""
 	}
 	var lines []string
@@ -185,6 +190,16 @@ func (t *Task) remote(ctx context.Context) {
 		}
 	}
 }
+
+func (t *Task) boxSilent() string {
+	if t.Unavailable == nil {
+		return ""
+	}
+	return t.Unavailable()
+}
+
+// Blocked holds a due audit while the project's product box does not answer: no day is claimed.
+func (t *Task) Blocked(context.Context, time.Time) string { return t.boxSilent() }
 
 // write adds a record of the task's own to the schedule's records, its run id a second later when that one is taken.
 func (t *Task) write(ctx context.Context, now time.Time, result string, extra map[string]any) error {
@@ -408,6 +423,10 @@ func (t *Task) noGood(ctx context.Context, now time.Time) string {
 	var newest schedule.Record
 	if i := slices.IndexFunc(t.history, func(r schedule.Record) bool { return r.Str("result") != schedule.ResultRunning }); i >= 0 {
 		newest = t.history[i]
+	}
+	// The box did not answer and nothing has run since: the days counted prove nothing of the audit yet.
+	if newest.Str("result") == schedule.ResultRefused && newest.Str("reason") == daemon.BoxSilent {
+		return ""
 	}
 	title := fmt.Sprintf(noGoodTitleFormat, t.NoOKDays) + t.Suffix
 	if t.openIssue(title) != "" {

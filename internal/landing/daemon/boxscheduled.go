@@ -38,6 +38,9 @@ type ScheduledJobs struct {
 
 var _ JobService = ScheduledJobs{}
 
+// BoxSilent is why nothing starts on a product box that does not answer; a refused run's record keeps it.
+const BoxSilent = "the product box does not answer"
+
 // answerName is the file a task reads in its job's folder.
 const answerName = "job.json"
 
@@ -46,7 +49,7 @@ func (s ScheduledJobs) Unavailable() string {
 	ctx, cancel := context.WithTimeout(context.Background(), CallLimit)
 	defer cancel()
 	if _, err := s.Box.Running(ctx); err != nil {
-		return "the product box does not answer"
+		return BoxSilent
 	}
 	return ""
 }

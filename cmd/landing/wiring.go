@@ -100,6 +100,7 @@ func (w *projectWiring) apply(facts queue.Facts, settings landing.Settings) (not
 		if err != nil {
 			return nil, err
 		}
+		holdAudits(found, loop.Box)
 		w.sched.Sweeps, w.sched.Tasks, w.sched.On = e.Schedule, found, onBox(e, loop.Box, say)
 		if err := landAudits(loop, w.review, e, facts, found, w.gh, w.pusher); err != nil {
 			return nil, err
