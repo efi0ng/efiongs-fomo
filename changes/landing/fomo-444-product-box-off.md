@@ -1,0 +1,2 @@
+MINOR
+While a project's product box does not answer, the daemon starts nothing of that product and files nothing about it: its map caretaker waits and uses up no day, closes no pull request and files no issue, and its pull request is not merged. After such a silence, the issue for days with no good run waits until the caretaker's schedule has a newer record. A `[[caretaker]]` entry behaves as before.
