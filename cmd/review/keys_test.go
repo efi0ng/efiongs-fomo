@@ -12,7 +12,8 @@ import (
 
 // With --model-key-secret the caller chooses the keys: a config that names another secret of this machine, for the model
 // key and for the deploy key, gets neither, also when the flag is given empty. The decoy resolves by the config's own
-// lookup, so reading the config's names would hand it on.
+// lookup, so reading the config's names would hand it on. With the flag the paid key is only the subscription's fallback: a
+// config with no [model_login] is refused, whatever is granted, or its run would spend the key with the owner's switch off.
 func TestAGrantedModelKeyLeavesTheConfigNoSecretToName(t *testing.T) {
 	const decoy, granted = "sk-DECOY-another-secret-of-this-machine", "sk-GRANTED-0004"
 	r := newRefusalRig(t)
@@ -34,8 +35,14 @@ func TestAGrantedModelKeyLeavesTheConfigNoSecretToName(t *testing.T) {
 		{"a granted name that is not held refuses no subscription run", "TEST_NOT_HELD", keyFile, "", "deploy-from-file\n", ""},
 		{"granted, no deploy key file", "TEST_GRANTED", "", "", "", "--deploy-key-file"},
 		{"given empty, no deploy key file", "", "", "", "", "--deploy-key-file"},
+		{"granted and held, no [model_login]", "TEST_GRANTED", keyFile, "", "", "[model_login]"},
+		{"given empty, no [model_login]", "", keyFile, "", "", "[model_login]"},
 	} {
-		model, deploy, err := request{settingsFrom: r.work, modelKeySecret: &c.flag, deployKeyFile: c.keyFile}.keys(cfg)
+		asked := cfg
+		if c.refusal == "[model_login]" {
+			asked.ModelLogin = config.ModelLogin{}
+		}
+		model, deploy, err := request{settingsFrom: r.work, modelKeySecret: &c.flag, deployKeyFile: c.keyFile}.keys(asked)
 		if model != c.model || deploy != c.deploy {
 			t.Errorf("%s: the job would hold model key %q and deploy key %q", c.name, model, deploy)
 		}
@@ -53,7 +60,7 @@ func TestAGrantedModelKeyLeavesTheConfigNoSecretToName(t *testing.T) {
 	}
 	var out, errs bytes.Buffer
 	code := runMain(append(r.args("review.toml", "0123456"), "--model-key-secret", ""), &out, &errs)
-	if code != 3 || !strings.Contains(errs.String(), noModelKey) || strings.Contains(errs.String(), "TEST_MODEL_KEY") {
+	if code != 3 || !strings.Contains(errs.String(), "[model_login]") || strings.Contains(errs.String(), "TEST_MODEL_KEY") {
 		t.Errorf("an empty --model-key-secret: exit %d: %s", code, errs.String())
 	}
 }

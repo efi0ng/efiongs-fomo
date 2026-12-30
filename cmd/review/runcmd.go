@@ -33,7 +33,7 @@ func runCommand(args []string, out, errs io.Writer) (int, error) {
 		q.commonFlags(f)
 		f.StringVar(&q.prompt, "prompt", "", "the review prompt")
 		f.StringVar(&q.triagePrompt, "triage-prompt", "", "the triage prompt")
-		f.Func("model-key-secret", "the name of the secret that holds the model key (never its value). Given, also empty (no paid key): model_key_env and deploy_key_env of the config are not looked up, and the deploy key comes from --deploy-key-file only", func(v string) error {
+		f.Func("model-key-secret", "the name of the secret that holds the model key (never its value). Given, also empty (no paid key): the config needs [model_login], so the paid key is only the subscription's fallback; model_key_env and deploy_key_env of the config are not looked up, and the deploy key comes from --deploy-key-file only", func(v string) error {
 			q.modelKeySecret = &v
 			return nil
 		})

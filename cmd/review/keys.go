@@ -11,6 +11,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
 )
 
+// noModelKey is what a message calls the paid key when --model-key-secret is given empty.
 const noModelKey = "no model key granted"
 
 // keys reads the model key, and the deploy key of an ssh repo_url, from the environment, else from the secrets files
@@ -42,19 +43,20 @@ func (q request) keys(cfg config.Config) (modelKey, deployKey string, err error)
 }
 
 // grantedKeys is for a caller that reviews other people's configs with its own secrets (`review answer`): a config that
-// could name the keys would send any secret of this machine to a pod that runs the repository's commands.
+// could name the keys would send any secret of this machine to a pod that runs the repository's commands. Its paid key is
+// only the subscription's fallback: with no [model_login] the run would spend it whatever the owner's paid-key switch says.
+// That is judged here, on the config the run uses: the decoder ignores a key's case, so another reading of the same file may
+// differ.
 func (q request) grantedKeys(cfg config.Config) (modelKey, deployKey string, err error) {
-	switch name := *q.modelKeySecret; {
-	case name != "":
-		lookup, from, err := q.lookup()
+	if !cfg.ModelLogin.Set() {
+		return "", "", errors.New("[model_login] is not set: with --model-key-secret the paid key is only the subscription's fallback")
+	}
+	if name := *q.modelKeySecret; name != "" {
+		lookup, _, err := q.lookup()
 		if err != nil {
 			return "", "", err
 		}
-		if modelKey = lookup(name); modelKey == "" && !cfg.ModelLogin.Set() {
-			return "", "", fmt.Errorf("%s (the granted model key) is set neither in the environment nor in the secrets files of %s", name, from)
-		}
-	case !cfg.ModelLogin.Set():
-		return "", "", errors.New(noModelKey)
+		modelKey = lookup(name)
 	}
 	if !cfg.NeedsDeployKey() {
 		return modelKey, "", nil

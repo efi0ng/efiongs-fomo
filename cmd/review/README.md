@@ -63,9 +63,10 @@ Where the keys come from (never printed, never on a command line): the model key
 `review run --model-key-secret NAME` is for a caller that reviews other people's settings with its own secrets (`answer` uses it): the caller chooses the keys, so a config cannot name one of the machine's secrets. Given, also with an empty NAME:
 
 * the model key is looked up under NAME only, in the same places; an empty NAME means no paid key;
+* the config needs a `[model_login]` subject, or the run is refused before anything is leased: the paid key is only the subscription's fallback, spent only with the owner's paid-key switch on;
 * `model_key_env` and `deploy_key_env` of the config are not looked up anywhere;
 * the deploy key of an ssh `repo_url` comes from `--deploy-key-file` only;
-* a missing-key message names NAME, `no model key granted` or `--deploy-key-file`, never a variable of the config.
+* a message about a missing key names NAME, `no model key granted` or `--deploy-key-file`, never a variable of the config.
 
 Only the name is on the command line, never a key. `review session` has no such flag.
 
