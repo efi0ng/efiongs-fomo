@@ -2,9 +2,15 @@ package release
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/efi0ng/efiongs-fomo/internal/landing"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/passes"
 )
 
 const patch = "PATCH\nFixed a thing.\n"
@@ -216,4 +222,102 @@ func TestAReleaseIsByTheIdentityItIsGivenNotTheCloneOrMachineOne(t *testing.T) {
 	if bare.tags() != "" {
 		t.Errorf("a release was made without an identity: %q", bare.tags())
 	}
+}
+
+// A line that needs a full pass is made on request only and writes a .md changelog. It makes no tag without a pass on the
+// very tree asked for, or with a release commit that changes more than documentation, and keeps the request when the log
+// store cannot say. A line beside it without the setting releases as before.
+func TestALineThatNeedsAFullPassReleasesOnlyATreeWithOne(t *testing.T) {
+	line := shippedLine
+	line.FullPass = true
+	landingLine, app := line, line
+	landingLine.When, app.Changelog = AtLanding, "app/config"
+	for key, bad := range map[string]Line{"full_pass": landingLine, "changelog": app} {
+		if err := bad.Validate(); err == nil || !strings.Contains(err.Error(), ": "+key+" ") {
+			t.Fatalf("%s: %v", key, err)
+		}
+	}
+
+	r := newRig(t, toolsLine, line)
+	chosen := r.land(map[string]string{"app/x.txt": "x\n", "ship/plan-x.md": shipNote, "src/b.txt": "b\n", "chg/plan-x.md": patch})
+	log := &passStore{objects: map[string]string{}}
+	r.rel.Passes = passes.Log{Git: landing.ExecGit, Work: r.rel.Work, Target: "main", Store: log, Ensure: r.rel.Ensure}
+	ctx := context.Background()
+	if tag, err := r.rel.AfterLanding(ctx, chosen); err != nil || tag != "t-v1.0.0" {
+		t.Fatalf("the line without the setting: %q %v", tag, err)
+	}
+
+	log.err = errors.New("bucket refused")
+	r.ask(chosen)
+	if _, released, err := r.rel.ServeRequest(ctx); released || err == nil || !strings.Contains(err.Error(), "bucket refused; the request stays") || strings.Contains(err.Error(), "no full pass") {
+		t.Fatalf("an unreadable store: %v %v", released, err)
+	}
+	if got := git(t, r.origin, "tag", "-l", RequestTag); got != RequestTag || r.noteOf() != nil {
+		t.Fatalf("the request must stay: tags %q, note %v", got, r.noteOf())
+	}
+	real := r.rel.Git
+	r.rel.Git = func(ctx context.Context, dir string, args ...string) (int, string) {
+		if args[0] == "merge-base" && args[len(args)-1] == "origin/main" {
+			return 128, "bad object"
+		}
+		return real(ctx, dir, args...)
+	}
+	if _, released, err := r.rel.ServeRequest(ctx); released || err == nil || git(t, r.origin, "tag", "-l", RequestTag) == "" {
+		t.Fatalf("git that cannot tell: %v %v", released, err)
+	}
+	for _, unanswered := range []string{"fetch", "ls-remote"} { // of the target, then of the tags the release counts from
+		listed := 0
+		r.rel.Git = func(ctx context.Context, dir string, args ...string) (int, string) {
+			if args[0] == unanswered && (unanswered == "fetch" && strings.Contains(args[len(args)-1], "refs/heads/") ||
+				unanswered == "ls-remote" && args[1] == "--tags") {
+				if listed++; unanswered == "fetch" || listed == 2 { // the first listing is releasedIn's
+					return 128, "connection timed out"
+				}
+			}
+			return real(ctx, dir, args...)
+		}
+		if _, released, err := r.rel.ServeRequest(ctx); released || err == nil || git(t, r.origin, "tag", "-l", RequestTag) == "" {
+			t.Fatalf("GitHub that does not answer the %s: %v %v", unanswered, released, err)
+		}
+	}
+	r.rel.Git, log.err = real, nil
+
+	want := "shipped release request: No shipped release was made: no full pass is on record for commit " + chosen +
+		", so no tag was made. Ask for a full run of it with: landing request-full-run " + chosen
+	if line, released, err := r.rel.ServeRequest(ctx); err != nil || released || line != want || r.tags() != "t-v1.0.0" {
+		t.Fatalf("no pass: %q %v %v, tags %q", line, released, err, r.tags())
+	}
+
+	record := fmt.Sprintf(`{"outcome":"verified","exit_status":0,"run_id":"r1","scope":"full","result_read":true,"flaky_accepted":[],"branch_head":%q,"tree":%q}`,
+		chosen, git(t, r.seed, "rev-parse", chosen+"^{tree}"))
+	if err := r.rel.Passes.Suite(ctx, []byte(record)); err != nil {
+		t.Fatal(err)
+	}
+	stray := filepath.Join(r.rel.Work, "ship", "stray.txt") // the release commit would take it up
+	if err := os.WriteFile(stray, []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.ask(chosen)
+	if line, released, err := r.rel.ServeRequest(ctx); err != nil || released || !strings.Contains(line, "would change ship/stray.txt") || r.tags() != "t-v1.0.0" {
+		t.Fatalf("more than documentation: %q %v %v", line, released, err)
+	}
+	r.ask(chosen)
+	if _, released, err := r.rel.ServeRequest(ctx); err != nil || !released || r.tags() != "t-v1.0.0\nv1.0.0" {
+		t.Fatalf("with a pass: %v %v, tags %q", released, err, r.tags())
+	}
+}
+
+type passStore struct {
+	objects map[string]string
+	err     error
+}
+
+func (s *passStore) Get(_ context.Context, key string) (string, bool, error) {
+	text, ok := s.objects[key]
+	return text, ok, s.err
+}
+
+func (s *passStore) Put(_ context.Context, key, text string) error {
+	s.objects[key] = text
+	return s.err
 }

@@ -36,6 +36,16 @@ func (l lostOnce) Put(ctx context.Context, key, text string) error {
 	return l.Records.Put(ctx, key, text)
 }
 
+// suiteRecords holds the suite records given to Passes.
+type suiteRecords []string
+
+func (s *suiteRecords) Suite(_ context.Context, data []byte) error {
+	*s = append(*s, string(data))
+	return nil
+}
+
+func (*suiteRecords) Test(context.Context, landing.Request, []byte) error { return nil }
+
 // A suite on a product box answers its task as one beside the daemon does, from the job's folder of the log store or from
 // the end when the box could not keep it: a red is filed, and the run's record is kept where the task reads it, though
 // the box wrote none there: a copy the log store refuses is tried again before the run is settled. An answer naming a
@@ -53,7 +63,8 @@ func TestASuiteOnAProductBoxAnswersItsTask(t *testing.T) {
 		r := newRig(t)
 		box := boxFake{r.jobs, map[string]*boxjob.End{}}
 		refused := name != "red, kept" // the other two write no refusal
-		r.sched.On = map[string]daemon.JobService{"suite": daemon.ScheduledJobs{Box: box, Records: lostOnce{r.store, &refused}, LogPrefix: ".",
+		var passed suiteRecords
+		r.sched.On = map[string]daemon.JobService{"suite": daemon.ScheduledJobs{Box: box, Records: lostOnce{r.store, &refused}, LogPrefix: ".", Passes: &passed,
 			Release: func() string { return "v1" }, Dir: r.dir, Folders: map[string]string{"suite-run": filepath.Base(r.task.Answer)},
 			Say: func(line string) { r.said = append(r.said, line) }}}
 		r.tick()
@@ -77,6 +88,9 @@ func TestASuiteOnAProductBoxAnswersItsTask(t *testing.T) {
 			t.Errorf("%s: records %v, filed %v; said %q %v", name, got, r.tracker.created, line, r.said)
 		}
 		record := r.store.objects[landing.RecordKey(".", c.runID, true)]
+		if (c.word != "unknown") != (len(passed) > 0 && strings.Contains(passed[0], c.runID)) {
+			t.Errorf("%s: given to Passes %q", name, passed)
+		}
 		if (c.word != "unknown") != strings.Contains(record, `"scheduled": true`) {
 			t.Errorf("%s: the run's record %q", name, record)
 		}

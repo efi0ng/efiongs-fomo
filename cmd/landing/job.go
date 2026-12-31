@@ -33,6 +33,7 @@ type options struct {
 	cistore, cistoreConfig, podCistore  string
 	secrets                             stringList
 	boxJobs, factory                    string
+	fullRun                             string // the job id of a requested full run, which its answer carries
 }
 
 func parse(command string, args []string, errs io.Writer, getenv func(string) string) (options, error) {
@@ -103,7 +104,7 @@ func unstarted(o options, command string, req landing.Request, started time.Time
 
 // finishSuite leaves the suite's answer in the job's folder, prints the result line and gives the exit status.
 func finishSuite(o options, doc landing.Document, started time.Time, out, errs io.Writer) int {
-	wrote := writeSuiteAnswer(o.dir, doc, started)
+	wrote := writeSuiteAnswer(o.dir, o.fullRun, doc, started)
 	if wrote != nil {
 		fmt.Fprintf(errs, "landing suite: the result could not be written: %v\n", wrote)
 	}
@@ -116,8 +117,8 @@ func finishSuite(o options, doc landing.Document, started time.Time, out, errs i
 }
 
 // writeSuiteAnswer clears the job's folder and leaves result.json and job.json there: when it started, the head and
-// the result, or the reason nothing ran (a run that never got a run id).
-func writeSuiteAnswer(dir string, doc landing.Document, started time.Time) error {
+// the result, or the reason nothing ran (a run that never got a run id). A full run's answer also names its job.
+func writeSuiteAnswer(dir, job string, doc landing.Document, started time.Time) error {
 	folder := filepath.Join(dir, suiteFolder)
 	if err := os.RemoveAll(folder); err != nil {
 		return err
@@ -133,6 +134,9 @@ func writeSuiteAnswer(dir string, doc landing.Document, started time.Time) error
 		done["not_started"] = doc.Message
 	} else {
 		done["head"], done["code"], done["result"] = doc.BranchHead, doc.ExitStatus, doc
+	}
+	if job != "" {
+		done["job"] = job
 	}
 	data, err := json.MarshalIndent(done, "", "  ")
 	if err != nil {

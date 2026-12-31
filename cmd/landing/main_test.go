@@ -80,7 +80,7 @@ func TestTheSuiteAnswerHoldsTheResultOrTheReasonNothingRan(t *testing.T) {
 	}
 	d := landing.NewDocument(landing.SuitePlan, "main", "main", true, true, true, "2026-12-18T10:00:00Z")
 	d.Finish("stopped", "the clone failed")
-	if err := writeSuiteAnswer(dir, d, started); err != nil {
+	if err := writeSuiteAnswer(dir, "", d, started); err != nil {
 		t.Fatal(err)
 	}
 	if done := read(); done["not_started"] != "the clone failed" || done["result"] != nil || done["started"] != "2026-12-18T10:00:00.000000+00:00" {
@@ -92,7 +92,7 @@ func TestTheSuiteAnswerHoldsTheResultOrTheReasonNothingRan(t *testing.T) {
 	run, head := "20261218-100000-scheduled-aaaaaaa", strings.Repeat("a", 40)
 	d.RunID, d.BranchHead = &run, &head
 	d.Finish("suite_red", "NOT landed")
-	if err := writeSuiteAnswer(dir, d, started); err != nil {
+	if err := writeSuiteAnswer(dir, "", d, started); err != nil {
 		t.Fatal(err)
 	}
 	done := read()

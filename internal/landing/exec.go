@@ -38,6 +38,19 @@ func ExecGit(ctx context.Context, dir string, args ...string) (int, string) {
 	return -1, strings.TrimSpace(text + "\n" + err.Error())
 }
 
+// IsAncestor says whether commit is an ancestor of ref in dir. Only git's exit status 1 means it is not: any other
+// failure is an error, which says nothing about the commit.
+func IsAncestor(ctx context.Context, git Git, dir, commit, ref string) (bool, error) {
+	switch code, text := git(ctx, dir, "merge-base", "--is-ancestor", commit, ref); code {
+	case 0:
+		return true, nil
+	case 1:
+		return false, nil
+	default:
+		return false, fmt.Errorf("git cannot tell whether %s is on %s: %s", commit, ref, text)
+	}
+}
+
 // Command is one program the job runs: the project's command or the scope code.
 type Command struct {
 	Argv    []string

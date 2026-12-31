@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/passes"
 )
 
 // RequestTag is the lightweight tag on GitHub that asks for the release made on request: it points at the commit to release.
@@ -44,6 +46,38 @@ type Releaser struct {
 	// bot_email). They are given to every git call that makes an object, so a release never depends on the identity of
 	// the clone or of the machine; a Releaser without them makes no release.
 	Name, Email string
+	// Passes is where a line that needs a full pass looks for one; without it such a line releases nothing.
+	Passes passes.Log
+}
+
+// notKnown is what a release could not learn, of GitHub, git or the log store: the request it serves stays.
+type notKnown struct{ error }
+
+// fullPass refuses the commit unless a full pass is on record for it.
+func (r Releaser) fullPass(ctx context.Context, commit string) error {
+	found, err := r.Passes.Find(ctx, commit)
+	switch {
+	case err != nil:
+		return notKnown{fmt.Errorf("the log store could not be searched for a full pass: %v", err)}
+	case !found:
+		return fmt.Errorf("no full pass is on record for commit %s, so no tag was made. Ask for a full run of it with: landing request-full-run %s", commit, commit)
+	}
+	return nil
+}
+
+// documentationOnly refuses a release commit, checked out, that changes anything of the commit tested but the line's
+// changelog and the change files the release deletes: the tag would ship what no run has seen.
+func (r Releaser) documentationOnly(ctx context.Context, line Line, commit string, made *Made) error {
+	changed, err := r.run(ctx, "diff", "--name-only", "--no-renames", "-z", commit, "HEAD")
+	if err != nil {
+		return err
+	}
+	for _, p := range strings.Split(changed, "\x00") {
+		if p != "" && p != line.Changelog && !slices.Contains(made.Delete, p) {
+			return fmt.Errorf("the release commit would change %s, which the full pass does not cover, so no tag was made", p)
+		}
+	}
+	return nil
 }
 
 // maker is a git call that makes an object (a commit, an annotated tag, a merge): it carries the releaser's identity.
@@ -137,7 +171,7 @@ func (r Releaser) release(ctx context.Context, line Line, commit string) (made *
 	}
 	tags, err := r.remoteTags(ctx)
 	if err != nil {
-		return nil, err
+		return nil, notKnown{err}
 	}
 	tag := ""
 	defer func() {
@@ -161,6 +195,11 @@ func (r Releaser) release(ctx context.Context, line Line, commit string) (made *
 	if err != nil || made == nil {
 		return nil, err
 	}
+	if line.FullPass {
+		if err := r.fullPass(ctx, commit); err != nil {
+			return nil, err
+		}
+	}
 	if err := os.WriteFile(changelog, []byte(made.Changelog), 0o644); err != nil {
 		return nil, err
 	}
@@ -174,6 +213,11 @@ func (r Releaser) release(ctx context.Context, line Line, commit string) (made *
 	}
 	if _, err := r.make(ctx, "commit", "-q", "-m", fmt.Sprintf("Release %s\n\nShips: %s.", made.Tag, strings.Join(made.Plans, ", "))); err != nil {
 		return nil, err
+	}
+	if line.FullPass {
+		if err := r.documentationOnly(ctx, line, commit, made); err != nil {
+			return nil, err
+		}
 	}
 	if _, err := r.make(ctx, "tag", "-a", made.Tag, "-m", made.TagMessage); err != nil {
 		return nil, err

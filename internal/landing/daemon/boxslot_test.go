@@ -175,6 +175,7 @@ func (f boxStore) Put(_ context.Context, key, text string) error {
 
 // boxRig is a rig whose box's job service is reached over a broker of the config a product box gets.
 type boxRig struct {
+	noted noted
 	*rig
 	box  *fakeBox
 	jobs *BoxJobs
@@ -209,6 +210,7 @@ func (b *boxRig) restart() {
 		Commits: func(context.Context, int) ([]githubapp.Commit, error) {
 			return []githubapp.Commit{{SHA: head7, Parents: []string{sha('9'), sha('b')}}}, nil
 		},
+		Passes: &b.noted,
 	}}
 	l := New(p, b.gh, b.gh)
 	l.Now = func() time.Time { return b.now }
@@ -217,6 +219,16 @@ func (b *boxRig) restart() {
 	l.Sleep = func(context.Context, time.Duration) {}
 	b.loop = l
 }
+
+// noted holds the records given to Passes.
+type noted []string
+
+func (n *noted) Test(_ context.Context, r landing.Request, data []byte) error {
+	*n = append(*n, r.Head+" "+string(data))
+	return nil
+}
+
+func (n *noted) Suite(context.Context, []byte) error { return nil }
 
 func (b *boxRig) begin() boxjob.Request {
 	b.t.Helper()
@@ -326,6 +338,9 @@ func TestAProductBoxsTestPostsWhatALocalJobsDoes(t *testing.T) {
 			}
 			if b.exists("landing.json") {
 				t.Error("the slot is still held")
+			}
+			if c.ran && c.want[0] == "success" && !slices.Equal(b.noted, noted{head7 + " " + string(doc)}) {
+				t.Errorf("the accepted record did not reach Passes: %q", b.noted)
 			}
 			copied := b.records[landing.RecordKey("widgets", req.RunID(), false)]
 			if want := c.ran && c.want[0] == "success"; (copied != "") != want {

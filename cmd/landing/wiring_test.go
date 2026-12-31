@@ -76,6 +76,7 @@ when = "landing"
 
 // A product-only move: the loop's next pass builds the scheduled checks and the release lines from the moved copy, with
 // no restart, program swap or set-up; a copy whose settings cannot be built leaves the old wiring and says why once.
+// Passes are noted and full runs served only while a line needs a full pass.
 func TestTheLoopWiringFollowsTheMovedCopyAndKeepsTheOldOnAFailedBuild(t *testing.T) {
 	p := gitfixture.New(t, map[string]string{"factory.toml": wiringTOML}, nil)
 	var said []string
@@ -99,12 +100,25 @@ func TestTheLoopWiringFollowsTheMovedCopyAndKeepsTheOldOnAFailedBuild(t *testing
 	if first == nil || w.loop.Hooks.Release != nil {
 		t.Fatalf("start: task %v, release hook set %v", first, w.loop.Hooks.Release != nil)
 	}
+	passing := func() (bool, bool) { return w.loop.Box.Passes != nil, w.loop.Hooks.FullRun != nil }
 
 	gitfixture.Write(t, p.Main, "factory.toml", wiringTOML+wiringRelease)
 	gitfixture.Git(t, p.Main, "commit", "-am", "the product adds a release line")
 	moved, err := w.loop.Reload()
 	if err != nil || len(moved.Releases) != 1 || w.loop.Hooks.Release == nil || w.sched.Tasks["watch"] == first {
 		t.Fatalf("after the move: %v, releases %d, release hook %v, task rebuilt %v", err, len(moved.Releases), w.loop.Hooks.Release != nil, w.sched.Tasks["watch"] != first)
+	}
+	if noted, served := passing(); noted || served {
+		t.Fatalf("no line needs a full pass: passes %v, full runs %v", noted, served)
+	}
+	needsPass := strings.NewReplacer(`"SHIPPED.md"`, "\"SHIPPED.md\"\nfull_pass = true", `"landing"`, `"request"`).Replace(wiringRelease)
+	gitfixture.Write(t, p.Main, "factory.toml", wiringTOML+needsPass)
+	gitfixture.Git(t, p.Main, "commit", "-am", "the line now needs a full pass")
+	if _, err := w.loop.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	if noted, served := passing(); !noted || !served {
+		t.Fatalf("a line needs a full pass: passes %v, full runs %v", noted, served)
 	}
 	built := w.sched.Tasks["watch"]
 
@@ -115,7 +129,8 @@ func TestTheLoopWiringFollowsTheMovedCopyAndKeepsTheOldOnAFailedBuild(t *testing
 			t.Fatalf("a copy the schedule cannot be built from gave %v", err)
 		}
 	}
-	if w.sched.Tasks["watch"] != built || w.loop.Hooks.Release == nil || len(w.facts.Releases) != 1 {
-		t.Fatalf("a failed rebuild changed the wiring: task kept %v, release hook %v", w.sched.Tasks["watch"] == built, w.loop.Hooks.Release != nil)
+	noted, served := passing()
+	if w.sched.Tasks["watch"] != built || w.loop.Hooks.ServeRequest == nil || len(w.facts.Releases) != 1 || !noted || !served {
+		t.Fatalf("a failed rebuild changed the wiring: task kept %v, request hook %v, passes %v, full runs %v", w.sched.Tasks["watch"] == built, w.loop.Hooks.ServeRequest != nil, noted, served)
 	}
 }

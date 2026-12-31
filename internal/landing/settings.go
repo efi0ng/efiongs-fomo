@@ -66,6 +66,8 @@ type Settings struct {
 	ReadingCommand string `toml:"reading_command"` // optional
 	ReadyKey       string `toml:"ready_key"`       // optional
 	SuiteWorkers   int    `toml:"suite_workers"`   // optional
+	// FullRunPod (optional) is the pod a full run asked for on a commit rents: "cpu" or "gpu"; "" is a card pod.
+	FullRunPod string `toml:"full_run_pod"` // optional
 
 	// Project commands (argument lists, run in the installed release, never in the pull request's tree); each optional.
 	// BeforePod exits 0 to go on, 1 to stop the run with its output as the reason; any other end is only said.
@@ -161,7 +163,7 @@ func missingKey(md toml.MetaData, path []string, typ reflect.Type) string {
 }
 
 var optional = map[string]bool{"card_except": true, "audit_branch_prefix": true, "exclude_providers": true, "pod_env": true, "reading_command": true, "ready_key": true,
-	"suite_workers": true, "before_pod": true, "pod_check": true, "prose_only": true, "after_pass": true}
+	"suite_workers": true, "full_run_pod": true, "before_pod": true, "pod_check": true, "prose_only": true, "after_pass": true}
 
 func (s Settings) validate() error {
 	for _, field := range []struct{ key, value string }{{"start_script", s.StartScript}, {"scope_user", s.ScopeUser}, {"bot_login", s.BotLogin},
@@ -193,6 +195,9 @@ func (s Settings) validate() error {
 	}
 	if !(SpendFloor <= s.SpendDefault && s.SpendDefault <= s.SpendCeiling) || math.IsNaN(s.SpendCeiling) {
 		return fmt.Errorf("[landing] spend_default must be from %.2f up to spend_ceiling", SpendFloor)
+	}
+	if s.FullRunPod != "" && s.FullRunPod != PodCPU && s.FullRunPod != PodGPU {
+		return fmt.Errorf("[landing] full_run_pod must be %q or %q", PodCPU, PodGPU)
 	}
 	if s.SuiteWorkers < 0 {
 		return fmt.Errorf("[landing] suite_workers must not be negative")

@@ -46,6 +46,9 @@ type Hooks struct {
 	Release func(ctx context.Context, commit string) (*queue.ReleaseEntry, error)
 	// ServeRequest answers a release the project asked for by hand: the line to say and whether a release was made.
 	ServeRequest func(ctx context.Context) (line string, released bool, err error)
+	// FullRun serves a full run asked for on a commit. free says this pass found no test to run, so one may start; a run
+	// that is going is looked at either way. The line it returns is said.
+	FullRun func(ctx context.Context, free bool) (string, error)
 	// Update is the daemon's update of itself; forced when a release was just made.
 	Update func(ctx context.Context, forced bool) (bool, error)
 	// UpdateBox asks the project's box for its self-update, and LookForRelease makes the daemon's look for a newer
@@ -201,10 +204,21 @@ func (l *Loop) Pass(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	if occupied || released || l.Stopping() {
-		return nil // a release means master moved: read it again before the next test
+	if !occupied && !released && !l.Stopping() { // a release means master moved: read it again before the next test
+		err = l.chooseNext(ctx, prs, candidates, waiting, base)
 	}
-	return l.chooseNext(ctx, prs, candidates, waiting, base)
+	l.fullRun(ctx, err == nil && !released)
+	return err
+}
+
+// fullRun serves a requested full run after the pass has had its turn: a test that runs or waits for the box holds the
+// slot, so no run is started ahead of it.
+func (l *Loop) fullRun(ctx context.Context, free bool) {
+	if l.Hooks.FullRun == nil {
+		return
+	}
+	free = free && !l.Stopping() && !l.occupied()
+	l.take(func(ctx context.Context) (string, error) { return l.Hooks.FullRun(ctx, free) }, ctx)
 }
 
 // held is why pull requests wait, kept in the order the reasons were met: the loop says them in that order.

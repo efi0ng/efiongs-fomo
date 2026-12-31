@@ -64,11 +64,11 @@ func scheduledCheck(args []string, errs io.Writer, run landing.Runner, now func(
 		fmt.Fprintf(errs, "landing scheduled-check: %v\n", err)
 		return landing.ExitUsage
 	}
-	line, code, goOn := scheduledLine(box, "scheduled-check", asked, func(said string) { fmt.Fprintln(errs, said) }, errs)
+	line, _, code, goOn := scheduledLine(box, "scheduled-check", asked, func(said string) { fmt.Fprintln(errs, said) }, errs)
 	if !goOn {
 		return code
 	}
-	leave, err := box.enter(ctx, o, "") // the product's clone at the target's tip
+	leave, err := box.enter(ctx, o, "", false) // the product's clone at the target's tip
 	defer leave()
 	if errors.Is(err, landing.ErrCloneBusy) {
 		return line.wait(boxjob.CloneBusy, err.Error())

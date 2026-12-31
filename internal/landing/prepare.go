@@ -33,6 +33,7 @@ type Prepared struct {
 	Cap         float64
 	Once        map[string]string // the settings this run alone was given
 	Key         []byte            // the checked deploy key
+	Tree        string            // the tree of what is tested: the trial merge's, or the head's for a suite; "" when unknown
 }
 
 // Prepare is a pull request's run: the key is checked before anything is cloned, the one-run settings are taken, the
@@ -70,6 +71,9 @@ func (e Env) Prepare(ctx context.Context, req Request) (Prepared, error) {
 	if p.Scope.Key != None && p.Scope.Uncovered == "" && e.IsStaticOnly(ctx, p.Work, req.Head, req.Base) {
 		p.Scope = Scope{Key: StaticOnly, Static: true, Pod: p.Scope.Pod}
 	}
+	if p.Merge != "" {
+		p.Tree = e.treeOf(ctx, p.Work, p.Merge)
+	}
 	if err := e.finish(ctx, &p, false); err != nil {
 		return p, err
 	}
@@ -79,6 +83,12 @@ func (e Env) Prepare(ctx context.Context, req Request) (Prepared, error) {
 // PrepareSuite is the whole suite of the target's head, in a clone of its own. It reads no one-run settings: only a
 // pull request's run does.
 func (e Env) PrepareSuite(ctx context.Context, target string) (Prepared, error) {
+	return e.PrepareCommit(ctx, target, "")
+}
+
+// PrepareCommit is PrepareSuite of one commit of the target, "" for its head. It rents the pod the host's full_run_pod
+// names when a commit is asked for.
+func (e Env) PrepareCommit(ctx context.Context, target, commit string) (Prepared, error) {
 	p := Prepared{Work: filepath.Join(e.Dir, SuiteCloneName), Scope: Scope{Key: Full, Static: true}}
 	key, err := VerifiedKey(e.Settings)
 	if err != nil {
@@ -92,10 +102,20 @@ func (e Env) PrepareSuite(ctx context.Context, target string) (Prepared, error) 
 	if err != nil {
 		return p, stopped("%v", err)
 	}
+	if commit != "" {
+		switch on, err := IsAncestor(ctx, e.git, p.Work, commit, head); {
+		case err != nil:
+			return p, stopped("%v", err)
+		case !on:
+			return p, stopped("the commit %s is not on %s", commit, target)
+		}
+		head, p.Scope.Pod = commit, e.Settings.FullRunPod
+	}
 	if problem := e.CheckoutHead(ctx, p.Work, target, target, head); problem != "" {
 		return p, &Stopped{Outcome: "stopped", Reason: problem}
 	}
 	p.Head, p.Base, p.Request = head, head, Request{Target: target, Branch: target, Head: head, Base: head}
+	p.Tree = e.treeOf(ctx, p.Work, head)
 	if p.StartScript = e.readScript(ctx, p.Work, head); p.StartScript == "" {
 		p.StartScript = e.releaseScript()
 	}
@@ -103,6 +123,14 @@ func (e Env) PrepareSuite(ctx context.Context, target string) (Prepared, error) 
 		return p, err
 	}
 	return p, nil
+}
+
+// treeOf is the tree of the commit, "" when git cannot say.
+func (e Env) treeOf(ctx context.Context, work, commit string) string {
+	if code, tree := e.git(ctx, work, "rev-parse", "--verify", "-q", commit+"^{tree}"); code == 0 {
+		return tree
+	}
+	return ""
 }
 
 // finish is the part both runs share when a pod will be asked for: the project's own look before it, then the cap.

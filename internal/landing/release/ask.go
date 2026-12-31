@@ -37,14 +37,23 @@ func Request(ctx context.Context, git landing.Git, repo, target string, line Lin
 	if code, text := git(ctx, repo, "fetch", "-q", url, master); code != 0 {
 		return false, fmt.Sprintf("GitHub's %s could not be fetched: %s", target, text)
 	}
+	if problem := PushTag(ctx, git, repo, url, sha, RequestTag, helper); problem != "" {
+		return false, problem
+	}
+	name := strings.ToUpper(line.Name[:1]) + line.Name[1:]
+	return true, fmt.Sprintf("%s release requested for %s at %s. The runner takes it at its next free moment.", name, target, sha[:7])
+}
+
+// PushTag puts a lightweight tag on sha at origin's url over https, with helper as the credential helper (empty: the
+// checkout's own). It returns why it could not, or "".
+func PushTag(ctx context.Context, git landing.Git, repo, url, sha, tag, helper string) string {
 	args := []string{}
 	if helper != "" {
 		args = append(args, "-c", githubapp.CredentialKey+"=", "-c", githubapp.CredentialKey+"="+helper)
 	}
-	args = append(args, "push", "-q", githubapp.HTTPSURL(url), sha+":"+tagRef)
+	args = append(args, "push", "-q", githubapp.HTTPSURL(url), sha+":refs/tags/"+tag)
 	if code, text := git(ctx, repo, args...); code != 0 {
-		return false, "The request could not be sent to GitHub: " + text
+		return "The request could not be sent to GitHub: " + text
 	}
-	name := strings.ToUpper(line.Name[:1]) + line.Name[1:]
-	return true, fmt.Sprintf("%s release requested for %s at %s. The runner takes it at its next free moment.", name, target, sha[:7])
+	return ""
 }
