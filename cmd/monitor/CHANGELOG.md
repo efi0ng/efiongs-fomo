@@ -1,5 +1,9 @@
 # monitor changelog
 
+## 0.13.2
+
+Built with the landing changes for releases that need a full pass; no change in behaviour.
+
 ## 0.13.1
 
 * Reads a box file whose `[[pods.repository]]` sets `cpu_ram_gb` with `cpu_flavours`. An older `monitor` refuses such a file: update before the keys are set.

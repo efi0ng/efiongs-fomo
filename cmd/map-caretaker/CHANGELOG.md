@@ -1,5 +1,9 @@
 # map-caretaker changelog
 
+## 0.5.5
+
+Built with the landing changes for releases that need a full pass; no change in behaviour.
+
 ## 0.5.4
 
 * Built with the pool's new per-repository CPU pod size; nothing it does changes.
