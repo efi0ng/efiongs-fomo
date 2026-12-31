@@ -55,22 +55,23 @@ static mArea mWorkAreaNear(int x, int y, int w, int h) {
 }
 
 // A borderless NSWindow answers NO to canBecomeKeyWindow, so it would get no keyboard focus and no tooltips. The binding makes a
-// plain NSWindow; its class is swapped for a subclass made once here that answers YES. Main thread only.
+// plain NSWindow, so NSWindow's own answers are replaced once by ones that say YES for this window and ask the original for any
+// other. The window's class is never swapped: WebKit observes the window from the moment the view is in it, the observation lives
+// in the window's class, and a swap loses it (macOS 26 then ends the program). Main thread only.
+static NSWindow *mKeyable;
+
+static void mAnswerYes(SEL ask) {
+	Method m = class_getInstanceMethod([NSWindow class], ask);
+	BOOL (*original)(id, SEL) = (BOOL (*)(id, SEL))method_getImplementation(m);
+	method_setImplementation(m, imp_implementationWithBlock(^BOOL(id self) { return self == mKeyable || original(self, ask); }));
+}
+
 static void mAllowKey(NSWindow *w) {
-	static const char *name = "FomoKeyableWindow";
-	Class sub = objc_getClass(name);
-	if (!sub) {
-		Class base = [w class];
-		sub = objc_allocateClassPair(base, name, 0);
-		const char *types = method_getTypeEncoding(class_getInstanceMethod(base, @selector(canBecomeKeyWindow)));
-		IMP yes = imp_implementationWithBlock(^BOOL(id self) { return YES; });
-		class_addMethod(sub, @selector(canBecomeKeyWindow), yes, types);
-		class_addMethod(sub, @selector(canBecomeMainWindow), yes, types);
-		objc_registerClassPair(sub);
+	if (!mKeyable) {
+		mAnswerYes(@selector(canBecomeKeyWindow));
+		mAnswerYes(@selector(canBecomeMainWindow));
 	}
-	if (![w isKindOfClass:sub]) {
-		object_setClass(w, sub);
-	}
+	mKeyable = w;
 }
 
 // No title bar, no frame, rounded corners, and invisible until the page has drawn (alpha 0, as the layered window is on Windows).
