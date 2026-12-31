@@ -49,6 +49,12 @@
 //	image = "registry.example/dev:1"        # a dev pod's image (RunPod only)
 //	registry_id = "abc123"                  # the provider's registry credential for the image; omit for a public image
 //
+//	[[repository]]                          # optional: a repository's own images, chosen by the request's repository name
+//	name = "example-owner/example"          # letter case does not count
+//	image = "registry.example/test:1"       # its tests', reviews' and landings' pods
+//	cpu_ram_gb = 16                         # with cpu_flavours: its CPU pods' memory, in place of [cpu]'s ram_gb
+//	cpu_flavours = ["cpu5g", "cpu3g"]       # and the flavours that give it; vCPUs, disk and price cap are [cpu]'s
+//
 //	[broker]
 //	listen = "100.64.0.1:4222"            # broker-config: where the broker binds
 //	store_dir = "/var/lib/pod-pool/js"    # broker-config: JetStream's folder

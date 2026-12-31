@@ -16,6 +16,7 @@ const KindDev = "dev"
 type Sort struct {
 	Dev     bool
 	CPU     bool // a CPU pod, no card
+	Size    CPUSize
 	Landing bool // a landing pod: new for each request, never idle
 	// Terms are a landing request's own; set only on the sort a request carries into a rental, nil on a pod's sort.
 	Terms *LandingTerms

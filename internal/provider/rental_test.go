@@ -273,6 +273,16 @@ func TestACPUOrDevPodIsRentedAsACPUPodAndNeverFromVast(t *testing.T) {
 		t.Errorf("%d pods created", len(created))
 	}
 
+	// A sort with a size of its own is rented that memory from its flavours; one no flavour gives is said as such.
+	r, c = rental(t, "runpod", card{"cpu5c", 0.035}, card{"cpu5g", 0.04})
+	r.CPU = &cpu
+	if _, err := r.Rent(context.Background(), prefix+"4", pool.Sort{CPU: true, Size: pool.CPUSize{RAMGB: 8, Flavours: "cpu5g"}}); err != nil || !strings.Contains(string(body(c)["cpu"]), "cpu5g") {
+		t.Fatalf("%v, %s", err, c.created)
+	}
+	if _, err := r.Rent(context.Background(), prefix+"5", pool.Sort{CPU: true, Size: pool.CPUSize{RAMGB: 16, Flavours: "cpu5g"}}); !errors.Is(err, pool.ErrNoSize) {
+		t.Errorf("a size no flavour gives: %v", err)
+	}
+
 	v, vc := rental(t, "vast", card{"card-a", 0.5})
 	v.CPU, v.Dev = &cpu, &dev
 	for _, s := range []pool.Sort{{CPU: true}, {Dev: true}, {Dev: true, CPU: true}} {

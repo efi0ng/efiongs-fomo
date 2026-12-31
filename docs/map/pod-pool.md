@@ -15,6 +15,7 @@ The service that rents pods from GPU/CPU providers, leases each to one holder at
 
 * `serve`: the pool service (`internal/pool`). The only writer of its JetStream bucket `pool`; callers use the subjects `pods.request`, `pods.renew`, `pods.mine`, `pods.release` and `pods.list`, all carrying `ProtocolVersion` (`protocol.go`). A release may carry `ran` (what the holder ran and its model cost) with optional `issues` and `spend_not_known`: at most five issues of 200 characters each (line breaks become spaces), in the tool's own fixed words, cut by the pool and kept in the pod's record; an older holder leaves them out and an older pool ignores them.
 * Repository images (`internal/pool/repository.go`): the pool file's optional `[[repository]]` gives a repository `image`, `dev_image`, `dev_registry_id` and `review_cpu` (its reviews run on CPU pods). A request names its `repository`, never an image; a grant names it back when the pod has its image, else the caller warns. A repository's dev image never gets the default one's registry credential, even under the default image's name.
+* A repository's CPU size: `cpu_ram_gb` with `cpu_flavours` (both or neither, and only with `[cpu]`) rent its CPU pods (reviews', landings' and dev pods') with that memory from those flavours; the vCPUs, disk and price cap stay `[cpu]`'s. A pool file without them has neither key.
 * `list [--json]`: the service's pods, as monitors read them (each with its kind and its ended leases); `list --provider` reads the providers directly, no broker.
 * `lease [flags] -- COMMAND...` (`cmd/pod-pool/lease.go`, `internal/lease`): holds one landing pod for a project's command (`--repository owner/name` picks its image). It asks in rounds, checks the pod is fit (the host's reading, then the project's check), runs COMMAND with the pod's address and key path in its environment, renews the lease, releases it with removal at the end and writes a JSON report. A pod not fit at its ready limit is named with the last read that failed on its own, not the read the limit cut off; a host refused as busy is named with its whole reading (host CPUs, load, free CPUs, workers, slowdown).
 * `sweep`: removes every pod with the pool's name prefix (and the landing prefix) through the providers, for when the service is not there.
@@ -52,6 +53,8 @@ The providers' REST APIs (keys read from the variable each provider names in `ke
 * Every lease asks as a landing, so a lease for a scheduled suite uses a landing's reserved place the same way, and a landing may wait behind it.
 * A repository with a `[[repository]]` table has review pods of its own (idle, renting and saved); those without one, and requests naming none, share the default pods. A waiting review with no free place removes the longest-idle review pod it cannot use: another repository's or image's, or card against CPU (`made room`).
 * A pod keeps the image and credential it was rented with, so after the default image changes it is not granted; an older pool's record, which has none, reads as the current default.
+* A pod also keeps the repository's CPU size it was rented with: after the setting changes it is neither granted nor taken over by a landing, and goes as idle or unclaimed. A record without one is of `[cpu]`'s size.
+* Only the provider's catalogue knows a flavour's memory: a size no allowed flavour gives is `ErrNoSize`, an `ErrNoStock` (nothing rented, no failed start). The reply names the repository and the GB, and the caller asks again within its renting limit; it never gets a smaller CPU pod.
 * The lease prints neither the lease id nor key content; COMMAND gets the key's path. At the cap and after the stop grace the lease kills COMMAND only, not its children, after releasing the pod.
 * Lease exit codes: 0 done, 1 done but COMMAND failed, 2 usage, 3 cap, 4 stopped, 5 no pod, 6 the lease's own failure (pool, key, config, progress file or report; the report ends `error` when it can be written). A refused renewal ends as stopped. A hard-killed lease is left to lease lapse.
 * Where the pool's start script is the container's first process (RunPod, and Vast in `args` mode), every orphan on the pod becomes its child: it ends in a bash loop that waits on a short `sleep` and so reaps them. `exec sleep infinity` reaped none, and the zombies failed tests that wait for a process to go (FOMO-189).
@@ -62,7 +65,7 @@ The providers' REST APIs (keys read from the variable each provider names in `ke
 ## Avoid
 * A provider key, a private key or a token in the config file: keys come from the environment variable named by `key_env`.
 * Calling a provider while holding the pool's lock.
-* An image or registry id taken from a request: only the pool file chooses them, since a [product box](product-box.md) is not trusted.
+* An image, registry id or CPU size taken from a request: only the pool file chooses them, since a [product box](product-box.md) is not trusted.
 * A secret through the broker or the service: model and deploy keys go from the session over SSH.
 * A cross-account JetStream watch: only the CI account has JetStream, and a watch needs broad delivery grants.
 

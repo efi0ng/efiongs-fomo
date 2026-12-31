@@ -97,7 +97,7 @@ func (p *Pool) orphanLocked(w *waiter, owned map[string]bool) *pod {
 	forPR := normalOrigin(w.req.Origin).For
 	var found *pod
 	for _, pd := range p.pods {
-		if pd.landing() && pd.For == forPR && pd.Repository == w.repository && pd.Image == w.sort.Image && pd.CPU == w.sort.CPU && !owned[pd.Name] && !pd.Removing && pd.Lease == "" && pd.LastLease == "" && len(pd.Uses) == 0 &&
+		if pd.landing() && pd.For == forPR && pd.Repository == w.repository && pd.Image == w.sort.Image && pd.CPU == w.sort.CPU && pd.Size == w.sort.Size && !owned[pd.Name] && !pd.Removing && pd.Lease == "" && pd.LastLease == "" && len(pd.Uses) == 0 &&
 			(found == nil || pd.Started.Before(found.Started)) {
 			found = pd
 		}

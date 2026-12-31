@@ -3,12 +3,16 @@ package pool
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 )
 
 // ErrNoStock is what a provider's Rent wraps when no pod was made because no allowed card or CPU flavour is on offer: nothing was rented
 // and nothing was paid, so the pool does not count it as a failed rental.
 var ErrNoStock = errors.New("no stock")
+
+// ErrNoSize is the ErrNoStock of a CPU pod whose size no allowed flavour gives, in stock or not.
+var ErrNoSize = fmt.Errorf("%w: no allowed CPU flavour gives the size", ErrNoStock)
 
 // Machine is a rented pod as the provider gives it: where to reach it and its price.
 type Machine struct {

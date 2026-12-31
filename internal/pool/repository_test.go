@@ -100,6 +100,41 @@ func TestAChangedDefaultImageNeverServesAnOlderPodAfterARestart(t *testing.T) {
 	}
 }
 
+// A repository that sets its CPU size is rented it, one that sets none is rented as before; a pod of the old size stays
+// unserved after the setting changes, and a size no flavour gives is refused by name.
+func TestARepositorysCPUSizeIsRentedAndNeverServedByAnOlderPod(t *testing.T) {
+	sized := func() pool.Config {
+		c := repoConfig()
+		c.Repositories[0].CPURAMGB, c.Repositories[0].CPUFlavours = 16, []string{"cpu5g", "cpu3g"}
+		return c
+	}
+	cpu := func(repository string) pool.RequestIn {
+		in := repoIn(repository)
+		in.CPU = true
+		return in
+	}
+	r := newRig(t, repoConfig())
+	old := r.send(cpu("acme/one"))
+	r.release(old.Lease)
+	r.open(sized())
+	got, other := r.send(cpu("acme/one")), r.send(cpu("acme/two"))
+	sorts := r.fake.SortsRented()
+	if !got.OK || got.Pod.Name == old.Pod.Name || !other.OK || len(sorts) != 3 || sorts[1].Size != (pool.CPUSize{RAMGB: 16, Flavours: "cpu5g,cpu3g"}) || sorts[2].Size != (pool.CPUSize{}) {
+		t.Fatalf("%+v and %+v, rented %+v", got, other, sorts)
+	}
+	r.release(got.Lease)
+	r.open(sized())
+	if again := r.send(cpu("acme/one")); again.Pod == nil || again.Pod.Name != got.Pod.Name {
+		t.Fatalf("the sized pod was not served again after a restart: %+v", again)
+	}
+
+	r = newRig(t, sized())
+	r.fake.RentErr, r.other.RentErr = pool.ErrNoSize, pool.ErrNoSize
+	if no := r.send(cpu("acme/one")); !no.NoPod || no.Provider != "" || no.Error != "no allowed CPU flavour gives the 16 GB of repository acme/one" {
+		t.Fatalf("a size no flavour gives: %+v", no)
+	}
+}
+
 func TestARentalUnderWayCountsOnlyForRequestsOfItsImage(t *testing.T) {
 	r := newRig(t, repoConfig())
 	r.fake.Hold, r.fake.Entered = make(chan struct{}), make(chan string, 3)

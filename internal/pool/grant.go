@@ -55,6 +55,9 @@ func (p *Pool) Enqueue(in RequestIn) *Ticket {
 	if in.Kind == "" && table != nil && table.ReviewCPU {
 		w.sort.CPU = true
 	}
+	if w.sort.CPU {
+		w.sort.Size = table.cpuSize()
+	}
 	t := &Ticket{p, w}
 	switch {
 	case versionError(in.V) != "":
@@ -329,7 +332,7 @@ func (p *Pool) startRentalLocked(s Sort, w *waiter) string {
 		return ""
 	}
 	name := p.cfg.prefixOf(s) + suffix
-	pd := &pod{Name: name, Started: p.now(), CPU: s.CPU, Image: s.Image, Registry: s.Registry, Repository: s.Repository}
+	pd := &pod{Name: name, Started: p.now(), CPU: s.CPU, Size: s.Size, Image: s.Image, Registry: s.Registry, Repository: s.Repository}
 	if s.Dev {
 		pd.Kind = KindDev
 	}
@@ -349,6 +352,7 @@ func (p *Pool) rent(name string, s Sort) {
 		by      Provider
 		last    Provider // the last provider tried
 		failed  Provider // the last whose rental made a pod that failed: no stock made none
+		lastErr error
 	)
 	tries := &tryCollector{now: p.now}
 	ctx := context.WithValue(p.ctx, tryKey{}, tries)
@@ -372,7 +376,7 @@ func (p *Pool) rent(name string, s Sort) {
 			break
 		}
 		tries.note(prov.Name(), err)
-		last = prov
+		last, lastErr = prov, err
 		if !errors.Is(err, ErrNoStock) {
 			failed = prov
 		}
@@ -397,7 +401,7 @@ func (p *Pool) rent(name string, s Sort) {
 		p.savePod(pd)
 		p.saveRecord(recordOf(pd, WhyRentalFailed, p.now()))
 		p.health[last.Name()].next = p.now() // listed at the next tick
-		p.failRentalLocked(s, pd, failed, last != nil && failed == nil)
+		p.failRentalLocked(s, pd, failed, lastErr)
 	default:
 		delete(p.pods, name)
 		if pd.Pending { // a landing pod saved before its rental
@@ -406,7 +410,7 @@ func (p *Pool) rent(name string, s Sort) {
 		if !(s.Landing && last != nil && failed == nil) { // a landing that found no stock rented nothing: no record
 			p.saveRecord(recordOf(pd, WhyRentalFailed, p.now()))
 		}
-		p.failRentalLocked(s, pd, failed, last != nil && failed == nil)
+		p.failRentalLocked(s, pd, failed, lastErr)
 	}
 	p.dispatchLocked()
 }
@@ -414,10 +418,14 @@ func (p *Pool) rent(name string, s Sort) {
 // failRentalLocked answers the request the rental was for: the landing request that named the pod, else the oldest of
 // the sort. The reply names the provider whose pod failed, so a landing's holder can count it; with no stock (no card or
 // CPU flavour was on offer, nothing was rented) it names none. A landing whose request is gone (its round ended) leaves the answer for the
-// same pull request's next request.
-func (p *Pool) failRentalLocked(s Sort, pd *pod, failed Provider, noStock bool) {
+// same pull request's next request. last is the last provider's error, nil when none was asked.
+func (p *Pool) failRentalLocked(s Sort, pd *pod, failed Provider, last error) {
 	o := noPod("no provider could rent a pod%s", p.downNoteLocked())
-	if noStock {
+	switch {
+	case failed != nil || last == nil:
+	case s.Size != CPUSize{} && errors.Is(last, ErrNoSize):
+		o = noPod("no allowed CPU flavour gives the %d GB of repository %s%s", s.Size.RAMGB, pd.Repository, p.downNoteLocked())
+	default:
 		o = noPod("no allowed %s is on offer%s", s.Wanted(), p.downNoteLocked())
 	}
 	if failed != nil {
