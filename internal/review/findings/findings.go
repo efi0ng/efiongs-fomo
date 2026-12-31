@@ -13,7 +13,8 @@ import (
 // Schema is told to the harness with the path to write; the README documents it. Every claim has a "how"; a shown claim's names what shows it.
 const Schema = `{"evidence": [{"claim": "...", "shown": true, "how": "what shows it"}, {"claim": "...", "shown": false, "how": "what is missing"}],
  "correctness": [{"id": "c1", "title": "...", "test": "<the catching test's id as the test runner names it>", "evidence": "..."}],
- "push_back": [{"point": "...", "evidence": "..."}]}`
+ "push_back": [{"point": "...", "evidence": "..."}],
+ "left_out": ["..."]}`
 
 // Form is told to the harness after the schema: what each text holds and what it leaves out. The keys do not change.
 const Form = `Keep each text short and as data:
@@ -21,6 +22,7 @@ const Form = `Keep each text short and as data:
 - correctness: "title" is the defect as one claim in one sentence. "evidence" is references with their result in a few words, one a line (path and line, command and result), never a retelling or your reasoning.
 - push_back: "point" is four lines: first a summary, a label of a few words that names what is claimed, like a heading (a phrase, usually no verb); it must stand alone for a reader who sees nothing else and must not soften the claim; then the claim in one sentence; "Cost if left:" one sentence; "Change:" one sentence. "evidence" is references with their result as above.
 - A line the prompt asks to lead a title or a point comes first, before the summary.
+- left_out: the findings the prompt says to leave out, one string each, in this line form: Finding: <what> | impact <level>: <why> | likelihood <level>: <why> | proof: <reference, none, or failed: why> | done: <fixed in commit, reported, asked, or left>
 - Say nothing of how you worked.`
 
 // File is findings.json.
@@ -28,6 +30,9 @@ type File struct {
 	Evidence    []Evidence    `json:"evidence"`
 	Correctness []Correctness `json:"correctness"`
 	PushBack    []PushBack    `json:"push_back"`
+	// LeftOut is a list of strings, one for each finding the reviewer did not report. It is kept raw and read from the
+	// record's findings.json, so that another shape costs none of the other findings.
+	LeftOut json.RawMessage `json:"left_out"`
 }
 
 // Evidence is one claim of the plan's evidence plan: shown by the branch's own tests and runs, or not.
@@ -59,6 +64,15 @@ func Parse(text string) (File, error) {
 	}
 	err := json.Unmarshal([]byte(text), &f)
 	return f, err
+}
+
+// LeftOutNote says in the tool's own words that left_out is not a list of strings; "" when it is one, or absent.
+func (f File) LeftOutNote() string {
+	var lines []string
+	if len(f.LeftOut) == 0 || json.Unmarshal(f.LeftOut, &lines) == nil {
+		return ""
+	}
+	return "left_out in findings.json is not a list of strings"
 }
 
 // Confirmed is a correctness finding whose catching test failed and was judged a code bug.

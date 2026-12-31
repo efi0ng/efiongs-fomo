@@ -64,6 +64,7 @@ efiongs-fomo-plan-challenger = "claude-opus-5-6"
 efiongs-fomo-quality-engineer = "claude-opus-5-6"
 efiongs-fomo-step-remediator-high = "claude-opus-5-6"
 efiongs-fomo-report-writer = "haiku"
+efiongs-fomo-fact-checker = "haiku"
 
 [agents.opencode]
 model = "openai/gpt-6.2-sol"
@@ -77,6 +78,7 @@ efiongs-fomo-plan-challenger = "openai/gpt-6.3-astra"
 efiongs-fomo-quality-engineer = "openai/gpt-6.3-astra"
 efiongs-fomo-step-remediator-high = "openai/gpt-6.3-astra"
 efiongs-fomo-report-writer = "openai/gpt-6-luna"
+efiongs-fomo-fact-checker = "openai/gpt-6-luna"
 explore = "openai/gpt-6-luna"
 general = "openai/gpt-6-luna"
 
