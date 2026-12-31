@@ -50,7 +50,7 @@ type Releaser struct {
 	Passes passes.Log
 }
 
-// notKnown is a check of a line that needs a full pass that could not be made: the request it serves stays.
+// notKnown is a check of the commit asked for that could not be made: the request it serves stays.
 type notKnown struct{ error }
 
 // fullPass refuses the commit unless a full pass is on record for it.

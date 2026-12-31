@@ -88,7 +88,7 @@ func (r Releaser) serve(ctx context.Context, line Line, commit string) (Outcome,
 		return Outcome{}, err
 	}
 	on, err := landing.IsAncestor(ctx, r.Git, r.Work, commit, "origin/"+r.Target)
-	if err != nil && line.FullPass { // the request stays: nothing is known of the commit
+	if err != nil { // the request stays: nothing is known of the commit
 		return Outcome{}, notKnown{err}
 	}
 	if !on {
