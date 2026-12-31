@@ -91,13 +91,14 @@ type lostFail struct {
 const lostFailKeep = 2 * time.Minute
 
 // orphanLocked is the landing pod of the request's repository and pull request that no request waits for any more (its round ended, or
-// its caller came back): a rental under way or a ready pod of the request's kind and image, never one granted before. The next
+// its caller came back): a rental under way or a ready pod of the request's kind, image and credential, never one granted
+// before. The next
 // request takes it over, as a review's next round finds the pod it started.
 func (p *Pool) orphanLocked(w *waiter, owned map[string]bool) *pod {
 	forPR := normalOrigin(w.req.Origin).For
 	var found *pod
 	for _, pd := range p.pods {
-		if pd.landing() && pd.For == forPR && pd.Repository == w.repository && pd.Image == w.sort.Image && pd.CPU == w.sort.CPU && pd.RAMGB == w.sort.RAMGB && !owned[pd.Name] && !pd.Removing && pd.Lease == "" && pd.LastLease == "" && len(pd.Uses) == 0 &&
+		if pd.landing() && pd.For == forPR && pd.Repository == w.repository && pd.Image == w.sort.Image && pd.Registry == w.sort.Registry && pd.CPU == w.sort.CPU && pd.RAMGB == w.sort.RAMGB && !owned[pd.Name] && !pd.Removing && pd.Lease == "" && pd.LastLease == "" && len(pd.Uses) == 0 &&
 			(found == nil || pd.Started.Before(found.Started)) {
 			found = pd
 		}

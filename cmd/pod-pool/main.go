@@ -52,6 +52,7 @@
 //	[[repository]]                          # optional: a repository's own images, chosen by the request's repository name
 //	name = "example-owner/example"          # letter case does not count
 //	image = "registry.example/test:1"       # its tests', reviews' and landings' pods
+//	registry_id = "abc123"                  # the provider's registry credential for image (RunPod only); omit for a public image
 //	cpu_ram_gb = 16                         # with cpu_flavours: the least memory of its CPU pods, in place of [cpu]'s ram_gb
 //	cpu_flavours = ["cpu5g", "cpu3g"]       # and the flavours that give it; vCPUs, disk and price cap are [cpu]'s
 //

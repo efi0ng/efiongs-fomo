@@ -192,7 +192,7 @@ const repositoryTable = "[[pods.repository]]\nname = \"acme/own\"\nimage = \"reg
 // The pool file a refresh writes keeps the repositories, as the pool reads them.
 func TestTheRefreshedPoolFileKeepsTheRepositories(t *testing.T) {
 	text := strings.Replace(boxtest.CentralText, "max_pods = 6", "max_pods = 6\ncpu_max_price_per_hour = 0.2", 1) + repositoryTable +
-		"dev_image = \"registry.example/own-dev:1\"\ndev_registry_id = \"cred\"\nreview_cpu = true\n" + strings.Replace(repositoryTable, "acme/own", "acme/two", 1) + "cpu_ram_gb = 16\ncpu_flavours = [\"cpu5g\", \"cpu3g\"]\n"
+		"registry_id = \"img-cred\"\ndev_image = \"registry.example/own-dev:1\"\ndev_registry_id = \"cred\"\nreview_cpu = true\n" + strings.Replace(repositoryTable, "acme/own", "acme/two", 1) + "cpu_ram_gb = 16\ncpu_flavours = [\"cpu5g\", \"cpu3g\"]\n"
 	box, err := cibox.CentralBox(text, "central.toml", "")
 	if err != nil {
 		t.Fatal(err)
@@ -207,10 +207,10 @@ func TestTheRefreshedPoolFileKeepsTheRepositories(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, err := pool.LoadConfig(file)
-	want := []pool.Repository{{Name: "acme/own", Image: "registry.example/own:1", DevImage: "registry.example/own-dev:1", DevRegistryID: "cred", ReviewCPU: true},
+	want := []pool.Repository{{Name: "acme/own", Image: "registry.example/own:1", RegistryID: "img-cred", DevImage: "registry.example/own-dev:1", DevRegistryID: "cred", ReviewCPU: true},
 		{Name: "acme/two", Image: "registry.example/own:1", CPURAMGB: 16, CPUFlavours: []string{"cpu5g", "cpu3g"}}}
-	// A repository with no size carries no key of one.
-	if err != nil || !reflect.DeepEqual(c.Repositories, want) || strings.Count(refreshed, "cpu_ram_gb") != 1 || strings.Count(refreshed, "cpu_flavours") != 1 {
+	// A repository with no size or credential carries no key of one; the other registry_id is [dev]'s, always written.
+	if err != nil || !reflect.DeepEqual(c.Repositories, want) || strings.Count(refreshed, "\nregistry_id") != 2 || strings.Count(refreshed, "cpu_ram_gb") != 1 || strings.Count(refreshed, "cpu_flavours") != 1 {
 		t.Errorf("%v\n%s", err, refreshed)
 	}
 }

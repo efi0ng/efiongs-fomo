@@ -24,10 +24,10 @@ type plan struct {
 	first    []string // cards a landing request asks to try first, in order
 }
 
-// Rents is whether the provider rents that sort of pod: only RunPod rents a CPU pod or a dev pod (its account holds the
-// image's registry login; Vast.ai sends it with each rental).
+// Rents is whether the provider rents that sort of pod: only RunPod rents a CPU pod, a dev pod or a pod whose image
+// needs a registry credential (its account holds the image's registry login; Vast.ai sends it with each rental).
 func (r *Rental) Rents(s pool.Sort) bool {
-	if !s.Dev && !s.CPU {
+	if !s.Dev && !s.CPU && s.Registry == "" {
 		return true
 	}
 	_, ok := r.API.(CPUAPI)

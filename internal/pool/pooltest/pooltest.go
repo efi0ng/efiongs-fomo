@@ -58,7 +58,7 @@ type Fake struct {
 	// TriedFirst, when set, is a failed try inside Rent (another card) that the pool is told of before Rent goes on.
 	TriedFirst error
 
-	// NoDev makes the provider refuse to rent a dev or a CPU pod, as Vast.ai does. Sorts is the sort of each pod rented.
+	// NoDev makes the provider refuse to rent a dev pod, a CPU pod or one with a registry credential, as Vast.ai does. Sorts is the sort of each pod rented.
 	NoDev bool
 	sorts []pool.Sort
 	found map[string]time.Time // when each pod added with AddDev was rented
@@ -82,8 +82,8 @@ func (f *Fake) Name() string {
 	return "fake"
 }
 
-// Rents is false for a dev or CPU pod when NoDev is set.
-func (f *Fake) Rents(s pool.Sort) bool { return !f.NoDev || (!s.Dev && !s.CPU) }
+// Rents is false for a dev or CPU pod, or one with a registry credential, when NoDev is set.
+func (f *Fake) Rents(s pool.Sort) bool { return !f.NoDev || (!s.Dev && !s.CPU && s.Registry == "") }
 
 func (f *Fake) Rent(ctx context.Context, name string, s pool.Sort) (pool.Machine, error) {
 	if f.Entered != nil {
