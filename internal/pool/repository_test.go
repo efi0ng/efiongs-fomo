@@ -334,7 +334,25 @@ func TestAnImagesCredentialIsRentedAndNoPodOfAnotherIsGranted(t *testing.T) {
 		t.Errorf("a landing after the credential changed: %+v, rented with %q; the old pod is %s", got, rented(), waiting)
 	}
 
-	// The fake that cannot carry a credential is tried first, and is never asked; with no other, nothing is rented.
+	// A pod rented with no credential is not granted once the key is set.
+	r = newRig(t, with(""))
+	bare := r.send(repoIn("acme/two"))
+	r.release(bare.Lease)
+	r.open(with("c1"))
+	if got := r.send(repoIn("acme/two")); !got.OK || got.Pod.Name == bare.Pod.Name || rented() != "c1" {
+		t.Errorf("after the key was set: %+v, rented with %q; the bare pod is %s", got, rented(), bare.Pod.Name)
+	}
+
+	// The fake that cannot carry a credential is tried first: it rents the public repository's pod and is never asked for
+	// the private one's. With no other provider, nothing is rented.
+	r = newRig(t, with("c1"))
+	r.fake.NoDev = true
+	public, private := r.send(repoIn("acme/one")), r.send(repoIn("acme/two"))
+	asked, carried := r.fake.SortsRented(), r.other.SortsRented()
+	if !public.OK || !private.OK || len(asked) != 1 || asked[0].Image != "one-img" || asked[0].Registry != "" ||
+		len(carried) != 1 || carried[0].Image != "two-img" || carried[0].Registry != "c1" {
+		t.Errorf("public %+v, private %+v; the first provider rented %+v, the second %+v", public, private, asked, carried)
+	}
 	r = newRig(t, with("c1"))
 	r.fake.NoDev = true
 	if a, b := r.send(repoIn("acme/two")), r.send(landing); !a.OK || !b.OK || r.fake.Rented() != 0 || r.other.Rented() != 2 {

@@ -413,6 +413,7 @@ func TestARepositorysImageIsRentedWithItsOwnCredentialAlone(t *testing.T) {
 		{pool.Sort{Image: "own-img"}, "own-img", ""},
 		{pool.Sort{CPU: true, Image: "own-img"}, "own-img", ""},
 		{pool.Sort{Image: "own-img", Registry: "img-cred"}, "own-img", "img-cred"},
+		{pool.Sort{CPU: true, Image: "own-img", Registry: "img-cred"}, "own-img", "img-cred"},
 		{pool.Sort{Landing: true, Image: "own-img", Registry: "img-cred"}, "own-img", "img-cred"},
 		{pool.Sort{}, "img", ""},
 	} {

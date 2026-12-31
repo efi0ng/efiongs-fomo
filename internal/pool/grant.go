@@ -45,14 +45,19 @@ func (p *Pool) Request(ctx context.Context, in RequestIn) Reply { return p.Enque
 // Enqueue queues a request at once: requests are granted in the order they were enqueued.
 func (p *Pool) Enqueue(in RequestIn) *Ticket {
 	w := &waiter{req: in, done: make(chan outcome, 1), sort: Sort{Dev: in.Kind == KindDev, CPU: in.CPU}}
+	w.repository = oneLine(RepositoryName(in.Repository), 2*textMax)
+	table := p.cfg.repository(w.repository)
+	// The image and its credential are on the sort before any provider is asked whether it rents it.
+	var own bool
+	if w.sort.Image, w.sort.Registry, own = p.cfg.imageFor(table, w.sort.Dev); own {
+		w.own = w.repository
+	}
 	if in.Kind == KindLanding {
 		w.sort.Landing = true
 		w.sort.Terms = &LandingTerms{MaxPricePerHour: in.MaxPricePerHour, Cards: in.Cards, ExcludeProviders: in.ExcludeProviders}
 		// Where the pool can rent this request no CPU pod, it gets a card pod; the grant says which it is.
 		w.sort.CPU = in.CPU && p.rentsCPU(w.sort)
 	}
-	w.repository = oneLine(RepositoryName(in.Repository), 2*textMax)
-	table := p.cfg.repository(w.repository)
 	if in.Kind == "" && table != nil && table.ReviewCPU {
 		w.sort.CPU = true
 	}
@@ -74,10 +79,6 @@ func (p *Pool) Enqueue(in RequestIn) *Ticket {
 	case w.sort.CPU && p.cfg.CPU == nil:
 		w.done <- outcome{reply: refuse("this pool rents no CPU pods")}
 	default:
-		var own bool
-		if w.sort.Image, w.sort.Registry, own = p.cfg.imageFor(table, w.sort.Dev); own {
-			w.own = w.repository
-		}
 		if table != nil && !w.sort.Landing {
 			w.sort.Repository = w.repository
 		}
