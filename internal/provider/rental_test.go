@@ -273,14 +273,23 @@ func TestACPUOrDevPodIsRentedAsACPUPodAndNeverFromVast(t *testing.T) {
 		t.Errorf("%d pods created", len(created))
 	}
 
-	// A sort with a size of its own is rented that memory from its flavours; one no flavour gives is said as such.
+	// A repository's own size is rented from its flavours, under the [cpu] table's price cap; one no flavour gives is said
+	// as such.
+	sized := func(flavour string) pool.Sort { return pool.Sort{CPU: true, RAMGB: 16, Flavours: &[]string{flavour}} }
 	r, c = rental(t, "runpod", card{"cpu5c", 0.035}, card{"cpu5g", 0.04})
 	r.CPU = &cpu
-	if _, err := r.Rent(context.Background(), prefix+"4", pool.Sort{CPU: true, Size: pool.CPUSize{RAMGB: 8, Flavours: "cpu5g"}}); err != nil || !strings.Contains(string(body(c)["cpu"]), "cpu5g") {
-		t.Fatalf("%v, %s", err, c.created)
+	m, err = r.Rent(context.Background(), prefix+"4", sized("cpu5g"))
+	if b := body(c); err != nil || m.PricePerHour != 0.16 || string(b["cpu"]) != `{"id":"cpu5g","vcpuCount":4}` {
+		t.Fatalf("%+v, %v, %s", m, err, c.created)
 	}
-	if _, err := r.Rent(context.Background(), prefix+"5", pool.Sort{CPU: true, Size: pool.CPUSize{RAMGB: 16, Flavours: "cpu5g"}}); !errors.Is(err, pool.ErrNoSize) {
+	if _, err := r.Rent(context.Background(), prefix+"5", sized("cpu5c")); !errors.Is(err, pool.ErrNoSize) {
 		t.Errorf("a size no flavour gives: %v", err)
+	}
+	r, c = rental(t, "runpod", card{"cpu5g", 0.06})
+	r.CPU = &cpu
+	_, err = r.Rent(context.Background(), prefix+"6", sized("cpu5g"))
+	if created, _, _ := c.snapshot(); !errors.Is(err, pool.ErrNoStock) || errors.Is(err, pool.ErrNoSize) || len(created) != 0 {
+		t.Errorf("a sized pod over the ceiling: %v, created %v", err, created)
 	}
 
 	v, vc := rental(t, "vast", card{"card-a", 0.5})

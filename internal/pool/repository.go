@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -17,25 +18,23 @@ type Repository struct {
 	DevRegistryID string `toml:"dev_registry_id,omitempty" optional:"true"`
 	// ReviewCPU gives the repository's reviews a CPU pod, whatever the request asks.
 	ReviewCPU bool `toml:"review_cpu,omitempty" optional:"true"`
-	// CPURAMGB and CPUFlavours, set together, give the repository's CPU pods that memory from those flavours in place of
-	// the [cpu] table's. The vCPUs, disk and price cap stay the table's.
-	CPURAMGB    int      `toml:"cpu_ram_gb,omitzero" optional:"true"`
+	// CPURAMGB and CPUFlavours, set together, rent the repository's CPU pods from those flavours in place of the [cpu]
+	// table's, with at least that memory (as ram_gb is the least). The vCPUs, disk and price cap stay the table's.
+	CPURAMGB    MemoryGB `toml:"cpu_ram_gb,omitzero" optional:"true"`
 	CPUFlavours []string `toml:"cpu_flavours,omitempty" optional:"true"`
 }
 
-// CPUSize is the CPU pod a repository asks for in place of the [cpu] table's; zero is the table's. A pod keeps the one it
-// was rented with, so it is never granted to a request for another.
-type CPUSize struct {
-	RAMGB    int    `json:"ram_gb"`
-	Flavours string `json:"flavours"` // comma-separated, so that a Sort stays comparable
-}
+// MemoryGB is an amount of memory a file sets: a written 0 is refused at reading, never read as a key left out.
+type MemoryGB int
 
-// cpuSize is the repository's own CPU size; zero for a nil repository or one that sets none.
-func (r *Repository) cpuSize() CPUSize {
-	if r == nil || r.CPURAMGB == 0 {
-		return CPUSize{}
+// UnmarshalTOML refuses what is not a whole number above 0.
+func (m *MemoryGB) UnmarshalTOML(value any) error {
+	n, ok := value.(int64)
+	if !ok || n <= 0 {
+		return errors.New("must be a whole number of GB above 0")
 	}
-	return CPUSize{r.CPURAMGB, strings.Join(r.CPUFlavours, ",")}
+	*m = MemoryGB(n)
+	return nil
 }
 
 func (c Config) validateCPUSize(r Repository) error {
@@ -46,6 +45,8 @@ func (c Config) validateCPUSize(r Repository) error {
 		return errors.New("cpu_ram_gb is needed with cpu_flavours and must be above 0")
 	case len(r.CPUFlavours) == 0:
 		return errors.New("cpu_flavours is needed with cpu_ram_gb: at least one flavour")
+	case slices.ContainsFunc(r.CPUFlavours, func(f string) bool { return strings.TrimSpace(f) == "" }):
+		return errors.New("cpu_flavours holds a blank flavour")
 	case c.CPU == nil:
 		return errors.New("cpu_ram_gb needs CPU pods: a [cpu] table (in a box file, pods.cpu_max_price_per_hour)")
 	}

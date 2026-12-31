@@ -1,3 +1,3 @@
 PATCH
 
-* Reads a box file whose `[[pods.repository]]` sets a CPU pod size (`cpu_ram_gb`, `cpu_flavours`); update before the box file holds one.
+* Reads a box file whose `[[pods.repository]]` sets `cpu_ram_gb` with `cpu_flavours`. An older `monitor` refuses such a file: update before the keys are set.

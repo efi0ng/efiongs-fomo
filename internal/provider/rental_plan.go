@@ -2,7 +2,6 @@ package provider
 
 import (
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
@@ -47,8 +46,8 @@ func (r *Rental) planFor(s pool.Sort) (plan, error) {
 		}
 		pl.want = Want{Cards: r.CPU.Flavours, MinVCPUs: r.CPU.VCPUs, MinRAMGB: r.CPU.RAMGB, CPU: true, DiskGB: r.CPU.DiskGB}
 		pl.disk, pl.maxPrice = r.CPU.DiskGB, r.CPU.MaxPricePerHour
-		if s.Size != (pool.CPUSize{}) {
-			pl.want.Cards, pl.want.MinRAMGB = strings.Split(s.Size.Flavours, ","), s.Size.RAMGB
+		if s.RAMGB > 0 {
+			pl.want.Cards, pl.want.MinRAMGB = *s.Flavours, s.RAMGB
 		}
 	}
 	if s.Landing {

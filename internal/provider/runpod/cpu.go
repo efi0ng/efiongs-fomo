@@ -58,11 +58,14 @@ func (a *API) CPUOffers(ctx context.Context, w provider.Want) ([]provider.Offer,
 	var offers []provider.Offer
 	sized := false
 	for _, c := range out.CPUs {
-		if !slices.Contains(w.Cards, c.ID) || c.Price.SecurePerVCPU <= 0 || w.MinVCPUs < c.VCPU.Min || w.MinVCPUs > c.VCPU.Max ||
+		if !slices.Contains(w.Cards, c.ID) || w.MinVCPUs < c.VCPU.Min || w.MinVCPUs > c.VCPU.Max ||
 			c.DiskPerVCPU*n < float64(w.DiskGB) || c.RAMPerVCPU*n < float64(w.MinRAMGB) {
 			continue
 		}
 		sized = true
+		if c.Price.SecurePerVCPU <= 0 { // it gives the size, but it cannot be rented: no stock
+			continue
+		}
 		var sites []string
 		for _, d := range c.DataCenters {
 			if d.Availability != "NONE" {

@@ -119,7 +119,7 @@ func TestARepositorysCPUSizeIsRentedAndNeverServedByAnOlderPod(t *testing.T) {
 	r.open(sized())
 	got, other := r.send(cpu("acme/one")), r.send(cpu("acme/two"))
 	sorts := r.fake.SortsRented()
-	if !got.OK || got.Pod.Name == old.Pod.Name || !other.OK || len(sorts) != 3 || sorts[1].Size != (pool.CPUSize{RAMGB: 16, Flavours: "cpu5g,cpu3g"}) || sorts[2].Size != (pool.CPUSize{}) {
+	if !got.OK || got.Pod.Name == old.Pod.Name || !other.OK || len(sorts) != 3 || sorts[1].RAMGB != 16 || !slices.Equal(*sorts[1].Flavours, []string{"cpu5g", "cpu3g"}) || sorts[2].RAMGB != 0 {
 		t.Fatalf("%+v and %+v, rented %+v", got, other, sorts)
 	}
 	r.release(got.Lease)
@@ -152,7 +152,7 @@ func TestARepositorysCPUSizeIsRentedAndNeverServedByAnOlderPod(t *testing.T) {
 	small := leftWaiting()
 	r.open(sized())
 	mine := r.send(landing)
-	if sorts = r.fake.SortsRented(); !mine.OK || mine.Pod.Name == small || sorts[len(sorts)-1].Size.RAMGB != 16 {
+	if sorts = r.fake.SortsRented(); !mine.OK || mine.Pod.Name == small || sorts[len(sorts)-1].RAMGB != 16 {
 		t.Fatalf("a landing after the size changed: %+v, the old pod %s, rented %+v", mine, small, sorts)
 	}
 	cfg := sized()
@@ -164,7 +164,7 @@ func TestARepositorysCPUSizeIsRentedAndNeverServedByAnOlderPod(t *testing.T) {
 	}
 	dev := cpu("acme/one")
 	dev.Kind = pool.KindDev
-	if got, all := r.send(dev), r.fake.SortsRented(); !got.OK || all[len(all)-1].Size.RAMGB != 16 {
+	if got, all := r.send(dev), r.fake.SortsRented(); !got.OK || all[len(all)-1].RAMGB != 16 {
 		t.Fatalf("a dev pod: %+v, rented %+v", got, all)
 	}
 }
