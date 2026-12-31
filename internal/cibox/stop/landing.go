@@ -23,8 +23,8 @@ const (
 // jobProcess is the Factory's `landing test`, `landing suite` and `landing pod` as pgrep reads them; the brackets keep pgrep from matching its own command line.
 const jobProcess = "[l]anding (test|suite|pod)( |$)"
 
-// NotePresent is what the landing question prints when the daemon's landing note exists.
-const NotePresent = "LANDING-NOTE-PRESENT"
+// notePresent is what the landing question prints when the daemon's landing note exists.
+const notePresent = "LANDING-NOTE-PRESENT"
 
 // landingState is whether a landing is running on the box: a pull request being tested (a suite job is ended by stop, never waited for), or the
 // daemon's landing note, which also covers the release that follows the job. One ssh call; pgrep exits 1 for no process; anything but 0 and 1 (ssh
@@ -40,17 +40,12 @@ func (r *run) landingState(ctx context.Context, ip string) landing {
 // landingCommand asks pgrep and whether a landing note is there. A central Droplet's tests run on its products' boxes, which pgrep does not see, so
 // each product's note says it; one that only waits for its product's box (the daemon's `retry_at`) runs nothing.
 func landingCommand(b *cibox.Box) string {
-	return fmt.Sprintf("pgrep -af %s; code=$?; %s; exit $code", remote.Quote(jobProcess), LandingNotes(b))
-}
-
-// LandingNotes is the shell that prints NotePresent for each product whose note on a central Droplet says a landing runs.
-func LandingNotes(b *cibox.Box) string {
-	notes := []string{":"}
+	var notes []string
 	for _, p := range b.Central.Products {
 		note := remote.Quote(path.Join(b.ProductFolders(p).Queue, landingfile.RequestName))
-		notes = append(notes, fmt.Sprintf(`if [ -e %s ] && ! grep -q '"retry_at"' %s; then echo %s; fi`, note, note, NotePresent))
+		notes = append(notes, fmt.Sprintf(`if [ -e %s ] && ! grep -q '"retry_at"' %s; then echo %s; fi`, note, note, notePresent))
 	}
-	return strings.Join(notes, "; ")
+	return fmt.Sprintf("pgrep -af %s; code=$?; %s; exit $code", remote.Quote(jobProcess), strings.Join(notes, "; "))
 }
 
 // readLanding is the box's answer to the landing question: pgrep's exit code and what it and the note check printed.
@@ -64,7 +59,7 @@ func readLanding(code int, output string) landing {
 		if len(words) == 0 {
 			continue
 		}
-		if words[0] == NotePresent {
+		if words[0] == notePresent {
 			return landingRunning
 		}
 		if _, err := strconv.Atoi(words[0]); err == nil { // pgrep's `<pid> <command line>`

@@ -15,7 +15,7 @@ One list of what waits on the owner, and the owner's answers carried back to the
 * Answers carry the question's key and revision, so a late one is never taken for another's. A repeat is one delivery; no answer is sent by itself (owner, 2026-12-11); delivery does not re-check the title on the computer, the service's revision does. An answer that cannot be delivered keeps its text, shows "not delivered", and goes after `answer_hours` more. A dismissal whose source is out of reach clears the line at once (the source clears it if it comes back).
 * `[prs]` in a computer's file lists pull requests that wait on the owner's approval, read with `gh`.
 * `internal/needsyou/relay`: on a pod, `sync --bus-stdio` writes each broker request as a line and reads the reply from its input, so the work user never holds the pod's login or a broker connection (see below).
-* A computer's file may leave out `[broker]`'s `url` or `credentials_file`: they then come from the Factory's `ci` folder (`pod-pool.toml`, and `owner.json` or this computer's `owner.nk`; `local/ci.go`).
+* A computer's file that sets neither `[broker]`'s `url` nor its `credentials_file` (and no `--credentials`) takes both from the Factory's `ci` folder (`pod-pool.toml`, and `owner.json` or this computer's `owner.nk`; `local/ci.go`). One of the two set by hand gets no default beside it.
 
 ## Runs on
 `serve` on the CI box. `sync`, `watch`, `list` and `answer` on each of the owner's computers (Windows, macOS, Linux) and, as the work user, on a dev pod.

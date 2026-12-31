@@ -8,13 +8,18 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nats-io/nats.go"
+
 	"github.com/efi0ng/efiongs-fomo/internal/brokerconf"
+	"github.com/efi0ng/efiongs-fomo/internal/brokerlogin"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/boxtest"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/setup"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/setup/settest"
 	"github.com/efi0ng/efiongs-fomo/internal/computers"
+	landingfile "github.com/efi0ng/efiongs-fomo/internal/landing"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
+	"github.com/efi0ng/efiongs-fomo/internal/pool/pooltest"
 )
 
 const brokerConf = "/etc/pod-pool/nats-server.conf"
@@ -56,6 +61,9 @@ func running(t *testing.T) (w *world, secrets []string, stop string) {
 	w.host.Files[unit] = &settest.File{Data: []byte("unit")}
 	daemon := w.box.Services.Daemon + ".service"
 	w.host.Answer = func(argv []string) (int, string, bool) {
+		if argv[0] == "runuser" {
+			return 0, `{"ok":true,"jobs":[]}`, true
+		}
 		// The daemon ends once its stop file is there, and runs again once started.
 		if strings.Join(argv[1:], " ") == "is-active --quiet "+daemon && w.host.Files[stop] != nil {
 			return 3, "", true
@@ -65,24 +73,34 @@ func running(t *testing.T) (w *world, secrets []string, stop string) {
 	return w, secrets, stop
 }
 
-// Claim: a list the running box takes, or fails to take at any step, ends with the broker and the landing daemon
-// started; a failure leaves the old files; no password is said.
-func TestAListThatFailsAtAnyStepLeavesTheOldConfigAndARunningDaemon(t *testing.T) {
-	list := twoComputers(t)
+// sent is a list as a push sends it to a box that has had.
+func sent(t *testing.T, list computers.List, had string) setup.Sent {
+	t.Helper()
 	text, err := list.Text()
 	if err != nil {
 		t.Fatal(err)
 	}
+	return setup.Sent{Text: []byte(text), Sum: cibox.Digest([]byte(text)), Had: cibox.Digest([]byte(had))}
+}
+
+// idlePool is a pool with these pods, or none.
+func idlePool(pods ...pool.PodView) setup.PodLister {
+	return func(string, brokerlogin.Credentials) (pool.ListReply, error) { return pool.ListReply{Pods: pods}, nil }
+}
+
+// Claim: a list the running box takes, or fails to take at any step, ends with the broker and the landing daemon
+// started; a failure leaves the old files, with the owner and mode they had; no password is said.
+func TestAListThatFailsAtAnyStepLeavesTheOldConfigAndARunningDaemon(t *testing.T) {
+	list := twoComputers(t)
 	steps := 0
 	for failAt := 0; failAt <= steps; failAt++ {
 		w, secrets, stop := running(t)
+		// Somebody's own owner and mode stay theirs.
+		w.host.Files[brokerConf].Owner, w.host.Files[brokerConf].Mode = "root", 0o440
 		files := []string{brokerConf, poolFile, cibox.ComputersCopy}
 		before := w.host.Snapshot(files...)
-		if err := setup.HoldDaemon(w.box, w.host); err != nil || w.host.Text(stop) == "" {
-			t.Fatalf("hold: %v", err)
-		}
 		w.host.Events, w.host.FailAt, w.host.Counting = nil, failAt, true
-		err := setup.ApplyComputers(w.box, w.host, []byte(text))
+		err := setup.ApplyComputers(w.box, w.host, sent(t, list, ""), idlePool())
 		if failAt == 0 {
 			steps = w.host.Counted
 			if err != nil {
@@ -90,27 +108,24 @@ func TestAListThatFailsAtAnyStepLeavesTheOldConfigAndARunningDaemon(t *testing.T
 			}
 		}
 		commands := strings.Join(w.host.Commands(), "\n")
-		started := strings.Contains(commands, "systemctl start "+w.box.Services.Daemon+".service") && w.host.Files[stop] == nil
 		said := strings.Join(w.host.Said(), "\n")
 		if err != nil {
 			said += "\n" + err.Error()
 		}
-		if !started && (err == nil || !strings.Contains(err.Error(), "NOT running")) {
+		if w.host.Files[stop] != nil && (err == nil || !strings.Contains(err.Error(), "NOT running")) {
 			t.Errorf("step %d: the daemon was left stopped, and nothing says so: %v", failAt, err)
 		}
 		conf := w.host.Text(brokerConf)
 		switch after := w.host.Snapshot(files...); {
-		case err == nil || strings.HasPrefix(err.Error(), "the landing daemon is NOT running") || strings.Contains(err.Error(), "another stop"):
-			if failAt == 0 && (!strings.Contains(conf, list[0].Agent) || !strings.Contains(conf, list[1].Driver)) {
-				t.Error("the config does not hold the listed keys")
+		case err == nil:
+			if !strings.Contains(conf, list[0].Agent) || !strings.Contains(conf, list[1].Driver) {
+				t.Errorf("step %d: the config does not hold the listed keys", failAt)
 			}
 		case sha256.Sum256([]byte(after)) != sha256.Sum256([]byte(before)):
 			t.Errorf("step %d failed (%v) and did not leave the old files", failAt, err)
 		}
-		for _, p := range []string{brokerConf, poolFile} {
-			if f := w.host.Files[p]; f == nil || f.Mode != 0o640 || f.Owner != "factory" {
-				t.Errorf("step %d: %s has lost its owner or mode: %+v", failAt, p, f)
-			}
+		if f := w.host.Files[brokerConf]; f.Owner != "root" || f.Mode != 0o440 {
+			t.Errorf("step %d: the broker's config has lost its owner or mode: %s %#o", failAt, f.Owner, f.Mode)
 		}
 		for _, secret := range secrets {
 			if strings.Contains(said, secret) {
@@ -125,10 +140,90 @@ func TestAListThatFailsAtAnyStepLeavesTheOldConfigAndARunningDaemon(t *testing.T
 		t.Fatalf("only %d steps were failed", steps)
 	}
 
+	// A daemon that never starts on the new config gets the old one back.
 	w, _, _ := running(t)
 	before := w.host.Snapshot(brokerConf, poolFile)
-	if err := setup.ApplyComputers(w.box, w.host, []byte("")); err == nil || w.host.Snapshot(brokerConf, poolFile) != before {
-		t.Errorf("an empty list: %v", err)
+	answer := w.host.Answer
+	w.host.Answer = func(argv []string) (int, string, bool) {
+		if strings.Join(argv[1:], " ") == "start "+w.box.Services.Daemon+".service" && w.host.Text(brokerConf) != "" && strings.Contains(w.host.Text(brokerConf), list[0].Agent) {
+			return 1, "", true
+		}
+		return answer(argv)
+	}
+	err := setup.ApplyComputers(w.box, w.host, sent(t, list, ""), idlePool())
+	if err == nil || !strings.Contains(err.Error(), "NOT taken") || !strings.Contains(err.Error(), "the landing daemon runs") || w.host.Snapshot(brokerConf, poolFile) != before {
+		t.Errorf("a daemon that does not start with the list: %v", err)
+	}
+
+	// Refused before anything changes: a list that is empty, cut short or meant for another, and a box with a job.
+	cut := sent(t, list, "")
+	cut.Text = cut.Text[:len(cut.Text)*2/3]
+	for name, c := range map[string]struct {
+		sent setup.Sent
+		pods setup.PodLister
+		note bool
+		want string
+	}{
+		"an empty list":       {sent: sent(t, nil, ""), want: "names no computer"},
+		"a list cut short":    {sent: cut, want: "did not arrive whole"},
+		"another push's list": {sent: sent(t, list, "another"), want: "no longer the one the push read"},
+		"a review on a pod":   {sent: sent(t, list, ""), pods: idlePool(pool.PodView{Name: "r", Leased: &pool.Leased{}}), want: "the pod r runs a job"},
+		"a landing":           {sent: sent(t, list, ""), note: true, want: "a landing is under way"},
+	} {
+		w, _, _ := running(t)
+		if c.note {
+			w.host.Files[w.box.ProductFolders(w.box.Central.Products[0]).Queue+"/"+landingfile.RequestName] = &settest.File{Data: []byte("{}")}
+		}
+		if c.pods == nil {
+			c.pods = idlePool()
+		}
+		before := w.host.Snapshot(brokerConf, poolFile)
+		w.host.Events = nil
+		err := setup.ApplyComputers(w.box, w.host, c.sent, c.pods)
+		if err == nil || !strings.Contains(err.Error(), c.want) || w.host.Snapshot(brokerConf, poolFile) != before ||
+			strings.Contains(strings.Join(w.host.Commands(), "\n"), "restart") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// Claim: the box asks its pool with a login that may, on the config a start writes: the agents' may not.
+func TestTheBoxAsksItsPoolWithALoginThatMayOnTheConfigAStartWrites(t *testing.T) {
+	dir := t.TempDir()
+	if err := brokerconf.Write(dir, pool.Broker{Listen: "127.0.0.1:-1", StoreDir: t.TempDir()}, nil, "example-product"); err != nil {
+		t.Fatal(err)
+	}
+	broker := pooltest.Server(t, filepath.Join(dir, brokerconf.ConfigFile))
+	service, err := brokerconf.LoadCredentials(filepath.Join(dir, brokerconf.PoolCred))
+	if err != nil {
+		t.Fatal(err)
+	}
+	nc := pooltest.Connect(t, broker, nats.UserInfo(service.User, service.Password))
+	if _, err := nc.Subscribe(pool.SubjectList, func(m *nats.Msg) { _ = m.Respond([]byte(`{"pods":[{"name":"r","leased":{}}]}`)) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := nc.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	agent, err := brokerconf.LoadCredentials(filepath.Join(dir, brokerconf.AgentCred))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := setup.ListPods(broker.ClientURL(), agent); err == nil {
+		t.Error("the agents' login lists the pool: the box need not use another")
+	}
+
+	w, _, _ := running(t)
+	conf, err := os.ReadFile(filepath.Join(dir, brokerconf.ConfigFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.host.Files[brokerConf].Data = conf
+	settings := regexp.MustCompile(`nats://[^"]+`).ReplaceAllString(w.host.Text(poolFile), broker.ClientURL())
+	w.host.Files[poolFile].Data = []byte(settings)
+	err = setup.ApplyComputers(w.box, w.host, sent(t, twoComputers(t), ""), setup.ListPods)
+	if err == nil || !strings.Contains(err.Error(), "the pod r runs a job") {
+		t.Errorf("the box could not ask its pool: %v", err)
 	}
 }
 
@@ -147,7 +242,12 @@ func TestTheNextSetUpKeepsTheComputersSSHKeys(t *testing.T) {
 			t.Fatal(err, w.host.Said())
 		}
 	}
-	for _, key := range append([]string{"ssh-ed25519 AAAAagent"}, list.SSHKeys()...) {
+	// A key no list put there is kept too.
+	w.host.Files[poolFile].Data = []byte(strings.Replace(w.host.Text(poolFile), `public_keys = [`, `public_keys = ["ssh-ed25519 AAAAsomebody", `, 1))
+	if err := w.run(setup.Options{}); err != nil {
+		t.Fatal(err, w.host.Said())
+	}
+	for _, key := range append([]string{"ssh-ed25519 AAAAagent", "ssh-ed25519 AAAAsomebody"}, list.SSHKeys()...) {
 		if !strings.Contains(w.host.Text(poolFile), key) {
 			t.Errorf("the pool file lacks %s:\n%s", key, w.host.Text(poolFile))
 		}

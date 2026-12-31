@@ -58,3 +58,26 @@ func TestStateFolderIsTheFactorysUnlessSetOrTheOldOneIsAllThereIs(t *testing.T) 
 		t.Errorf("with the old folder present: %q, want %q", c.StateDir, old)
 	}
 }
+
+// Claim: the Factory's address and login are defaults only together: neither goes beside one somebody set.
+func TestTheFactorysLoginNeverGoesToAnAddressSomebodySet(t *testing.T) {
+	folder := t.TempDir()
+	for name, text := range map[string]string{"pod-pool.toml": "[broker]\nurl = \"nats://factory:4222\"\n", "owner.json": "{}"} {
+		if err := os.WriteFile(filepath.Join(folder, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for set, want := range map[[2]string][2]string{
+		{"", ""}:                     {"nats://factory:4222", filepath.Join(folder, "owner.json")},
+		{"nats://theirs:4222", ""}:   {"nats://theirs:4222", ""},
+		{"", "their-login.json"}:     {"", "their-login.json"},
+		{"nats://theirs:4222", "my"}: {"nats://theirs:4222", "my"},
+	} {
+		var c Config
+		c.Broker.URL, c.Broker.CredentialsFile = set[0], set[1]
+		c.FromCI(folder)
+		if got := [2]string{c.Broker.URL, c.Broker.CredentialsFile}; got != want {
+			t.Errorf("from %q: %q", set, got)
+		}
+	}
+}

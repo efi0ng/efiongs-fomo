@@ -15,8 +15,9 @@ import (
 const listLimit = 1 << 20
 
 // computersServerCommand is what `ci-box box push` runs on the central Droplet, as root: ready says this release can
-// take a list, hold and release the landing daemon, apply takes the list on its input.
-func computersServerCommand(verb string, in io.Reader, out io.Writer, d setUpDeps) error {
+// take a list, release starts a landing daemon a push left held, apply HAD SUM takes the list on its input.
+func computersServerCommand(args []string, in io.Reader, out io.Writer, d setUpDeps) error {
+	verb := args[0]
 	if verb == "ready" {
 		fmt.Fprintln(out, files.Ready)
 		return nil
@@ -34,15 +35,12 @@ func computersServerCommand(verb string, in io.Reader, out io.Writer, d setUpDep
 	if box.Central == nil {
 		return errors.New("only a central Droplet takes the list of computers")
 	}
-	switch verb {
-	case "hold":
-		err = setup.HoldDaemon(box, host)
-	case "release":
+	if verb == "release" {
 		err = setup.ReleaseDaemon(box, host)
-	default:
+	} else {
 		var list []byte
 		if list, err = io.ReadAll(io.LimitReader(in, listLimit)); err == nil {
-			err = setup.ApplyComputers(box, host, list)
+			err = setup.ApplyComputers(box, host, setup.Sent{Text: list, Had: args[1], Sum: args[2]}, setup.ListPods)
 		}
 	}
 	if err != nil {

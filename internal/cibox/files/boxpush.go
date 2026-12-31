@@ -44,12 +44,24 @@ func (r *run) pushBox(ctx context.Context) error {
 		return err
 	}
 	if computers != nil {
-		release, err := r.hold(ctx, ip, computers)
-		if err != nil {
+		// First, so that a refusal comes before anything is written.
+		if err := r.canTake(ctx, ip); err != nil {
 			return err
 		}
-		defer release()
+		if err := r.apply(ctx, ip, computers); err != nil {
+			return err
+		}
 	}
+	err = r.pushFiles(ctx, ip, before, text, live, send, keys)
+	if err != nil && computers != nil {
+		return failf("%s. The list of computers IS in effect on %s: its broker was restarted with it. Run `box push` again for the rest",
+			strings.TrimSuffix(strings.TrimSuffix(err.Error(), "; nothing was changed"), ". Run `box push` again for the rest"), r.name)
+	}
+	return err
+}
+
+// pushFiles sends the box file and then the deploy keys.
+func (r *run) pushFiles(ctx context.Context, ip, before, text string, live, send bool, keys [][]byte) error {
 	if before == text {
 		r.say("%s on %s unchanged", cibox.BoxCopy, r.name)
 	} else {
@@ -57,11 +69,6 @@ func (r *run) pushBox(ctx context.Context) error {
 			return err
 		}
 		r.say("%s on %s rewritten; its next set-up reads it", cibox.BoxCopy, r.name)
-	}
-	if computers != nil {
-		if err := r.apply(ctx, ip, computers); err != nil {
-			return err
-		}
 	}
 	if !send {
 		return nil

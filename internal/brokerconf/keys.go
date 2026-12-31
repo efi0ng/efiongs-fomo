@@ -65,3 +65,13 @@ func Rewrite(old string, b pool.Broker, list computers.List) (string, error) {
 	}
 	return Text(b, l)
 }
+
+// Login is the static login of user in the config old, as Text wrote it: the box itself has some logins only there.
+func Login(old, user string) (Credentials, error) {
+	for _, m := range writtenLogin.FindAllStringSubmatch(old, -1) {
+		if m[1] == user {
+			return Credentials{User: m[1], Password: m[2]}, nil
+		}
+	}
+	return Credentials{}, fmt.Errorf("the broker's config has no login %s", user)
+}

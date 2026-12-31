@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -69,6 +70,19 @@ func (s Status) Find(name string) (box Box, ok bool) {
 	}
 	p := found[0]
 	return Box{Name: p.HostName, DNS: strings.TrimRight(p.DNSName, "."), IP: p.TailscaleIPs[0]}, true
+}
+
+// Online are the host names of the online peers named like the box: where Find gives none, some of these may still be it.
+func (s Status) Online(name string) []string {
+	host := hostPattern(name)
+	var found []string
+	for _, p := range s.Peer {
+		if host.MatchString(p.HostName) && p.Online {
+			found = append(found, p.HostName)
+		}
+	}
+	slices.Sort(found)
+	return found
 }
 
 // Named are the host names of every peer named like the box, online or not: the proof that it is gone is that there are none.

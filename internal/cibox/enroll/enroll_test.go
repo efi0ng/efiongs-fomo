@@ -2,12 +2,14 @@ package enroll_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -30,14 +32,16 @@ url = "nats://100.64.0.7:4222"
 credentials_file = "/etc/pod-pool/pool.json"
 `
 
-type server struct{ name string }
+type server struct {
+	name, pool string // pool is the server's pool file, serverPool when ""
+}
 
 func (s server) Status(context.Context) (tailnet.Status, error) {
 	return tailnet.Status{Peer: map[string]tailnet.Peer{s.name: {HostName: s.name, Online: true, TailscaleIPs: []string{"100.64.0.7"}}}}, nil
 }
 
 func (s server) Run(context.Context, string, string, []byte, time.Duration) (remote.Result, error) {
-	return remote.Result{Output: serverPool}, nil
+	return remote.Result{Output: cmp.Or(s.pool, serverPool)}, nil
 }
 
 // Claim: set-up makes the keys once, shows only their public halves, leaves the login files as they are and writes the
@@ -56,7 +60,7 @@ func TestSetUpShowsOnlyPublicKeysAndItsLineListsTheComputer(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	s := server{box.Droplet.Name}
+	s := server{name: box.Droplet.Name}
 	d := enroll.Deps{Box: box, Where: where, Tailnet: s, SSH: s, Out: &out, DevPods: func() (string, error) { return "machine.toml", nil }}
 	if err := enroll.SetUp(context.Background(), d, "laptop"); err != nil {
 		t.Fatal(err, out.String())
@@ -114,6 +118,52 @@ func TestSetUpShowsOnlyPublicKeysAndItsLineListsTheComputer(t *testing.T) {
 	list, _, err := computers.Read(filepath.Join(box.Root, computers.FileName))
 	if err != nil || len(list) != 1 || list[0].Name != "laptop" {
 		t.Fatalf("the list: %+v, %v", list, err)
+	}
+	// The same again changes nothing; other keys replace, and an age key stays; a setting of a newer release is never dropped.
+	file := filepath.Join(box.Root, computers.FileName)
+	const age = `age = "age1exampleexampleexample"`
+	add := func(words []string, say string) string {
+		t.Helper()
+		out.Reset()
+		if err := enroll.Add(d, words); (err != nil) != strings.Contains(say, "nothing was written") || !strings.Contains(out.String(), say) {
+			t.Errorf("add: %v: %s", err, out.String())
+		}
+		text, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(text)
+	}
+	write := func(more string) {
+		t.Helper()
+		text, _ := os.ReadFile(file)
+		if err := os.WriteFile(file, append(text, more+"\n"...), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(words, "unchanged")
+	write(age)
+	other := slices.Clone(words)
+	for i, account := range computers.Accounts {
+		kp, _ := nkeys.CreateUser()
+		public, _ := kp.PublicKey()
+		other[i+1] = account + "=" + public
+	}
+	if text := add(other, "REPLACED"); !strings.Contains(text, age) {
+		t.Error("adding dropped the age key: " + text)
+	}
+	write(`newer = "setting"`)
+	if text := add(words, "nothing was written"); !strings.Contains(text, `newer = "setting"`) {
+		t.Error("rewriting dropped a newer setting")
+	}
+	// An address with a login in it is neither shown nor kept, and nothing is written.
+	out.Reset()
+	d.Tailnet, d.SSH = s, server{name: s.name, pool: strings.Replace(serverPool, "nats://", "nats://sentinel-token@", 1)}
+	before, _ := os.ReadFile(filepath.Join(folder, "pod-pool.toml"))
+	err = enroll.SetUp(context.Background(), d, "laptop")
+	after, _ := os.ReadFile(filepath.Join(folder, "pod-pool.toml"))
+	if err == nil || strings.Contains(out.String(), "sentinel-token") || !bytes.Equal(before, after) {
+		t.Errorf("a login in the broker's address: %v: %s", err, out.String())
 	}
 	out.Reset()
 	words[1] = "agent=" + private[0]

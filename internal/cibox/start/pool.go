@@ -49,7 +49,7 @@ func (r *run) installPool(ctx context.Context, p plan) error {
 		return err
 	}
 	if len(p.computers) > 0 { // before the broker's config is made and the set-up reads the pool file: both take their keys
-		if boxConfig, err = poolfile.WithPublicKeys(boxConfig, cibox.PoolKeys([]string{agentPublic}, p.computers)); err != nil {
+		if boxConfig, err = poolfile.WithPublicKeys(boxConfig, cibox.PoolKeys([]string{agentPublic}, nil, p.computers)); err != nil {
 			return err
 		}
 		text, err := p.computers.Text()

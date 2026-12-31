@@ -156,6 +156,6 @@ func (b *Box) RefreshedPool(old pool.Config, list computers.List) (string, error
 	if old.Rental == nil || len(old.Rental.PublicKeys) == 0 || old.Broker.URL == "" {
 		return "", fmt.Errorf("the box's pool file has no broker address or agent key to keep")
 	}
-	c.Rental.PublicKeys = PoolKeys(old.Rental.PublicKeys, list)
+	c.Rental.PublicKeys = PoolKeys(old.Rental.PublicKeys, list, list)
 	return poolText(c)
 }

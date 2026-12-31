@@ -28,6 +28,8 @@ type Computer struct {
 	Owner   string `toml:"owner"`
 	Driver  string `toml:"driver"`
 	SSH     string `toml:"ssh"`
+	// Age is the computer's public age key, when it has one.
+	Age string `toml:"age,omitempty"`
 }
 
 // Accounts are the logins a computer has a key for, by the name of their credentials files.
@@ -60,6 +62,9 @@ func (c Computer) Check() error {
 	}
 	if _, err := base64.StdEncoding.DecodeString(strings.Fields(c.SSH)[1]); err != nil {
 		return fmt.Errorf("%s: ssh is not an ssh-ed25519 public key", c.Name)
+	}
+	if c.Age != "" && !strings.HasPrefix(c.Age, "age1") {
+		return fmt.Errorf("%s: age is not a public age key (it starts with age1)", c.Name)
 	}
 	return nil
 }
@@ -112,6 +117,24 @@ func Read(path string) (list List, found bool, err error) {
 	return list, true, nil
 }
 
+// ReadForRewrite is Read for a caller that writes the file again: a key this release does not know would be dropped, so
+// a file that has one is refused.
+func ReadForRewrite(path string) (List, error) {
+	list, found, err := Read(path)
+	if err != nil || !found {
+		return list, err
+	}
+	var f file
+	meta, err := toml.DecodeFile(path, &f)
+	if err != nil {
+		return nil, err
+	}
+	if len(meta.Undecoded()) > 0 {
+		return nil, fmt.Errorf("%s has settings this release does not know, which rewriting it would drop: take the newer release first", path)
+	}
+	return list, nil
+}
+
 // Text is the list as its file holds it.
 func (l List) Text() (string, error) {
 	var b bytes.Buffer
@@ -124,11 +147,14 @@ func (l List) Text() (string, error) {
 	return b.String(), nil
 }
 
-// With is the list with c added, or put in the place of the computer of its name; replaced says which. A key that is
-// another computer's is refused.
+// With is the list with c added, or put in the place of the computer of its name; replaced says which. An age key the
+// list has stays when c brings none. A key that is another computer's is refused.
 func (l List) With(c Computer) (out List, replaced bool, err error) {
 	out = slices.Clone(l)
 	if i := slices.IndexFunc(out, func(x Computer) bool { return x.Name == c.Name }); i >= 0 {
+		if c.Age == "" {
+			c.Age = out[i].Age
+		}
 		out[i], replaced = c, true
 	} else {
 		out = append(out, c)

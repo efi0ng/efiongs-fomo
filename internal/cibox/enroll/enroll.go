@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -68,7 +70,7 @@ func SetUp(ctx context.Context, d Deps, name string) error {
 	}
 	d.say("%s \"ssh=%s\"", strings.Join(words, " "), c.SSH)
 	if err := d.serverFiles(ctx, folder); err != nil {
-		d.say("%v; its pool, log store and dev-pod files were not written: run `ci-box computer set-up` again", err)
+		d.say("%v; run `ci-box computer set-up` again", err)
 		return ErrRefused
 	}
 	return nil
@@ -80,23 +82,21 @@ func (d Deps) serverFiles(ctx context.Context, folder string) error {
 	name := d.Box.Droplet.Name
 	status, err := d.Tailnet.Status(ctx)
 	if err != nil {
-		return fmt.Errorf("could not ask Tailscale about %s", name)
+		return fmt.Errorf("could not ask Tailscale about %s%s", name, already(nil))
 	}
 	peer, ok := status.Find(name)
 	if !ok {
-		return fmt.Errorf("%s is not on the tailnet", name)
+		return fmt.Errorf("%s is not on the tailnet%s", name, already(nil))
 	}
 	file := path.Join(d.Box.Pool.Dir, cibox.PoolConfigName)
 	text, err := remote.Get(ctx, d.SSH, peer.IP, file)
 	if err != nil {
-		return fmt.Errorf("%s could not be read on %s", file, name)
+		return fmt.Errorf("%s could not be read on %s%s", file, name, already(nil))
 	}
 	var server pool.Config
-	if _, err := toml.Decode(string(text), &server); err != nil || server.Broker.URL == "" {
-		return fmt.Errorf("%s on %s does not name the broker", file, name)
-	}
-	if _, _, err := net.SplitHostPort(strings.TrimPrefix(server.Broker.URL, "nats://")); err != nil {
-		return fmt.Errorf("%s on %s does not name the broker", file, name)
+	if _, err := toml.Decode(string(text), &server); err != nil || !plainBroker(server.Broker.URL) {
+		// The address is never shown: one with a login in it holds a secret.
+		return fmt.Errorf("%s on %s does not name the broker as nats://host:port and nothing more", file, name)
 	}
 	at := func(file string) string { return filepath.ToSlash(filepath.Join(folder, file)) }
 	local, err := poolfile.WithCredentials(cibox.LF(string(text)), at(brokerconf.MonitorCred))
@@ -104,18 +104,37 @@ func (d Deps) serverFiles(ctx context.Context, folder string) error {
 		return err
 	}
 	store := cibox.StoreClient(d.Box.StoreKeys(), server.Broker.URL, at(brokerconf.DriverCred))
+	var written []string
 	for _, f := range []struct{ name, text string }{{cibox.PoolConfigName, local}, {storeFile, store}} {
 		if err := privatefile.Write(filepath.Join(folder, f.name), []byte(f.text)); err != nil {
-			return fmt.Errorf("%s could not be written", f.name)
+			return fmt.Errorf("%s could not be written%s", f.name, already(written))
 		}
+		written = append(written, f.name)
 	}
-	d.say("%s and %s written for %s (broker %s)", cibox.PoolConfigName, storeFile, name, strconv.Quote(server.Broker.URL))
+	d.say("%s written for %s (broker %s)", strings.Join(written, " and "), name, strconv.Quote(server.Broker.URL))
 	found, err := d.DevPods()
 	if err != nil {
-		return fmt.Errorf("the dev-pod machine file was not written: %w", err)
+		return fmt.Errorf("the dev-pod machine file was not written: %w%s", err, already(written))
 	}
 	d.say("dev-pod machine file: %s", found)
 	return nil
+}
+
+// already names the files a set-up that failed had written.
+func already(written []string) string {
+	if len(written) == 0 {
+		return "; none of its files was written"
+	}
+	return "; already written: " + strings.Join(written, ", ")
+}
+
+func plainBroker(address string) bool {
+	u, err := url.Parse(address)
+	if err != nil || u.Scheme != "nats" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || strings.Contains(u.Host, ",") {
+		return false
+	}
+	host, port, err := net.SplitHostPort(u.Host)
+	return err == nil && host != "" && port != ""
 }
 
 // Add puts the computer of words (a name, then agent=, monitor=, owner=, driver= and ssh=) in the list beside the box
@@ -130,15 +149,19 @@ func Add(d Deps, words []string) error {
 		return ErrRefused
 	}
 	file := filepath.Join(d.Box.Root, computers.FileName)
-	list, _, err := computers.Read(file)
+	before, err := computers.ReadForRewrite(file)
 	if err != nil {
 		d.say("%v; nothing was written", err)
 		return ErrRefused
 	}
-	list, replaced, err := list.With(c)
+	list, replaced, err := before.With(c)
 	if err != nil {
 		d.say("%v; nothing was written", err)
 		return ErrRefused
+	}
+	if replaced && slices.Equal(before, list) {
+		d.say("%s is in %s with these keys already: unchanged", c.Name, file)
+		return nil
 	}
 	text, err := list.Text()
 	if err != nil {
@@ -147,11 +170,11 @@ func Add(d Deps, words []string) error {
 	if err := privatefile.Write(file, []byte(text)); err != nil {
 		return fmt.Errorf("%s could not be written", file)
 	}
-	done := "added to"
+	done := "added to " + file
 	if replaced {
-		done = "replaced in"
+		done = "was listed with other keys in " + file + ": they are REPLACED, and the old ones stop working at the next push"
 	}
-	d.say("%s %s %s (computers listed: %d); commit and push it, then `ci-box box push`", c.Name, done, file, len(list))
+	d.say("%s %s (computers listed: %d); commit it to the default branch, push it to GitHub, then `ci-box box push`", c.Name, done, len(list))
 	return nil
 }
 

@@ -17,43 +17,37 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/computers"
 )
 
-// server is fakeBox as the central Droplet a list is pushed to: what it answers about jobs and `ci-box computers`, and
-// which of those verbs it was asked, in order.
+// server is fakeBox as the central Droplet a list is pushed to: what it answers as `ci-box computers`, what the product
+// box says of its jobs, and which verbs it was asked, in order.
 type server struct {
 	*fakeBox
-	ready, note, pods, jobs, productJobs string
-	heldJobs                             string // the job service's answer once held, when it differs
-	verbs                                []string
-	applyCode                            int
-	applyErr                             error
-	sent                                 string
+	ready, productJobs string
+	verbs              []string
+	applyCode          int
+	applyErr           error
+	sent, applied      string
 }
 
 func (s *server) Run(ctx context.Context, ip, command string, stdin []byte, limit time.Duration) (remote.Result, error) {
 	switch {
 	case strings.Contains(command, " computers "):
-		verb := command[strings.LastIndex(command, " ")+1:]
-		s.verbs = append(s.verbs, verb)
-		switch verb {
+		if !strings.HasPrefix(command, "exec flock -n -E 75 "+cibox.PushLock+" ") {
+			return remote.Result{}, errors.New("run without the push lock")
+		}
+		_, verb, _ := strings.Cut(command, "ci-box computers ")
+		verb = strings.Trim(verb, `"'`)
+		name, _, _ := strings.Cut(verb, " ")
+		s.verbs = append(s.verbs, name)
+		switch name {
 		case "ready":
 			return remote.Result{Output: s.ready}, nil
 		case "apply":
-			s.sent = string(stdin)
+			s.sent, s.applied = string(stdin), verb
 			return remote.Result{Code: s.applyCode, Output: "the landing daemon runs\n"}, s.applyErr
 		}
-		return remote.Result{Output: "done " + verb}, nil
-	case strings.HasPrefix(command, ":"):
-		return remote.Result{Output: s.note}, nil
-	case strings.Contains(command, "pod-pool list"):
-		return remote.Result{Output: s.pods}, nil
+		return remote.Result{Output: "done " + name}, nil
 	case strings.Contains(command, "job-runner"):
-		if ip == "100.64.0.8" {
-			return remote.Result{Output: s.productJobs}, nil
-		}
-		if s.heldJobs != "" && len(s.verbs) > 0 && s.verbs[len(s.verbs)-1] == "hold" {
-			return remote.Result{Output: s.heldJobs}, nil
-		}
-		return remote.Result{Output: s.jobs}, nil
+		return remote.Result{Output: s.productJobs}, nil
 	}
 	return s.fakeBox.Run(ctx, ip, command, stdin, limit)
 }
@@ -63,9 +57,10 @@ const (
 	runsJob = `{"ok":true,"jobs":[{"state":"running"}]}`
 )
 
-// Claim: a list that is missing, empty or from a checkout behind GitHub is refused, and so is a push while a job with a
-// log folder runs anywhere or the server is too old, all before a write; whatever ends a push after the daemon was held
-// releases it; a push that goes through sends the whole list and names who it removes.
+// Claim: only the list on GitHub's default branch is sent, and a missing or empty one never; a push is refused before
+// anything is written while the server cannot take it, another push runs or a product box's job does or may; a push the
+// server did not take asks for the daemon's release; one that goes through sends the whole list, says who it removes
+// and, when something later fails, that the list is in effect.
 func TestAPushOfTheComputersIsRefusedBeforeItWritesAndNeverLeavesTheDaemonHeld(t *testing.T) {
 	var two computers.List
 	for _, name := range []string{"one", "two"} {
@@ -80,27 +75,26 @@ func TestAPushOfTheComputersIsRefusedBeforeItWritesAndNeverLeavesTheDaemonHeld(t
 
 	for name, c := range map[string]struct {
 		local    string // computers.toml here; "-" is none
+		github   string // on the default branch; "" is the same as here
 		behind   int
 		lost     bool // the box file's write fails
+		twins    bool // two machines online are named like the product box
 		change   func(*server)
 		refused  string // part of the line; "" is that the list was applied
 		released bool
 	}{
 		"a computer removed":    {local: one},
-		"a dev pod leased":      {local: one, change: func(s *server) { s.pods = `{"pods":[{"name":"d","kind":"dev","leased":{"plan":"p"}}]}` }},
 		"no list here":          {local: "-", refused: "bring this checkout up to date"},
 		"an empty list":         {local: "# nobody\n", refused: "bring this checkout up to date"},
+		"not committed":         {local: one, github: onServer, refused: "not the one on the default branch"},
 		"behind GitHub":         {local: one, behind: 2, refused: "2 commits behind GitHub"},
 		"an old server":         {local: one, change: func(s *server) { s.ready = "ci-box: unknown command" }, refused: "runs a release that cannot take"},
-		"a job on the server":   {local: one, change: func(s *server) { s.jobs = runsJob }, refused: "a job runs on example-factory"},
 		"a job on a product":    {local: one, change: func(s *server) { s.productJobs = runsJob }, refused: "a job runs on example-product"},
-		"a landing":             {local: one, change: func(s *server) { s.note = "LANDING-NOTE-PRESENT\n" }, refused: "a landing is under way"},
-		"a computer's review":   {local: one, change: func(s *server) { s.pods = `{"pods":[{"name":"r","leased":{"plan":"p"}}]}` }, refused: "the pod r runs a job"},
-		"a silent pool":         {local: one, change: func(s *server) { s.pods = "timeout" }, refused: "cannot tell whether a job runs"},
-		"a job just started":    {local: one, change: func(s *server) { s.heldJobs = runsJob }, refused: "a job runs", released: true},
-		"the box file fails":    {local: one, lost: true, refused: "failed", released: true},
+		"two product boxes":     {local: one, twins: true, refused: "cannot tell which of"},
+		"another push":          {local: one, change: func(s *server) { s.applyCode = cibox.PushBusy }, refused: "another push is under way"},
 		"apply fails":           {local: one, change: func(s *server) { s.applyCode = 1 }, refused: "did not take the list", released: true},
-		"the connection is cut": {local: one, change: func(s *server) { s.applyErr = errors.New("cut") }, refused: "did not take the list", released: true},
+		"the connection is cut": {local: one, change: func(s *server) { s.applyErr = errors.New("cut") }, refused: "whether the list is in effect is not known", released: true},
+		"the box file fails":    {local: one, lost: true, refused: "IS in effect"},
 	} {
 		r := newRig(t)
 		r.cibox = boxtest.Central(t)
@@ -113,22 +107,28 @@ func TestAPushOfTheComputersIsRefusedBeforeItWritesAndNeverLeavesTheDaemonHeld(t
 				t.Fatal(err)
 			}
 		}
-		s := &server{fakeBox: r.box, ready: files.Ready + "\n", pods: `{"pods":[{"name":"idle"}]}`, jobs: noJobs, productJobs: noJobs}
+		s := &server{fakeBox: r.box, ready: files.Ready + "\n", productJobs: noJobs}
 		if c.change != nil {
 			c.change(s)
 		}
 		d := r.deps()
 		d.SSH, d.Home = s, r.home
-		d.Tailnet = twoBoxes{}
-		d.Behind = func(context.Context) (int, error) { return c.behind, nil }
+		d.Tailnet = twoBoxes{c.twins}
+		github := c.github
+		if github == "" {
+			github = c.local
+		}
+		d.Upstream = func(context.Context) (files.Upstream, error) {
+			return files.Upstream{Behind: c.behind, List: github, Listed: true}, nil
+		}
 		writeKeys(t, r)
 		err := files.PushBox(context.Background(), d, live)
 
 		verbs := strings.Join(s.verbs, " ")
-		held := strings.Contains(verbs, "hold")
 		if c.refused == "" {
-			if err != nil || verbs != "ready hold apply" || s.sent != one || !strings.Contains(r.said(), "removes the computer two") {
-				t.Errorf("%s: %v, asked %q: %s", name, err, verbs, r.said())
+			want := "apply " + cibox.Digest([]byte(onServer)) + " " + cibox.Digest([]byte(one))
+			if err != nil || verbs != "ready apply" || s.sent != one || s.applied != want || !strings.Contains(r.said(), "removes the computer two") {
+				t.Errorf("%s: %v, asked %q %q: %s", name, err, verbs, s.applied, r.said())
 			}
 			continue
 		}
@@ -138,23 +138,23 @@ func TestAPushOfTheComputersIsRefusedBeforeItWritesAndNeverLeavesTheDaemonHeld(t
 		if released := strings.Contains(verbs, "release"); released != c.released {
 			t.Errorf("%s: asked %q", name, verbs)
 		}
-		if !held && len(r.box.writes) != 0 {
+		if !c.lost && len(r.box.writes) != 0 {
 			t.Errorf("%s: refused and yet wrote %v", name, r.box.writes)
-		}
-		if c.released && !strings.Contains(r.said(), "done release") {
-			t.Errorf("%s: the release is not said: %s", name, r.said())
 		}
 	}
 }
 
-// twoBoxes is a tailnet where the product box has an address of its own.
-type twoBoxes struct{}
+// twoBoxes is a tailnet where the product box has an address of its own, and with twins an online namesake.
+type twoBoxes struct{ twins bool }
 
-func (twoBoxes) Status(ctx context.Context) (tailnet.Status, error) {
+func (b twoBoxes) Status(ctx context.Context) (tailnet.Status, error) {
 	st, err := onlineBox{[]string{live, product}}.Status(ctx)
 	p := st.Peer[product]
 	p.TailscaleIPs = []string{"100.64.0.8"}
 	st.Peer[product] = p
+	if b.twins {
+		st.Peer["twin"] = tailnet.Peer{HostName: product + "-1", Online: true, TailscaleIPs: []string{"100.64.0.9"}}
+	}
 	return st, err
 }
 
