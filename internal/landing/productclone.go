@@ -13,8 +13,8 @@ import (
 // A product box's jobs run from one clone of the product, which a set-up moves and no one else did: each job brings it to
 // the commit of the target it works on before running anything from it, and holds it there while it runs.
 
-// ErrCloneBusy: another job runs from the clone, at another commit, and did not end in the time given.
-var ErrCloneBusy = errors.New("another job runs from the product's clone, at another commit")
+// ErrCloneBusy: another job holds the clone, at another commit or for itself alone, and did not end in the time given.
+var ErrCloneBusy = errors.New("another job holds the product's clone")
 
 const (
 	cloneLock     = "factory-job.lock" // in the clone's .git: shared while a job runs from the clone, exclusive to move it
@@ -24,9 +24,10 @@ const (
 var clonePoll = time.Second
 
 // HoldClone brings clone to commit, which must be on origin's target ("" is the target's tip), and holds it there until
-// release is called. Several jobs may hold one commit; a clone another job holds elsewhere is waited for up to wait,
-// then ErrCloneBusy. Untracked files, which the product's set-up made, are left.
-func HoldClone(ctx context.Context, git Git, clone, target, commit string, wait time.Duration) (release func(), err error) {
+// release is called. Several jobs may hold one commit, unless one holds the clone alone: that one is held with no other,
+// and no other with it. A clone another job holds is waited for up to wait, then ErrCloneBusy. Untracked files, which
+// the product's set-up made, are left.
+func HoldClone(ctx context.Context, git Git, clone, target, commit string, alone bool, wait time.Duration) (release func(), err error) {
 	run := func(args ...string) (int, string) {
 		ctx, cancel := context.WithTimeout(ctx, cloneGitLimit)
 		defer cancel()
@@ -61,7 +62,7 @@ func HoldClone(ctx context.Context, git Git, clone, target, commit string, wait 
 	}
 	for deadline := time.Now().Add(wait); ; {
 		if there() {
-			if lockClone(lock, false) {
+			if lockClone(lock, alone) {
 				if there() { // still: it may have moved between the look and the lock
 					return func() { lock.Close() }, nil
 				}

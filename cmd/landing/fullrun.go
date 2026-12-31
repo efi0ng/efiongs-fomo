@@ -21,8 +21,10 @@ const fullRunUsage = `usage: landing request-full-run [COMMIT] [--repo DIR]
 
 Asks the landing daemon for a run of the whole suite on COMMIT, a commit of the target branch (default: its tip, fetched
 first): the tag full-run-request goes to GitHub on it. The daemon runs one at a time on the project's product box, within
-the whole suite's spend cap, and deletes the tag when the run has ended. The run accepts no failure as known flaky, and
-makes no release: a release line with full_pass = true then finds its pass. The owner or a session may ask.
+the whole suite's spend cap, and deletes the tag when the run has ended. A full run has the box's copy of the product to
+itself: it waits while a test, a suite or a check of the box runs, and they wait while it runs. It accepts no failure as
+known flaky and makes no release: a release line with full_pass = true then finds its pass. The owner or a session may ask.
+To cancel a request that has not started, delete the tag (git push origin :refs/tags/full-run-request).
 --repo DIR  the checkout whose origin is GitHub and whose factory.toml holds such a line (default: the current folder)
 exit status: 0 requested, 1 not requested (the reason is printed), 2 usage`
 

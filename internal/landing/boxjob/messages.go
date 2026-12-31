@@ -16,7 +16,7 @@ import (
 // ends with ExitWait, which is what the job service's record says to a daemon that missed the end.
 const (
 	OtherRelease = "other-release" // the request is of another version, or names another Factory release than the box runs
-	CloneBusy    = "clone-busy"    // another job runs from the box's clone, at another commit
+	CloneBusy    = "clone-busy"    // another job holds the box's clone, at another commit or alone
 	ExitWait     = 40
 )
 

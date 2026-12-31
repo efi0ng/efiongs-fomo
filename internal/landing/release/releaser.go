@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -49,17 +50,32 @@ type Releaser struct {
 	Passes passes.Log
 }
 
-// errPassUnknown is a search for a full pass that could not be made: neither a pass nor the lack of one.
-var errPassUnknown = errors.New("the log store could not be searched for a full pass")
+// notKnown is a check of a line that needs a full pass that could not be made: the request it serves stays.
+type notKnown struct{ error }
 
 // fullPass refuses the commit unless a full pass is on record for it.
 func (r Releaser) fullPass(ctx context.Context, commit string) error {
 	found, err := r.Passes.Find(ctx, commit)
 	switch {
 	case err != nil:
-		return fmt.Errorf("%w: %v", errPassUnknown, err)
+		return notKnown{fmt.Errorf("the log store could not be searched for a full pass: %v", err)}
 	case !found:
 		return fmt.Errorf("no full pass is on record for commit %s, so no tag was made. Ask for a full run of it with: landing request-full-run %s", commit, commit)
+	}
+	return nil
+}
+
+// documentationOnly refuses a release commit, checked out, that changes anything of the commit tested but the line's
+// changelog and the change files the release deletes: the tag would ship what no run has seen.
+func (r Releaser) documentationOnly(ctx context.Context, line Line, commit string, made *Made) error {
+	changed, err := r.run(ctx, "diff", "--name-only", "--no-renames", "-z", commit, "HEAD")
+	if err != nil {
+		return err
+	}
+	for _, p := range strings.Split(changed, "\x00") {
+		if p != "" && p != line.Changelog && !slices.Contains(made.Delete, p) {
+			return fmt.Errorf("the release commit would change %s, which the full pass does not cover, so no tag was made", p)
+		}
 	}
 	return nil
 }
@@ -197,6 +213,11 @@ func (r Releaser) release(ctx context.Context, line Line, commit string) (made *
 	}
 	if _, err := r.make(ctx, "commit", "-q", "-m", fmt.Sprintf("Release %s\n\nShips: %s.", made.Tag, strings.Join(made.Plans, ", "))); err != nil {
 		return nil, err
+	}
+	if line.FullPass {
+		if err := r.documentationOnly(ctx, line, commit, made); err != nil {
+			return nil, err
+		}
 	}
 	if _, err := r.make(ctx, "tag", "-a", made.Tag, "-m", made.TagMessage); err != nil {
 		return nil, err

@@ -24,7 +24,7 @@ func (s store) Put(_ context.Context, key, text string) error {
 }
 
 // A partial, failed, unread or flaky-accepted run is no pass, nor is one of another tree; a pass holds through changes
-// the scope command called nothing to test, and through no other.
+// the scope command called nothing to test, and through no other, whatever a later record says.
 func TestOnlyAWholeCleanReadRunOfTheTreeIsAPassAndDocumentationKeepsIt(t *testing.T) {
 	p := gitfixture.New(t, map[string]string{"app.txt": "a\n"}, nil)
 	work := filepath.Join(p.Root, "work")
@@ -79,8 +79,17 @@ func TestOnlyAWholeCleanReadRunOfTheTreeIsAPassAndDocumentationKeepsIt(t *testin
 	if found(after) {
 		t.Fatal("a change with no record keeps the pass")
 	}
+	cards := map[string]any{"scope": "none", "scope_note": landing.CardsOnly} // no scope command ran
+	if err := log.Test(ctx, docs, record(tree(after), cards)); err != nil || found(after) {
+		t.Fatalf("a shortcut keeps the pass: %v %v", kept, err)
+	}
 	if err := log.Test(ctx, docs, record(tree(after), map[string]any{"scope": "none"})); err != nil || !found(after) {
 		t.Fatalf("a change with nothing to test: %v %v", kept, err)
+	}
+	again := docs // the same tree, merged into a commit that has no pass
+	again.Base = git("rev-list", "--max-parents=0", "main")
+	if err := log.Test(ctx, again, record(tree(after), map[string]any{"scope": "none"})); err != nil || !found(after) {
+		t.Fatalf("a later record took the pass away: %v %v", kept, err)
 	}
 	code, later := change("more", "app.txt")
 	if err := log.Test(ctx, code, record(tree(later), map[string]any{"scope": "tests-only"})); err != nil || found(later) {

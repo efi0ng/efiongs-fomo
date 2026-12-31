@@ -68,7 +68,7 @@ func scheduledCheck(args []string, errs io.Writer, run landing.Runner, now func(
 	if !goOn {
 		return code
 	}
-	leave, err := box.enter(ctx, o, "") // the product's clone at the target's tip
+	leave, err := box.enter(ctx, o, "", false) // the product's clone at the target's tip
 	defer leave()
 	if errors.Is(err, landing.ErrCloneBusy) {
 		return line.wait(boxjob.CloneBusy, err.Error())

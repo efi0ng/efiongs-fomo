@@ -87,7 +87,11 @@ func (r Releaser) serve(ctx context.Context, line Line, commit string) (Outcome,
 	if err := r.fetchTarget(ctx, false); err != nil {
 		return Outcome{}, err
 	}
-	if code, _ := r.Git(ctx, r.Work, "merge-base", "--is-ancestor", commit, "origin/"+r.Target); code != 0 {
+	on, err := landing.IsAncestor(ctx, r.Git, r.Work, commit, "origin/"+r.Target)
+	if err != nil && line.FullPass { // the request stays: nothing is known of the commit
+		return Outcome{}, notKnown{err}
+	}
+	if !on {
 		return Outcome{Message: fmt.Sprintf("The commit asked for is not on %s, so nothing was released.", r.Target)}, nil
 	}
 	made, err := r.release(ctx, line, commit)
@@ -134,7 +138,7 @@ func (r Releaser) ServeRequest(ctx context.Context) (string, bool, error) {
 		outcome = Outcome{Tag: tag, Message: "Released " + tag + "."}
 	} else {
 		outcome, err = r.serve(ctx, line, commit)
-		if errors.Is(err, errPassUnknown) { // nothing is known: the request stays for the next try
+		if errors.As(err, new(notKnown)) { // nothing is known: the request stays for the next try
 			return fail(fmt.Errorf("%v; the request stays and is tried again", err))
 		}
 		if err != nil {

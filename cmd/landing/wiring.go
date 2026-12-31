@@ -9,6 +9,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/queue"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/release"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule"
 )
 
@@ -91,8 +92,11 @@ func (w *projectWiring) apply(facts queue.Facts, settings landing.Settings) (not
 		}
 	}()
 	loop.Hooks.Audit, loop.Hooks.CannotLand, loop.Hooks.Release, loop.Hooks.ServeRequest, loop.Hooks.FullRun, loop.Merger, w.review.Audit = nil, nil, nil, nil, nil, nil, nil
-	if loop.Box != nil { // every project notes its passes, so a line that comes to need one finds those already made
-		loop.Box.Passes = passLog(w.e, w.host, facts.Target, settings, func(line string) { loop.Say(line) })
+	if loop.Box != nil {
+		loop.Box.Passes = nil // passes are noted only where a release line needs one
+		if release.NeedsFullPass(facts.Releases) {
+			loop.Box.Passes = passLog(w.e, w.host, facts.Target, settings, func(line string) { loop.Say(line) })
+		}
 	}
 	if w.sched != nil {
 		w.schedules = boxSchedules(w.e, facts)

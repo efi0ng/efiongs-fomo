@@ -85,7 +85,11 @@ func (s Server) take(ctx context.Context) (line string, begun *state, err error)
 	if code, text := s.Passes.Git(ctx, s.Passes.Work, "fetch", "-q", "origin", "+refs/heads/"+target+":refs/remotes/origin/"+target); code != 0 {
 		return "", nil, fmt.Errorf("full run request: %s could not be fetched: %s", target, text)
 	}
-	if !s.Passes.OnTarget(ctx, commit) {
+	on, err := s.Passes.OnTarget(ctx, commit)
+	if err != nil {
+		return "", nil, fmt.Errorf("full run request: the request stays: %w", err)
+	}
+	if !on {
 		line, err = s.finish(ctx, commit, fmt.Sprintf("the commit %s is not on %s, so nothing was run", commit, target))
 		return line, nil, err
 	}
@@ -116,10 +120,16 @@ func (s Server) follow(ctx context.Context, st state, free bool) (string, error)
 	switch {
 	case errors.As(err, &silent): // nothing is known: asked again on the next pass
 		return "", nil
-	case errors.As(err, &unknown) && st.Seen:
-		return s.finish(ctx, st.Commit, fmt.Sprintf("the product box has no record of the run of %s: it is lost, so ask again", st.Commit))
-	case errors.As(err, &unknown):
-		if !free {
+	case errors.As(err, &unknown): // a run that ended may still have its answer in the log store
+		data, err := s.stored(ctx, st.Job)
+		switch {
+		case err != nil:
+			return "", err
+		case data != nil:
+			return s.collect(ctx, st, data)
+		case st.Seen:
+			return s.finish(ctx, st.Commit, fmt.Sprintf("the product box has no record of the run of %s and it left no answer: it is lost, so ask again", st.Commit))
+		case !free:
 			return "", nil
 		}
 		return s.start(ctx, st)
@@ -137,10 +147,42 @@ func (s Server) follow(ctx context.Context, st state, free bool) (string, error)
 		again := state{Commit: st.Commit, Job: s.jobID(st.Commit), RetryAt: s.Now().Add(retryAfter)}
 		return fmt.Sprintf("full run of %s: the product box could not run it yet; it is asked again in %s", st.Commit, retryAfter), s.write(again)
 	}
-	return s.collect(ctx, st, end)
+	if job.State != jobs.StateEnded || job.ExitCode == nil || *job.ExitCode != 0 { // whatever answer there is, it is not this run's
+		return s.finish(ctx, st.Commit, fmt.Sprintf("the job of the run of %s did not end well (%s), so no pass is noted: ask again", st.Commit, job.State))
+	}
+	var data []byte
+	if end != nil {
+		data = end.Result
+	}
+	if data == nil {
+		if data, err = s.stored(ctx, st.Job); err != nil {
+			return "", err
+		}
+	}
+	return s.collect(ctx, st, data)
+}
+
+// stored is the job's answer in the log store, nil when there is none.
+func (s Server) stored(ctx context.Context, job string) ([]byte, error) {
+	text, found, err := s.Records.Get(ctx, boxjob.AnswerKey(job))
+	if err != nil {
+		return nil, fmt.Errorf("the answer of %s cannot be read: %w", job, err)
+	}
+	if !found {
+		return nil, nil
+	}
+	return []byte(text), nil
 }
 
 func (s Server) start(ctx context.Context, st state) (string, error) {
+	// The tag is read again before every start: one that is gone or moved has withdrawn this request.
+	asked, err := release.TagCommit(ctx, s.Passes.Git, s.Passes.Work, RequestTag)
+	if err != nil {
+		return "", err
+	}
+	if asked != st.Commit {
+		return fmt.Sprintf("full run request: the tag no longer asks for %s, so it is not run.", st.Commit), s.drop()
+	}
 	if s.Hold != nil {
 		release, holding := s.Hold()
 		if holding {
@@ -148,7 +190,7 @@ func (s Server) start(ctx context.Context, st state) (string, error) {
 		}
 		defer release()
 	}
-	_, err := s.Box.Start(ctx, st.Job, s.Kind, boxjob.Scheduled{Job: st.Job, Release: s.Release(), Head: st.Commit}.Args()...)
+	_, err = s.Box.Start(ctx, st.Job, s.Kind, boxjob.Scheduled{Job: st.Job, Release: s.Release(), Head: st.Commit}.Args()...)
 	var silent daemon.NoAnswer
 	var refused daemon.Refused
 	switch {
@@ -170,29 +212,20 @@ func (s Server) start(ctx context.Context, st state) (string, error) {
 
 // answer is the job.json a suite job leaves.
 type answer struct {
+	Job        string            `json:"job"` // the job that wrote it
 	NotStarted string            `json:"not_started"`
 	Result     *landing.Document `json:"result"`
 }
 
-// collect keeps the ended run's record where a release finds it. A log store that fails is tried again on the next pass.
-func (s Server) collect(ctx context.Context, st state, end *boxjob.End) (string, error) {
-	var data []byte
-	if end != nil {
-		data = end.Result
-	}
-	if data == nil {
-		text, found, err := s.Records.Get(ctx, boxjob.AnswerKey(st.Job))
-		if err != nil {
-			return "", fmt.Errorf("the answer of %s cannot be read: %w", st.Job, err)
-		}
-		if found {
-			data = []byte(text)
-		}
-	}
+// collect keeps the ended run's record where a release finds it, from the answer of its job, nil when it left none. A
+// log store that fails is tried again on the next pass.
+func (s Server) collect(ctx context.Context, st state, data []byte) (string, error) {
 	var a answer
 	switch {
 	case boxjob.CheckResult(data) != nil || json.Unmarshal(data, &a) != nil:
-		return s.finish(ctx, st.Commit, fmt.Sprintf("the run of %s ended without an answer that can be read", st.Commit))
+		return s.finish(ctx, st.Commit, fmt.Sprintf("the run of %s ended without an answer that can be read, so ask again", st.Commit))
+	case a.Job != st.Job:
+		return s.finish(ctx, st.Commit, fmt.Sprintf("the answer of the run of %s is of another job, so no pass is noted: ask again", st.Commit))
 	case a.Result == nil:
 		return s.finish(ctx, st.Commit, fmt.Sprintf("the run of %s did not start: %s", st.Commit, a.NotStarted))
 	case a.Result.RunID == nil || !jobtoken.ValidID(*a.Result.RunID) || a.Result.BranchHead == nil || *a.Result.BranchHead != st.Commit:
@@ -225,14 +258,23 @@ func (s Server) finish(ctx context.Context, commit, words string) (string, error
 	}
 	if asked == commit {
 		s.Passes.Git(ctx, s.Passes.Work, "tag", "-d", RequestTag)
-		if out, err := s.Push.PushRefs(ctx, s.Passes.Work, false, githubapp.RefPush{Dst: "refs/tags/" + RequestTag}); err != nil {
+		// within the limit of a call, so a push that hangs never holds the loop; leased, so a tag moved since the read stays
+		pushing, cancel := context.WithTimeout(ctx, daemon.CallLimit)
+		defer cancel()
+		gone := githubapp.RefPush{Dst: "refs/tags/" + RequestTag, Lease: commit}
+		if out, err := s.Push.PushRefs(pushing, s.Passes.Work, false, gone); err != nil {
 			return "", fmt.Errorf("the full run request could not be deleted from GitHub: %s %w", out, err)
 		}
 	}
-	if err := os.Remove(filepath.Join(s.Dir, StateName)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return "", err
+	return "full run request: " + words + ".", s.drop()
+}
+
+// drop removes the state of the request being served.
+func (s Server) drop() error {
+	if err := os.Remove(filepath.Join(s.Dir, StateName)); !errors.Is(err, fs.ErrNotExist) {
+		return err
 	}
-	return "full run request: " + words + ".", nil
+	return nil
 }
 
 func (s Server) read() (state, bool, error) {

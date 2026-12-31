@@ -318,7 +318,7 @@ func (l *Loop) boxResult(ctx context.Context, r landing.Request, run Job, end *b
 		}
 		if l.Box.Passes != nil {
 			if err := l.Box.Passes.Test(ctx, r, data); err != nil {
-				l.Say(fmt.Sprintf("what %s shows of a full pass could not be noted: %v", r.Job, err))
+				l.Say(fmt.Sprintf("what %s shows of a full pass could not be noted, so a release may need one more full run: %v", r.Job, err))
 			}
 		}
 	}

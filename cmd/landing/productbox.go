@@ -22,7 +22,7 @@ import (
 // A job on a product box runs that product's code from the release folder, the product's clone. The box has no GitHub
 // key and no bucket key: what the central daemon and it share travels as internal/landing/boxjob says.
 
-// cloneWait is how long a job waits for the clone another job holds at another commit.
+// cloneWait is how long a job waits for the clone another job holds at another commit, or alone.
 var cloneWait = 10 * time.Minute
 
 // recordLimit is what keeping the record of an interrupted run may take.
@@ -64,8 +64,9 @@ func openProductBox(o options) (*productBox, error) {
 }
 
 // enter makes the folder for the job's tokens (none for a job with no folder) and brings the product's clone to commit of
-// the target ("" is its tip), which it holds until leave. leave is never nil, whatever err says.
-func (b *productBox) enter(ctx context.Context, o options, commit string) (leave func(), err error) {
+// the target ("" is its tip), which it holds until leave, with no other job beside it when alone. leave is never nil,
+// whatever err says.
+func (b *productBox) enter(ctx context.Context, o options, commit string, alone bool) (leave func(), err error) {
 	release := func() {}
 	leave = func() {
 		if b.tokens != "" {
@@ -82,7 +83,7 @@ func (b *productBox) enter(ctx context.Context, o options, commit string) (leave
 	if err != nil {
 		return leave, err
 	}
-	held, err := landing.HoldClone(ctx, landing.ExecGit, root, o.target, commit, cloneWait)
+	held, err := landing.HoldClone(ctx, landing.ExecGit, root, o.target, commit, alone, cloneWait)
 	if err == nil {
 		release = held
 	}
@@ -188,7 +189,7 @@ func boxTest(o options, args []string, out, errs io.Writer) int {
 	}
 	started := time.Now().UTC()
 	box.request = &req
-	leave, err := box.enter(ctx, o, req.Base) // before the settings are read: they are the commit's
+	leave, err := box.enter(ctx, o, req.Base, false) // before the settings are read: they are the commit's
 	defer leave()
 	if errors.Is(err, landing.ErrCloneBusy) {
 		return line.wait(boxjob.CloneBusy, err.Error())

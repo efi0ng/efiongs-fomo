@@ -50,7 +50,7 @@ The landing daemon, for every project: each entry names a `box`.
 The central broker ([pod-pool](pod-pool.md) `broker-config` gives each box an account of its own), [cistore](cistore.md), the pool, the product's repository over ssh.
 
 ## Gotchas
-* A test waits, and is no failure, when the box runs another Factory release, another job holds the clone at another commit, or the box does not answer: the pending status stays, no try is used, and it is asked again after 1, 2, then every 4 minutes. A closed, newly pushed or retargeted pull request ends the wait.
+* A test waits, and is no failure, when the box runs another Factory release, another job holds the clone at another commit or alone (a full run), or the box does not answer: the pending status stays, no try is used, and it is asked again after 1, 2, then every 4 minutes. A closed, newly pushed or retargeted pull request ends the wait.
 * For a box of another or older release, the daemon asks for the box's update and looks for its own release ([landing daemon](landing-daemon.md)). A box without the job refuses the ask, and its timer updates it. A release the box refused leaves the test waiting.
 * A scheduled job the box cannot run is a `refused` run and its day is used; a box silent before the start uses no day.
 * A silent box also holds the project's [map caretaker](map-caretaker.md), though its job runs beside the daemon ([landing daemon](landing-daemon.md)).

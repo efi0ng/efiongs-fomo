@@ -152,7 +152,7 @@ func (s ScheduledJobs) keepSuiteRecord(ctx context.Context, id string, data []by
 	}
 	if s.Passes != nil {
 		if err := s.Passes.Suite(ctx, answer.Result.Indented()); err != nil {
-			s.Say(fmt.Sprintf("the full pass of %s could not be noted: %v", id, err))
+			s.Say(fmt.Sprintf("the full pass of %s could not be noted, so a release of its commit needs one more full run: %v", id, err))
 		}
 	}
 	return true, nil

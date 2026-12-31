@@ -88,14 +88,14 @@ func boxSuite(o options, asked []string, out, errs io.Writer) int {
 		return code
 	}
 	if req.Head != "" {
-		o.dir = filepath.Join(o.dir, fullRunFolder)
+		o.dir, o.fullRun = filepath.Join(o.dir, fullRunFolder), req.Job
 		if err := os.MkdirAll(o.dir, 0o755); err != nil {
 			fmt.Fprintf(errs, "landing suite: %v\n", err)
 			return landing.ExitStopped
 		}
 	}
 	started := time.Now().UTC()
-	leave, err := box.enter(ctx, o, "")
+	leave, err := box.enter(ctx, o, "", req.Head != "") // a full run has the clone to itself
 	defer leave()
 	if errors.Is(err, landing.ErrCloneBusy) {
 		return line.wait(boxjob.CloneBusy, err.Error())
@@ -111,7 +111,11 @@ func boxSuite(o options, asked []string, out, errs io.Writer) int {
 		doc = suiteOf(ctx, runner, o.target, req.Head)
 	}
 	code = finishSuite(o, doc, started, out, errs)
-	box.answered(ctx, o, line, filepath.Join(o.dir, suiteFolder, check.AnswerName))
+	left := filepath.Join(o.dir, suiteFolder, check.AnswerName)
+	if code != 0 { // the answer could not be written: what is in the folder is an earlier run's
+		left = ""
+	}
+	box.answered(ctx, o, line, left)
 	return code
 }
 

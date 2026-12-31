@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -262,16 +263,7 @@ func TestATestOnAProductBoxAnswersTheCentralDaemonAndGivesItsProductNoLogin(t *t
 			t.Errorf("%s of another release: %d %+v", job, code, end)
 		}
 	}
-	// A full run of one commit has a clone and an answer of its own, apart from the scheduled suite's.
-	var out, errs bytes.Buffer
-	full := boxjob.Scheduled{Job: "full-run-1", Release: w.request.Release, Head: w.cloneAt}
-	if code := run(append(append([]string{"suite"}, w.flags...), full.Args()...), &out, &errs, noEnv); code != 0 {
-		t.Fatalf("full run: %d %s%s", code, out.String(), errs.String())
-	}
-	if _, err := os.Stat(filepath.Join(w.jobDir, "full-run", "full-suite", "job.json")); err != nil {
-		t.Errorf("the full run's answer: %v", err)
-	}
-	w.endOf("full-run-1")
+	fullRun(t, w)
 	if _, err := os.Stat(filepath.Join(w.jobDir, "downloads", "kept")); err != nil {
 		t.Errorf("the check's run reached a folder of the box's own: %v", err)
 	}
@@ -287,6 +279,57 @@ func TestATestOnAProductBoxAnswersTheCentralDaemonAndGivesItsProductNoLogin(t *t
 		if command != "scope" && !strings.Contains(string(env), "KEPT=kept") {
 			t.Errorf("%s lost a setting of the box", command)
 		}
+	}
+}
+
+// fullRun asks the box for full runs of the commit its clone is at. One has a clone and an answer of its own, apart from
+// the scheduled suite's, the answer names its job, and no other job runs beside it. One whose answer cannot be written
+// publishes none, so an older answer is never taken for it.
+func fullRun(t *testing.T, w *boxWorld) {
+	t.Helper()
+	wait := cloneWait
+	cloneWait = 0
+	t.Cleanup(func() { cloneWait = wait })
+	ask := func(job string) (int, string) {
+		var out, errs bytes.Buffer
+		asked := boxjob.Scheduled{Job: job, Release: w.request.Release, Head: w.cloneAt}
+		code := run(append(append([]string{"suite"}, w.flags...), asked.Args()...), &out, &errs, noEnv)
+		return code, out.String() + errs.String()
+	}
+	kept := func(job string) (string, error) {
+		data, err := os.ReadFile(filepath.Join(w.store, "ci-logs", "runs", job, "answer.json"))
+		return string(data), err
+	}
+	beside, err := landing.HoldClone(context.Background(), landing.ExecGit, w.clone, "main", "", false, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, said := ask("full-run-1")
+	if end := w.endOf("full-run-1"); code != boxjob.ExitWait || end.Wait != boxjob.CloneBusy {
+		t.Fatalf("a full run beside another job: %d %+v %s", code, end, said)
+	}
+	beside()
+	if code, said = ask("full-run-2"); code != 0 {
+		t.Fatalf("full run: %d %s", code, said)
+	}
+	w.endOf("full-run-2")
+	if answer, err := kept("full-run-2"); err != nil || !strings.Contains(answer, `"job": "full-run-2"`) {
+		t.Errorf("the full run's answer: %v\n%s", err, answer)
+	}
+	folder := filepath.Join(w.jobDir, "full-run", "full-suite")
+	if err := os.Chmod(folder, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(folder, 0o755) })
+	if os.Geteuid() == 0 {
+		return // root writes it all the same
+	}
+	if code, said = ask("full-run-3"); code != landing.ExitStopped {
+		t.Errorf("an answer that cannot be written: %d %s", code, said)
+	}
+	w.endOf("full-run-3")
+	if answer, err := kept("full-run-3"); err == nil {
+		t.Errorf("an older answer was published:\n%s", answer)
 	}
 }
 

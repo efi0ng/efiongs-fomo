@@ -62,6 +62,7 @@ type record struct {
 	BranchHead     string   `json:"branch_head"`
 	Tree           string   `json:"tree"`
 	Scope          string   `json:"scope"`
+	ScopeNote      string   `json:"scope_note"`
 	ScopeUncovered string   `json:"scope_uncovered"`
 	ResultRead     bool     `json:"result_read"`
 	FlakyAccepted  []string `json:"flaky_accepted"`
@@ -98,10 +99,14 @@ func (l Log) Test(ctx context.Context, req landing.Request, data []byte) error {
 		return nil
 	case r.Scope == landing.Full:
 		return l.put(ctx, tree, fullName, entry{RunID: r.RunID})
-	case r.ScopeUncovered != "":
+	case r.ScopeUncovered != "" || r.ScopeNote == landing.CardsOnly: // only the scope command says "documentation only"
 		return nil
 	}
 	if before, err := l.tree(ctx, req.Base); err != nil || before == tree {
+		return err
+	}
+	// A marker that already leads to a pass stays: the new base may have none.
+	if found, err := l.find(ctx, tree); err != nil || found {
 		return err
 	}
 	return l.put(ctx, tree, docsName, entry{RunID: r.RunID, Base: req.Base})
@@ -116,8 +121,8 @@ func (l Log) Suite(ctx context.Context, data []byte) error {
 	if err := l.fetch(ctx, l.Target); err != nil {
 		return err
 	}
-	if !l.OnTarget(ctx, r.BranchHead) {
-		return nil
+	if on, err := l.OnTarget(ctx, r.BranchHead); err != nil || !on {
+		return err
 	}
 	tree, err := l.tree(ctx, r.BranchHead)
 	if err != nil || r.Tree != tree {
@@ -132,11 +137,15 @@ func (l Log) Find(ctx context.Context, commit string) (bool, error) {
 	if l.Store == nil {
 		return false, errors.New("the daemon file has no [logstore]")
 	}
+	tree, err := l.tree(ctx, commit)
+	if err != nil {
+		return false, err
+	}
+	return l.find(ctx, tree)
+}
+
+func (l Log) find(ctx context.Context, tree string) (bool, error) {
 	for range MaxDocsSteps + 1 {
-		tree, err := l.tree(ctx, commit)
-		if err != nil {
-			return false, err
-		}
 		if _, found, err := l.get(ctx, tree, fullName); err != nil || found {
 			return found, err
 		}
@@ -144,15 +153,16 @@ func (l Log) Find(ctx context.Context, commit string) (bool, error) {
 		if err != nil || !found || !commitID.MatchString(docs.Base) {
 			return false, err
 		}
-		commit = docs.Base
+		if tree, err = l.tree(ctx, docs.Base); err != nil {
+			return false, err
+		}
 	}
 	return false, nil
 }
 
-// OnTarget says the commit is on the target as it was last fetched.
-func (l Log) OnTarget(ctx context.Context, commit string) bool {
-	code, _ := l.git(ctx, "merge-base", "--is-ancestor", commit, "origin/"+l.Target)
-	return code == 0
+// OnTarget says the commit is on the target as it was last fetched. An error says git could not tell.
+func (l Log) OnTarget(ctx context.Context, commit string) (bool, error) {
+	return landing.IsAncestor(ctx, l.Git, l.Work, commit, "origin/"+l.Target)
 }
 
 func (l Log) git(ctx context.Context, args ...string) (int, string) {

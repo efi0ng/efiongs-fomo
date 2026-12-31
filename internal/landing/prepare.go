@@ -103,7 +103,10 @@ func (e Env) PrepareCommit(ctx context.Context, target, commit string) (Prepared
 		return p, stopped("%v", err)
 	}
 	if commit != "" {
-		if code, _ := e.git(ctx, p.Work, "merge-base", "--is-ancestor", commit, head); code != 0 {
+		switch on, err := IsAncestor(ctx, e.git, p.Work, commit, head); {
+		case err != nil:
+			return p, stopped("%v", err)
+		case !on:
 			return p, stopped("the commit %s is not on %s", commit, target)
 		}
 		head, p.Scope.Pod = commit, e.Settings.FullRunPod

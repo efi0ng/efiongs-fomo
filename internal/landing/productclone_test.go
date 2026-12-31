@@ -13,7 +13,8 @@ import (
 )
 
 // A job brings the product's clone to the target's commit it works on, never under a job that holds it elsewhere, never
-// to a commit that is not on the target (a pull request's), and leaves what the set-up made in the clone.
+// to a commit that is not on the target (a pull request's), and leaves what the set-up made in the clone. A job that
+// holds it alone, as a full run does, has no other beside it, whichever came first.
 func TestTheProductsCloneFollowsTheTargetButNeverUnderARunningJob(t *testing.T) {
 	old := clonePoll
 	clonePoll = 5 * time.Millisecond
@@ -35,7 +36,7 @@ func TestTheProductsCloneFollowsTheTargetButNeverUnderARunningJob(t *testing.T) 
 	ctx := context.Background()
 	at := func() string { data, _ := os.ReadFile(filepath.Join(clone, "code")); return string(data) }
 	hold := func(commit string, wait time.Duration) (func(), error) {
-		return HoldClone(ctx, ExecGit, clone, "main", commit, wait)
+		return HoldClone(ctx, ExecGit, clone, "main", commit, false, wait)
 	}
 	running, err := hold(first, 0)
 	if err != nil {
@@ -46,6 +47,9 @@ func TestTheProductsCloneFollowsTheTargetButNeverUnderARunningJob(t *testing.T) 
 		t.Fatal(err)
 	}
 	beside()
+	if _, err := HoldClone(ctx, ExecGit, clone, "main", first, true, 0); !errors.Is(err, ErrCloneBusy) {
+		t.Fatalf("alone beside a running job: %v", err)
+	}
 	if _, err := hold(second, 20*time.Millisecond); !errors.Is(err, ErrCloneBusy) || at() != "one\n" {
 		t.Fatalf("under a running job: %v, the clone holds %q", err, at())
 	}
@@ -62,6 +66,14 @@ func TestTheProductsCloneFollowsTheTargetButNeverUnderARunningJob(t *testing.T) 
 	if err := <-moved; err != nil || at() != "two\n" || gitfixture.Git(t, clone, "rev-parse", "HEAD") != second {
 		t.Fatalf("after the job ended: %v, the clone holds %q", err, at())
 	}
+	alone, err := HoldClone(ctx, ExecGit, clone, "main", "", true, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hold("", 20*time.Millisecond); !errors.Is(err, ErrCloneBusy) {
+		t.Fatalf("beside a job that holds the clone alone: %v", err)
+	}
+	alone()
 	if _, err := hold(foreign, 0); err == nil || !strings.Contains(err.Error(), "is not on origin's main") || at() != "two\n" {
 		t.Errorf("a commit of a pull request: %v", err)
 	}

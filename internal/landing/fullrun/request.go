@@ -42,7 +42,10 @@ func Request(ctx context.Context, git landing.Git, repo, target, commit, helper 
 			return false, fmt.Sprintf("%s has no commit %s.", repo, commit)
 		}
 	}
-	if code, _ := git(ctx, repo, "merge-base", "--is-ancestor", sha, tip); code != 0 {
+	switch on, err := landing.IsAncestor(ctx, git, repo, sha, tip); {
+	case err != nil:
+		return false, fmt.Sprintf("No full run was asked for: %v.", err)
+	case !on:
 		return false, fmt.Sprintf("The commit %s is not on %s, so no full run was asked for.", sha, target)
 	}
 	if problem := release.PushTag(ctx, git, repo, url, sha, RequestTag, helper); problem != "" {

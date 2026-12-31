@@ -82,7 +82,7 @@ options (each also from the environment variable named after it):
 scheduled-check takes --box-jobs, --target, --factory, --release, --cistore, --cistore-config and --cistore-secrets of
 these. test reaches the log store with the run's job token.
 test, suite and scheduled-check end with 40, having run nothing, when the request is of another release or the product's
-clone is busy at another commit.
+clone is busy at another commit, or held alone by a full run.
 exit status: 0 counted, 1 stopped or not counted, 2 usage, 10-16 and 20 the pod's outcomes (landing --help)`
 
 func main() {

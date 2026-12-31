@@ -28,7 +28,8 @@ type Line struct {
 	Changelog string `toml:"changelog"`
 	TouchedBy string `toml:"touched_by"`
 	When      string `toml:"when"`
-	// FullPass (optional) says the line releases only a commit whose tree has a full pass on record (package passes).
+	// FullPass (optional, for a line made on request) says the line releases only a commit whose tree has a full pass on
+	// record (package passes). Its changelog is a .md file, so the release commit changes documentation alone.
 	FullPass bool `toml:"full_pass"`
 }
 
@@ -50,6 +51,12 @@ func (l Line) Validate() error {
 	}
 	if l.When != AtLanding && l.When != OnRequest {
 		return fmt.Errorf("[[daemon.release]] %s: when must be %q or %q, not %q", l.Name, AtLanding, OnRequest, l.When)
+	}
+	if l.FullPass && l.When != OnRequest {
+		return fmt.Errorf("[[daemon.release]] %s: full_pass is only for a line with when = %q, not %q", l.Name, OnRequest, l.When)
+	}
+	if l.FullPass && path.Ext(l.Changelog) != ".md" {
+		return fmt.Errorf("[[daemon.release]] %s: changelog must be a .md file on a line with full_pass = true, not %q", l.Name, l.Changelog)
 	}
 	for _, k := range [][2]string{{"changes", l.Changes}, {"changelog", l.Changelog}} {
 		if clean := path.Clean(k[1]); path.IsAbs(k[1]) || clean != k[1] || strings.HasPrefix(clean, "..") || strings.Contains(k[1], `\`) {
