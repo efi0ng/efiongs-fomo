@@ -14,9 +14,15 @@ const KindDev = "dev"
 // Sort is the sort of pod a request is for: a dev pod or a review pod (the pool's own kind), with or without a card.
 // An idle pod goes only to a request for its sort, image and repository included.
 type Sort struct {
-	Dev     bool
-	CPU     bool // a CPU pod, no card
-	Landing bool // a landing pod: new for each request, never idle
+	Dev bool
+	CPU bool // a CPU pod, no card
+	// RAMGB is the least memory the repository's own setting asks of its CPU pod; 0 is the [cpu] table's. A pod keeps the
+	// one it was rented with, so it is never granted to a request for another.
+	RAMGB int
+	// Flavours is the setting's list, set only on the sort a rental gets (a pointer keeps Sort comparable, and no pod's
+	// sort has one).
+	Flavours *[]string
+	Landing  bool // a landing pod: new for each request, never idle
 	// Terms are a landing request's own; set only on the sort a request carries into a rental, nil on a pod's sort.
 	Terms *LandingTerms
 	// Image is what the pod is rented from, and Registry the provider's credential for it, which only a dev pod's may have.

@@ -55,6 +55,9 @@ func (p *Pool) Enqueue(in RequestIn) *Ticket {
 	if in.Kind == "" && table != nil && table.ReviewCPU {
 		w.sort.CPU = true
 	}
+	if w.sort.CPU && table != nil {
+		w.sort.RAMGB = int(table.CPURAMGB)
+	}
 	t := &Ticket{p, w}
 	switch {
 	case versionError(in.V) != "":
@@ -329,7 +332,7 @@ func (p *Pool) startRentalLocked(s Sort, w *waiter) string {
 		return ""
 	}
 	name := p.cfg.prefixOf(s) + suffix
-	pd := &pod{Name: name, Started: p.now(), CPU: s.CPU, Image: s.Image, Registry: s.Registry, Repository: s.Repository}
+	pd := &pod{Name: name, Started: p.now(), CPU: s.CPU, RAMGB: s.RAMGB, Image: s.Image, Registry: s.Registry, Repository: s.Repository}
 	if s.Dev {
 		pd.Kind = KindDev
 	}
@@ -349,6 +352,7 @@ func (p *Pool) rent(name string, s Sort) {
 		by      Provider
 		last    Provider // the last provider tried
 		failed  Provider // the last whose rental made a pod that failed: no stock made none
+		why     error    // why there is no pod: ErrNoSize only when every provider asked said so
 	)
 	tries := &tryCollector{now: p.now}
 	ctx := context.WithValue(p.ctx, tryKey{}, tries)
@@ -364,15 +368,19 @@ func (p *Pool) rent(name string, s Sort) {
 		pd.Provider, pd.Pending = up[0].Name(), true
 		p.savePod(pd)
 	}
+	asked := p.askedLocked(s, p.pods[name].Repository)
 	p.mu.Unlock()
 	for _, prov := range up {
-		m, err := prov.Rent(ctx, name, s)
+		m, err := prov.Rent(ctx, name, asked)
 		if err == nil {
 			machine, by = m, prov
 			break
 		}
 		tries.note(prov.Name(), err)
 		last = prov
+		if why == nil || errors.Is(why, ErrNoSize) {
+			why = err
+		}
 		if !errors.Is(err, ErrNoStock) {
 			failed = prov
 		}
@@ -387,7 +395,7 @@ func (p *Pool) rent(name string, s Sort) {
 		pd.Provider, pd.Machine, pd.ready, pd.Pending, pd.IdleSince = by.Name(), machine, true, false, p.now()
 		pd.Ready, pd.Listed = p.now(), p.now()
 		p.savePod(pd)
-	case s.Dev && last != nil:
+	case s.Dev && last != nil && !errors.Is(why, ErrNoSize): // no size: no pod can exist, so no place is held
 		// A failed call may still have made the pod (past the HTTP limit, no id in the answer, the service stopping): keep
 		// the record marked for removal, so the next list that answers removes the pod or finds it gone, and the pool
 		// never records it as a dev pod it found.
@@ -397,16 +405,16 @@ func (p *Pool) rent(name string, s Sort) {
 		p.savePod(pd)
 		p.saveRecord(recordOf(pd, WhyRentalFailed, p.now()))
 		p.health[last.Name()].next = p.now() // listed at the next tick
-		p.failRentalLocked(s, pd, failed, last != nil && failed == nil)
+		p.failRentalLocked(s, pd, failed, why)
 	default:
 		delete(p.pods, name)
-		if pd.Pending { // a landing pod saved before its rental
+		if pd.Pending { // a landing or dev pod saved before its rental
 			p.dropKey(podPrefix + name)
 		}
 		if !(s.Landing && last != nil && failed == nil) { // a landing that found no stock rented nothing: no record
 			p.saveRecord(recordOf(pd, WhyRentalFailed, p.now()))
 		}
-		p.failRentalLocked(s, pd, failed, last != nil && failed == nil)
+		p.failRentalLocked(s, pd, failed, why)
 	}
 	p.dispatchLocked()
 }
@@ -414,10 +422,14 @@ func (p *Pool) rent(name string, s Sort) {
 // failRentalLocked answers the request the rental was for: the landing request that named the pod, else the oldest of
 // the sort. The reply names the provider whose pod failed, so a landing's holder can count it; with no stock (no card or
 // CPU flavour was on offer, nothing was rented) it names none. A landing whose request is gone (its round ended) leaves the answer for the
-// same pull request's next request.
-func (p *Pool) failRentalLocked(s Sort, pd *pod, failed Provider, noStock bool) {
+// same pull request's next request. why is the providers' reason (see rent), nil when none was asked.
+func (p *Pool) failRentalLocked(s Sort, pd *pod, failed Provider, why error) {
 	o := noPod("no provider could rent a pod%s", p.downNoteLocked())
-	if noStock {
+	switch {
+	case failed != nil || why == nil:
+	case errors.Is(why, ErrNoSize):
+		o = noPod("no allowed CPU flavour gives the %d GB of repository %s%s", s.RAMGB, pd.Repository, p.downNoteLocked())
+	default:
 		o = noPod("no allowed %s is on offer%s", s.Wanted(), p.downNoteLocked())
 	}
 	if failed != nil {
@@ -433,6 +445,14 @@ func (p *Pool) failRentalLocked(s Sort, pd *pod, failed Provider, noStock bool) 
 	if s.Landing && failed != nil {
 		p.lostFails[landingFor{pd.Repository, pd.For}] = lostFail{o, p.now()}
 	}
+}
+
+// askedLocked is the sort as a rental gets it: with the flavours of the repository's own CPU size.
+func (p *Pool) askedLocked(s Sort, repository string) Sort {
+	if s.RAMGB > 0 {
+		s.Flavours = &p.cfg.repository(repository).CPUFlavours
+	}
+	return s
 }
 
 // leftOutLocked names the providers a landing request leaves out when none of the others rents a landing pod, else "".
