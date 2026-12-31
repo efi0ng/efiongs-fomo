@@ -1,5 +1,9 @@
 # job-runner changelog
 
+## 0.4.3
+
+* Built with the pool's new per-repository CPU pod size; nothing it does changes.
+
 ## 0.4.2
 
 * Reads a box file or pool file that has repository tables (`[[pods.repository]]`, `[[repository]]`). An older release refuses such a file.

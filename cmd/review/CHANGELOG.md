@@ -1,5 +1,9 @@
 # review changelog
 
+## 1.6.2
+
+* Built with the pool's new per-repository CPU pod size; nothing it does changes.
+
 ## 1.6.1
 
 Nothing to do and no change in behaviour: it is built from the shared daemon code, which changed for the product box of a landing project.

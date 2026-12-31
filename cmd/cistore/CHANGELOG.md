@@ -1,5 +1,9 @@
 # cistore changelog
 
+## 0.11.1
+
+* Built with the pool's new per-repository CPU pod size; nothing it does changes.
+
 ## 0.11.0
 
 Also reads `settings.<identity>.env` from the Factory's secrets folder, after `secrets.<identity>.env` and winning over it; nothing needs to move; on Windows, a name in the checkout's `.env` and two spellings of a name in one file now match in any case.

@@ -1,5 +1,9 @@
 # landing changelog
 
+## 1.10.1
+
+* Reads a pool file whose `[[repository]]` sets `cpu_ram_gb` with `cpu_flavours`. An older `landing` refuses such a file: update before the keys are set.
+
 ## 1.10.0
 
 While a project's product box does not answer, the daemon starts nothing of that product and files nothing about it: its map caretaker waits and uses up no day, closes no pull request and files no issue, and its pull request is not merged. After such a silence, the issue for days with no good run waits until the caretaker's schedule has a newer record. A `[[caretaker]]` entry behaves as before.
