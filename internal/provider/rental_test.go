@@ -412,6 +412,8 @@ func TestARepositorysImageIsRentedWithItsOwnCredentialAlone(t *testing.T) {
 		{pool.Sort{Dev: true, CPU: true, Image: "own-public"}, "own-public", ""},
 		{pool.Sort{Image: "own-img"}, "own-img", ""},
 		{pool.Sort{CPU: true, Image: "own-img"}, "own-img", ""},
+		{pool.Sort{Image: "own-img", Registry: "img-cred"}, "own-img", "img-cred"},
+		{pool.Sort{Landing: true, Image: "own-img", Registry: "img-cred"}, "own-img", "img-cred"},
 		{pool.Sort{}, "img", ""},
 	} {
 		name := prefix + strconv.Itoa(i)
@@ -427,5 +429,12 @@ func TestARepositorysImageIsRentedWithItsOwnCredentialAlone(t *testing.T) {
 		if err := json.Unmarshal([]byte(created[i]), &body); err != nil || body.Image != rented.image || body.Registry != rented.registry {
 			t.Errorf("%+v: created %s", rented.sort, created[i])
 		}
+	}
+	// Vast.ai sends no credential, so it rents no card pod that needs one.
+	v, vc := rental(t, "vast", card{"card-a", 0.5})
+	private := pool.Sort{Image: "own-img", Registry: "img-cred"}
+	_, err := v.Rent(context.Background(), prefix+"9", private)
+	if created, _, _ := vc.snapshot(); err == nil || v.Rents(private) || len(created) != 0 {
+		t.Errorf("Vast.ai rented a pod with a credential: %v, created %v", err, created)
 	}
 }

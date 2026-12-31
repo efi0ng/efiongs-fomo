@@ -3,6 +3,7 @@ package pool
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -82,6 +83,11 @@ func (p *Pool) Enqueue(in RequestIn) *Ticket {
 		}
 		p.mu.Lock()
 		defer p.mu.Unlock()
+		// A dev pod needs a provider that carries a credential whether or not it has one, so it is answered as before.
+		if w.sort.Registry != "" && !w.sort.Dev && !slices.ContainsFunc(p.providers, func(prov Provider) bool { return prov.Rents(w.sort) }) {
+			w.done <- outcome{reply: refuse("no provider of this pool can rent a pod with a registry credential, which the image of repository %s needs (registry_id)", w.repository)}
+			return t
+		}
 		if w.sort.Landing {
 			if left := p.leftOutLocked(w.sort); left != "" {
 				w.done <- outcome{reply: refuse("every provider that rents a landing pod is left out of this request (%s)", left)}

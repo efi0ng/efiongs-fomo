@@ -292,6 +292,66 @@ func TestARestartKeepsEachPodsImageAndAnOlderRecordIsTheDefaults(t *testing.T) {
 	}
 }
 
+// A repository's registry_id is rented with its image from a provider that can carry it, and a pod rented under another
+// credential, or none, is never granted: neither an idle one nor a landing's waiting one.
+func TestAnImagesCredentialIsRentedAndNoPodOfAnotherIsGranted(t *testing.T) {
+	with := func(credential string) pool.Config {
+		c := repoConfig()
+		c.MaxPods, c.Repositories[1].RegistryID = 12, credential
+		return c
+	}
+	landing := repoIn("acme/two")
+	landing.Kind, landing.Origin = pool.KindLanding, &pool.Origin{For: "PR-1"}
+	r := newRig(t, with("c1"))
+	rented := func() string {
+		sorts := r.fake.SortsRented()
+		return sorts[len(sorts)-1].Registry
+	}
+	old := r.send(repoIn("acme/two"))
+	r.release(old.Lease)
+	for _, credential := range []string{"c2", ""} {
+		r.open(with(credential))
+		got := r.send(repoIn("acme/two"))
+		if !got.OK || got.Pod.Name == old.Pod.Name || rented() != credential {
+			t.Errorf("under %q: %+v, rented with %q; the pod of c1 is %s", credential, got, rented(), old.Pod.Name)
+		}
+	}
+	r.open(with("c1"))
+	if got := r.send(repoIn("acme/two")); !got.OK || got.Pod.Name != old.Pod.Name {
+		t.Errorf("under its own credential again: %+v, want %s", got, old.Pod.Name)
+	}
+
+	r.fake.Hold, r.fake.Entered = make(chan struct{}), make(chan string, 3)
+	first := r.pool.Enqueue(landing)
+	waiting := <-r.fake.Entered
+	r.tick(61 * time.Second)
+	first.Wait(r.ctx)
+	close(r.fake.Hold)
+	r.pool.Wait()
+	r.fake.Hold, r.fake.Entered = nil, nil
+	r.open(with("c2"))
+	if got := r.send(landing); !got.OK || got.Pod.Name == waiting || rented() != "c2" {
+		t.Errorf("a landing after the credential changed: %+v, rented with %q; the old pod is %s", got, rented(), waiting)
+	}
+
+	// The fake that cannot carry a credential is tried first, and is never asked; with no other, nothing is rented.
+	r = newRig(t, with("c1"))
+	r.fake.NoDev = true
+	if a, b := r.send(repoIn("acme/two")), r.send(landing); !a.OK || !b.OK || r.fake.Rented() != 0 || r.other.Rented() != 2 {
+		t.Errorf("%+v and %+v, rented %d and %d", a, b, r.fake.Rented(), r.other.Rented())
+	}
+	r = newRig(t, with("c1"))
+	r.fake.NoDev, r.other.NoDev = true, true
+	for _, in := range []pool.RequestIn{repoIn("acme/two"), landing} {
+		if no := r.send(in); no.OK || !strings.Contains(no.Error, "no provider of this pool can rent a pod with a registry credential") {
+			t.Errorf("%q: %+v", in.Kind, no)
+		}
+	}
+	if n := r.fake.Rented() + r.other.Rented(); n != 0 {
+		t.Errorf("%d pods rented", n)
+	}
+}
+
 func TestReviewCPUGivesThatRepositorysReviewsACPUPodAndNeverACard(t *testing.T) {
 	cfg := repoConfig()
 	cfg.MaxPods, cfg.Landing = 12, nil

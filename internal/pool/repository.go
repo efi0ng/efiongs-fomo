@@ -11,9 +11,11 @@ import (
 // Repository is one repository's own images, and where its reviews run. A request names its repository only: what a pod
 // is rented from is always this file's to say.
 type Repository struct {
-	Name     string `toml:"name"`  // owner/name; letter case does not count
-	Image    string `toml:"image"` // a test's, a review's and a landing's pod
-	DevImage string `toml:"dev_image,omitempty" optional:"true"`
+	Name  string `toml:"name"`  // owner/name; letter case does not count
+	Image string `toml:"image"` // a test's, a review's and a landing's pod
+	// RegistryID is the provider's registry credential for Image; none when that image is public.
+	RegistryID string `toml:"registry_id,omitempty" optional:"true"`
+	DevImage   string `toml:"dev_image,omitempty" optional:"true"`
 	// DevRegistryID is the provider's registry credential for DevImage; none when that image is public.
 	DevRegistryID string `toml:"dev_registry_id,omitempty" optional:"true"`
 	// ReviewCPU gives the repository's reviews a CPU pod, whatever the request asks.
@@ -124,7 +126,7 @@ func (c Config) repository(name string) *Repository {
 func (c Config) imageFor(r *Repository, dev bool) (image, registry string, own bool) {
 	switch {
 	case r != nil && !dev:
-		return r.Image, "", true
+		return r.Image, r.RegistryID, true
 	case r != nil && r.DevImage != "":
 		return r.DevImage, r.DevRegistryID, true
 	case dev && c.Dev != nil:

@@ -45,6 +45,7 @@ cards = ["NVIDIA GeForce RTX 4090"]
 [[pods.repository]]
 name = "example-owner/example-factory"         # letter case does not count
 image = "registry.example/factory-test:1"      # its tests', reviews' and landings' pods
+# registry_id = "..."                          # the provider's credential, when this image is private; only RunPod rents it
 dev_image = "registry.example/factory-dev:1"   # left out: the dev_image above
 # dev_registry_id = "..."                      # the provider's credential, when this dev_image is private
 # review_cpu = true                            # its reviews run on CPU pods, never a card; needs cpu_max_price_per_hour

@@ -25,7 +25,8 @@ type Sort struct {
 	Landing  bool // a landing pod: new for each request, never idle
 	// Terms are a landing request's own; set only on the sort a request carries into a rental, nil on a pod's sort.
 	Terms *LandingTerms
-	// Image is what the pod is rented from, and Registry the provider's credential for it, which only a dev pod's may have.
+	// Image is what the pod is rented from, and Registry the provider's credential for it, "" for a public
+	// image.
 	Image    string
 	Registry string
 	// Repository, on a review or dev pod's sort, is the repository whose pods these are: one with a table in the pool file
