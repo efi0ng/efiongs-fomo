@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"path"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/efi0ng/efiongs-fomo/internal/gitfixture"
@@ -91,6 +93,24 @@ func TestOnlyAWholeCleanReadRunOfTheTreeIsAPassAndDocumentationKeepsIt(t *testin
 	if err := log.Test(ctx, again, record(tree(after), map[string]any{"scope": "none"})); err != nil || !found(after) {
 		t.Fatalf("a later record took the pass away: %v %v", kept, err)
 	}
+	// A marker on a base git does not have is no pass; a git that cannot answer of it is an error.
+	docsKey, none := path.Join("proj", "passes", tree(after), "docs.json"), strings.Repeat("ab", 20)
+	held := kept[docsKey]
+	kept[docsKey] = `{"run_id":"r1","base":"` + none + `"}`
+	if found(after) {
+		t.Fatal("a marker that leads nowhere is a pass")
+	}
+	failing := log
+	failing.Git = func(ctx context.Context, dir string, args ...string) (int, string) {
+		if strings.HasPrefix(args[len(args)-1], none) {
+			return 128, "the object database cannot be read"
+		}
+		return landing.ExecGit(ctx, dir, args...)
+	}
+	if _, err := failing.Find(ctx, after); err == nil {
+		t.Fatal("a git failure is taken for a commit git lacks")
+	}
+	kept[docsKey] = held
 	code, later := change("more", "app.txt")
 	if err := log.Test(ctx, code, record(tree(later), map[string]any{"scope": "tests-only"})); err != nil || found(later) {
 		t.Fatalf("a change of code keeps the pass: %v %v", kept, err)

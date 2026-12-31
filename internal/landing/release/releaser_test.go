@@ -265,6 +265,21 @@ func TestALineThatNeedsAFullPassReleasesOnlyATreeWithOne(t *testing.T) {
 	if _, released, err := r.rel.ServeRequest(ctx); released || err == nil || git(t, r.origin, "tag", "-l", RequestTag) == "" {
 		t.Fatalf("git that cannot tell: %v %v", released, err)
 	}
+	for _, unanswered := range []string{"fetch", "ls-remote"} { // of the target, then of the tags the release counts from
+		listed := 0
+		r.rel.Git = func(ctx context.Context, dir string, args ...string) (int, string) {
+			if args[0] == unanswered && (unanswered == "fetch" && strings.Contains(args[len(args)-1], "refs/heads/") ||
+				unanswered == "ls-remote" && args[1] == "--tags") {
+				if listed++; unanswered == "fetch" || listed == 2 { // the first listing is releasedIn's
+					return 128, "connection timed out"
+				}
+			}
+			return real(ctx, dir, args...)
+		}
+		if _, released, err := r.rel.ServeRequest(ctx); released || err == nil || git(t, r.origin, "tag", "-l", RequestTag) == "" {
+			t.Fatalf("GitHub that does not answer the %s: %v %v", unanswered, released, err)
+		}
+	}
 	r.rel.Git, log.err = real, nil
 
 	want := "shipped release request: No shipped release was made: no full pass is on record for commit " + chosen +

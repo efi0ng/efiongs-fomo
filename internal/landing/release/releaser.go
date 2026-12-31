@@ -50,7 +50,7 @@ type Releaser struct {
 	Passes passes.Log
 }
 
-// notKnown is a check of the commit asked for that could not be made: the request it serves stays.
+// notKnown is what a release could not learn, of GitHub, git or the log store: the request it serves stays.
 type notKnown struct{ error }
 
 // fullPass refuses the commit unless a full pass is on record for it.
@@ -171,7 +171,7 @@ func (r Releaser) release(ctx context.Context, line Line, commit string) (made *
 	}
 	tags, err := r.remoteTags(ctx)
 	if err != nil {
-		return nil, err
+		return nil, notKnown{err}
 	}
 	tag := ""
 	defer func() {

@@ -88,10 +88,8 @@ func TestARequestedFullRunIsServedOnceAndItsPassIsFound(t *testing.T) {
 	git("push", "-q", "origin", "main")
 	work := filepath.Join(p.Root, "work")
 	gitfixture.Git(t, p.Root, "clone", "-q", p.Origin, work)
-	ok, words := Request(context.Background(), landing.ExecGit, work, "main", old, "")
-	if !ok || !strings.Contains(words, old) {
-		t.Fatal(words)
-	}
+	git("tag", "-a", "-m", "please", RequestTag, old) // an annotated tag, as tag.gpgSign makes one
+	git("push", "-q", "origin", "refs/tags/"+RequestTag)
 
 	kept, jobs := store{}, &box{jobs: map[string]daemon.Job{}}
 	s := Server{Passes: passes.Log{Git: landing.ExecGit, Work: work, Target: "main", Store: kept, Ensure: func(context.Context, string) error { return nil }},
@@ -125,7 +123,7 @@ func TestARequestedFullRunIsServedOnceAndItsPassIsFound(t *testing.T) {
 	if tags := gitfixture.Git(t, p.Origin, "tag", "-l"); tags != "" || serve(true) != "" || len(jobs.starts) != 1 {
 		t.Fatalf("served twice: tags %q, starts %d", tags, len(jobs.starts))
 	}
-	if ok, words := Request(context.Background(), landing.ExecGit, work, "main", old, ""); !ok {
+	if ok, words := Request(context.Background(), landing.ExecGit, work, "main", old, ""); !ok || !strings.Contains(words, old) {
 		t.Fatal(words)
 	}
 	if line := serve(true); line != "full run request: a full pass is already on record for "+old+", so nothing was run." || len(jobs.starts) != 1 {

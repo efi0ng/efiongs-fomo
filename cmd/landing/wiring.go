@@ -78,8 +78,15 @@ func (w *projectWiring) apply(facts queue.Facts, settings landing.Settings) (not
 		sweeps, tasks, on = w.sched.Sweeps, w.sched.Tasks, w.sched.On
 	}
 	listed := w.schedules
+	var passing daemon.Passes
+	if loop.Box != nil {
+		passing = loop.Box.Passes
+	}
 	defer func() {
 		if err != nil {
+			if loop.Box != nil {
+				loop.Box.Passes = passing
+			}
 			loop.Hooks, loop.Merger, w.review.Audit = hooks, merger, audit
 			if w.sched != nil {
 				w.sched.Sweeps, w.sched.Tasks, w.sched.On, w.schedules = sweeps, tasks, on, listed

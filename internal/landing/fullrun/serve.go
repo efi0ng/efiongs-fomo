@@ -257,11 +257,16 @@ func (s Server) finish(ctx context.Context, commit, words string) (string, error
 		return "", err
 	}
 	if asked == commit {
+		// the ref's own object, the tag's when it is annotated: what GitHub holds, so what the lease names
+		code, held := s.Passes.Git(ctx, s.Passes.Work, "rev-parse", "--verify", "-q", "refs/tags/"+RequestTag)
+		if code != 0 {
+			return "", fmt.Errorf("the full run request's tag cannot be read: %s", held)
+		}
 		s.Passes.Git(ctx, s.Passes.Work, "tag", "-d", RequestTag)
 		// within the limit of a call, so a push that hangs never holds the loop; leased, so a tag moved since the read stays
 		pushing, cancel := context.WithTimeout(ctx, daemon.CallLimit)
 		defer cancel()
-		gone := githubapp.RefPush{Dst: "refs/tags/" + RequestTag, Lease: commit}
+		gone := githubapp.RefPush{Dst: "refs/tags/" + RequestTag, Lease: held}
 		if out, err := s.Push.PushRefs(pushing, s.Passes.Work, false, gone); err != nil {
 			return "", fmt.Errorf("the full run request could not be deleted from GitHub: %s %w", out, err)
 		}

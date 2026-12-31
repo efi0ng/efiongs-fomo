@@ -68,6 +68,9 @@ type record struct {
 	FlakyAccepted  []string `json:"flaky_accepted"`
 }
 
+// errLacks is a commit git says it does not have.
+var errLacks = errors.New("git has no such commit")
+
 var commitID = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // passed reads a record that passed: its result was read and it accepted no failure as flaky.
@@ -153,7 +156,9 @@ func (l Log) find(ctx context.Context, tree string) (bool, error) {
 		if err != nil || !found || !commitID.MatchString(docs.Base) {
 			return false, err
 		}
-		if tree, err = l.tree(ctx, docs.Base); err != nil {
+		if tree, err = l.tree(ctx, docs.Base); errors.Is(err, errLacks) {
+			return false, nil // a marker on a commit git does not have leads nowhere
+		} else if err != nil {
 			return false, err
 		}
 	}
@@ -183,6 +188,9 @@ func (l Log) fetch(ctx context.Context, branch string) error {
 
 func (l Log) tree(ctx context.Context, commit string) (string, error) {
 	code, text := l.git(ctx, "rev-parse", "--verify", "-q", commit+"^{tree}")
+	if code == 1 { // git answered, and has no such commit: any other failure says nothing of it
+		return "", fmt.Errorf("%w: %s in %s", errLacks, commit, l.Work)
+	}
 	if code != 0 || !commitID.MatchString(text) {
 		return "", fmt.Errorf("the tree of %s cannot be read in %s", commit, l.Work)
 	}

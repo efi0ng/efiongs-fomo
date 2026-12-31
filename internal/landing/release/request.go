@@ -84,8 +84,8 @@ func TagCommit(ctx context.Context, git landing.Git, work, tag string) (string, 
 }
 
 func (r Releaser) serve(ctx context.Context, line Line, commit string) (Outcome, error) {
-	if err := r.fetchTarget(ctx, false); err != nil {
-		return Outcome{}, err
+	if err := r.fetchTarget(ctx, false); err != nil { // the request stays: GitHub could not be asked
+		return Outcome{}, notKnown{err}
 	}
 	on, err := landing.IsAncestor(ctx, r.Git, r.Work, commit, "origin/"+r.Target)
 	if err != nil { // the request stays: nothing is known of the commit
