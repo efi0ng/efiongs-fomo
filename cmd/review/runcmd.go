@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/agentconf"
+	"github.com/efi0ng/efiongs-fomo/internal/computers"
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
 	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
@@ -123,7 +124,7 @@ func launch(q request, errs io.Writer) (int, error) {
 		return run.ExitRefused, err
 	}
 	text := map[string]string{}
-	files := map[string]string{"prompt": q.prompt, "ssh key": login.SSHKeyFile}
+	files := map[string]string{"prompt": q.prompt}
 	if !q.session {
 		files["triage prompt"] = q.triagePrompt
 	}
@@ -134,7 +135,7 @@ func launch(q request, errs io.Writer) (int, error) {
 		}
 		text[name] = string(data)
 	}
-	ssh, err := podssh.NewClient([]byte(text["ssh key"]))
+	ssh, err := computers.PodClient(login.SSHKeyFile)
 	if err != nil {
 		return run.ExitRefused, err
 	}

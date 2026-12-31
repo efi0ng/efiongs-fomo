@@ -15,8 +15,10 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/efi0ng/efiongs-fomo/internal/brokerconf"
+	"github.com/efi0ng/efiongs-fomo/internal/brokerlogin"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/envfile"
+	"github.com/efi0ng/efiongs-fomo/internal/computers"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/config"
 	"github.com/efi0ng/efiongs-fomo/internal/privatefile"
 )
@@ -86,13 +88,19 @@ func (c Computer) Text() (string, error) {
 	box := c.Box
 	folder := box.Credentials(c.Where)
 	var missing []string
-	for _, name := range []string{brokerconf.AgentCred, brokerconf.MonitorCred, cibox.AgentKeyName, cibox.PoolConfigName} {
-		if info, err := os.Stat(filepath.Join(folder, name)); err != nil || !info.Mode().IsRegular() {
+	for _, name := range []string{brokerconf.AgentCred, brokerconf.MonitorCred} {
+		if !brokerlogin.Present(filepath.Join(folder, name)) {
 			missing = append(missing, name)
 		}
 	}
+	if _, err := computers.PodKeys(filepath.Join(folder, cibox.AgentKeyName)); err != nil {
+		missing = append(missing, cibox.AgentKeyName)
+	}
+	if !isFile(filepath.Join(folder, cibox.PoolConfigName)) {
+		missing = append(missing, cibox.PoolConfigName)
+	}
 	if len(missing) > 0 {
-		return "", Refused(fmt.Sprintf("no pod pool login in %s (%s): start the box first (ci-box start)", folder, strings.Join(missing, ", ")))
+		return "", Refused(fmt.Sprintf("no pod pool login in %s (%s): run ci-box computer set-up first", folder, strings.Join(missing, ", ")))
 	}
 	at := func(name string) string { return filepath.ToSlash(filepath.Join(folder, name)) }
 	url, err := brokerURL(filepath.Join(folder, cibox.PoolConfigName), cibox.PoolConfigName)
@@ -103,7 +111,7 @@ func (c Computer) Text() (string, error) {
 		SSHKeyFile: at(CallerKey), PoolSSHKeyFile: at(cibox.AgentKeyName), FeedDir: filepath.ToSlash(folder), KnownHostsFile: at(KnownHosts),
 		Pool: pool{URL: url, CredentialsFile: at(brokerconf.AgentCred), MonitorCredentialsFile: at(brokerconf.MonitorCred)},
 	}
-	if driver, store := filepath.Join(folder, brokerconf.DriverCred), filepath.Join(folder, cistoreConfig); isFile(driver) && isFile(store) { // without them the pod is brought up and does not report
+	if driver, store := filepath.Join(folder, brokerconf.DriverCred), filepath.Join(folder, cistoreConfig); brokerlogin.Present(driver) && isFile(store) { // without them the pod is brought up and does not report
 		broker, err := brokerURL(store, cistoreConfig)
 		if err != nil {
 			return "", err

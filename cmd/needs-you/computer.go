@@ -17,6 +17,7 @@ import (
 
 	"github.com/nats-io/nats.go"
 
+	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 	"github.com/efi0ng/efiongs-fomo/internal/needsyou"
 	"github.com/efi0ng/efiongs-fomo/internal/needsyou/local"
 	"github.com/efi0ng/efiongs-fomo/internal/needsyou/relay"
@@ -111,6 +112,9 @@ func openComputer(flags *flag.FlagSet, args []string) (*computer, error) {
 	cfg, err := local.LoadComputerConfig(*config)
 	if err != nil {
 		return nil, err
+	}
+	if ci, err := machinedir.Current().CI(); err == nil {
+		cfg.FromCI(ci)
 	}
 	if *credentials == "" {
 		*credentials = cfg.Broker.CredentialsFile

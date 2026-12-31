@@ -252,8 +252,8 @@ func (a *app) waiterFor(cfg config) (Waiter, error) {
 		return nil, err
 	}
 	connect := func(opts ...nats.Option) (*nats.Conn, error) {
-		opts = append(opts, nats.UserInfo(creds.User, creds.Password), nats.Name("cistore-wait"), nats.Timeout(jobtoken.Limit))
-		return nats.Connect(cfg.Broker.URL, opts...)
+		opts = append(opts, nats.Name("cistore-wait"), nats.Timeout(jobtoken.Limit))
+		return creds.Connect(cfg.Broker.URL, opts...)
 	}
 	return &eventWaiter{connect: connect, fallback: poll}, nil
 }

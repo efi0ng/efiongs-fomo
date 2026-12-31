@@ -8,6 +8,7 @@ import (
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
 
+	"github.com/efi0ng/efiongs-fomo/internal/brokerlogin"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/broker"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/project"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
@@ -61,7 +62,7 @@ func (b poolBroker) deps(login func() (broker.Login, error)) PoolDeps {
 }
 
 func (b poolBroker) login() (broker.Login, error) {
-	return broker.Login{URL: b.url, User: "monitor", Password: "pw"}, nil
+	return broker.Login{URL: b.url, Sign: brokerlogin.Login{Credentials: brokerlogin.Credentials{User: "monitor", Password: "pw"}}}, nil
 }
 
 const poolAnswer = `{"protocol":1,"box":"box-a","pods":[

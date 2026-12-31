@@ -287,3 +287,16 @@ func Connect(t testing.TB, s *server.Server, opts ...nats.Option) *nats.Conn {
 	t.Cleanup(nc.Close)
 	return nc
 }
+
+// Refuses stands in for `cistore serve`, whom a broker with the auth callout asks about a sign-in it does not know: it
+// refuses every one at once. With no one there the broker lets such a connection time out. user and password are serve's.
+func Refuses(t testing.TB, s *server.Server, user, password string) {
+	t.Helper()
+	nc := Connect(t, s, nats.UserInfo(user, password), nats.MaxReconnects(0))
+	if _, err := nc.Subscribe("$SYS.REQ.USER.AUTH", func(m *nats.Msg) { _ = m.Respond([]byte("no")) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := nc.Flush(); err != nil {
+		t.Fatal(err)
+	}
+}

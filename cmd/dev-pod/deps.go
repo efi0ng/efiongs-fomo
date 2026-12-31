@@ -9,7 +9,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/efi0ng/efiongs-fomo/internal/brokerconf"
+	"github.com/efi0ng/efiongs-fomo/internal/brokerlogin"
+	"github.com/efi0ng/efiongs-fomo/internal/computers"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/callerkey"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/config"
@@ -57,11 +58,7 @@ func newDeps(cfg config.Config, c connection, poolKey bool) (devpod.Deps, *podss
 	}
 	poolClient := ownClient
 	if poolKey {
-		data, err := os.ReadFile(config.Path(cfg.PoolSSHKeyFile))
-		if err != nil {
-			return devpod.Deps{}, nil, fmt.Errorf("the pool's SSH key cannot be read: %w", err)
-		}
-		if poolClient, err = podssh.NewClient(data); err != nil {
+		if poolClient, err = computers.PodClient(config.Path(cfg.PoolSSHKeyFile)); err != nil {
 			return devpod.Deps{}, nil, err
 		}
 	}
@@ -129,11 +126,11 @@ var errNotUsed = errors.New("this command does not use that login")
 type cistoreTokens struct{ r config.Report }
 
 func (t cistoreTokens) Token(ctx context.Context, kind, job string) ([]byte, error) {
-	login, err := brokerconf.LoadCredentials(config.Path(t.r.DriverCredentialsFile))
+	login, err := brokerlogin.Load(config.Path(t.r.DriverCredentialsFile))
 	if err != nil {
 		return nil, errors.New("the driver login cannot be read")
 	}
-	f, err := jobtoken.Ask(ctx, t.r.Broker, login.User, login.Password, jobtoken.Request{Kind: kind, Job: job})
+	f, err := jobtoken.Ask(ctx, t.r.Broker, login, jobtoken.Request{Kind: kind, Job: job})
 	if err != nil {
 		return nil, err
 	}

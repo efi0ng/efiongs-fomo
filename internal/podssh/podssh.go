@@ -27,23 +27,27 @@ type Target struct {
 	User    string
 }
 
-// Client logs in with one key. Timeout bounds a connection and its handshake.
+// Client logs in with its keys, offered in order. Timeout bounds a connection and its handshake.
 type Client struct {
-	signer  ssh.Signer
+	signers []ssh.Signer
 	Timeout time.Duration
 }
 
-// NewClient reads a private key (PEM or OpenSSH format, no passphrase).
-func NewClient(privateKey []byte) (*Client, error) {
-	signer, err := ssh.ParsePrivateKey(privateKey)
-	if err != nil {
-		return nil, fmt.Errorf("the SSH key cannot be read: %w", err)
+// NewClient reads private keys (PEM or OpenSSH format, no passphrase).
+func NewClient(privateKey []byte, more ...[]byte) (*Client, error) {
+	c := &Client{Timeout: 30 * time.Second}
+	for _, key := range append([][]byte{privateKey}, more...) {
+		signer, err := ssh.ParsePrivateKey(key)
+		if err != nil {
+			return nil, fmt.Errorf("the SSH key cannot be read: %w", err)
+		}
+		c.signers = append(c.signers, signer)
 	}
-	return &Client{signer: signer, Timeout: 30 * time.Second}, nil
+	return c, nil
 }
 
-// PublicKey is the client's public key as an authorized_keys line.
-func (c *Client) PublicKey() string { return encode(c.signer.PublicKey()) }
+// PublicKey is the client's first public key as an authorized_keys line.
+func (c *Client) PublicKey() string { return encode(c.signers[0].PublicKey()) }
 
 func encode(key ssh.PublicKey) string {
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
@@ -144,7 +148,7 @@ func (c *Client) exec(ctx context.Context, t Target, check ssh.HostKeyCallback, 
 	defer stop()
 	_ = conn.SetDeadline(time.Now().Add(c.Timeout)) // the handshake only
 	cc, chans, reqs, err := ssh.NewClientConn(conn, addr, &ssh.ClientConfig{
-		User: t.User, Auth: []ssh.AuthMethod{ssh.PublicKeys(c.signer)}, HostKeyCallback: check, HostKeyAlgorithms: algos, Timeout: c.Timeout})
+		User: t.User, Auth: []ssh.AuthMethod{ssh.PublicKeys(c.signers...)}, HostKeyCallback: check, HostKeyAlgorithms: algos, Timeout: c.Timeout})
 	if err != nil {
 		return 0, err
 	}
