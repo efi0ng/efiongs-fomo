@@ -19,7 +19,7 @@ type Repository struct {
 	ReviewCPU bool `toml:"review_cpu,omitempty" optional:"true"`
 	// CPURAMGB and CPUFlavours, set together, give the repository's CPU pods that memory from those flavours in place of
 	// the [cpu] table's. The vCPUs, disk and price cap stay the table's.
-	CPURAMGB    int      `toml:"cpu_ram_gb,omitempty" optional:"true"`
+	CPURAMGB    int      `toml:"cpu_ram_gb,omitzero" optional:"true"`
 	CPUFlavours []string `toml:"cpu_flavours,omitempty" optional:"true"`
 }
 
