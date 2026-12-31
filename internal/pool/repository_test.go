@@ -100,6 +100,75 @@ func TestAChangedDefaultImageNeverServesAnOlderPodAfterARestart(t *testing.T) {
 	}
 }
 
+// A repository that sets its CPU size is rented it, one that sets none is rented as before; a pod of the old size stays
+// unserved after the setting changes, and a size no flavour gives is refused by name.
+func TestARepositorysCPUSizeIsRentedAndNeverServedByAnOlderPod(t *testing.T) {
+	sized := func() pool.Config {
+		c := repoConfig()
+		c.Repositories[0].CPURAMGB, c.Repositories[0].CPUFlavours = 16, []string{"cpu5g", "cpu3g"}
+		return c
+	}
+	cpu := func(repository string) pool.RequestIn {
+		in := repoIn(repository)
+		in.CPU = true
+		return in
+	}
+	r := newRig(t, repoConfig())
+	old := r.send(cpu("acme/one"))
+	r.release(old.Lease)
+	r.open(sized())
+	got, other := r.send(cpu("acme/one")), r.send(cpu("acme/two"))
+	sorts := r.fake.SortsRented()
+	if !got.OK || got.Pod.Name == old.Pod.Name || !other.OK || len(sorts) != 3 || sorts[1].RAMGB != 16 || !slices.Equal(*sorts[1].Flavours, []string{"cpu5g", "cpu3g"}) || sorts[2].RAMGB != 0 {
+		t.Fatalf("%+v and %+v, rented %+v", got, other, sorts)
+	}
+	r.release(got.Lease)
+	r.open(sized())
+	if again := r.send(cpu("acme/one")); again.Pod == nil || again.Pod.Name != got.Pod.Name {
+		t.Fatalf("the sized pod was not served again after a restart: %+v", again)
+	}
+
+	r = newRig(t, sized())
+	r.fake.RentErr, r.other.RentErr = pool.ErrNoSize, pool.ErrNoSize
+	if no := r.send(cpu("acme/one")); !no.NoPod || no.Provider != "" || no.Error != "no allowed CPU flavour gives the 16 GB of repository acme/one" {
+		t.Fatalf("a size no flavour gives: %+v", no)
+	}
+
+	// A landing takes over its pull request's waiting pod only at the size it now asks for; a dev pod is sized too.
+	landing := cpu("acme/one")
+	landing.Kind, landing.Origin = pool.KindLanding, &pool.Origin{For: "PR-1"}
+	leftWaiting := func() string {
+		r.fake.Hold, r.fake.Entered = make(chan struct{}), make(chan string, 3)
+		first := r.pool.Enqueue(landing)
+		name := <-r.fake.Entered
+		r.tick(61 * time.Second)
+		first.Wait(r.ctx)
+		close(r.fake.Hold)
+		r.pool.Wait()
+		r.fake.Hold, r.fake.Entered = nil, nil
+		return name
+	}
+	r = newRig(t, repoConfig())
+	small := leftWaiting()
+	r.open(sized())
+	mine := r.send(landing)
+	if sorts = r.fake.SortsRented(); !mine.OK || mine.Pod.Name == small || sorts[len(sorts)-1].RAMGB != 16 {
+		t.Fatalf("a landing after the size changed: %+v, the old pod %s, rented %+v", mine, small, sorts)
+	}
+	cfg := sized()
+	cfg.MaxPods, cfg.Dev = 6, &pool.Dev{NamePrefix: "dev-", KeepFree: 1, CapHours: 12, Image: "default-dev"}
+	r = newRig(t, cfg)
+	waiting := leftWaiting()
+	if again := r.send(landing); !again.OK || again.Pod.Name != waiting {
+		t.Fatalf("a sized landing's own waiting pod: %+v, want %s", again, waiting)
+	}
+	dev := cpu("acme/one")
+	dev.Kind = pool.KindDev
+	if got, all := r.send(dev), r.fake.SortsRented(); !got.OK || all[len(all)-1].RAMGB != 16 {
+		t.Fatalf("a dev pod: %+v, rented %+v", got, all)
+	}
+}
+
 func TestARentalUnderWayCountsOnlyForRequestsOfItsImage(t *testing.T) {
 	r := newRig(t, repoConfig())
 	r.fake.Hold, r.fake.Entered = make(chan struct{}), make(chan string, 3)

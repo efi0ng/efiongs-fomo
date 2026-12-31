@@ -103,14 +103,18 @@ func (c *cloud) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		reply(map[string]any{"gpus": gpus})
 	case c.kind == "runpod" && r.Method == "GET" && path == "/catalog/cpus":
-		// A card's price is a vCPU's; cpu3c holds 10 GB of disk a vCPU and every other flavour 15.
+		// A card's price is a vCPU's; cpu3c holds 10 GB of disk a vCPU and every other flavour 15. cpu5g has 4 GB of
+		// memory a vCPU and every other flavour 2.
 		var cpus []map[string]any
 		for _, k := range c.cards {
-			disk := 15
+			disk, ram := 15, 2
+			if k.name == "cpu5g" {
+				ram = 4
+			}
 			if k.name == "cpu3c" {
 				disk = 10
 			}
-			cpus = append(cpus, map[string]any{"id": k.name, "price": map[string]any{"securePerVcpu": k.price}, "ramGbPerVcpu": 2,
+			cpus = append(cpus, map[string]any{"id": k.name, "price": map[string]any{"securePerVcpu": k.price}, "ramGbPerVcpu": ram,
 				"maxContainerDiskGbPerVcpu": disk, "vcpu": map[string]any{"min": 2, "max": 32},
 				"dataCenters": []map[string]any{{"id": "EU-1", "availability": "HIGH"}}})
 		}

@@ -2,12 +2,14 @@ package runpod
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"net/http"
 	"net/url"
 	"slices"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/pool"
 	"github.com/efi0ng/efiongs-fomo/internal/provider"
 )
 
@@ -42,7 +44,8 @@ type cpuFlavour struct {
 }
 
 // CPUOffers are the allowed flavours that can be rented at w.MinVCPUs vCPUs and hold the disk and memory asked: a
-// flavour that cannot is no offer. The price is per vCPU, so an hour costs that times the vCPUs.
+// flavour that cannot is no offer. The price is per vCPU, so an hour costs that times the vCPUs. When no allowed flavour
+// can, in stock or not, the error is pool.ErrNoSize.
 func (a *API) CPUOffers(ctx context.Context, w provider.Want) ([]provider.Offer, error) {
 	var out struct {
 		CPUs []cpuFlavour `json:"cpus"`
@@ -53,9 +56,14 @@ func (a *API) CPUOffers(ctx context.Context, w provider.Want) ([]provider.Offer,
 	}
 	n := float64(w.MinVCPUs)
 	var offers []provider.Offer
+	sized := false
 	for _, c := range out.CPUs {
-		if !slices.Contains(w.Cards, c.ID) || c.Price.SecurePerVCPU <= 0 || w.MinVCPUs < c.VCPU.Min || w.MinVCPUs > c.VCPU.Max ||
+		if !slices.Contains(w.Cards, c.ID) || w.MinVCPUs < c.VCPU.Min || w.MinVCPUs > c.VCPU.Max ||
 			c.DiskPerVCPU*n < float64(w.DiskGB) || c.RAMPerVCPU*n < float64(w.MinRAMGB) {
+			continue
+		}
+		sized = true
+		if c.Price.SecurePerVCPU <= 0 { // it gives the size, but it cannot be rented: no stock
 			continue
 		}
 		var sites []string
@@ -67,6 +75,9 @@ func (a *API) CPUOffers(ctx context.Context, w provider.Want) ([]provider.Offer,
 		if len(sites) > 0 { // without the sites RunPod answers "no longer any instances available"
 			offers = append(offers, provider.Offer{ID: c.ID, Card: c.ID, Price: math.Round(c.Price.SecurePerVCPU*n*1e6) / 1e6, Sites: sites})
 		}
+	}
+	if !sized {
+		return nil, fmt.Errorf("%w: %d GB of memory and %d GB of disk at %d vCPUs", pool.ErrNoSize, w.MinRAMGB, w.DiskGB, w.MinVCPUs)
 	}
 	return offers, nil
 }

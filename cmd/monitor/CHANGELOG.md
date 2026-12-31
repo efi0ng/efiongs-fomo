@@ -1,5 +1,9 @@
 # monitor changelog
 
+## 0.13.1
+
+* Reads a box file whose `[[pods.repository]]` sets `cpu_ram_gb` with `cpu_flavours`. An older `monitor` refuses such a file: update before the keys are set.
+
 ## 0.13.0
 
 Each product box of the box file has its own row under Runner on the Merges tab, with a Start when it has no Droplet and a Stop when it is up (a forced Stop, after a question, while the central Droplet is down). A box with no Droplet reads off and warns of nothing, and a pull request or test that waits for it says so. The central Droplet's Start reads "Start" and sits on its row, with its price an hour beside it. While that Start is on the product boxes the Monitor says it is refreshing them, and a failure there reads "Couldn't refresh a product box". A product box's failed command stays on the activity line until another command is started, and the log of a command that may still run is never pruned.

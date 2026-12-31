@@ -48,6 +48,10 @@ image = "registry.example/factory-test:1"      # its tests', reviews' and landin
 dev_image = "registry.example/factory-dev:1"   # left out: the dev_image above
 # dev_registry_id = "..."                      # the provider's credential, when this dev_image is private
 # review_cpu = true                            # its reviews run on CPU pods, never a card; needs cpu_max_price_per_hour
+# Its CPU pods (tests', reviews' and dev pods') are 4 vCPUs and 8 GB unless both of these are given; they need
+# cpu_max_price_per_hour, which stays their price cap.
+# cpu_ram_gb = 16                             # the least memory they have
+# cpu_flavours = ["cpu5g", "cpu3g"]           # the RunPod flavours that give it at 4 vCPUs
 
 # One per product whose queue the central Droplet keeps.
 [[product]]

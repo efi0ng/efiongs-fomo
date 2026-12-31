@@ -29,6 +29,9 @@ type pod struct {
 	// provider's list, not one it rented: it is never granted.
 	Kind string `json:"kind,omitempty"`
 	CPU  bool   `json:"cpu,omitempty"`
+	// RAMGB is the memory of the repository's own CPU size the pod was rented with; a record without one has the [cpu]
+	// table's.
+	RAMGB int `json:"cpu_ram_gb,omitempty"`
 	// For is the pull request a landing pod serves, kept so its record names it even when its rental failed.
 	For   string `json:"for,omitempty"`
 	Found bool   `json:"found,omitempty"`
@@ -60,7 +63,7 @@ type pod struct {
 func (p *pod) dev() bool { return p.Kind == KindDev }
 
 func (p *pod) sort() Sort {
-	return Sort{Dev: p.dev(), CPU: p.CPU, Landing: p.landing(), Image: p.Image, Registry: p.Registry, Repository: p.Repository}
+	return Sort{Dev: p.dev(), CPU: p.CPU, RAMGB: p.RAMGB, Landing: p.landing(), Image: p.Image, Registry: p.Registry, Repository: p.Repository}
 }
 
 func (p *pod) status() string {

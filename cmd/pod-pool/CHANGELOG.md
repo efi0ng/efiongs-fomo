@@ -1,5 +1,9 @@
 # pod-pool changelog
 
+## 0.19.0
+
+* A `[[repository]]` of the pool file may set `cpu_ram_gb` with `cpu_flavours`: its CPU pods are rented from those flavours with at least that memory, and a pod rented with another number is not granted to it. A size no allowed flavour gives is answered by the repository's name and the GB. Older releases refuse a pool file with these keys: update before they are set. To go back: remove the keys, and remove the sized pods before the older `pod-pool` starts.
+
 ## 0.18.0
 
 * A pool file may give a repository its own images in `[[repository]]` tables: `name` (`owner/name`), `image`, and optional `dev_image`, `dev_registry_id` and `review_cpu` (its reviews run on CPU pods, never a card). A request may name its repository, and the grant names it when the pod has that repository's image. Without a table every request gets the images it got before. An older pool refuses a file with a table: update the pool before the file holds one.

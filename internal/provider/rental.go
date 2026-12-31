@@ -62,7 +62,8 @@ func (r *Rental) Rent(ctx context.Context, name string, s pool.Sort) (pool.Machi
 		return pool.Machine{}, fmt.Errorf("%q does not start with the prefix of its sort of pod", name)
 	}
 	offers, err := r.offers(ctx, pl.want)
-	if err != nil {
+	// The [cpu] table's own size is said as no stock, in the words it always was: only a repository's own is "no size".
+	if err != nil && !(s.RAMGB == 0 && errors.Is(err, pool.ErrNoSize)) {
 		return pool.Machine{}, err
 	}
 	var usable []Offer

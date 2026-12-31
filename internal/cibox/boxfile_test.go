@@ -3,6 +3,7 @@ package cibox_test
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -61,6 +62,9 @@ func TestABoxFileRefusesByNameAConstantAnUnknownAMissingOrAnUnsafeKey(t *testing
 		"a repo's image":                      {boxtest.CentralText + strings.Replace(repositoryTable, "registry.example/own:1", "an image", 1), "repository \"acme/own\": image"},
 		"a repo's login":                      {boxtest.CentralText + repositoryTable + "dev_registry_id = \"c\"\n", "dev_registry_id needs a dev_image"},
 		"a repo's CPU":                        {boxtest.CentralText + repositoryTable + "review_cpu = true\n", "repository \"acme/own\": review_cpu needs CPU pods"},
+		"a repo's memory with no flavours":    {boxtest.CentralText + repositoryTable + "cpu_ram_gb = 16\n", "cpu_flavours is needed with cpu_ram_gb"},
+		"a repo's flavours with no memory":    {boxtest.CentralText + repositoryTable + "cpu_flavours = [\"cpu5g\"]\n", "cpu_ram_gb is needed with cpu_flavours"},
+		"a repo's size with no CPU pods":      {boxtest.CentralText + repositoryTable + "cpu_ram_gb = 16\ncpu_flavours = [\"cpu5g\"]\n", "pods.cpu_max_price_per_hour"},
 	} {
 		if _, err := cibox.ParseBoxFile(c.text, "central.toml"); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: error %v, want one naming %q", name, err, c.want)
@@ -188,7 +192,7 @@ const repositoryTable = "[[pods.repository]]\nname = \"acme/own\"\nimage = \"reg
 // The pool file a refresh writes keeps the repositories, as the pool reads them.
 func TestTheRefreshedPoolFileKeepsTheRepositories(t *testing.T) {
 	text := strings.Replace(boxtest.CentralText, "max_pods = 6", "max_pods = 6\ncpu_max_price_per_hour = 0.2", 1) + repositoryTable +
-		"dev_image = \"registry.example/own-dev:1\"\ndev_registry_id = \"cred\"\nreview_cpu = true\n" + strings.Replace(repositoryTable, "acme/own", "acme/two", 1)
+		"dev_image = \"registry.example/own-dev:1\"\ndev_registry_id = \"cred\"\nreview_cpu = true\n" + strings.Replace(repositoryTable, "acme/own", "acme/two", 1) + "cpu_ram_gb = 16\ncpu_flavours = [\"cpu5g\", \"cpu3g\"]\n"
 	box, err := cibox.CentralBox(text, "central.toml", "")
 	if err != nil {
 		t.Fatal(err)
@@ -204,8 +208,9 @@ func TestTheRefreshedPoolFileKeepsTheRepositories(t *testing.T) {
 	}
 	c, err := pool.LoadConfig(file)
 	want := []pool.Repository{{Name: "acme/own", Image: "registry.example/own:1", DevImage: "registry.example/own-dev:1", DevRegistryID: "cred", ReviewCPU: true},
-		{Name: "acme/two", Image: "registry.example/own:1"}}
-	if err != nil || !slices.Equal(c.Repositories, want) {
+		{Name: "acme/two", Image: "registry.example/own:1", CPURAMGB: 16, CPUFlavours: []string{"cpu5g", "cpu3g"}}}
+	// A repository with no size carries no key of one.
+	if err != nil || !reflect.DeepEqual(c.Repositories, want) || strings.Count(refreshed, "cpu_ram_gb") != 1 || strings.Count(refreshed, "cpu_flavours") != 1 {
 		t.Errorf("%v\n%s", err, refreshed)
 	}
 }

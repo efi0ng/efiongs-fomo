@@ -1,5 +1,9 @@
 # dev-pod changelog
 
+## 2.6.4
+
+* Built with the pool's new per-repository CPU pod size; nothing it does changes.
+
 ## 2.6.3
 
 No change in what `dev-pod` does: the code it shares with `review` to remove keys from text also removes them from the names of a review record's files.
