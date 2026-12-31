@@ -93,7 +93,7 @@ func boxSchedules(e daemon.Entry, facts queue.Facts) []daemon.Schedule {
 func onBox(e daemon.Entry, box *daemon.ProductBox, say func(string)) map[string]daemon.JobService {
 	on := map[string]daemon.JobService{}
 	remote := daemon.ScheduledJobs{Box: box.Jobs, Records: box.Records, LogPrefix: box.LogPrefix, Release: box.Release,
-		Dir: e.Dir, Folders: map[string]string{}, Say: say}
+		Dir: e.Dir, Folders: map[string]string{}, Passes: box.Passes, Say: say}
 	for _, sc := range e.Schedule {
 		if name, ok := daemon.CheckName(sc.Task); ok {
 			remote.Folders[sc.Kind] = name

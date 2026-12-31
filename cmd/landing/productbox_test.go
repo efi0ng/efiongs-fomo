@@ -262,6 +262,16 @@ func TestATestOnAProductBoxAnswersTheCentralDaemonAndGivesItsProductNoLogin(t *t
 			t.Errorf("%s of another release: %d %+v", job, code, end)
 		}
 	}
+	// A full run of one commit has a clone and an answer of its own, apart from the scheduled suite's.
+	var out, errs bytes.Buffer
+	full := boxjob.Scheduled{Job: "full-run-1", Release: w.request.Release, Head: w.cloneAt}
+	if code := run(append(append([]string{"suite"}, w.flags...), full.Args()...), &out, &errs, noEnv); code != 0 {
+		t.Fatalf("full run: %d %s%s", code, out.String(), errs.String())
+	}
+	if _, err := os.Stat(filepath.Join(w.jobDir, "full-run", "full-suite", "job.json")); err != nil {
+		t.Errorf("the full run's answer: %v", err)
+	}
+	w.endOf("full-run-1")
 	if _, err := os.Stat(filepath.Join(w.jobDir, "downloads", "kept")); err != nil {
 		t.Errorf("the check's run reached a folder of the box's own: %v", err)
 	}

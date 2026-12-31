@@ -64,9 +64,18 @@ func (j Job) Test(ctx context.Context, req Request) Document {
 // Suite is the whole suite of the target's head. scheduled marks the daemon's own run: it alone is a verdict for the
 // target.
 func (j Job) Suite(ctx context.Context, target string, scheduled bool) Document {
-	d := NewDocument(SuitePlan, target, target, true, true, scheduled, j.started())
+	return j.whole(ctx, target, true, scheduled)
+}
+
+// FullRun is the whole suite for a release to rest on: no failure is accepted as known flaky.
+func (j Job) FullRun(ctx context.Context, target string) Document {
+	return j.whole(ctx, target, false, false)
+}
+
+func (j Job) whole(ctx context.Context, target string, acceptFlaky, scheduled bool) Document {
+	d := NewDocument(SuitePlan, target, target, acceptFlaky, true, scheduled, j.started())
 	p, err := j.PrepareSuite(ctx, target)
-	p.Request.Plan, p.Request.AcceptFlaky = SuitePlan, true
+	p.Request.Plan, p.Request.AcceptFlaky = SuitePlan, acceptFlaky
 	return j.execute(ctx, d, p, err)
 }
 
@@ -109,6 +118,9 @@ func (j Job) execute(ctx context.Context, d Document, p Prepared, prepErr error)
 	if p.Scope.Key == None {
 		d.Base = text(p.Base)
 		d.Finish("tested", "This change needs no tests or static checks.")
+		if p.Tree != "" {
+			d.Tree = text(p.Tree)
+		}
 		d.ResultRead = ptr(true)
 		j.figures(&d, p, quality.LandingArgs{Root: p.Work, Base: p.Base, Head: p.Head, RunID: runID})
 		return d
@@ -198,6 +210,9 @@ func (j Job) judge(ctx context.Context, d *Document, p Prepared, leased Leased) 
 		d.Commit = ptr(commit)
 	}
 	d.Tree, d.Base = result["tree"], result["base"]
+	if outcome == "verified" && len(d.Tree) == 0 && p.Tree != "" { // a whole suite tested the head's own tree
+		d.Tree = text(p.Tree)
+	}
 	if n, ok := result.number("rerun_rc"); ok {
 		d.RerunRC = ptr(n)
 	}

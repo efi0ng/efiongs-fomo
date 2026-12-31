@@ -30,6 +30,14 @@ type ProductBox struct {
 	Release func() string
 	// Commits are a pull request's own commits, which say its head's first parent.
 	Commits func(ctx context.Context, number int) ([]githubapp.Commit, error)
+	// Passes notes what an accepted record shows of the trees that passed; nil notes nothing.
+	Passes Passes
+}
+
+// Passes is the record of the trees whose whole suite passed (a passes.Log).
+type Passes interface {
+	Test(ctx context.Context, req landing.Request, record []byte) error
+	Suite(ctx context.Context, record []byte) error
 }
 
 // Records is what the daemon reads and writes of the log store for a box's run: a landing.Cistore.
@@ -307,6 +315,11 @@ func (l *Loop) boxResult(ctx context.Context, r landing.Request, run Job, end *b
 	if result.RunID != nil && runID != "" { // under the id it was read by, never one the document chooses
 		if err := l.Box.Records.Put(ctx, landing.RecordKey(l.Box.LogPrefix, runID, false), string(data)); err != nil {
 			l.Say(fmt.Sprintf("the record of %s could not be copied for the history: %v", r.Job, err))
+		}
+		if l.Box.Passes != nil {
+			if err := l.Box.Passes.Test(ctx, r, data); err != nil {
+				l.Say(fmt.Sprintf("what %s shows of a full pass could not be noted: %v", r.Job, err))
+			}
 		}
 	}
 	return result, nil

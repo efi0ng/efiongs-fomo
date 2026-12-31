@@ -1,0 +1,2 @@
+MINOR
+A release line may say `full_pass = true`: it then makes its tag only when the whole suite passed on the tree of the commit released, or on a commit it differs from only in what the scope command calls nothing to test. `landing request-full-run [COMMIT]` asks for a full run of any commit of the target, with nothing committed. `[landing] full_run_pod` (`cpu` or `gpu`) names the pod such a run rents. A line without `full_pass` releases as before. Passes are noted from this release on: earlier runs are not counted.

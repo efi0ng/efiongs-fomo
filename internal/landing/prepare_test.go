@@ -189,3 +189,27 @@ func TestBeforePodStopsTheRunOnExitOneAndOtherwiseOnlyReports(t *testing.T) {
 		t.Fatal("a run that leases no pod ran the pod check")
 	}
 }
+
+func TestAFullRunTestsTheCommitAskedForOnThePodTheHostNames(t *testing.T) {
+	r := newRig(t, nil)
+	r.env.Settings.FullRunPod = PodCPU
+	old := r.onMain(map[string]string{"app/x.txt": "older\n"})
+	r.onMain(map[string]string{"app/x.txt": "newer\n"})
+	side := r.branch("side", old, map[string]string{"app/x.txt": "side\n"})
+	r.git("push", "-q", "origin", "side")
+
+	p, err := r.env.PrepareCommit(context.Background(), "main", old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Head != old || p.Base != old || p.Scope.Key != Full || p.Scope.Pod != PodCPU || p.Cap != 0.5 || p.Tree != r.git("rev-parse", old+"^{tree}") {
+		t.Fatalf("full run: %#v", p)
+	}
+	if got := gitfixture.Git(t, p.Work, "rev-parse", "HEAD"); got != old {
+		t.Fatalf("the clone is at %s, not the commit asked for", got)
+	}
+	_, err = r.env.PrepareCommit(context.Background(), "main", side)
+	if s := stoppedWith(t, err, "stopped"); s.Reason != "the commit "+side+" is not on main" {
+		t.Fatalf("reason %q", s.Reason)
+	}
+}

@@ -21,21 +21,21 @@ import (
 
 // scheduledLine is the box's line for the central daemon's request of a scheduled job. run is false when the job ends at
 // once with code: a request that cannot be read, or one of another release or version, which is waited on.
-func scheduledLine(box *productBox, command string, asked []string, say func(string), errs io.Writer) (line boxLine, code int, run bool) {
+func scheduledLine(box *productBox, command string, asked []string, say func(string), errs io.Writer) (line boxLine, req boxjob.Scheduled, code int, run bool) {
 	req, bad := boxjob.ParseScheduled(asked)
 	other := errors.Is(bad, boxjob.ErrOtherVersion)
 	if req.Job == "" || (bad != nil && !other) {
 		fmt.Fprintf(errs, "landing %s: %v\n", command, bad)
-		return line, landing.ExitUsage, false
+		return line, req, landing.ExitUsage, false
 	}
 	line = box.line(req.Job, say)
 	switch {
 	case other:
-		return line, line.wait(boxjob.OtherRelease, bad.Error()), false
+		return line, req, line.wait(boxjob.OtherRelease, bad.Error()), false
 	case req.Refusal(box.release) != "":
-		return line, line.wait(req.Refusal(box.release), fmt.Sprintf("the request is of Factory release %s and this box runs %q", req.Release, box.release)), false
+		return line, req, line.wait(req.Refusal(box.release), fmt.Sprintf("the request is of Factory release %s and this box runs %q", req.Release, box.release)), false
 	}
-	return line, 0, true
+	return line, req, 0, true
 }
 
 // answered keeps the answer the job left in file in the job's own folder of the log store, where the central daemon
@@ -68,8 +68,12 @@ func (b *productBox) keepAnswer(ctx context.Context, o options, key string, data
 	return landing.CistoreSpec{Program: o.cistore, Config: o.cistoreConfig, Secrets: o.secrets, TokenDir: b.tokens}.Store().PutDir(ctx, path.Dir(key), tmp)
 }
 
-// boxSuite is `landing suite` on a product box: the suite of the tip of the clone's target, answered to the central
-// daemon.
+// fullRunFolder holds, in the job's folder, the clone and the answer of a run asked for on one commit, so it never
+// shares them with a scheduled suite.
+const fullRunFolder = "full-run"
+
+// boxSuite is `landing suite` on a product box: the suite of the tip of the clone's target, or of the commit of it the
+// request names, answered to the central daemon.
 func boxSuite(o options, asked []string, out, errs io.Writer) int {
 	box, err := openProductBox(o)
 	if err != nil {
@@ -79,9 +83,16 @@ func boxSuite(o options, asked []string, out, errs io.Writer) int {
 	ctx, stop := interrupt.Context()
 	defer stop()
 	say := func(line string) { fmt.Fprintln(out, line) }
-	line, code, run := scheduledLine(box, "suite", asked, say, errs)
+	line, req, code, run := scheduledLine(box, "suite", asked, say, errs)
 	if !run {
 		return code
+	}
+	if req.Head != "" {
+		o.dir = filepath.Join(o.dir, fullRunFolder)
+		if err := os.MkdirAll(o.dir, 0o755); err != nil {
+			fmt.Fprintf(errs, "landing suite: %v\n", err)
+			return landing.ExitStopped
+		}
 	}
 	started := time.Now().UTC()
 	leave, err := box.enter(ctx, o, "")
@@ -97,9 +108,20 @@ func boxSuite(o options, asked []string, out, errs io.Writer) int {
 	if err != nil {
 		doc = unstarted(o, "suite", landing.Request{}, started, err)
 	} else {
-		doc = runner.Suite(ctx, o.target, true)
+		doc = suiteOf(ctx, runner, o.target, req.Head)
 	}
 	code = finishSuite(o, doc, started, out, errs)
 	box.answered(ctx, o, line, filepath.Join(o.dir, suiteFolder, check.AnswerName))
 	return code
+}
+
+// suiteOf runs the scheduled suite, or the full run of head when one is asked for.
+func suiteOf(ctx context.Context, runner landing.Job, target, head string) landing.Document {
+	if head == "" {
+		return runner.Suite(ctx, target, true)
+	}
+	runner.PrepareSuite = func(ctx context.Context, target string) (landing.Prepared, error) {
+		return runner.Env.PrepareCommit(ctx, target, head)
+	}
+	return runner.FullRun(ctx, target)
 }

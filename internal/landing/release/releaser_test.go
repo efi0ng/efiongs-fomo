@@ -2,9 +2,14 @@ package release
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/efi0ng/efiongs-fomo/internal/landing"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/passes"
 )
 
 const patch = "PATCH\nFixed a thing.\n"
@@ -216,4 +221,57 @@ func TestAReleaseIsByTheIdentityItIsGivenNotTheCloneOrMachineOne(t *testing.T) {
 	if bare.tags() != "" {
 		t.Errorf("a release was made without an identity: %q", bare.tags())
 	}
+}
+
+// A line that needs a full pass makes no tag without one on the very tree asked for, and keeps the request when the log
+// store cannot say. Every other test here has a line without the setting.
+func TestALineThatNeedsAFullPassReleasesOnlyATreeWithOne(t *testing.T) {
+	line := shippedLine
+	line.FullPass = true
+	r := newRig(t, line)
+	chosen := r.land(map[string]string{"app/x.txt": "x\n", "ship/plan-x.md": shipNote})
+	log := &passStore{objects: map[string]string{}}
+	r.rel.Passes = passes.Log{Git: landing.ExecGit, Work: r.rel.Work, Target: "main", Store: log, Ensure: r.rel.Ensure}
+	ctx := context.Background()
+
+	log.err = errors.New("bucket refused")
+	r.ask(chosen)
+	if _, released, err := r.rel.ServeRequest(ctx); released || err == nil || !strings.Contains(err.Error(), "bucket refused; the request stays") || strings.Contains(err.Error(), "no full pass") {
+		t.Fatalf("an unreadable store: %v %v", released, err)
+	}
+	if got := git(t, r.origin, "tag", "-l"); got != RequestTag || r.noteOf() != nil {
+		t.Fatalf("the request must stay: tags %q, note %v", got, r.noteOf())
+	}
+
+	log.err = nil
+	want := "shipped release request: No shipped release was made: no full pass is on record for commit " + chosen +
+		", so no tag was made. Ask for a full run of it with: landing request-full-run " + chosen
+	if line, released, err := r.rel.ServeRequest(ctx); err != nil || released || line != want || r.tags() != "" {
+		t.Fatalf("no pass: %q %v %v, tags %q", line, released, err, r.tags())
+	}
+
+	record := fmt.Sprintf(`{"outcome":"verified","exit_status":0,"run_id":"r1","scope":"full","result_read":true,"flaky_accepted":[],"branch_head":%q,"tree":%q}`,
+		chosen, git(t, r.seed, "rev-parse", chosen+"^{tree}"))
+	if err := r.rel.Passes.Suite(ctx, []byte(record)); err != nil {
+		t.Fatal(err)
+	}
+	r.ask(chosen)
+	if _, released, err := r.rel.ServeRequest(ctx); err != nil || !released || r.tags() != "v1.0.0" {
+		t.Fatalf("with a pass: %v %v, tags %q", released, err, r.tags())
+	}
+}
+
+type passStore struct {
+	objects map[string]string
+	err     error
+}
+
+func (s *passStore) Get(_ context.Context, key string) (string, bool, error) {
+	text, ok := s.objects[key]
+	return text, ok, s.err
+}
+
+func (s *passStore) Put(_ context.Context, key, text string) error {
+	s.objects[key] = text
+	return s.err
 }

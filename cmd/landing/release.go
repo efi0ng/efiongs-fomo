@@ -28,6 +28,7 @@ exit status: 0 requested, 1 not requested (the reason is printed), 2 usage`
 // setReleaseHooks gives the loop the project's releases: one after a landing (for the lines made at landing) and the
 // answer to a request (for the line made on request).
 func setReleaseHooks(loop *daemon.Loop, e daemon.Entry, host daemon.Host, facts queue.Facts, settings landing.Settings, pusher *githubapp.Client) {
+	log := passLog(e, host, facts.Target, settings, func(text string) { loop.Say(text) })
 	env := landing.NewEnv(settings, e.Checkout, e.Dir, nil, func(text string) { loop.Say(text) })
 	rel := release.Releaser{
 		Git: func(ctx context.Context, dir string, args ...string) (int, string) {
@@ -37,6 +38,7 @@ func setReleaseHooks(loop *daemon.Loop, e daemon.Entry, host daemon.Host, facts 
 		},
 		Push: pusher, Work: e.Work, Target: facts.Target, Lines: facts.Releases, Now: time.Now, Ensure: env.EnsureClone,
 		Prefix: e.LogPrefix, Say: func(text string) { loop.Say(text) }, Name: settings.BotName, Email: settings.BotEmail,
+		Passes: log,
 	}
 	if s := host.LogStore; s != nil {
 		rel.Store = landing.Cistore{Program: s.Program, Config: s.Config, Secrets: s.Secrets, Run: landing.ExecRunner}
@@ -50,6 +52,7 @@ func setReleaseHooks(loop *daemon.Loop, e daemon.Entry, host daemon.Host, facts 
 	if _, ok := release.RequestLine(facts.Releases); ok {
 		loop.Hooks.ServeRequest = rel.ServeRequest
 	}
+	setFullRunHook(loop, e, facts, log, pusher)
 }
 
 // landingHook turns a release after a landing into the loop's hook. A tag that was made is given back with the error of

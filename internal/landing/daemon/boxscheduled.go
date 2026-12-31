@@ -33,6 +33,7 @@ type ScheduledJobs struct {
 	Release   func() string
 	Dir       string            // the project's job folder
 	Folders   map[string]string // a schedule's job kind -> the folder of its answer below Dir
+	Passes    Passes            // notes a suite's full pass; nil notes nothing
 	Say       func(string)
 }
 
@@ -148,6 +149,11 @@ func (s ScheduledJobs) keepSuiteRecord(ctx context.Context, id string, data []by
 	}
 	if err := s.Records.Put(ctx, landing.RecordKey(s.LogPrefix, runID, true), string(answer.Result.Indented())); err != nil {
 		return false, fmt.Errorf("the record cannot be copied for the history: %w", err)
+	}
+	if s.Passes != nil {
+		if err := s.Passes.Suite(ctx, answer.Result.Indented()); err != nil {
+			s.Say(fmt.Sprintf("the full pass of %s could not be noted: %v", id, err))
+		}
 	}
 	return true, nil
 }

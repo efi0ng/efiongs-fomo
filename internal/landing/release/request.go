@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
+	"github.com/efi0ng/efiongs-fomo/internal/landing"
 )
 
 // NotePath is where the note on the last request is kept, below the project's place in the log store: the Services
@@ -55,18 +57,30 @@ func noteText(now time.Time, o Outcome, commit string) string {
 
 // requestCommit is the commit GitHub's request tag points at, "" when no request waits. It fetches the tag.
 func (r Releaser) requestCommit(ctx context.Context) (string, error) {
-	ref := "refs/tags/" + RequestTag
-	listing, err := r.run(ctx, "ls-remote", "origin", ref)
+	return TagCommit(ctx, r.Git, r.Work, RequestTag)
+}
+
+// TagCommit is the commit the tag on origin points at, "" when origin has none. It fetches the tag into the clone.
+func TagCommit(ctx context.Context, git landing.Git, work, tag string) (string, error) {
+	ref := "refs/tags/" + tag
+	run := func(args ...string) (string, error) {
+		code, text := git(ctx, work, args...)
+		if code != 0 {
+			return "", fmt.Errorf("git %s failed: %s", args[0], text)
+		}
+		return text, nil
+	}
+	listing, err := run("ls-remote", "origin", ref)
 	if err != nil {
 		return "", err
 	}
 	if _, ok := refs(listing)[ref]; !ok {
 		return "", nil
 	}
-	if _, err := r.run(ctx, "fetch", "-q", "origin", "+"+ref+":"+ref); err != nil {
+	if _, err := run("fetch", "-q", "origin", "+"+ref+":"+ref); err != nil {
 		return "", err
 	}
-	return r.run(ctx, "rev-parse", ref+"^{commit}")
+	return run("rev-parse", ref+"^{commit}")
 }
 
 func (r Releaser) serve(ctx context.Context, line Line, commit string) (Outcome, error) {
@@ -119,7 +133,11 @@ func (r Releaser) ServeRequest(ctx context.Context) (string, bool, error) {
 	if tag != "" { // served already: never again, and its note stays as it is
 		outcome = Outcome{Tag: tag, Message: "Released " + tag + "."}
 	} else {
-		if outcome, err = r.serve(ctx, line, commit); err != nil {
+		outcome, err = r.serve(ctx, line, commit)
+		if errors.Is(err, errPassUnknown) { // nothing is known: the request stays for the next try
+			return fail(fmt.Errorf("%v; the request stays and is tried again", err))
+		}
+		if err != nil {
 			outcome = Outcome{Message: fmt.Sprintf("No %s release was made: %v", line.Name, err)}
 		}
 		// before the tag goes: the monitor reads the note when it sees the request gone

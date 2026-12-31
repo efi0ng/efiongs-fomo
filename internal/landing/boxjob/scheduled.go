@@ -24,9 +24,13 @@ func UpdateKind(box string) string       { return "box-update-" + box }
 func AnswerKey(job string) string { return path.Join("runs", job, "answer.json") }
 
 // Scheduled is a scheduled job as a product box is asked for it. Release is as Request's.
-type Scheduled struct{ Job, Release string }
+type Scheduled struct {
+	Job, Release string
+	// Head is the commit of the target a full run is asked for on; "" for a scheduled job, which tests the target's head.
+	Head string
+}
 
-var scheduledArgs = []string{argVersion, argRelease, argJob}
+var scheduledArgs = []string{argVersion, argRelease, argJob, argHead}
 
 // ScheduledArgsMatch are the patterns of a product box's suite and check kinds.
 var ScheduledArgsMatch = slices.DeleteFunc(patterns(), func(p string) bool {
@@ -39,7 +43,11 @@ func (s Scheduled) Args() []string {
 	if s.Release != "" {
 		out = append(out, argPrefix+argRelease+"="+s.Release)
 	}
-	return append(out, argPrefix+argJob+"="+s.Job)
+	out = append(out, argPrefix+argJob+"="+s.Job)
+	if s.Head != "" {
+		out = append(out, argPrefix+argHead+"="+s.Head)
+	}
+	return out
 }
 
 // ParseScheduled is the scheduled job the arguments ask for. As ParseArgs, a request of another version gives its job id
@@ -73,7 +81,7 @@ func ParseScheduled(args []string) (Scheduled, error) {
 	if bad != nil {
 		return Scheduled{}, bad
 	}
-	s.Release = values[argRelease]
+	s.Release, s.Head = values[argRelease], values[argHead]
 	return s, nil
 }
 

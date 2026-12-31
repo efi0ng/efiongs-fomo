@@ -11,6 +11,7 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/landing"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/passes"
 )
 
 // RequestTag is the lightweight tag on GitHub that asks for the release made on request: it points at the commit to release.
@@ -44,6 +45,23 @@ type Releaser struct {
 	// bot_email). They are given to every git call that makes an object, so a release never depends on the identity of
 	// the clone or of the machine; a Releaser without them makes no release.
 	Name, Email string
+	// Passes is where a line that needs a full pass looks for one; without it such a line releases nothing.
+	Passes passes.Log
+}
+
+// errPassUnknown is a search for a full pass that could not be made: neither a pass nor the lack of one.
+var errPassUnknown = errors.New("the log store could not be searched for a full pass")
+
+// fullPass refuses the commit unless a full pass is on record for it.
+func (r Releaser) fullPass(ctx context.Context, commit string) error {
+	found, err := r.Passes.Find(ctx, commit)
+	switch {
+	case err != nil:
+		return fmt.Errorf("%w: %v", errPassUnknown, err)
+	case !found:
+		return fmt.Errorf("no full pass is on record for commit %s, so no tag was made. Ask for a full run of it with: landing request-full-run %s", commit, commit)
+	}
+	return nil
 }
 
 // maker is a git call that makes an object (a commit, an annotated tag, a merge): it carries the releaser's identity.
@@ -160,6 +178,11 @@ func (r Releaser) release(ctx context.Context, line Line, commit string) (made *
 	made, err = line.Make(tags, texts, readText(old), r.Now().Format("2006-01-02"))
 	if err != nil || made == nil {
 		return nil, err
+	}
+	if line.FullPass {
+		if err := r.fullPass(ctx, commit); err != nil {
+			return nil, err
+		}
 	}
 	if err := os.WriteFile(changelog, []byte(made.Changelog), 0o644); err != nil {
 		return nil, err

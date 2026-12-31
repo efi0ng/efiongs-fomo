@@ -28,6 +28,8 @@ type Line struct {
 	Changelog string `toml:"changelog"`
 	TouchedBy string `toml:"touched_by"`
 	When      string `toml:"when"`
+	// FullPass (optional) says the line releases only a commit whose tree has a full pass on record (package passes).
+	FullPass bool `toml:"full_pass"`
 }
 
 var number = `(?:0|[1-9][0-9]*)`
@@ -112,4 +114,9 @@ func MissingChangeFiles(lines []Line, changed []string, plan string) []string {
 		}
 	}
 	return missing
+}
+
+// NeedsFullPass says a line of the project releases only what has a full pass.
+func NeedsFullPass(lines []Line) bool {
+	return slices.ContainsFunc(lines, func(l Line) bool { return l.FullPass })
 }

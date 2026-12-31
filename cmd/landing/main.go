@@ -48,6 +48,7 @@ const usage = `usage: landing test --dir DIR --target BRANCH --box-jobs F --fact
        landing daemon run --file FILE [--interval SECONDS] [--once]
        landing daemon check [--dir DIR]
        landing request-release LINE [--repo DIR]
+       landing request-full-run [COMMIT] [--repo DIR]
        landing change-files WORKTREE TARGET PLAN | --check PATH...
        landing --version
 
@@ -56,6 +57,7 @@ suite   on a product box: the whole suite of the head of BRANCH, in a clone of i
 scheduled-check  on a product box: a project's own check, the command of its [[daemon.check]] NAME, run in the release;
         the answer is DIR/scheduled-checks/NAME/job.json
 pod     the lease's command: it runs the pod's steps and is never typed
+request-full-run  asks for a run of the whole suite on a commit of the target (landing request-full-run --help)
 watch   the test result of a pull request's head: one line, exit 0 landed, 1 closed or not landed, 2 still waiting, 3 stopped (landing watch --help)
 change-files  a submit step: the change files a branch needs and lacks, and their format (landing change-files --help)
 daemon  the landing loops of a daemon file (run), or what every daemon file on the host would do (check, writes nothing; landing daemon --help)
@@ -113,6 +115,8 @@ func run(args []string, out, errs io.Writer, getenv func(string) string) int {
 		return runDaemon(args[1:], out, errs, getenv)
 	case "request-release":
 		return runRequestRelease(args[1:], out, errs)
+	case "request-full-run":
+		return runRequestFullRun(args[1:], out, errs)
 	case "change-files":
 		return runChangeFiles(args[1:], out, errs)
 	}

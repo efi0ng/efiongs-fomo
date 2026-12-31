@@ -64,7 +64,7 @@ func scheduledCheck(args []string, errs io.Writer, run landing.Runner, now func(
 		fmt.Fprintf(errs, "landing scheduled-check: %v\n", err)
 		return landing.ExitUsage
 	}
-	line, code, goOn := scheduledLine(box, "scheduled-check", asked, func(said string) { fmt.Fprintln(errs, said) }, errs)
+	line, _, code, goOn := scheduledLine(box, "scheduled-check", asked, func(said string) { fmt.Fprintln(errs, said) }, errs)
 	if !goOn {
 		return code
 	}
