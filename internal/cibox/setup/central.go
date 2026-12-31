@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
+	"github.com/efi0ng/efiongs-fomo/internal/computers"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
 )
 
@@ -152,9 +153,13 @@ func (r *run) refreshPool(pinned bool) (bool, error) {
 		return false, nil
 	}
 	current, err := readPool(string(old))
+	var list computers.List
+	if err == nil {
+		list, err = computersCopy(r.h)
+	}
 	var text string
 	if err == nil {
-		text, err = r.box.RefreshedPool(current)
+		text, err = r.box.RefreshedPool(current, list)
 	}
 	if err == nil {
 		_, err = readPool(text)

@@ -34,6 +34,7 @@ Brings up, lists and drops a dev pod: a machine [pod-pool](pod-pool.md) rents fo
 * The optional `[report] usage` command runs as the work user under the status time limit and is killed with its children. It runs at the first step, then at most every 10 minutes, and once more when the guard clears the lease marker. `cistore report` sends the first line after compaction if it changed since the last successful send, or even if unchanged when clearing the marker. Only one JSON object of kind `usage` within 8192 bytes, from a command that exited 0, is sent, so it never replaces the pod's last `dev` report ([cistore](cistore.md)). A hung report send does not block the removing send.
 * `internal/devpod/callerkey`: the caller's own ssh key, made when missing by the shared private-file writer (`internal/privatefile`, [ci-box](ci-box.md)): staged with its rights before the key is written, readable by its user alone on every system, never written over a key that appeared since the read.
 * `internal/interrupt` supplies the command context, also used by `review`.
+* The pool's ssh key (`pool_ssh_key_file`) is offered after this computer's own `computer_ssh_key` beside it, and either is enough; the broker logins may be keys ([pod-pool](pod-pool.md)).
 
 ## Runs on
 The caller's machine (Windows, macOS or Linux). The guard and the look run on the pod (Linux with `sh`, `git`, `timeout`, `setpriv`, `getent`, `bash` and an SSH server; `jq` and `cistore` for reports). The target tools, launcher and `pod-login` run on Linux, or on Windows with PowerShell 7.

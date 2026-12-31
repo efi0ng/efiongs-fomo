@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
@@ -40,6 +41,9 @@ const usage = `usage: ci-box start [--region R] [--size S] [--name NAME [--progr
        ci-box settings set KEY=VALUE [--once] [--product P] [--name NAME] [--box FILE]
        ci-box secrets push [--name NAME] [--box FILE]
        ci-box box push [--name NAME] [--box FILE]
+       ci-box computer set-up [--name NAME] [--box FILE]
+       ci-box computer add NAME agent=U... monitor=U... owner=U... driver=U... "ssh=KEY" [--box FILE]
+       ci-box computers ready|hold|release|apply   (the central Droplet: box push runs them)
        ci-box dev-pod-settings [--machine FILE] [--box FILE]
        ci-box memory
        ci-box --version
@@ -95,6 +99,14 @@ func run(args []string, out, errs io.Writer) int {
 		err = secretsCommand(args[1:], out)
 	case "box":
 		err = boxCommand(args[1:], out)
+	case "computer":
+		err = computerCommand(args[1:], out)
+	case "computers":
+		if len(args) != 2 || !slices.Contains([]string{"ready", "hold", "release", "apply"}, args[1]) {
+			err = usageError("computers takes ready, hold, release or apply")
+			break
+		}
+		err = computersServerCommand(args[1], os.Stdin, out, realSetUp())
 	case "dev-pod-settings":
 		err = devPodSettingsCommand(args[1:], out)
 	case "memory":

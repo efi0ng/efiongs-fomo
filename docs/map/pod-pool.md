@@ -6,6 +6,8 @@ paths:
   - internal/watchdog
   - internal/podssh
   - internal/brokerconf
+  - internal/brokerlogin
+  - internal/computers
   - internal/lease
 ---
 # pod-pool
@@ -19,7 +21,9 @@ The service that rents pods from GPU/CPU providers, leases each to one holder at
 * `list [--json]`: the service's pods, as monitors read them (each with its kind and its ended leases); `list --provider` reads the providers directly, no broker.
 * `lease [flags] -- COMMAND...` (`cmd/pod-pool/lease.go`, `internal/lease`): holds one landing pod for a project's command (`--repository owner/name` picks its image). It asks in rounds, checks the pod is fit (the host's reading, then the project's check), runs COMMAND with the pod's address and key path in its environment, renews the lease, releases it with removal at the end and writes a JSON report. A pod not fit at its ready limit is named with the last read that failed on its own, not the read the limit cut off; a host refused as busy is named with its whole reading (host CPUs, load, free CPUs, workers, slowdown).
 * `sweep`: removes every pod with the pool's name prefix (and the landing prefix) through the providers, for when the service is not there.
-* `broker-config --out DIR [--product-box NAME]...`: writes the nats-server config and a login for each role: pool, agent, monitor, `cistore serve`, driver, job service, job caller, needs-you service, the owner and the auth callout's issuer seed (`internal/brokerconf`); each [product box](product-box.md) gets an account of its own with a job service, job caller, agent and driver login. Each box's driver login may send its health reading to `cistore serve` ([cistore](cistore.md)); a product box's goes on a subject exported to its account alone. It is the one place the broker's accounts and their rights are defined for every service of the suite. The MONITOR account also exports `models.login` (the owner's ChatGPT login, `internal/modellogin`) to AGENT and each product box's account only, and agent users may not subscribe to it.
+* `broker-config --out DIR [--product-box NAME]... [--computers F]`: writes the nats-server config and a login for each role: pool, agent, monitor, `cistore serve`, driver, job service, job caller, needs-you service, the owner and the auth callout's issuer seed (`internal/brokerconf`); each [product box](product-box.md) gets an account of its own with a job service, job caller, agent and driver login. Each box's driver login may send its health reading to `cistore serve` ([cistore](cistore.md)); a product box's goes on a subject exported to its account alone. It is the one place the broker's accounts and their rights are defined for every service of the suite. The MONITOR account also exports `models.login` (the owner's ChatGPT login, `internal/modellogin`) to AGENT and each product box's account only, and agent users may not subscribe to it.
+* Computers' keys (`internal/computers`): `computers.toml` beside the box file names each computer's public keys, one for each of the agent, monitor, owner and driver logins and one ssh key. The broker's config takes each as a user with that login's account and permissions, listed in `auth_users`; the passwords stay. `brokerconf.Rewrite` does it on a running box, reading every login, the issuer and the product boxes back from the config, so nothing changes but the keys. The list's reader passes over keys it does not know.
+* Signing in (`internal/brokerlogin`): the one place a program chooses between a key and a password. The key lies beside the credentials file (`agent.json`, `agent.nk`), either is enough, the key is tried first and the password is used while the broker does not take it. A connection made with a key that the broker stops taking is closed, so its holder dials anew. A test refuses any other `nats.UserInfo` or `nats.Nkey` in the programs.
 * Providers (`internal/provider`): `runpod` (Secure Cloud) and `vast`, tried in the file's order; each rents the cheapest allowed card within `max_price_per_hour`, waits until the pod answers over SSH, takes its host key and puts the watchdog on it. Only agents' public SSH keys and the watchdog go on a pod from the pool.
 * `internal/watchdog`: the shell script the pool installs on each pod. One process ends an idle pod, another ends it at the age cap, so a dead idle loop still ends at the cap.
 * `internal/podssh`: the suite's SSH in pure Go (a pod's host key is taken on first contact and any change is refused). Also used by `dev-pod`, `review` and `internal/devpod`.
@@ -63,6 +67,8 @@ The providers' REST APIs (keys read from the variable each provider names in `ke
 * Vast.ai refuses ssh connections for a while after it reports running (exit 255, then not set up, then ready): the first refusals are no verdict, and the ready limit counts from running. A failed Vast.ai removal leaves a stopped machine that still bills: check the provider's list after a run.
 * `podssh` asks the server for the pinned key's algorithm (RSA: SHA-2 forms), because a server with several host keys shows the client's preferred one, not the pinned one.
 
+* A broker that accepts anyone sends nothing to sign, so it can never take a key. A refused sign-in can read as a timeout while nothing answers the auth callout, so any answer from a broker that was reached makes `brokerlogin` try the password.
+* A computer's user nkey belongs to one account, so it has one for each.
 ## Avoid
 * A provider key, a private key or a token in the config file: keys come from the environment variable named by `key_env`.
 * Calling a provider while holding the pool's lock.

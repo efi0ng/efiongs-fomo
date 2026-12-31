@@ -9,20 +9,22 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/poolfile"
+	"github.com/efi0ng/efiongs-fomo/internal/computers"
 )
 
 // plan is what a start has decided and read before it creates anything, the files as text, so a missing or unusable one stops it while nothing costs
 // money.
 type plan struct {
-	ref        string   // a product box's: the branch or tag its clone follows
-	pool       string   // the pool settings with their marks still in them (a trial's own prefixes and limits already given)
-	keys       string   // the log store's key names
-	deployKeys []string // this computer's deploy keys, one for each of the box's RepoKeys (a live box)
-	appKey     string   // the GitHub App's key file (a live box)
-	program    []byte   // a trial box's own set-up program
-	tree       []byte   // a trial product box's clone, as a tar
-	logins     [][]byte // a product box's, as the central Droplet keeps them, in the order of loginFiles
-	settings   string   // a product box's settings file: this computer's values of the names its jobs read
+	ref        string         // a product box's: the branch or tag its clone follows
+	pool       string         // the pool settings with their marks still in them (a trial's own prefixes and limits already given)
+	keys       string         // the log store's key names
+	deployKeys []string       // this computer's deploy keys, one for each of the box's RepoKeys (a live box)
+	appKey     string         // the GitHub App's key file (a live box)
+	program    []byte         // a trial box's own set-up program
+	tree       []byte         // a trial product box's clone, as a tar
+	logins     [][]byte       // a product box's, as the central Droplet keeps them, in the order of loginFiles
+	settings   string         // a product box's settings file: this computer's values of the names its jobs read
+	computers  computers.List // the list beside the box file: a new central Droplet takes every listed key
 	// launcherURL and launcherSHA are the pinned launcher a central Droplet's or product box's fresh box fetches.
 	launcherURL, launcherSHA string
 }
@@ -147,6 +149,11 @@ func (r *run) readFiles(p plan) (plan, string, error) {
 	}
 	p.pool = text
 	p.keys = box.StoreKeys()
+	if box.Central != nil { // an unusable list stops the start while nothing costs money
+		if p.computers, _, err = computers.Read(filepath.Join(box.Root, computers.FileName)); err != nil {
+			return p, err.Error(), nil
+		}
+	}
 	if r.o.ProgramFile != "" {
 		if p.program, err = os.ReadFile(r.o.ProgramFile); err != nil {
 			return p, "the program file cannot be read", nil
