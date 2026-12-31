@@ -1,5 +1,9 @@
 # landing changelog
 
+## 1.12.0
+
+Reads a pool file whose `[[repository]]` sets `registry_id`, so a private `image` can be rented for a landing. A release from before this one refuses a box file or a pool file that holds the key: update `ci-box` (on this computer and the box), `monitor`, `pod-pool` and `landing` before it is set. To go back: remove the key, name an image that can be pulled without a login, and send the files again with the newer release before the older one starts.
+
 ## 1.11.0
 
 A release line made on request may say `full_pass = true`, with a `.md` changelog: it then makes its tag only when the whole suite passed on the tree of the commit released, or on a commit it differs from only in what the scope command calls nothing to test. `landing request-full-run [COMMIT]` asks for a full run of any commit of the target, with nothing committed. `[landing] full_run_pod` (`cpu` or `gpu`) names the pod such a run rents. A full run has the product box's copy of the product to itself: no test, suite or check of that box runs beside it; each waits for the other, so landings wait for the whole of a full run, at most the box's `suite_seconds` (2 hours unless the box's settings say otherwise) and the few minutes until a waiting test is asked again. A failure the suite's own rerun cleared counts as a pass, as it does for a landing. A test with nothing to run now records its tree in every project; no verdict changes. A project with no `full_pass` line is as before. Passes are noted from when the setting is on: earlier runs are not counted.

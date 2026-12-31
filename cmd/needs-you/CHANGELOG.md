@@ -1,5 +1,9 @@
 # needs-you changelog
 
+## 0.5.6
+
+Built with the pool's new `registry_id` of a repository's `image`. Nothing changes in what this tool does.
+
 ## 0.5.5
 
 * Built with the pool's new per-repository CPU pod size; nothing it does changes.

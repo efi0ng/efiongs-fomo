@@ -1,5 +1,9 @@
 # pod-pool changelog
 
+## 0.20.0
+
+A `[[repository]]` of the pool file may set `registry_id`, the provider's registry credential for its `image`, so that image may be private. Its test, review and landing pods are then rented from RunPod only, and with no such provider the request is refused. A pod rented under another credential, or none, is not granted to it. With `registry_id` a landing has RunPod only, so leaving RunPod out (by setting, or after its failed starts) ends that landing's tries. Without the key nothing changes. A release from before this one refuses a box file or a pool file that holds the key: update `ci-box` (on this computer and the box), `monitor`, `pod-pool` and `landing` before it is set. To go back: remove the key, name an image that can be pulled without a login, and send the files again with the newer release before the older one starts.
+
 ## 0.19.0
 
 * A `[[repository]]` of the pool file may set `cpu_ram_gb` with `cpu_flavours`: its CPU pods are rented from those flavours with at least that memory, and a pod rented with another number is not granted to it. A size no allowed flavour gives is answered by the repository's name and the GB. Older releases refuse a pool file with these keys: update before they are set. To go back: remove the keys, and remove the sized pods before the older `pod-pool` starts.

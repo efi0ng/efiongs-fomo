@@ -1,5 +1,9 @@
 # review changelog
 
+## 1.6.4
+
+Built with the pool's new `registry_id` of a repository's `image`. Nothing changes in what this tool does.
+
 ## 1.6.3
 
 Built with the landing changes for releases that need a full pass; no change in behaviour.
