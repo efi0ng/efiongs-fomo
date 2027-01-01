@@ -54,7 +54,7 @@ func (w *words) Set(v string) error { *w = append(*w, v); return nil }
 
 const computerUsage = "computer takes set-up [--name NAME] [--checkout PROJECT=PATH]... [--take NAME]...; " +
 	"add NAME agent=U... monitor=U... owner=U... driver=U... \"ssh=KEY\" [age=age1...]; remove NAME; " +
-	"set FILE [NAME] [--from FILE]; import [--replace NAME]... [--key NAME]...; status; check [DIR]; recovery-key FILE; " +
+	"set FILE [NAME] [--from FILE]; import [--replace NAME]... [--plain NAME]... [--key NAME]...; status; check [DIR]; recovery-key FILE; " +
 	"and --box (no argument is shown: one may be a secret)"
 
 // computerCommand runs `ci-box computer`. No refusal repeats an argument: a value may be given by mistake.
@@ -67,7 +67,7 @@ func computerCommand(args []string, out io.Writer, outside computerOutside) erro
 	flags := flag.NewFlagSet("computer "+verb, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	var name, from *string
-	var checkouts, take, replace, keys words
+	var checkouts, take, replace, plain, keys words
 	var file *string
 	most, least := 0, 0
 	switch verb {
@@ -86,6 +86,7 @@ func computerCommand(args []string, out io.Writer, outside computerOutside) erro
 	case "import":
 		flags.Var(&replace, "replace", "put this computer's value of this name in the repository (`all`: of every one)")
 		flags.Var(&keys, "key", "a file of the keys folder to take")
+		flags.Var(&plain, "plain", "a name new to the readable settings/ that holds no secret (`all`: every one)")
 		file = boxFlag(flags)
 	case "status":
 		file = boxFlag(flags)
@@ -139,7 +140,7 @@ func computerCommand(args []string, out io.Writer, outside computerOutside) erro
 	case "set":
 		err = setValue(ctx, deps, given, *from, outside.Hidden)
 	case "import":
-		err = fill.Import(ctx, deps, replace, keys)
+		err = fill.Import(ctx, deps, fill.ImportOptions{Replace: replace, Plain: plain, Keys: keys})
 	case "status":
 		err = fill.Status(ctx, deps)
 	}
@@ -208,12 +209,16 @@ func setValue(ctx context.Context, d fill.Deps, given []string, from string, hid
 
 // checkSecrets is the check a commit and GitHub run on the ops repository: nothing below secrets/ is readable.
 func checkSecrets(dir string, out io.Writer) error {
-	found, err := opsrepo.Check(dir)
+	found, checked, err := opsrepo.Check(dir)
 	if err != nil {
 		return err
 	}
 	if len(found) == 0 {
-		fmt.Fprintf(out, "every file below %s/ is wholly encrypted\n", opsrepo.Secrets)
+		if checked == 0 {
+			fmt.Fprintf(out, "there is no file below %s/ to check\n", opsrepo.Secrets)
+		} else {
+			fmt.Fprintf(out, "every file below %s/ is wholly encrypted (%d checked)\n", opsrepo.Secrets, checked)
+		}
 		return nil
 	}
 	slices.Sort(found)

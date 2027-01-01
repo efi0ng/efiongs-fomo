@@ -3,10 +3,10 @@ package fill
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -16,16 +16,28 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
 )
 
-// Import writes into the repository what this computer holds and it does not. A value that differs is replaced only for
-// a name in replace; keys are further files of the keys folder to take.
-func Import(ctx context.Context, d Deps, replace, keys []string) error {
+// ImportOptions are what an import is told.
+type ImportOptions struct {
+	Replace []string // what the repository holds otherwise and this computer's value replaces
+	Plain   []string // names new to the readable settings/ that hold no secret
+	Keys    []string // further files of the keys folder to take
+}
+
+// Import writes into the repository what this computer holds and it does not. A value that differs is replaced only
+// when o.Replace names it, and a name new to the readable settings/ is written only when o.Plain does.
+func Import(ctx context.Context, d Deps, o ImportOptions) error {
+	if err := d.SayIdentity(); err != nil {
+		return err
+	}
 	w, err := change(ctx, d)
 	if err != nil {
 		return err
 	}
-	im := &importing{writing: w, replace: replace, take: map[string]string{}}
-	for _, name := range keys {
-		im.take[filepath.Base(name)] = filepath.Join(w.keys, filepath.Base(name))
+	im := &importing{writing: w, replace: newChoices("--replace", o.Replace), plain: newChoices("--plain", o.Plain),
+		named: map[string][]keySource{}, refs: map[string]string{}}
+	for _, name := range o.Keys {
+		name = filepath.Base(name)
+		im.name(keySource{name: name, path: filepath.Join(w.keys, name), by: "--key"})
 	}
 	for _, f := range w.rights.EnvFiles() {
 		if w.access.Gets(f.Identity) {
@@ -37,41 +49,35 @@ func Import(ctx context.Context, d Deps, replace, keys []string) error {
 	if err := im.files(); err != nil {
 		return err
 	}
-	if err := privatefile.WriteAll(im.out); err != nil {
-		return err
-	}
-	list := func(head string, names []string) {
-		if len(names) > 0 {
-			d.say("%s: %s", head, strings.Join(names, ", "))
+	for _, c := range []*choices{im.replace, im.plain} {
+		if err := c.check(); err != nil {
+			return err
 		}
 	}
-	list("added to the repository", im.added)
-	list("replaced in the repository", im.replaced)
-	list("differs, and is left as the repository has it (`import --replace NAME` or `set-up --take NAME`)", im.differs)
-	list("not taken, as no setting names it (`import --key NAME`)", im.unnamed)
-	if len(im.out) == 0 {
-		d.say("nothing new to import")
-		return nil
+	if err := privatefile.WriteAll(append(slices.Clone(im.out), im.copies...)); err != nil {
+		return err
 	}
-	d.say("%d files of %s changed; commit them and push", len(im.out), w.root)
-	return nil
+	return im.report()
 }
 
 type importing struct {
 	*writing
-	replace                           []string
-	take                              map[string]string // the key files to take: where each is, by name
-	out                               []privatefile.File
-	added, replaced, differs, unnamed []string
+	replace, plain *choices
+	named          map[string][]keySource // the key files something names, by folded name
+	refs           map[string]string      // the keys a setting newly written names: by which setting
+	out            []privatefile.File     // of the repository
+	copies         []privatefile.File     // of the keys folder
+
+	added, replaced, differs, heldBack, absolute, unnamed, copied []string
 }
 
 // takes says whether the repository is to hold this computer's value of the labelled thing, which it holds another of.
-func (im *importing) takes(label string, names ...string) bool {
-	if slices.ContainsFunc(append(names, "all"), func(n string) bool { return slices.Contains(im.replace, n) }) {
-		im.replaced = append(im.replaced, label)
+func (im *importing) takes(bare string, labels ...string) bool {
+	if im.replace.named(bare, labels...) {
+		im.replaced = append(im.replaced, labels[0])
 		return true
 	}
-	im.differs = append(im.differs, label)
+	im.differs = append(im.differs, labels[0])
 	return false
 }
 
@@ -97,20 +103,30 @@ func (im *importing) env(f opsrepo.EnvFile) error {
 	var pairs []pair
 	for _, name := range here.names {
 		key := machinedir.Fold(goos, name)
-		value := im.portable(name, here.values[key])
+		value := im.portable(f.Local+" "+name, name, here.values[key])
 		line, err := render(name, value)
 		if err != nil {
 			return err
 		}
-		switch held.values[key] {
-		case value:
+		label, local := f.Repo+" "+name, f.Local+" "+name
+		switch {
+		case held.values[key] == value:
 			continue
-		case "":
-			im.added = append(im.added, f.Repo+" "+name)
-		default:
-			if !im.takes(f.Repo+" "+name, name) {
+		case !f.Sealed && absolutePath(value):
+			im.absolute = append(im.absolute, local)
+			continue
+		case held.values[key] != "":
+			if !im.takes(name, label, local) {
 				continue
 			}
+		case !f.Sealed && !im.plain.named(name, label, local):
+			im.heldBack = append(im.heldBack, label)
+			continue
+		default:
+			im.added = append(im.added, label)
+		}
+		if rest, ok := strings.CutPrefix(value, keysMark); ok {
+			im.refs[strings.ToLower(rest)] = local
 		}
 		pairs = append(pairs, pair{name, line})
 	}
@@ -125,9 +141,18 @@ func (im *importing) env(f opsrepo.EnvFile) error {
 	return nil
 }
 
+var absoluteStart = regexp.MustCompile(`^(/|\\|[A-Za-z]:[\\/])`)
+
+// absolutePath says whether the value, or one of a list in it, is a path of one computer, in either system's form.
+func absolutePath(value string) bool {
+	return slices.ContainsFunc(strings.FieldsFunc(value, func(r rune) bool { return r == ';' || r == ',' }), func(part string) bool {
+		return absoluteStart.MatchString(strings.TrimSpace(part))
+	})
+}
+
 // portable is a value as every computer can use it: a path in the keys folder, or a key file named elsewhere, as the
-// keys folder's mark and the file's name; that file is then one to take.
-func (im *importing) portable(name, value string) string {
+// keys folder's mark and the file's name; that file is then one to take. by says which setting names it.
+func (im *importing) portable(by, name, value string) string {
 	expanded := secretfile.Paths(value, im.Where.Environ, im.Where.Home)
 	if len(expanded) != 1 || !filepath.IsAbs(expanded[0]) {
 		return value
@@ -137,76 +162,59 @@ func (im *importing) portable(name, value string) string {
 	there := err == nil && info.Mode().IsRegular()
 	if rel, err := filepath.Rel(im.keys, file); err == nil && rel == filepath.Base(file) {
 		if there {
-			im.take[rel] = file
+			im.name(keySource{name: rel, path: file, by: by})
 		}
 		return keysMark + rel
 	}
 	if there && strings.HasSuffix(strings.ToUpper(name), "_KEY_FILE") {
-		im.take[filepath.Base(file)] = file
-		return keysMark + filepath.Base(file)
+		base := filepath.Base(file)
+		im.name(keySource{name: base, path: file, by: by, elsewhere: true})
+		return keysMark + base
 	}
 	return value
 }
 
-// files plans the key files the settings name, the deploy keys, the rights list's keys and the word list.
-func (im *importing) files() error {
-	for name, places := range im.deployKeys() {
-		if _, err := os.Stat(places[0]); err == nil {
-			im.take[name] = places[0]
-		}
-	}
-	listedKeys := slices.Clone(im.rights.SharedKeys)
-	for _, id := range im.rights.Names()[1:] {
-		listedKeys = append(listedKeys, im.rights.Identity[id].Keys...)
-	}
-	here, err := os.ReadDir(im.keys)
+// unlisted are the computer's identity files that are of no identity the rights list names: they are read by nothing
+// here.
+func (s *session) unlisted() ([]string, error) {
+	entries, err := os.ReadDir(s.secrets)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+		return nil, err
 	}
-	for _, e := range here {
-		name := e.Name()
-		if _, taken := im.take[name]; taken || !e.Type().IsRegular() || strings.HasPrefix(name, ".") {
-			continue
-		}
-		if slices.Contains(listedKeys, name) {
-			im.take[name] = filepath.Join(im.keys, name)
-		} else {
-			im.unnamed = append(im.unnamed, "keys/"+name)
-		}
-	}
+	known := s.rights.EnvFiles()
 	var names []string
-	for name := range im.take {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	for _, name := range names {
-		if !im.access.GetsKey(name) {
-			continue
-		}
-		if err := im.file(opsrepo.Keys+"/"+name, "keys/"+name, im.take[name]); err != nil {
-			return err
+	for _, e := range entries {
+		if identityFile.MatchString(e.Name()) && !slices.ContainsFunc(known, func(f opsrepo.EnvFile) bool { return strings.EqualFold(f.Local, e.Name()) }) {
+			names = append(names, e.Name())
 		}
 	}
-	if _, err := os.Stat(im.denied); err != nil {
-		return nil
-	}
-	return im.file(opsrepo.Words, denylistName, im.denied)
+	return names, nil
 }
 
-func (im *importing) file(repo, label, from string) error {
-	data, err := os.ReadFile(from)
+var identityFile = regexp.MustCompile(`^(settings|secrets)\..+\.env$`)
+
+func (im *importing) report() error {
+	unlisted, err := im.unlisted()
 	if err != nil {
-		return fmt.Errorf("%s cannot be read: nothing was written", from)
-	}
-	sealed, differs, err := im.whole(repo, data)
-	if err != nil || sealed == nil {
 		return err
 	}
-	if !differs {
-		im.added = append(im.added, label)
-	} else if !im.takes(label, label) {
+	list := func(head string, names []string) {
+		if len(names) > 0 {
+			im.say("%s: %s", head, strings.Join(names, ", "))
+		}
+	}
+	list("added to the repository", im.added)
+	list("replaced in the repository", im.replaced)
+	list("differs, and is left as the repository has it (`import --replace NAME` or `set-up --take NAME`)", im.differs)
+	list("held back, as settings/ is readable on GitHub: only a value that is no secret may go there, and a secret moves to the secrets file first. Then `import --plain NAME`", im.heldBack)
+	list("left out, as an absolute path is one computer's own (write it from ~/)", im.absolute)
+	list("not taken, as no setting names it (`import --key NAME`)", im.unnamed)
+	list("not read, as "+opsrepo.RightsFile+" names no such identity", unlisted)
+	list("copied into the keys folder, where every computer has it; your settings and your own files are as they were", im.copied)
+	if len(im.out) == 0 {
+		im.say("nothing new to import")
 		return nil
 	}
-	im.out = append(im.out, privatefile.File{Path: im.repo(repo), Data: sealed})
+	im.say("%d files of %s changed; commit them and push", len(im.out), im.root)
 	return nil
 }

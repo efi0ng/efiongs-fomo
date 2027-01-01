@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"regexp"
 	"strings"
 )
@@ -69,13 +70,54 @@ func checkWhole(text []byte) error {
 	}
 	d := json.NewDecoder(bytes.NewReader(text))
 	d.DisallowUnknownFields()
-	if err := d.Decode(&doc); err != nil || d.More() || doc.Data == nil || doc.Sops == nil || !sealedValue.MatchString(doc.Sops.MAC) {
+	if repeatsKey(text) {
+		return errors.New("a key is in it twice: only one of the two is what sops wrote")
+	}
+	if err := d.Decode(&doc); err != nil || !ends(d) || doc.Data == nil || doc.Sops == nil || !sealedValue.MatchString(doc.Sops.MAC) {
 		return errors.New("it was not encrypted whole with sops")
 	}
 	if *doc.Data != "" && !sealedValue.MatchString(*doc.Data) {
 		return errors.New("its data is not encrypted")
 	}
 	return nil
+}
+
+func ends(d *json.Decoder) bool {
+	_, err := d.Token()
+	return err == io.EOF
+}
+
+// repeatsKey says whether an object of the text has a key twice, in any case: a reader takes one of the two, and the
+// other is never looked at.
+func repeatsKey(text []byte) bool {
+	d := json.NewDecoder(bytes.NewReader(text))
+	var repeated func() bool
+	repeated = func() bool {
+		open, err := d.Token()
+		if err != nil || open != json.Delim('{') && open != json.Delim('[') {
+			return false
+		}
+		seen := map[string]bool{}
+		for d.More() {
+			if open == json.Delim('{') {
+				key, err := d.Token()
+				name, ok := key.(string)
+				if err != nil || !ok {
+					return false
+				}
+				if seen[strings.ToLower(name)] {
+					return true
+				}
+				seen[strings.ToLower(name)] = true
+			}
+			if repeated() {
+				return true
+			}
+		}
+		_, _ = d.Token()
+		return false
+	}
+	return repeated()
 }
 
 // Recipients are the public age keys an encrypted file can be opened with.

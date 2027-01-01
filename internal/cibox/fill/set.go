@@ -41,6 +41,9 @@ func (t Target) check(r opsrepo.Rights) error {
 
 // Set changes one value or one file of the repository. value is asked for only when everything else is in order.
 func Set(ctx context.Context, d Deps, t Target, value func() ([]byte, error)) error {
+	if err := d.SayIdentity(); err != nil {
+		return err
+	}
 	w, err := change(ctx, d)
 	if err != nil {
 		return err

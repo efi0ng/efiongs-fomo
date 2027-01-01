@@ -166,6 +166,20 @@ func (c *computer) setUp(o fill.Options, extraEnv ...string) error {
 	return fill.SetUp(context.Background(), c.deps(extraEnv...), o)
 }
 
+func (c *computer) imports(o fill.ImportOptions) error {
+	c.out.Reset()
+	return fill.Import(context.Background(), c.deps(), o)
+}
+
+func (c *computer) status() string {
+	c.t.Helper()
+	c.out.Reset()
+	if err := fill.Status(context.Background(), c.deps()); err != nil {
+		c.t.Fatal(err)
+	}
+	return c.out.String()
+}
+
 // listed is the first computer: its keys made and listed, its files as an owner wrote them, and all of them imported.
 func (r *repository) listed(name string) *computer {
 	r.t.Helper()
@@ -183,7 +197,11 @@ func (r *repository) listed(name string) *computer {
 	write(r.t, c.path("secrets", "settings.agent-one.env"), "APP_KEY_FILE="+c.path("keys", "one.pem")+"\n")
 	write(r.t, c.path("secrets", "secrets.agent-one.env"), "ONE_TOKEN="+mark+"-one\n")
 	write(r.t, c.path("secrets", "secrets.agent-eva.env"), "EVA_TOKEN="+mark+"-eva\n")
-	if err := fill.Import(context.Background(), c.deps(), nil, nil); err != nil {
+	// As on a real computer, set-up runs before the import: it writes the pointer.
+	if err := c.setUp(fill.Options{}); err != nil {
+		r.t.Fatal(err, c.out.String())
+	}
+	if err := c.imports(fill.ImportOptions{Plain: []string{"all"}}); err != nil {
 		r.t.Fatal(err, c.out.String())
 	}
 	return c

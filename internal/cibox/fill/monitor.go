@@ -56,7 +56,7 @@ func (m *monitorFile) added(what string) {
 }
 
 func (m *monitorFile) differ(what string) bool {
-	return m.p.takes(monitorName+" "+what, monitorName)
+	return m.p.takes("", monitorName+" "+what, monitorName)
 }
 
 // planMonitor writes the Monitor's file from the repository's list: the Droplet, the daily limits and each project with
@@ -261,7 +261,7 @@ func (s *session) planPointer(p *plan) error {
 		}
 		a, errA := os.Stat(named)
 		b, errB := os.Stat(s.BoxFile)
-		if errA == nil && errB == nil && os.SameFile(a, b) || !p.takes(pointerName, pointerName) {
+		if errA == nil && errB == nil && os.SameFile(a, b) || !p.takes("", pointerName) {
 			return nil
 		}
 	}

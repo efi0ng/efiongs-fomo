@@ -29,10 +29,18 @@ func TestAnAddedComputerIsFilledWithEveryFile(t *testing.T) {
 	r := newRepository(t)
 	first := r.listed("mac")
 	noValueIn(t, r.root)
-	if found, err := opsrepo.Check(r.root); err != nil || len(found) > 0 {
+	if found, _, err := opsrepo.Check(r.root); err != nil || len(found) > 0 {
 		t.Fatalf("the repository: %v %v", found, err)
 	}
 	imported := first.out.String()
+	// The key the first keeps outside its keys folder: the keys folder has a copy, its own setting and file stay.
+	if status := first.status(); !strings.Contains(status, "nothing is missing and nothing differs") {
+		t.Error("after its own import:", status)
+	}
+	elsewhere := filepath.Join(first.home, "my", "pages-key")
+	if !strings.Contains(read(t, first.path("secrets", "settings.env")), "PAGES_KEY_FILE="+elsewhere+"\n") || read(t, first.path("keys", "pages-key")) != read(t, elsewhere) || !strings.Contains(imported, "copied into the keys folder") {
+		t.Error("the copy of a key kept elsewhere:", imported)
+	}
 
 	second := r.computer("pc")
 	words := second.keys()
@@ -105,7 +113,24 @@ func TestAnAgentGetsNothingOfAnothers(t *testing.T) {
 			}
 		}
 	}
+	if !strings.Contains(byEnv.out.String(), "as agent-eva") || !strings.Contains(byEnv.out.String(), "not filled here") || !strings.Contains(byEnv.out.String(), "settings.env PAGES_KEY_FILE") {
+		t.Error("a setting whose key it does not get is not named:", byEnv.out.String())
+	}
+	// One folder below an agent's checkout is still that agent.
+	checkout := t.TempDir()
+	write(t, filepath.Join(checkout, ".git"), "gitdir: elsewhere\n")
+	write(t, filepath.Join(checkout, ".env"), "FOMO_IDENTITY=agent-eva\n")
+	write(t, filepath.Join(checkout, "a", "b", "file"), "")
+	below := byEnv.deps()
+	below.Dir = filepath.Join(checkout, "a", "b")
 	before := tree(t, r.root)
+	byEnv.out.Reset()
+	if err := fill.Set(context.Background(), below, fill.Target{File: "secrets/identities/shared.env", Name: "SHARED_TOKEN"}, func() ([]byte, error) { return []byte("y"), nil }); err == nil {
+		t.Error("from below its checkout agent-eva acted as the owner")
+	}
+	if !strings.HasPrefix(byEnv.out.String(), "acting as agent-eva") {
+		t.Error("the first line does not say who:", byEnv.out.String())
+	}
 	d = byEnv.deps("FOMO_IDENTITY=agent-eva")
 	value := func() ([]byte, error) { return []byte("x"), nil }
 	if err := fill.Set(context.Background(), d, fill.Target{File: "secrets/identities/shared.env", Name: "SHARED_TOKEN"}, value); err == nil {
@@ -215,10 +240,38 @@ func TestWhatDiffersOrIsOnlyHereStaysAndIsNamed(t *testing.T) {
 		t.Error("--take did not replace that one line alone")
 	}
 
+	// The same name differing in two files: the bare name is refused, as is one that names nothing; the printed
+	// file and name picks one.
+	own := c.path("secrets", "secrets.agent-one.env")
+	write(t, own, "ONE_TOKEN="+mark+"-changed\nSHARED_TOKEN="+mark+"-mine\n")
+	if err := c.imports(fill.ImportOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	write(t, own, "ONE_TOKEN="+mark+"-changed\nSHARED_TOKEN="+mark+"-again\n")
+	write(t, file, strings.Replace(want, mark+"-shared\n", mark+"-local\n", 1))
+	here, there := tree(t, c.path("secrets")), tree(t, r.root)
+	for _, take := range [][]string{{"SHARED_TOKEN"}, {"NO_SUCH_NAME"}, {"secrets.env SHARED_TOKEN", "ONE_TOKEN_"}} {
+		if err := c.setUp(fill.Options{Take: take}); err == nil {
+			t.Error("--take was accepted:", take)
+		}
+		if err := c.imports(fill.ImportOptions{Replace: take}); err == nil {
+			t.Error("--replace was accepted:", take)
+		}
+	}
+	if !maps.Equal(here, tree(t, c.path("secrets"))) || !maps.Equal(there, tree(t, r.root)) {
+		t.Error("a refused choice wrote")
+	}
+	if err := c.setUp(fill.Options{Take: []string{"secrets.env SHARED_TOKEN"}}); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, file) != want || !strings.Contains(read(t, own), mark+"-again") {
+		t.Error("the printed label did not pick its one file")
+	}
+
 	sealed := filepath.Join(r.root, "secrets", "identities", "shared.env")
 	before := read(t, sealed)
 	c.out.Reset()
-	if err := fill.Import(context.Background(), c.deps(), nil, nil); err != nil {
+	if err := c.imports(fill.ImportOptions{}); err != nil {
 		t.Fatal(err, c.out.String())
 	}
 	added := read(t, sealed)
@@ -233,7 +286,7 @@ func TestWhatDiffersOrIsOnlyHereStaysAndIsNamed(t *testing.T) {
 	if line(added, "LOCAL_ONLY") == "" || line(added, "QUOTED") != line(before, "QUOTED") || !strings.Contains(c.out.String(), "shared.env QUOTED") {
 		t.Error("import: a new name is added, a differing one is left and named\n" + c.out.String())
 	}
-	if err := fill.Import(context.Background(), c.deps(), []string{"QUOTED"}, nil); err != nil {
+	if err := c.imports(fill.ImportOptions{Replace: []string{"secrets/identities/shared.env QUOTED"}}); err != nil {
 		t.Fatal(err)
 	}
 	replaced := read(t, sealed)
@@ -241,6 +294,78 @@ func TestWhatDiffersOrIsOnlyHereStaysAndIsNamed(t *testing.T) {
 		t.Error("--replace must change its own line and no other")
 	}
 	noValueIn(t, r.root)
+}
+
+// Claim: nothing new reaches the readable settings/ unless --plain names it, an absolute path of either system never
+// does, and an identity's file the rights list does not name is named.
+func TestOnlyWhatIsNamedAsNoSecretReachesTheReadableSettings(t *testing.T) {
+	r := newRepository(t)
+	c := r.listed("mac")
+	file := c.path("secrets", "settings.env")
+	write(t, file, read(t, file)+"TYPED_HERE="+mark+"-token\nREGION_TWO=example-2\nUNIX_PATH=/opt/tool\nWINDOWS_PATH=C:\\tool\nHOME_PATH=~/tool\n")
+	write(t, c.path("secrets", "settings.agent-one.env"), read(t, c.path("secrets", "settings.agent-one.env"))+"TYPED_HERE="+mark+"-other\n")
+	write(t, c.path("secrets", "secrets.agent-two.env"), "TWO_TOKEN="+mark+"-two\n")
+	if err := c.imports(fill.ImportOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	noValueIn(t, r.root)
+	plain := filepath.Join(r.root, "settings", "shared.env")
+	if got := read(t, plain); strings.Contains(got, "REGION_TWO") || strings.Contains(got, "HOME_PATH") {
+		t.Error("a new name reached settings/ unasked:", got)
+	}
+	for _, say := range []string{"held back", "settings/shared.env TYPED_HERE", "settings/shared.env REGION_TWO", "settings.env UNIX_PATH", "settings.env WINDOWS_PATH", "secrets.agent-two.env"} {
+		if !strings.Contains(c.out.String(), say) {
+			t.Error("not named: " + say + "\n" + c.out.String())
+		}
+	}
+	if status := c.status(); !strings.Contains(status, "secrets.agent-two.env") {
+		t.Error("status:", status)
+	}
+	if err := c.imports(fill.ImportOptions{Plain: []string{"TYPED_HERE"}}); err == nil {
+		t.Error("a bare name held back in two files was written")
+	}
+	if err := c.imports(fill.ImportOptions{Plain: []string{"REGION_TWO", "settings/shared.env HOME_PATH"}}); err != nil {
+		t.Fatal(err)
+	}
+	got := read(t, plain)
+	if !strings.Contains(got, "REGION_TWO=example-2\n") || !strings.Contains(got, "HOME_PATH=~/tool\n") || strings.Contains(got, "PATH=/") || strings.Contains(got, `C:\`) {
+		t.Error("settings/:", got)
+	}
+	noValueIn(t, r.root)
+}
+
+// Claim: two different files of one key name are never made one: the import names both settings and writes nothing, and
+// so it does when a setting would name a key the repository holds otherwise.
+func TestTwoDifferentKeysOfOneNameAreRefused(t *testing.T) {
+	r := newRepository(t)
+	c := r.listed("mac")
+	other := filepath.Join(c.home, "other", "one.pem")
+	write(t, other, mark+"-eva-own\n")
+	file := c.path("secrets", "settings.agent-eva.env")
+	write(t, file, "EVA_KEY_FILE="+other+"\n")
+	refused := func(why string, say ...string) {
+		t.Helper()
+		before := tree(t, r.root)
+		err := c.imports(fill.ImportOptions{Plain: []string{"all"}})
+		if err == nil || strings.Contains(err.Error(), mark) {
+			t.Fatal(why+":", err)
+		}
+		for _, s := range say {
+			if !strings.Contains(err.Error(), s) {
+				t.Error(why+": not named: "+s+":", err)
+			}
+		}
+		if !maps.Equal(before, tree(t, r.root)) {
+			t.Error(why + ": the repository was written")
+		}
+	}
+	refused("two settings, two files", "settings.agent-one.env APP_KEY_FILE", "settings.agent-eva.env EVA_KEY_FILE")
+	// The same, on a computer that has only the second file: the repository holds another key of that name.
+	if err := os.Remove(c.path("keys", "one.pem")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, c.path("secrets", "settings.agent-one.env"), "")
+	refused("a key the repository holds otherwise", "one.pem", "settings.agent-eva.env EVA_KEY_FILE")
 }
 
 // Claim: two computers with the same copies get Monitor files with the same projects and daily limits, which `monitor
@@ -340,6 +465,9 @@ func TestRemoveTakesTheComputerOutOfEveryFileAndNamesTheKeys(t *testing.T) {
 		t.Fatal(err, first.out.String())
 	}
 	lines := strings.Split(first.out.String(), "\n")
+	if !strings.HasPrefix(lines[2], "acting as the owner") {
+		t.Error("who:", lines[:3])
+	}
 	if !strings.Contains(lines[0], "Tailscale") || !strings.Contains(lines[1], "shared passwords") {
 		t.Error("the first lines:", lines[:2])
 	}

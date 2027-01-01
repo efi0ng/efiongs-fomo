@@ -42,11 +42,12 @@ const usage = `usage: ci-box start [--region R] [--size S] [--name NAME [--progr
        ci-box box push [--name NAME] [--box FILE]
        ci-box computer set-up [--name NAME] [--checkout PROJECT=PATH]... [--take NAME]... [--box FILE]
        (makes this computer's keys and fills its settings, secrets, keys, word list and Monitor's file from the
-       ops repository, the box file's folder; what differs is named and kept unless --take names it)
+       ops repository, the box file's folder; what differs is named and kept unless --take names it, as printed)
        ci-box computer add NAME agent=U... monitor=U... owner=U... driver=U... "ssh=KEY" [age=age1...] [--box FILE]
        ci-box computer remove NAME [--box FILE]
        ci-box computer set FILE [NAME] [--from FILE] [--box FILE]   (FILE of the ops repository; never a value here)
-       ci-box computer import [--replace NAME]... [--key NAME]... [--box FILE]
+       ci-box computer import [--replace NAME]... [--plain NAME]... [--key NAME]... [--box FILE]
+       (NAME as printed; a name new to the readable settings/ is held back until --plain names it)
        ci-box computer status [--box FILE]
        ci-box computer check [DIR]   (nothing below secrets/ is readable; for a commit and GitHub)
        ci-box computer recovery-key FILE

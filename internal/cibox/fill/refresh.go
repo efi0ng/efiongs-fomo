@@ -13,6 +13,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 	"github.com/efi0ng/efiongs-fomo/internal/opsrepo"
 	"github.com/efi0ng/efiongs-fomo/internal/privatefile"
+	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
 )
 
 // keysMark begins a value of the repository that is a file of the computer's keys folder.
@@ -30,10 +31,12 @@ type Options struct {
 
 // plan is what a fill would write and what it says about it.
 type plan struct {
-	take                   []string
+	take                   *choices
 	files                  []privatefile.File
 	missing, differs, only []string
 	taken, noCopy          []string
+	unfilled               []string        // settings that name a key file this fill does not bring
+	named                  map[string]bool // the key files the settings name
 }
 
 // put plans data at path unless the file holds it already.
@@ -45,12 +48,12 @@ func (p *plan) put(path string, data []byte) {
 }
 
 // takes says whether a difference in the named thing is settled for the repository, and notes which way it went.
-func (p *plan) takes(label string, names ...string) bool {
-	if slices.ContainsFunc(append(names, "all"), func(n string) bool { return slices.Contains(p.take, n) }) {
-		p.taken = append(p.taken, label)
+func (p *plan) takes(bare string, labels ...string) bool {
+	if p.take.named(bare, labels...) {
+		p.taken = append(p.taken, labels[0])
 		return true
 	}
-	p.differs = append(p.differs, label)
+	p.differs = append(p.differs, labels[0])
 	return false
 }
 
@@ -61,7 +64,7 @@ func SetUp(ctx context.Context, d Deps, o Options) error {
 	if err != nil {
 		return err
 	}
-	p := &plan{take: o.Take}
+	p := &plan{take: newChoices("--take", o.Take), named: map[string]bool{}}
 	waiting := false
 	if s.found {
 		public, err := d.AgeKey()
@@ -84,6 +87,9 @@ func SetUp(ctx context.Context, d Deps, o Options) error {
 		}
 	}
 	if err := s.planPointer(p); err != nil {
+		return err
+	}
+	if err := p.take.check(); err != nil {
 		return err
 	}
 	copy, err := s.needsYou()
@@ -189,8 +195,17 @@ func (s *session) planEnv(p *plan, f opsrepo.EnvFile, text string) error {
 			if line, err = render(name, want); err != nil {
 				return err
 			}
-			if local != "" {
-				local = filepath.Clean(local)
+			p.named[rest] = true
+			data, held, err := s.key(rest)
+			if err != nil {
+				return err
+			}
+			if !held {
+				p.unfilled = append(p.unfilled, f.Local+" "+name)
+			}
+			// The same file's content at a path of this computer's own is no difference.
+			if local != "" && (filepath.Clean(local) == want || held && s.holds(local, data)) {
+				continue
 			}
 		}
 		switch {
@@ -198,7 +213,7 @@ func (s *session) planEnv(p *plan, f opsrepo.EnvFile, text string) error {
 			continue
 		case local == "":
 			p.missing = append(p.missing, f.Local+" "+name)
-		case !p.takes(f.Local+" "+name, name):
+		case !p.takes(name, f.Local+" "+name, f.Repo+" "+name):
 			continue
 		}
 		out = withLine(goos, out, name, line)
@@ -225,13 +240,14 @@ func (s *session) planFiles(p *plan) error {
 		if !s.access.GetsKey(name) {
 			continue
 		}
-		data, err := s.decrypt(opsrepo.Keys + "/" + name)
+		data, _, err := s.key(name)
 		if err != nil {
 			return err
 		}
-		targets := deploy[name]
-		if len(targets) == 0 {
-			targets = []string{filepath.Join(s.keys, name)}
+		// A deploy key is at its own place; in the keys folder too when a setting names it there.
+		targets := slices.Clone(deploy[name])
+		if len(targets) == 0 || p.named[name] {
+			targets = append(targets, filepath.Join(s.keys, name))
 		}
 		for _, target := range targets {
 			if err := s.planFile(p, "keys/"+name, target, data); err != nil {
@@ -268,11 +284,38 @@ func (s *session) planFile(p *plan, label, path string, data []byte) error {
 		return err
 	case cibox.LF(string(old)) == cibox.LF(string(data)):
 		return nil
-	case !p.takes(label, label):
+	case !p.takes("", label):
 		return nil
 	}
 	p.put(path, data)
 	return nil
+}
+
+// key is the repository's key file of the name, opened once; held is false when this identity does not get it or the
+// repository has none.
+func (s *session) key(name string) (data []byte, held bool, err error) {
+	if data, held = s.opened[name]; held {
+		return data, true, nil
+	}
+	names, err := opsrepo.KeyNames(s.root)
+	if err != nil || !slices.Contains(names, name) || !s.access.GetsKey(name) {
+		return nil, false, err
+	}
+	if data, err = s.decrypt(opsrepo.Keys + "/" + name); err != nil {
+		return nil, false, err
+	}
+	s.opened[name] = data
+	return data, true, nil
+}
+
+// holds says whether the file a setting of this computer's names holds data.
+func (s *session) holds(value string, data []byte) bool {
+	paths := secretfile.Paths(value, s.Where.Environ, s.Where.Home)
+	if len(paths) != 1 || !filepath.IsAbs(paths[0]) {
+		return false
+	}
+	here, err := os.ReadFile(paths[0])
+	return err == nil && cibox.LF(string(here)) == cibox.LF(string(data))
 }
 
 // deployKeys are the places below the home folder that the box file reads deploy keys from, by file name.
@@ -303,7 +346,8 @@ func (s *session) report(p *plan, filled string) {
 	list("differs, and is kept (`set-up --take NAME` takes the repository's, `import --replace NAME` puts this computer's there)", p.differs)
 	list("only on this computer, and kept", p.only)
 	list("no copy here, so left out of the Monitor's file (`set-up --checkout NAME=PATH`)", p.noCopy)
-	if len(p.missing) == 0 && len(p.differs) == 0 {
+	list("names a key file that is not filled here, as this identity does not get it or the repository has none", p.unfilled)
+	if len(p.missing) == 0 && len(p.differs) == 0 && len(p.unfilled) == 0 {
 		s.say("nothing is missing and nothing differs")
 	}
 }
@@ -352,7 +396,7 @@ func Status(ctx context.Context, d Deps) error {
 			return nil
 		}
 	}
-	p := &plan{}
+	p := &plan{take: newChoices("--take", nil), named: map[string]bool{}}
 	if err := s.planSecrets(p); err != nil {
 		return err
 	}
@@ -363,5 +407,12 @@ func Status(ctx context.Context, d Deps) error {
 		return err
 	}
 	s.report(p, "missing")
+	unlisted, err := s.unlisted()
+	if err != nil {
+		return err
+	}
+	if len(unlisted) > 0 {
+		d.say("not read, as %s names no such identity: %s", opsrepo.RightsFile, strings.Join(unlisted, ", "))
+	}
 	return nil
 }

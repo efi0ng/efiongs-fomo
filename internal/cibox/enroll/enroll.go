@@ -70,6 +70,9 @@ func DefaultName(host string) string {
 // SetUp makes this computer's keys, once, prints the command that lists it, fills its files from the ops repository and
 // writes its files of the running server. The keys are never remade and no login file is touched.
 func SetUp(ctx context.Context, d Deps, o fill.Options) error {
+	if err := d.fill().SayIdentity(); err != nil {
+		return err
+	}
 	folder := d.Box.Credentials(d.Where)
 	c, err := computers.MakeKeys(folder, o.Name)
 	if err != nil {
@@ -163,6 +166,9 @@ func Add(ctx context.Context, d Deps, words []string) error {
 	refuse := func(err error) error {
 		d.say("%v; nothing was written", err)
 		return ErrRefused
+	}
+	if err := d.fill().SayIdentity(); err != nil {
+		return refuse(err)
 	}
 	if name, from, err := d.fill().Identity(); err != nil {
 		return refuse(err)

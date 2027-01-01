@@ -38,6 +38,7 @@ func TestAnEmptyComputerIsFilledByTheCommands(t *testing.T) {
 	const mark = "sekrit"
 	sops := sopstest.Program(t)
 	work := t.TempDir()
+	t.Chdir(work) // no checkout's .env says who is asking
 	git := func(dir string, args ...string) {
 		t.Helper()
 		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.test"}, args...)...)
@@ -130,7 +131,7 @@ func TestAnEmptyComputerIsFilledByTheCommands(t *testing.T) {
 	write(filepath.Join(base(mac), "secrets", "secrets.env"), "SHARED_TOKEN="+mark+"-shared\n")
 	write(filepath.Join(base(mac), "keys", "app.pem"), mark+"-app\n")
 	write(filepath.Join(base(mac), "secrets", "settings.env"), "APP_KEY_FILE="+filepath.Join(base(mac), "keys", "app.pem")+"\n")
-	on(mac, "import")
+	on(mac, "import", "--plain", "all")
 	push()
 
 	git(work, "clone", "-q", origin, second)
@@ -153,6 +154,9 @@ func TestAnEmptyComputerIsFilledByTheCommands(t *testing.T) {
 		t.Error(status)
 	}
 	on(pc, "check", second)
+	if strings.Count(shown.String(), "acting as the owner") < 5 {
+		t.Error("a command that writes did not say whom it acts as")
+	}
 	if strings.Contains(shown.String(), mark) {
 		t.Error("a command showed a value")
 	}

@@ -59,7 +59,7 @@ func TestOnlyWhollyEncryptedFilesPassTheCheck(t *testing.T) {
 	}
 	found := func() string {
 		t.Helper()
-		all, err := opsrepo.Check(root)
+		all, _, err := opsrepo.Check(root)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -83,6 +83,9 @@ func TestOnlyWhollyEncryptedFilesPassTheCheck(t *testing.T) {
 		"a readable env file":        {identities, "TOKEN=sekrit-5\n"},
 		"a readable key":             {keys, "sekrit-6\n"},
 		"readable data in the shape": {keys, strings.Replace(whole, `"data": "`, `"data": "sekrit`, 1)},
+		"a second data key":          {keys, strings.Replace(whole, `"data":`, `"data": "sekrit", "data":`, 1)},
+		"a second key by case":       {keys, strings.Replace(whole, `"data":`, `"Data": "sekrit", "data":`, 1)},
+		"text after the document":    {keys, whole + "} sekrit"},
 		"a further readable field":   {keys, strings.Replace(whole, `"data":`, `"note": "sekrit", "data":`, 1)},
 		"a readable other file":      {"secrets/private-words.txt", "sekrit-7\n"},
 		"an env file among the keys": {"secrets/keys/b.env", env},
@@ -96,6 +99,18 @@ func TestOnlyWhollyEncryptedFilesPassTheCheck(t *testing.T) {
 		for _, extra := range []string{"secrets/private-words.txt", "secrets/keys/b.env"} {
 			os.Remove(filepath.Join(root, filepath.FromSlash(extra)))
 		}
+	}
+
+	// A folder that is none of the repository's is no clean one; one with no secrets says it read none.
+	empty := t.TempDir()
+	if _, _, err := opsrepo.Check(empty); err == nil {
+		t.Error("a folder that is no repository passed")
+	}
+	if err := os.WriteFile(filepath.Join(empty, "rights.toml"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if found, checked, err := opsrepo.Check(empty); err != nil || checked != 0 || len(found) != 0 {
+		t.Error("a repository with no secrets:", found, checked, err)
 	}
 
 	// Staged readable, then put right in the folder: the commit would still take the readable one.

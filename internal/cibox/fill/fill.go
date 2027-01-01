@@ -23,7 +23,6 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 	"github.com/efi0ng/efiongs-fomo/internal/opsrepo"
 	"github.com/efi0ng/efiongs-fomo/internal/privatefile"
-	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
 	"github.com/efi0ng/efiongs-fomo/internal/sops"
 )
 
@@ -57,35 +56,12 @@ type session struct {
 	found   bool // the repository has a rights list, so settings and secrets
 	access  opsrepo.Access
 	program *sops.Program
-}
-
-// Identity is who is asking: FOMO_IDENTITY from the environment, else from the current folder's .env, else from the
-// repository's; from says which. None is the owner.
-func (d Deps) Identity() (name, from string, err error) {
-	if v := machinedir.Lookup(d.Where.GOOS, d.Where.Environ)(secretfile.IdentityKey); v != "" {
-		return v, "the environment", secretfile.CheckIdentity(v)
-	}
-	for _, dir := range []string{d.Dir, d.Box.Root} {
-		if dir == "" {
-			continue
-		}
-		file := filepath.Join(dir, ".env")
-		values, err := secretfile.Load([]string{file})
-		if err != nil {
-			return "", "", err
-		}
-		for k, v := range values {
-			if machinedir.Fold(d.Where.GOOS, k) == secretfile.IdentityKey && v != "" {
-				return v, file, secretfile.CheckIdentity(v)
-			}
-		}
-	}
-	return "", "", nil
+	opened  map[string][]byte // the key files opened, by name
 }
 
 // open reads the rights list and who is asking, and refuses an identity that may not do the action.
 func open(d Deps, action string) (*session, error) {
-	s := &session{Deps: d, root: d.Box.Root, system: d.Where.System()}
+	s := &session{Deps: d, root: d.Box.Root, system: d.Where.System(), opened: map[string][]byte{}}
 	var err error
 	if s.secrets, err = s.system.Secrets(); err != nil {
 		return nil, err
