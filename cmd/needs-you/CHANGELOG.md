@@ -1,5 +1,10 @@
 # needs-you changelog
 
+## 0.6.0
+
+- A computer's file may leave out both the broker's address and login: both are then taken from the Factory's `ci` folder.
+- Signs in with a key where one lies beside the login file.
+
 ## 0.5.6
 
 Built with the pool's new `registry_id` of a repository's `image`. Nothing changes in what this tool does.

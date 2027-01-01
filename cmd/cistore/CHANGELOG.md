@@ -1,5 +1,9 @@
 # cistore changelog
 
+## 0.12.0
+
+- `serve`, `wait` and `token` sign in to the broker with a key where one lies beside the login file, else with the password.
+
 ## 0.11.2
 
 Built with the pool's new `registry_id` of a repository's `image`. Nothing changes in what this tool does.

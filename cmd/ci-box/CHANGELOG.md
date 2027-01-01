@@ -1,5 +1,11 @@
 # ci-box changelog
 
+## 1.16.0
+
+- `ci-box computer set-up` makes a computer's own keys for the broker and for ssh to pods, prints the line that lists it, and writes its `pod-pool.toml`, `cistore.toml` and dev-pod machine file for the running server. `ci-box computer add` puts it in `computers.toml` beside the box file.
+- `ci-box box push` sends a changed list to the running central Droplet, which takes the keys and restarts its broker. Only the list on GitHub's default branch is sent. It is refused while a test, review or landing runs, while another push runs, when this checkout is behind that branch, or when the server's release is too old; when the landing daemon does not start with the new keys, the old ones are put back.
+- `ci-box start` gives a new central Droplet every listed key.
+
 ## 1.15.0
 
 A `[[pods.repository]]` of the box file may set `registry_id`, the provider's registry credential for a private `image` (see `box.example.toml`). Without it nothing changes. A release from before this one refuses a box file or a pool file that holds the key: update `ci-box` (on this computer and the box), `monitor`, `pod-pool` and `landing` before it is set. To go back: remove the key, name an image that can be pulled without a login, and send the files again with the newer release before the older one starts.

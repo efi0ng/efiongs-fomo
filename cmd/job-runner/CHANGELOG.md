@@ -1,5 +1,9 @@
 # job-runner changelog
 
+## 0.4.5
+
+- Signs in to the broker with a key where one lies beside the login file.
+
 ## 0.4.4
 
 Built with the pool's new `registry_id` of a repository's `image`. Nothing changes in what this tool does.

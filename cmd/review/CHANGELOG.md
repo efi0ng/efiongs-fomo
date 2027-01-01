@@ -1,5 +1,9 @@
 # review changelog
 
+## 1.7.0
+
+- Signs in to the broker and the pods with this computer's own keys where it has them, else with the shared login and key.
+
 ## 1.6.4
 
 Built with the pool's new `registry_id` of a repository's `image`. Nothing changes in what this tool does.
