@@ -3,7 +3,6 @@ package brokerconf
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,19 +43,14 @@ func (b *BoxLogins) each() []*Credentials {
 // boxUsers begin the user names of a box's logins, in the order of BoxFiles.
 var boxUsers = []string{"jobs", "jobcaller", "agent", "driver"}
 
-// newBoxLogins makes a product box's logins, their passwords from r.
-func newBoxLogins(box string, r io.Reader) (BoxLogins, error) {
+// newBoxLogins names a product box's logins.
+func newBoxLogins(box string) (BoxLogins, error) {
 	b := BoxLogins{Box: box}
 	if !jobs.ValidBox(box) {
 		return b, fmt.Errorf("product box %q is not a host name (lower-case letters, digits and -)", box)
 	}
 	for i, user := range boxUsers {
-		c := b.each()[i]
-		c.User = user + "-" + box
-		var err error
-		if c.Password, err = password(r); err != nil {
-			return b, err
-		}
+		b.each()[i].User = user + "-" + box
 	}
 	return b, nil
 }

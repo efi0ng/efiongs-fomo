@@ -42,11 +42,7 @@ func TestGeneratedConfigSeparatesThePoolAgentsAndTheMonitor(t *testing.T) {
 	}
 	srv := pooltest.Server(t, filepath.Join(out, brokerconf.ConfigFile))
 	login := func(file string) *nats.Conn {
-		c, err := brokerconf.LoadCredentials(filepath.Join(out, file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return pooltest.Connect(t, srv, nats.UserInfo(c.User, c.Password))
+		return pooltest.Connect(t, srv, pooltest.Key(t, filepath.Join(out, file)))
 	}
 	poolConn, agent, monitor := login(brokerconf.PoolCred), login(brokerconf.AgentCred), login(brokerconf.MonitorCred)
 
@@ -124,11 +120,7 @@ func TestCalloutKeepsEveryStaticLoginAndServeAndDriverHoldTheirRights(t *testing
 	srv := pooltest.Server(t, filepath.Join(dir, brokerconf.ConfigFile))
 	denied := make(chan error, 10)
 	login := func(file string) *nats.Conn {
-		c, err := brokerconf.LoadCredentials(filepath.Join(dir, file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return pooltest.Connect(t, srv, nats.UserInfo(c.User, c.Password),
+		return pooltest.Connect(t, srv, pooltest.Key(t, filepath.Join(dir, file)),
 			nats.ErrorHandler(func(_ *nats.Conn, _ *nats.Subscription, err error) { denied <- err }))
 	}
 	for _, file := range []string{brokerconf.PoolCred, brokerconf.AgentCred, brokerconf.MonitorCred} {
@@ -180,11 +172,7 @@ func TestJobLoginsHoldOnlyTheirRights(t *testing.T) {
 	}
 	srv := pooltest.Server(t, filepath.Join(dir, brokerconf.ConfigFile))
 	login := func(file string) *nats.Conn {
-		c, err := brokerconf.LoadCredentials(filepath.Join(dir, file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return pooltest.Connect(t, srv, nats.UserInfo(c.User, c.Password))
+		return pooltest.Connect(t, srv, pooltest.Key(t, filepath.Join(dir, file)))
 	}
 	service, caller, agent, monitor, poolConn := login(brokerconf.JobsCred), login(brokerconf.CallerCred),
 		login(brokerconf.AgentCred), login(brokerconf.MonitorCred), login(brokerconf.PoolCred)
@@ -263,11 +251,7 @@ func TestNeedsYouLoginsHoldOnlyTheirRights(t *testing.T) {
 	logins := map[string]*nats.Conn{}
 	for name, file := range map[string]string{"needsyou": brokerconf.NeedsYouCred, "owner": brokerconf.OwnerCred, "agent": brokerconf.AgentCred,
 		"monitor": brokerconf.MonitorCred, "caller": brokerconf.CallerCred, "pool": brokerconf.PoolCred, "jobs": brokerconf.JobsCred} {
-		c, err := brokerconf.LoadCredentials(filepath.Join(dir, file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		logins[name] = pooltest.Connect(t, srv, nats.UserInfo(c.User, c.Password))
+		logins[name] = pooltest.Connect(t, srv, pooltest.Key(t, filepath.Join(dir, file)))
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -346,11 +330,7 @@ func TestOnlyTheMonitorServesTheModelLoginAndOnlyAgentsAskForIt(t *testing.T) {
 	for name, file := range map[string]string{"agent": brokerconf.AgentCred, "monitor": brokerconf.MonitorCred, "owner": brokerconf.OwnerCred,
 		"caller": brokerconf.CallerCred, "jobs": brokerconf.JobsCred, "serve": brokerconf.ServeCred, "driver": brokerconf.DriverCred,
 		"pool": brokerconf.PoolCred, "needsyou": brokerconf.NeedsYouCred} {
-		c, err := brokerconf.LoadCredentials(filepath.Join(dir, file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		logins[name] = pooltest.Connect(t, srv, nats.UserInfo(c.User, c.Password), nats.ErrorHandler(func(*nats.Conn, *nats.Subscription, error) {}))
+		logins[name] = pooltest.Connect(t, srv, pooltest.Key(t, filepath.Join(dir, file)), nats.ErrorHandler(func(*nats.Conn, *nats.Subscription, error) {}))
 	}
 	monitorServes, _ := logins["monitor"].Subscribe(modellogin.Subject, func(m *nats.Msg) { _ = m.Respond([]byte("from monitor")) })
 	_ = logins["monitor"].Flush()

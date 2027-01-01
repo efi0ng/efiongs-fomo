@@ -54,7 +54,6 @@ func Reseal(ctx context.Context, d Deps, list computers.List, action string) ([]
 // copy of.
 func Remove(ctx context.Context, d Deps, name string) error {
 	d.say("FIRST delete the device of that computer in Tailscale's console: until then it has root on the server and on each product box")
-	d.say("it can still sign in to the broker with the shared passwords until the planned rebuild")
 	if err := d.SayIdentity(); err != nil {
 		return err
 	}

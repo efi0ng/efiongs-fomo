@@ -189,12 +189,8 @@ func newBoxRig(t *testing.T) *boxRig {
 		t.Fatal(err)
 	}
 	server := pooltest.Server(t, filepath.Join(broker, brokerconf.ConfigFile))
-	login, err := brokerconf.LoadCredentials(filepath.Join(broker, brokerconf.BoxDir, productBoxName, brokerconf.JobsCred))
-	if err != nil {
-		t.Fatal(err)
-	}
 	b := &boxRig{rig: newRig(t)}
-	b.box = &fakeBox{t: t, nc: pooltest.Connect(t, server, nats.UserInfo(login.User, login.Password)), jobs: map[string]jobs.Job{}}
+	b.box = &fakeBox{t: t, nc: pooltest.Connect(t, server, pooltest.Key(t, filepath.Join(broker, brokerconf.BoxDir, productBoxName, brokerconf.JobsCred))), jobs: map[string]jobs.Job{}}
 	b.box.serve()
 	b.jobs = &BoxJobs{Box: productBoxName, Dial: func() (*nats.Conn, error) {
 		return client.Connect(server.ClientURL(), filepath.Join(broker, brokerconf.CallerCred), "daemon")

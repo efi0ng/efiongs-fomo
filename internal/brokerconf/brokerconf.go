@@ -20,12 +20,12 @@
 // named to the config has an account of its own (box.go).
 //
 // Each computer of the list (computers.toml) signs in to AGENT, MONITOR, OWNER and the driver's place with keys of its
-// own: a user beside the account's login, with the same rights. The config holds their public halves only (keys.go).
+// own: a user beside the account's login, with the same rights. Every login is a key: the config holds the public halves only
+// (keys.go).
 package brokerconf
 
 import (
 	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -59,8 +59,7 @@ const (
 	CallerCred   = "jobcaller.json" // the login that starts, reads and stops jobs
 	NeedsYouCred = "needsyou.json"  // the needs-you service's login
 	OwnerCred    = "owner.json"     // the owner's computers' shared login
-	// IdleCred is the login the server's own set-up asks the pool with before it changes a list of computers, made where
-	// the other logins are keys: a broker with passwords has the monitor's in its config.
+	// IdleCred is the login the server's own set-up asks the pool with before it changes a list of computers.
 	IdleCred = "idle.json"
 	// IssuerSeedFile holds the seed of the key that signs the auth callout's answers, for `cistore serve` only.
 	IssuerSeedFile = "cistore-issuer.seed"
@@ -78,30 +77,14 @@ const OwnerAccount = "OWNER"
 // Credentials is one login.
 type Credentials = brokerlogin.Credentials
 
-// LoadCredentials reads a credentials file as broker-config writes it. A program that signs in reads it with
-// brokerlogin.Load, which also takes a key.
-func LoadCredentials(path string) (Credentials, error) {
-	var c Credentials
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return c, err
-	}
-	if err := json.Unmarshal(data, &c); err != nil || c.User == "" || c.Password == "" {
-		return c, fmt.Errorf("%s is not a credentials file", path)
-	}
-	return c, nil
-}
-
-const idleUser = "idle"
-
-// Logins are the static logins, with fresh passwords or keys, and the seed of the callout's issuer key.
+// Logins are the static logins, each with a key, and the seed of the callout's issuer key.
 type Logins struct {
 	Pool, Agent, Monitor, Serve, Driver, Jobs, Caller, NeedsYou, Owner Credentials
 	IssuerSeed                                                         string
 	Boxes                                                              []BoxLogins // one for each product box
 	Computers                                                          computers.List
 	Idle                                                               Credentials
-	// publics is the public key of each login that is a key, by user name.
+	// publics is the public key of each login, by user name.
 	publics map[string]string
 	// issuer is the public half of the issuer key of a config being rewritten, whose seed is not to hand.
 	issuer string
@@ -112,29 +95,34 @@ type named struct {
 	user  string
 }
 
-// named are l's own static logins with their user names, in the order their passwords are drawn.
+// named are l's own static logins with their user names.
 func (l *Logins) named() []named {
 	return []named{{&l.Pool, "pool"}, {&l.Agent, "agent"}, {&l.Monitor, "monitor"}, {&l.Serve, "serve"}, {&l.Driver, "driver"},
-		{&l.Jobs, "jobs"}, {&l.Caller, "jobcaller"}, {&l.NeedsYou, "needsyou"}, {&l.Owner, "owner"}}
+		{&l.Jobs, "jobs"}, {&l.Caller, "jobcaller"}, {&l.NeedsYou, "needsyou"}, {&l.Owner, "owner"}, {&l.Idle, "idle"}}
 }
 
-func password(r io.Reader) (string, error) {
-	raw := make([]byte, 24)
-	_, err := io.ReadFull(r, raw)
-	return hex.EncodeToString(raw), err
-}
-
-// NewLogins makes the logins, those of each product box in boxes and the issuer key; passwords and the key come from r
-// (crypto/rand when nil).
+// NewLogins makes the logins, those of each product box in boxes and the issuer key; every key comes from r (crypto/rand
+// when nil).
 func NewLogins(r io.Reader, boxes ...string) (Logins, error) {
 	if r == nil {
 		r = rand.Reader
 	}
 	var l Logins
 	for _, s := range l.named() {
-		var err error
 		s.login.User = s.user
-		if s.login.Password, err = password(r); err != nil {
+	}
+	for i, box := range boxes {
+		if slices.Contains(boxes[:i], box) {
+			return l, fmt.Errorf("product box %q is named twice", box)
+		}
+		b, err := newBoxLogins(box)
+		if err != nil {
+			return l, err
+		}
+		l.Boxes = append(l.Boxes, b)
+	}
+	for _, c := range l.static() {
+		if err := l.newKey(c, r); err != nil {
 			return l, err
 		}
 	}
@@ -151,16 +139,6 @@ func NewLogins(r io.Reader, boxes ...string) (Logins, error) {
 		return l, err
 	}
 	l.IssuerSeed = string(seed)
-	for i, box := range boxes {
-		if slices.Contains(boxes[:i], box) {
-			return l, fmt.Errorf("product box %q is named twice", box)
-		}
-		b, err := newBoxLogins(box, r)
-		if err != nil {
-			return l, err
-		}
-		l.Boxes = append(l.Boxes, b)
-	}
 	return l, nil
 }
 
@@ -259,10 +237,8 @@ func Text(b pool.Broker, l Logins) (string, error) {
 	fmt.Fprintf(&out, "  AGENT {\n    users = [%s]\n    imports = [%s]\n  }\n", l.users(l.Agent, "agent", denied), strings.Join(agentImports, ", "))
 	monitorImports = append(monitorImports, fmt.Sprintf("{service: {account: %q, subject: %q}}", JobsAccount, subjectReports))
 	monitorExports := fmt.Sprintf("{service: %q, accounts: %s}", modellogin.Subject, list(agents))
-	monitors := l.users(l.Monitor, "monitor", "")
-	if l.Idle.User != "" {
-		monitors += ", " + l.entry(l.Idle, fmt.Sprintf(", permissions: {publish: {allow: %s}, subscribe: {allow: [\"_INBOX.>\"]}}", list(monitorServices)))
-	}
+	monitors := l.users(l.Monitor, "monitor", "") + ", " +
+		l.entry(l.Idle, fmt.Sprintf(", permissions: {publish: {allow: %s}, subscribe: {allow: [\"_INBOX.>\"]}}", list(monitorServices)))
 	fmt.Fprintf(&out, "  MONITOR {\n    users = [%s]\n    exports = [%s]\n    imports = [%s]\n  }\n", monitors, monitorExports, strings.Join(monitorImports, ", "))
 	fmt.Fprintf(&out, "  %s {\n    users = [%s]\n    imports = [%s]\n  }\n", JobCallerAccount, l.entry(l.Caller, ""), strings.Join(callerImports, ", "))
 	serve := l.entry(l.Serve, fmt.Sprintf(", permissions: {publish: {allow: %s}, subscribe: {allow: %s}, allow_responses: true}", list([]string{subjectWritten}),
@@ -293,7 +269,7 @@ func Text(b pool.Broker, l Logins) (string, error) {
 	}
 	var static []string
 	for _, c := range l.static() {
-		static = append(static, l.signsAs(c.User))
+		static = append(static, l.publics[c.User])
 	}
 	for _, c := range l.Computers {
 		for _, account := range computers.Accounts {
@@ -307,7 +283,6 @@ func Text(b pool.Broker, l Logins) (string, error) {
 // Made is what WriteFor makes the logins for.
 type Made struct {
 	Computers computers.List // each listed computer's keys are in the config
-	Keys      bool           // a key in place of each password
 	Boxes     []string       // the product boxes
 }
 
@@ -323,11 +298,6 @@ func WriteFor(dir string, b pool.Broker, r io.Reader, m Made) error {
 	if err != nil {
 		return err
 	}
-	if m.Keys {
-		if err := logins.UseKeys(r); err != nil {
-			return err
-		}
-	}
 	logins.Computers = m.Computers
 	text, err := Text(b, logins)
 	if err != nil {
@@ -340,11 +310,9 @@ func WriteFor(dir string, b pool.Broker, r io.Reader, m Made) error {
 		return err
 	}
 	files := map[string][]byte{IssuerSeedFile: []byte(logins.IssuerSeed + "\n")}
-	if m.Keys {
-		files[IdleCred], _ = json.Marshal(logins.Idle)
-	}
 	for file, c := range map[string]Credentials{PoolCred: logins.Pool, AgentCred: logins.Agent, MonitorCred: logins.Monitor,
-		ServeCred: logins.Serve, DriverCred: logins.Driver, JobsCred: logins.Jobs, CallerCred: logins.Caller, NeedsYouCred: logins.NeedsYou, OwnerCred: logins.Owner} {
+		ServeCred: logins.Serve, DriverCred: logins.Driver, JobsCred: logins.Jobs, CallerCred: logins.Caller, NeedsYouCred: logins.NeedsYou, OwnerCred: logins.Owner,
+		IdleCred: logins.Idle} {
 		files[file], _ = json.Marshal(c)
 	}
 	for file, data := range files {

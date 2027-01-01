@@ -25,11 +25,7 @@ const goodReport = `{"v":1,"kind":"dev","every_s":60,"body":{"state":"idle"}}`
 
 func (e *env) login(file string) *nats.Conn {
 	e.t.Helper()
-	c, err := brokerconf.LoadCredentials(filepath.Join(e.broker, file))
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	return pooltest.Connect(e.t, e.srv, nats.UserInfo(c.User, c.Password))
+	return pooltest.Connect(e.t, e.srv, pooltest.Key(e.t, filepath.Join(e.broker, file)))
 }
 
 // reports asks serve, as the monitor, for the last report of each job.

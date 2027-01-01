@@ -31,11 +31,21 @@ func freePort(t *testing.T) int {
 	return l.Addr().(*net.TCPAddr).Port
 }
 
-// Claim: a computer whose key the broker does not take yet signs in with its password, the broker knowing other keys or
-// none; a connection made with a key that the broker stops taking ends closed, and the next dial uses the password.
-func TestThePasswordServesUntilTheBrokerTakesTheKey(t *testing.T) {
+// Claim: a credentials file that holds a password and no key is refused, and the refusal says what to do and shows no
+// value; a connection made with a key that the broker stops taking, or that reaches a broker which asks for no
+// signature, ends closed, so its holder dials anew.
+func TestAPasswordIsRefusedAndADroppedKeyCloses(t *testing.T) {
 	dir := t.TempDir()
-	b := pool.Broker{Listen: "127.0.0.1:" + strconv.Itoa(freePort(t)), StoreDir: filepath.Join(dir, "js")}
+	old := filepath.Join(dir, "old.json")
+	if err := os.WriteFile(old, []byte(`{"user":"agent","password":"value-marker"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := brokerlogin.Load(old); err == nil || !strings.Contains(err.Error(), "`ci-box computer set-up`") || strings.Contains(err.Error(), "value-marker") {
+		t.Errorf("a file with a password alone: %v", err)
+	}
+
+	address := "127.0.0.1:" + strconv.Itoa(freePort(t))
+	b := pool.Broker{Listen: address, StoreDir: filepath.Join(dir, "js")}
 	mine, err := computers.MakeKeys(dir, "mine")
 	if err != nil {
 		t.Fatal(err)
@@ -48,18 +58,21 @@ func TestThePasswordServesUntilTheBrokerTakesTheKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	config := filepath.Join(dir, brokerconf.ConfigFile)
-	old, err := os.ReadFile(config)
+	written, err := os.ReadFile(config)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var srv *server.Server
-	serve := func(list computers.List) {
-		t.Helper()
+	stop := func() {
 		if srv != nil {
 			srv.Shutdown()
 			srv.WaitForShutdown()
 		}
-		text, err := brokerconf.Rewrite(string(old), b, list)
+	}
+	serve := func(list computers.List) {
+		t.Helper()
+		stop()
+		text, err := brokerconf.Rewrite(string(written), b, list)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -68,83 +81,40 @@ func TestThePasswordServesUntilTheBrokerTakesTheKey(t *testing.T) {
 		}
 		srv = pooltest.Server(t, config)
 	}
-	refuses := func() {
-		t.Helper()
-		creds, err := brokerconf.LoadCredentials(filepath.Join(dir, brokerconf.ServeCred))
-		if err != nil {
-			t.Fatal(err)
-		}
-		pooltest.Refuses(t, srv, creds.User, creds.Password)
-	}
-	signedInAs := func(nc *nats.Conn) string {
-		t.Helper()
-		z, err := srv.Connz(&server.ConnzOptions{Username: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		id, err := nc.GetClientID()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, c := range z.Conns {
-			if c.Cid == id {
-				return c.AuthorizedUser
-			}
-		}
-		return ""
-	}
 	login, err := brokerlogin.Load(filepath.Join(dir, brokerconf.AgentCred))
 	if err != nil {
 		t.Fatal(err)
 	}
-	dial := func(want string, options ...nats.Option) *nats.Conn {
-		t.Helper()
-		nc, err := login.Connect(srv.ClientURL(), options...)
-		if err != nil {
-			t.Fatalf("expected to sign in as %s: %v", want, err)
-		}
-		t.Cleanup(nc.Close)
-		if got := signedInAs(nc); got != want {
-			t.Errorf("signed in as %s, want %s", got, want)
-		}
-		return nc
+	unsigned := filepath.Join(dir, "unsigned.conf")
+	if err := os.WriteFile(unsigned, []byte("listen: "+address+"\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-
-	serve(nil) // no key at all: the broker sends nothing to sign
-	dial("agent")
-	serve(computers.List{other}) // it knows keys, not this one, and nothing answers its question
-	dial("agent")
-	refuses()
-	dial("agent")
-	// The monitor's answering connection retries a failed first connect in the background, where a refusal is not seen.
-	closings := make(chan struct{}, 4)
-	retrying := dial("agent", nats.RetryOnFailedConnect(true), nats.ClosedHandler(func(*nats.Conn) { closings <- struct{}{} }))
-	retrying.Close()
-	<-closings
-	select {
-	case <-closings:
-		t.Error("the refused first try told the caller's closed handler as well")
-	case <-time.After(200 * time.Millisecond):
-	}
-
-	serve(computers.List{mine})
-	for name, after := range map[string]computers.List{"a broker that lost the key": {other}, "a broker with no keys": nil} {
+	for name, after := range map[string]func(){
+		"a broker that lost the key": func() {
+			serve(computers.List{other})
+			// serve's own sign-in: without it the refusal reads as a timeout.
+			pooltest.Refuses(t, srv, pooltest.Key(t, filepath.Join(dir, brokerconf.ServeCred)))
+		},
+		"a broker that asks for no signature": func() { stop(); srv = pooltest.Server(t, unsigned) },
+	} {
 		serve(computers.List{mine})
 		closed := make(chan struct{})
-		dial(mine.Agent, nats.MaxReconnects(-1), nats.ReconnectWait(50*time.Millisecond), nats.ClosedHandler(func(*nats.Conn) { close(closed) }),
-			nats.ErrorHandler(func(*nats.Conn, *nats.Subscription, error) {}))
-		serve(after)
-		refuses()
+		nc, err := login.Connect(srv.ClientURL(), nats.MaxReconnects(-1), nats.ReconnectWait(50*time.Millisecond),
+			nats.ClosedHandler(func(*nats.Conn) { close(closed) }), nats.ErrorHandler(func(*nats.Conn, *nats.Subscription, error) {}))
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		t.Cleanup(nc.Close)
+		after()
 		select {
 		case <-closed:
 		case <-time.After(20 * time.Second):
-			t.Fatalf("%s: the connection made with the key was never closed, so its holder never dials with the password", name)
+			t.Fatalf("%s: the connection made with the key was never closed, so its holder never dials anew", name)
 		}
-		dial("agent")
 	}
 }
 
-// Claim: every sign-in to the broker with a login goes through this package, so each takes a key where there is one.
+// Claim: every sign-in to the broker with a login goes through this package, so each is made with a key.
 func TestNoProgramSignsInToTheBrokerItself(t *testing.T) {
 	own := regexp.MustCompile(`nats\.(UserInfo|UserInfoHandler|Nkey|NkeyOptionFromSeed|UserCredentials|UserJWT)\b`)
 	root := filepath.Join("..", "..")

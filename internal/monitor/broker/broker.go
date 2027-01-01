@@ -1,6 +1,6 @@
 // Package broker reads the monitor's login to the pod pool's broker from the broker login folder the computer's settings name: the
 // login in monitor.json (or its key beside it) and the broker's address in the pool's own settings beside it (pod-pool.toml, [broker] url). The login stays
-// where `pod-pool` keeps it; it is never copied. The password is never part of an error.
+// where `pod-pool` keeps it; it is never copied. The key is never part of an error.
 package broker
 
 import (

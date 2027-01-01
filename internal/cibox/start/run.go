@@ -86,11 +86,7 @@ func (r *run) refusals(ctx context.Context) (p plan, why string, err error) {
 	if p, why, err = r.refuse(ctx); why != "" || err != nil {
 		return p, why, err
 	}
-	if why = r.listedRefusal(p.computers); why != "" {
-		return p, why, nil
-	}
-	why, err = r.keysRefusal(ctx)
-	return p, why, err
+	return p, r.listedRefusal(p.computers), nil
 }
 
 // create builds the box, unless one of its name stands in the way. What it will be without is said first.

@@ -98,13 +98,6 @@ func startCommand(args []string, out io.Writer) error {
 		},
 		Preflight: func(context.Context) error { return preflight(box.Root) },
 		Launcher:  func() (string, string, error) { return pinnedLauncher(box.Root) },
-		PoolProgram: func() ([]byte, error) {
-			file, err := pinnedPool(box.Root)
-			if err != nil {
-				return nil, err
-			}
-			return os.ReadFile(file)
-		},
 		DevPodSettings: func(context.Context, string) (string, error) {
 			computer, err := devPodComputer(box, out)
 			if err != nil {
@@ -152,15 +145,6 @@ func preflight(root string) error {
 	}
 	_, err = setup.DefaultNats.Program(archive)
 	return err
-}
-
-// pinnedPool is the file of the pin's pool program for the box, fetched into the cache.
-func pinnedPool(root string) (string, error) {
-	pin, err := launcher.LoadPin(filepath.Join(root, filepath.FromSlash(launcher.PinFile)))
-	if err != nil {
-		return "", err
-	}
-	return pooledProgram(pin)
 }
 
 func pooledProgram(pin *manifest.Manifest) (string, error) {

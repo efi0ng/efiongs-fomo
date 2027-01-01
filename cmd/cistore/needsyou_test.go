@@ -30,11 +30,7 @@ func podQuestion(title string) needsyou.Question {
 func TestAPodTokenReachesItsOwnListAndAnswersOnly(t *testing.T) {
 	e := newEnv(t)
 	login := func(file string) *nats.Conn {
-		c, err := brokerconf.LoadCredentials(filepath.Join(e.broker, file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return pooltest.Connect(t, e.srv, nats.UserInfo(c.User, c.Password))
+		return pooltest.Connect(t, e.srv, pooltest.Key(t, filepath.Join(e.broker, file)))
 	}
 	svcConn, owner := login(brokerconf.NeedsYouCred), login(brokerconf.OwnerCred)
 	js, _ := jetstream.New(svcConn)

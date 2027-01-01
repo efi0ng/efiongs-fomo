@@ -128,7 +128,7 @@ type cistoreTokens struct{ r config.Report }
 func (t cistoreTokens) Token(ctx context.Context, kind, job string) ([]byte, error) {
 	login, err := brokerlogin.Load(config.Path(t.r.DriverCredentialsFile))
 	if err != nil {
-		return nil, errors.New("the driver login cannot be read")
+		return nil, fmt.Errorf("the driver login cannot be read: %w", err)
 	}
 	f, err := jobtoken.Ask(ctx, t.r.Broker, login, jobtoken.Request{Kind: kind, Job: job})
 	if err != nil {

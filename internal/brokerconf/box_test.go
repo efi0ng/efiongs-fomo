@@ -30,11 +30,7 @@ func boxBroker(t *testing.T) (login func(file string) *nats.Conn) {
 	srv := pooltest.Server(t, filepath.Join(dir, brokerconf.ConfigFile))
 	return func(file string) *nats.Conn {
 		t.Helper()
-		c, err := brokerconf.LoadCredentials(filepath.Join(dir, filepath.FromSlash(file)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return pooltest.Connect(t, srv, nats.UserInfo(c.User, c.Password), nats.ErrorHandler(func(*nats.Conn, *nats.Subscription, error) {}))
+		return pooltest.Connect(t, srv, pooltest.Key(t, filepath.Join(dir, filepath.FromSlash(file))), nats.ErrorHandler(func(*nats.Conn, *nats.Subscription, error) {}))
 	}
 }
 

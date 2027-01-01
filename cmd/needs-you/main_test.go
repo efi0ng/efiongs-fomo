@@ -12,8 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nats-io/nats.go"
-
 	"github.com/efi0ng/efiongs-fomo/internal/brokerconf"
 	"github.com/efi0ng/efiongs-fomo/internal/needsyou"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
@@ -52,11 +50,7 @@ func TestAListAnAnswerAndItsDeliveryGoRoundAndSurviveARestartOfServe(t *testing.
 	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	creds, err := brokerconf.LoadCredentials(filepath.Join(dir, brokerconf.OwnerCred))
-	if err != nil {
-		t.Fatal(err)
-	}
-	owner := pooltest.Connect(t, srv, nats.UserInfo(creds.User, creds.Password))
+	owner := pooltest.Connect(t, srv, pooltest.Key(t, filepath.Join(dir, brokerconf.OwnerCred)))
 	pc := needsyou.Client{Conn: owner, Kind: needsyou.KindPC, Name: "laptop"}
 	ownerClient := needsyou.Client{Conn: owner}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
