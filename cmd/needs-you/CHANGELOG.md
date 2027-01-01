@@ -1,5 +1,9 @@
 # needs-you changelog
 
+## 0.6.1
+
+- Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.
+
 ## 0.6.0
 
 - A computer's file may leave out both the broker's address and login: both are then taken from the Factory's `ci` folder.

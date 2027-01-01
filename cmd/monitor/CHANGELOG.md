@@ -1,5 +1,9 @@
 # monitor changelog
 
+## 0.15.1
+
+- Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.
+
 ## 0.15.0
 
 - Signs in to the broker with this computer's own key where the server takes it, else with the password.

@@ -1,5 +1,9 @@
 # hooks changelog
 
+## 0.1.3
+
+- Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.
+
 ## 0.1.2
 
 No change in behaviour: the reader of `[plan]` this tool is built with also reads `base` on its own.

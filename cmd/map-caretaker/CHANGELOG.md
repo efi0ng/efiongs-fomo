@@ -1,5 +1,9 @@
 # map-caretaker changelog
 
+## 0.5.8
+
+- Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.
+
 ## 0.5.7
 
 - Rebuilt with the changed sign-in and ssh code it shares; it works as before.

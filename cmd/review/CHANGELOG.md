@@ -1,5 +1,9 @@
 # review changelog
 
+## 1.7.1
+
+- Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.
+
 ## 1.7.0
 
 - Signs in to the broker and the pods with this computer's own keys where it has them, else with the shared login and key.

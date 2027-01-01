@@ -1,5 +1,9 @@
 # fomo changelog
 
+## 0.3.4
+
+- Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.
+
 ## 0.3.3
 
 With no pin beside it, `fomo` names the first-download script of the newest release, not the old one-line command.

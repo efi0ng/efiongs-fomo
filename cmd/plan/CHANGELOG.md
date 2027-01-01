@@ -1,5 +1,9 @@
 # plan changelog
 
+## 0.6.1
+
+- Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.
+
 ## 0.6.0
 
 No change in behaviour: the GitHub package this tool is built with gained calls the landing daemon uses.

@@ -1,5 +1,9 @@
 # pod-check changelog
 
+## 0.1.8
+
+- Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.
+
 ## 0.1.7
 
 Built with the dependency set that now includes golang.org/x/tools (the program-start check); no change in what the tool does.

@@ -1,5 +1,9 @@
 # fomo-agents changelog
 
+## 2.4.1
+
+- Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.
+
 ## 2.4.0
 
 Also reads `settings.<identity>.env` from the Factory's secrets folder, after `secrets.<identity>.env` and winning over it; nothing needs to move.

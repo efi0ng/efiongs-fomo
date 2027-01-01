@@ -1,5 +1,9 @@
 # landing changelog
 
+## 1.12.2
+
+- Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.
+
 ## 1.12.1
 
 - Signs in to the broker with a key where one lies beside the login file.

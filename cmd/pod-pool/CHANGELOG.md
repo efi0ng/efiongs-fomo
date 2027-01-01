@@ -1,5 +1,9 @@
 # pod-pool changelog
 
+## 0.21.1
+
+- Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.
+
 ## 0.21.0
 
 - `broker-config --computers F` gives each listed computer's keys the rights of the logins they stand for. The passwords stay.

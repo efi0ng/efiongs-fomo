@@ -1,5 +1,9 @@
 # pod-login changelog
 
+## 0.3.2
+
+- Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.
+
 ## 0.3.1
 
 - `pod-login prepare-opencode` starts OpenCode again when a start hangs, 30 seconds a try and three in all, in place of one wait of 3 minutes.

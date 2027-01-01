@@ -1,5 +1,11 @@
 # ci-box changelog
 
+## 1.17.0
+
+- `ci-box computer set-up` fills a computer from the ops repository: settings, secrets, keys, the private words, the Monitor's project list with its daily limits, and the pointer to the box file; an old `needs-you` copy in `~/.local/bin` is replaced.
+- New: `ci-box computer set`, `import`, `remove`, `status`, `check` and `recovery-key`. `computer add` re-encrypts the secrets for the new list; its line now carries an `age=` key.
+- `import` writes a name new to the readable `settings/` only when `--plain` names it.
+
 ## 1.16.2
 
 - `ci-box box push` with a changed list of computers sees a review's pod again, and is refused while one runs. It asked the pool in a form the pool refuses, and read the refusal as no pods.

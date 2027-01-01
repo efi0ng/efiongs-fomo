@@ -1,5 +1,9 @@
 # job-runner changelog
 
+## 0.4.6
+
+- Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.
+
 ## 0.4.5
 
 - Signs in to the broker with a key where one lies beside the login file.

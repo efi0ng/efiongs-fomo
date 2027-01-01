@@ -1,5 +1,9 @@
 # model-use changelog
 
+## 0.4.2
+
+- Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.
+
 ## 0.4.1
 
 - Rebuilt with the changed sign-in code it shares; it works as before.
