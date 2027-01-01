@@ -87,7 +87,7 @@ func sent(t *testing.T, list computers.List, had string) setup.Sent {
 
 // idlePool is a pool with these pods, or none.
 func idlePool(pods ...pool.PodView) setup.PodLister {
-	return func(string, brokerlogin.Credentials) (pool.ListReply, error) { return pool.ListReply{Pods: pods}, nil }
+	return func(string, brokerlogin.Login) (pool.ListReply, error) { return pool.ListReply{Pods: pods}, nil }
 }
 
 // Claim: a list the running box takes, or fails to take at any step, ends with the broker and the landing daemon
@@ -249,56 +249,71 @@ func TestAListWaitsForAServiceThatComesBackAfterTheBroker(t *testing.T) {
 	}
 }
 
-// Claim: the box asks its pool with a login that may, on the config a start writes: the agents' may not.
+// Claim: the box asks its pool with a login that may, on the config a start writes, with keys or with passwords. The
+// agents' login may not.
 func TestTheBoxAsksItsPoolWithALoginThatMayOnTheConfigAStartWrites(t *testing.T) {
-	dir := t.TempDir()
-	if err := brokerconf.Write(dir, pool.Broker{Listen: "127.0.0.1:-1", StoreDir: t.TempDir()}, nil, "example-product"); err != nil {
-		t.Fatal(err)
-	}
-	broker := pooltest.Server(t, filepath.Join(dir, brokerconf.ConfigFile))
-	service, err := brokerconf.LoadCredentials(filepath.Join(dir, brokerconf.PoolCred))
-	if err != nil {
-		t.Fatal(err)
-	}
-	nc := pooltest.Connect(t, broker, nats.UserInfo(service.User, service.Password))
-	var refuse atomic.Bool
-	if _, err := nc.Subscribe(pool.SubjectList, func(m *nats.Msg) {
-		var in pool.ListIn
-		if json.Unmarshal(m.Data, &in) != nil || in.V != pool.ProtocolVersion || refuse.Load() { // as the pool does
-			_ = m.Respond([]byte(`{"error":"refused","pods":[]}`))
-			return
+	for name, keys := range map[string]bool{"keys": true, "passwords": false} {
+		dir := t.TempDir()
+		made := brokerconf.Made{Keys: keys, Boxes: []string{"example-product"}}
+		if err := brokerconf.WriteFor(dir, pool.Broker{Listen: "127.0.0.1:-1", StoreDir: t.TempDir()}, nil, made); err != nil {
+			t.Fatal(err)
 		}
-		_ = m.Respond([]byte(`{"pods":[{"name":"r","leased":{}}]}`))
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := nc.Flush(); err != nil {
-		t.Fatal(err)
-	}
-	agent, err := brokerconf.LoadCredentials(filepath.Join(dir, brokerconf.AgentCred))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := setup.ListPods(broker.ClientURL(), agent); err == nil {
-		t.Error("the agents' login lists the pool: the box need not use another")
-	}
+		broker := pooltest.Server(t, filepath.Join(dir, brokerconf.ConfigFile))
+		load := func(file string) brokerlogin.Login {
+			login, err := brokerlogin.Load(filepath.Join(dir, file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return login
+		}
+		nc, err := load(brokerconf.PoolCred).Connect(broker.ClientURL())
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		t.Cleanup(nc.Close)
+		var refuse atomic.Bool
+		if _, err := nc.Subscribe(pool.SubjectList, func(m *nats.Msg) {
+			var in pool.ListIn
+			if json.Unmarshal(m.Data, &in) != nil || in.V != pool.ProtocolVersion || refuse.Load() { // as the pool does
+				_ = m.Respond([]byte(`{"error":"refused","pods":[]}`))
+				return
+			}
+			_ = m.Respond([]byte(`{"pods":[{"name":"r","leased":{}}]}`))
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := nc.Flush(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := setup.ListPods(broker.ClientURL(), load(brokerconf.AgentCred)); err == nil {
+			t.Error(name, "the agents' login lists the pool: the box need not use another")
+		}
 
-	w, _, _ := running(t)
-	conf, err := os.ReadFile(filepath.Join(dir, brokerconf.ConfigFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.host.Files[brokerConf].Data = conf
-	settings := regexp.MustCompile(`nats://[^"]+`).ReplaceAllString(w.host.Text(poolFile), broker.ClientURL())
-	w.host.Files[poolFile].Data = []byte(settings)
-	err = setup.ApplyComputers(w.box, w.host, sent(t, twoComputers(t), ""), setup.ListPods)
-	if err == nil || !strings.Contains(err.Error(), "the pod r runs a job") {
-		t.Errorf("the box could not ask its pool: %v", err)
-	}
-	refuse.Store(true)
-	err = setup.ApplyComputers(w.box, w.host, sent(t, twoComputers(t), ""), setup.ListPods)
-	if err == nil || !strings.Contains(err.Error(), "cannot tell whether a job runs: the pool") {
-		t.Errorf("a pool that refuses to list: %v", err)
+		w, _, _ := running(t)
+		conf, err := os.ReadFile(filepath.Join(dir, brokerconf.ConfigFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.host.Files[brokerConf].Data = conf
+		if keys {
+			own, err := os.ReadFile(filepath.Join(dir, brokerconf.IdleCred))
+			if err != nil {
+				t.Fatal(err)
+			}
+			w.host.Files["/etc/pod-pool/"+brokerconf.IdleCred] = &settest.File{Data: own, Mode: 0o600}
+		}
+		settings := regexp.MustCompile(`nats://[^"]+`).ReplaceAllString(w.host.Text(poolFile), broker.ClientURL())
+		w.host.Files[poolFile].Data = []byte(settings)
+		refuse.Store(false)
+		err = setup.ApplyComputers(w.box, w.host, sent(t, twoComputers(t), ""), setup.ListPods)
+		if err == nil || !strings.Contains(err.Error(), "the pod r runs a job") {
+			t.Errorf("%s: the box could not ask its pool: %v", name, err)
+		}
+		refuse.Store(true)
+		err = setup.ApplyComputers(w.box, w.host, sent(t, twoComputers(t), ""), setup.ListPods)
+		if err == nil || !strings.Contains(err.Error(), "cannot tell whether a job runs: the pool") {
+			t.Errorf("%s: a pool that refuses to list: %v", name, err)
+		}
 	}
 }
 

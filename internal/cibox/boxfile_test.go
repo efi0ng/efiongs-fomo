@@ -168,8 +168,8 @@ func TestTheExampleBoxFileMakesABoxWithTheFactorysValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, settings := range map[string]string{"live": template, "trial": trial} {
-		filled, err := poolfile.Fill(settings, []string{"TAILNET_IP", "CREDENTIALS_FILE", "AGENT_PUBLIC_KEY"},
-			map[string]string{"TAILNET_IP": "100.64.0.1", "CREDENTIALS_FILE": "/etc/pod-pool/pool.json", "AGENT_PUBLIC_KEY": "ssh-ed25519 AAAA agent"})
+		filled, err := poolfile.Fill(settings, []string{"TAILNET_IP", "TAILNET_NAME", "CREDENTIALS_FILE", "AGENT_PUBLIC_KEY"},
+			map[string]string{"TAILNET_IP": "100.64.0.1", "TAILNET_NAME": "box.tail.test", "CREDENTIALS_FILE": "/etc/pod-pool/pool.json", "AGENT_PUBLIC_KEY": "ssh-ed25519 AAAA agent"})
 		if err != nil {
 			t.Fatal(err)
 		}

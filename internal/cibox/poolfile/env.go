@@ -12,7 +12,7 @@ import (
 
 // ProviderKeys are the names of the settings that hold the pool providers' keys, in the order the pool file lists them.
 func ProviderKeys(text string) ([]string, error) {
-	filled, err := Fill(text, []string{"TAILNET_IP", "CREDENTIALS_FILE", "AGENT_PUBLIC_KEY"}, map[string]string{"TAILNET_IP": "0.0.0.0", "CREDENTIALS_FILE": "x", "AGENT_PUBLIC_KEY": "x"})
+	filled, err := Fill(text, []string{"TAILNET_IP", "TAILNET_NAME", "CREDENTIALS_FILE", "AGENT_PUBLIC_KEY"}, map[string]string{"TAILNET_IP": "0.0.0.0", "TAILNET_NAME": "x", "CREDENTIALS_FILE": "x", "AGENT_PUBLIC_KEY": "x"})
 	if err != nil {
 		return nil, err
 	}

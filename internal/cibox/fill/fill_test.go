@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -115,6 +116,20 @@ func TestAnAgentGetsNothingOfAnothers(t *testing.T) {
 	}
 	if !strings.Contains(byEnv.out.String(), "as agent-eva") || !strings.Contains(byEnv.out.String(), "not filled here") || !strings.Contains(byEnv.out.String(), "settings.env PAGES_KEY_FILE") {
 		t.Error("a setting whose key it does not get is not named:", byEnv.out.String())
+	}
+	// A key this identity does not get, at a path of this computer's own, cannot be compared: it is not a difference.
+	settings := byEnv.path("secrets", "settings.env")
+	text, err := os.ReadFile(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, settings, regexp.MustCompile(`(?m)^PAGES_KEY_FILE=.*$`).ReplaceAllString(string(text), "PAGES_KEY_FILE=/somewhere/else/pages"))
+	byEnv.out.Reset()
+	if err := fill.Status(context.Background(), byEnv.deps("FOMO_IDENTITY=agent-eva")); err != nil {
+		t.Fatal(err)
+	}
+	if status := byEnv.out.String(); strings.Contains(status, "differs, and is kept") || !strings.Contains(status, "not filled here") {
+		t.Error("a key it cannot compare:", status)
 	}
 	// One folder below an agent's checkout is still that agent.
 	checkout := t.TempDir()
@@ -366,6 +381,12 @@ func TestTwoDifferentKeysOfOneNameAreRefused(t *testing.T) {
 	}
 	write(t, c.path("secrets", "settings.agent-one.env"), "")
 	refused("a key the repository holds otherwise", "one.pem", "settings.agent-eva.env EVA_KEY_FILE")
+	write(t, file, "")
+	if err := os.Remove(c.path("denylist")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(c.path("denylist"), "words"), "x\n")
+	refused("a folder in place of the word list", "denylist is a folder, and a file of words is expected")
 }
 
 // Claim: two computers with the same copies get Monitor files with the same projects and daily limits, which `monitor

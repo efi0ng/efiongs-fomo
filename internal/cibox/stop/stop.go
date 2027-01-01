@@ -82,6 +82,8 @@ type run struct {
 	product bool
 	// serves is a trial that serves (`start --serve`): its daemon lands, so it is ended as the live box is.
 	serves bool
+	// tail is the tailnet as it was when the box was looked for.
+	tail tailnet.Status
 	// requested is whether this run made the daemon's stop request, so only it takes it back.
 	requested bool
 }
@@ -111,6 +113,7 @@ func Run(ctx context.Context, d Deps, o Options) error {
 	if len(droplets) > 0 {
 		seen = &droplets[0]
 		if st, err := d.Tailnet.Status(ctx); err == nil { // a tailnet that cannot be read is a box that cannot be asked
+			r.tail = st
 			if found, ok := st.Find(o.Name); ok {
 				peer = &found
 			}

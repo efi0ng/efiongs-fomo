@@ -246,3 +246,15 @@ func contains(list []string, s string) bool {
 	}
 	return false
 }
+
+// Claim: the pool is read when the saved file names the box by its tailnet name, and not when the name is another's.
+func TestStatusReadsThePoolWhenTheSavedFileNamesTheBox(t *testing.T) {
+	for host, read := range map[string]bool{"example-factory.tail1.test": true, "other.tail1.test": false} {
+		r := newRig(t)
+		r.deps.Pool = fakePool{host: host, has: true}
+		said := strings.Join(r.run("example-factory"), "\n")
+		if got := strings.Contains(said, "pool: answers"); got != read || strings.Contains(said, "are for the box at "+host) == read {
+			t.Errorf("%s:\n%s", host, said)
+		}
+	}
+}

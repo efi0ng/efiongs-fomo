@@ -83,14 +83,14 @@ func TestAProductBoxStartsWithItsOwnTagAndOnlyItsOwnSecrets(t *testing.T) {
 	if got := putPaths(w); !slices.Equal(got, want) {
 		t.Errorf("put on the box: %v, want %v", got, want)
 	}
-	if store := string(w.boxFiles["/etc/pod-pool/cistore.toml"]); store != "[broker]\nurl = \"nats://"+otherIP+":4222\"\ndriver_credentials = \"/etc/pod-pool/driver.json\"\n" {
+	if store := string(w.boxFiles["/etc/pod-pool/cistore.toml"]); store != "[broker]\nurl = \"nats://example-factory.tail.test:4222\"\ndriver_credentials = \"/etc/pod-pool/driver.json\"\n" {
 		t.Errorf("the log store's settings, with no bucket key: %q", store)
 	}
 	// Of this computer's settings, only the one a job on this box reads and the box file lists.
 	if got := string(w.boxFiles["/srv/factory/settings.env"]); got != "SPEND_CAP=1.2\n" || w.boxModes["/srv/factory/settings.env"] != "600" {
 		t.Errorf("the box's settings: %q", got)
 	}
-	if note := string(w.boxFiles[cibox.ProductCopy]); !strings.Contains(note, `broker = "nats://`+otherIP+`:4222"`) || w.boxModes[cibox.ProductCopy] != "600" {
+	if note := string(w.boxFiles[cibox.ProductCopy]); !strings.Contains(note, `broker = "nats://example-factory.tail.test:4222"`) || w.boxModes[cibox.ProductCopy] != "600" {
 		t.Errorf("the box's note (mode %s):\n%s", w.boxModes[cibox.ProductCopy], note)
 	}
 	all := strings.Join(append(w.commands, w.inputs...), "\n")
@@ -124,7 +124,7 @@ func TestATrialProductBoxUsesOnlyTrialNamesAndARefusedStartMakesNothing(t *testi
 			t.Errorf("%s: %v", kind, w.callsOf(kind))
 		}
 	}
-	if _, keyed := w.boxFiles["/srv/box/.ssh/deploy"]; keyed || !asked.Tree || !strings.Contains(string(w.boxFiles[cibox.ProductCopy]), "nats://100.64.0.55:4222") {
+	if _, keyed := w.boxFiles["/srv/box/.ssh/deploy"]; keyed || !asked.Tree || !strings.Contains(string(w.boxFiles[cibox.ProductCopy]), "nats://factory-trial-c1.tail.test:4222") {
 		t.Errorf("a trial's files: %v", putPaths(w))
 	}
 	if !slices.Contains(w.commands, "100.64.0.55 cat /etc/efiongs-fomo/product-logins/example-product/jobs.json") {

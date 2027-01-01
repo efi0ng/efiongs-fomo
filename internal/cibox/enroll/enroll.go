@@ -121,11 +121,19 @@ func (d Deps) serverFiles(ctx context.Context, folder string) error {
 		return fmt.Errorf("%s on %s does not name the broker as nats://host:port and nothing more", file, name)
 	}
 	at := func(file string) string { return filepath.ToSlash(filepath.Join(folder, file)) }
+	// The server's own file may still hold its address, which a new server would not keep: these files hold its name.
+	broker, err := byName(server.Broker.URL, peer.DNS)
+	if err != nil {
+		return err
+	}
 	local, err := poolfile.WithCredentials(cibox.LF(string(text)), at(brokerconf.MonitorCred))
 	if err != nil {
 		return err
 	}
-	store := cibox.StoreClient(d.Box.StoreKeys(), server.Broker.URL, at(brokerconf.DriverCred))
+	if local, err = poolfile.WithBrokerURL(local, broker); err != nil {
+		return err
+	}
+	store := cibox.StoreClient(d.Box.StoreKeys(), broker, at(brokerconf.DriverCred))
 	var written []string
 	for _, f := range []struct{ name, text string }{{cibox.PoolConfigName, local}, {storeFile, store}} {
 		if err := privatefile.Write(filepath.Join(folder, f.name), []byte(f.text)); err != nil {
@@ -133,7 +141,7 @@ func (d Deps) serverFiles(ctx context.Context, folder string) error {
 		}
 		written = append(written, f.name)
 	}
-	d.say("%s written for %s (broker %s)", strings.Join(written, " and "), name, strconv.Quote(server.Broker.URL))
+	d.say("%s written for %s (broker %s)", strings.Join(written, " and "), name, strconv.Quote(broker))
 	found, err := d.DevPods()
 	if err != nil {
 		return fmt.Errorf("the dev-pod machine file was not written: %w%s", err, already(written))
@@ -148,6 +156,18 @@ func already(written []string) string {
 		return "; none of its files was written"
 	}
 	return "; already written: " + strings.Join(written, ", ")
+}
+
+// byName is the broker's address at the server's tailnet name, on the port address gives.
+func byName(address, dns string) (string, error) {
+	if dns == "" {
+		return "", errors.New("the tailnet gives the server no name: switch MagicDNS on in Tailscale's console")
+	}
+	u, err := url.Parse(address)
+	if err != nil {
+		return "", errors.New("the broker's address cannot be read")
+	}
+	return "nats://" + net.JoinHostPort(dns, u.Port()), nil
 }
 
 func plainBroker(address string) bool {
@@ -222,13 +242,31 @@ func Add(ctx context.Context, d Deps, words []string) error {
 	case !changed:
 		done = "is in " + file + " already"
 	case replaced:
-		done = "was listed with other keys in " + file + ": they are REPLACED, and the old ones stop working at the next push"
+		done = replacement(before, list, c.Name, file)
 	}
 	d.say("%s %s (computers listed: %d); commit it to the default branch, push it to GitHub, then `ci-box box push`", c.Name, done, len(list))
 	if sealed > 0 {
 		d.say("%d encrypted files are now for the listed computers: commit them with the list", sealed)
 	}
 	return nil
+}
+
+// replacement says what changed for the computer of name, which the list held already: only other broker or ssh keys
+// stop anything from working.
+func replacement(before, after computers.List, name, file string) string {
+	named := func(l computers.List) computers.Computer {
+		return l[slices.IndexFunc(l, func(x computers.Computer) bool { return x.Name == name })]
+	}
+	was, is := named(before), named(after)
+	switch {
+	case !computers.List{was}.Holds(is):
+		return "was listed with other keys in " + file + ": they are REPLACED, and the old ones stop working at the next push"
+	case was.Age == "":
+		return "was listed in " + file + " with these keys and no age key, which is added: no key is replaced"
+	case was.Age != is.Age:
+		return "was listed in " + file + " with these keys and another age key, which is replaced: its other keys stay"
+	}
+	return "was listed in " + file + " with these keys: only its ssh key's comment changed"
 }
 
 // parse reads the words of `computer add`. No error holds a given value: it may be a private key pasted by mistake.

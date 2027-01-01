@@ -74,7 +74,7 @@ func TestACentralTrialStartNeedsOnlyItsBoxFile(t *testing.T) {
 		t.Errorf("the key's tags %v", tags)
 	}
 	// Each product box's logins are made with the broker's and leave the pool's folder, the daemon user's, for root's.
-	if inputs := strings.Join(w.inputs, "\n"); !strings.Contains(inputs, "broker-config --config /etc/pod-pool/pod-pool.toml --out /etc/pod-pool --product-box example-product\n"+
+	if inputs := strings.Join(w.inputs, "\n"); !strings.Contains(inputs, "broker-config --config /etc/pod-pool/pod-pool.toml --out /etc/pod-pool --product-box example-product --computers /etc/efiongs-fomo/computers.toml\n"+
 		"rm -rf /etc/efiongs-fomo/product-logins\nmkdir -p /etc/efiongs-fomo\nmv /etc/pod-pool/products /etc/efiongs-fomo/product-logins\n") {
 		t.Errorf("the broker's script:\n%s", inputs)
 	}
@@ -109,6 +109,7 @@ func TestACentralLiveStartClonesNothingAndTakesNoBranch(t *testing.T) {
 	d.Tailscale = taggedTailscale{&tags}
 	w.box = caretakerBox(t)
 	w.root, d.Box = w.box.Root, w.box
+	w.listed()
 	d.Home = w.home
 	w.droplets = []cloud.Droplet{{ID: 5, Name: productBox, Status: "active"}} // up and answering: the start leaves it as it is
 	w.values["CARETAKER_KEY_FILE"] = filepath.Join(w.home, "app.pem")

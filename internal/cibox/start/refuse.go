@@ -98,10 +98,7 @@ func (r *run) loginsRefusal(ctx context.Context) (string, error) {
 		return "", err
 	}
 	for _, peer := range st.Peer {
-		for _, ip := range peer.TailscaleIPs {
-			if ip != host {
-				continue
-			}
+		if peer.Is(host) {
 			named := peer.HostName
 			if named == "" {
 				named = host

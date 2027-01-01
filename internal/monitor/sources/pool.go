@@ -8,6 +8,7 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/broker"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
+	"github.com/nats-io/nats.go"
 )
 
 // The review pool over NATS: `pods.list` on the Monitor's login, asked every 60 s. What the reply carries is detail on pods
@@ -103,6 +104,9 @@ func (d PoolDeps) ask(subject, what string) ([]byte, error) {
 		return nil, err
 	}
 	conn, err := d.Dial(login)
+	if errors.Is(err, nats.ErrAuthorization) {
+		return nil, unavailableBecause(err.Error(), LoginRefused)
+	}
 	if err != nil {
 		return nil, unavailableBecause(err.Error(), "%s's broker could not be reached", what)
 	}

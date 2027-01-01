@@ -48,8 +48,12 @@ func (im *importing) files() error {
 			return err
 		}
 	}
-	if _, err := os.Stat(im.denied); err != nil {
+	info, err := os.Stat(im.denied)
+	if err != nil {
 		return nil
+	}
+	if info.IsDir() {
+		return fmt.Errorf("%s is a folder, and a file of words is expected: nothing was written", im.denied)
 	}
 	data, err := os.ReadFile(im.denied)
 	if err != nil {

@@ -189,6 +189,9 @@ func DurationWords(seconds float64) string {
 
 // CantTell is what a line says when its source could not answer: "can't tell", and the reason when there is one in plain words.
 func CantTell(why string) string {
+	if why == sources.LoginRefused {
+		return why
+	}
 	if why == "" {
 		return "can't tell"
 	}

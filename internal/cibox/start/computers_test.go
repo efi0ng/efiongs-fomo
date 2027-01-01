@@ -21,12 +21,8 @@ func TestAStartGivesTheNewServerEveryListedKey(t *testing.T) {
 		}
 		list = append(list, c)
 	}
-	text, err := list.Text()
-	if err != nil {
-		t.Fatal(err)
-	}
 	w := newWorld(t)
-	w.write(filepath.Join(w.root, computers.FileName), text)
+	text := w.listed(list...)
 	d := w.deps()
 	d.Folder = w.trialDir
 	if err := w.run(d, start.Options{Name: "factory-trial-t1"}); err != nil {

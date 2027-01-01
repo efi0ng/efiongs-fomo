@@ -3,11 +3,13 @@ package stop_test
 import (
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/cloud"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/stop"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
 )
 
 // The jobs end, then the pool's service, then the sweep, then the Droplet goes; the words and the line the Services Monitor parses are today's.
@@ -165,6 +167,43 @@ func TestTheSweepRefusesAnEmptyPrefixAndAnotherBoxsPrefixesAndLogins(t *testing.
 	}
 	if err := stop.Run(t.Context(), d, stop.Options{Force: true}); err != nil || w.has("sweep /creds") || !strings.Contains(w.said(), "reaches pods that are not the box's") {
 		t.Errorf("overlap: %v %q %q", err, w.events, w.said())
+	}
+}
+
+// Claim: saved logins that name the box by its tailnet name are swept with only when that name is the box being stopped.
+func TestTheSweepGoesByNameOnlyWhenTheNameIsTheBoxBeingStopped(t *testing.T) {
+	holder := func(online bool) tailnet.Peer {
+		return tailnet.Peer{HostName: "older", DNSName: "example-factory.tail.test.", Online: online, TailscaleIPs: []string{"100.64.0.99"}}
+	}
+	for _, c := range []struct {
+		name  string
+		setUp func(w *world)
+		swept bool
+	}{
+		{"the box holds its name", func(*world) {}, true},
+		{"an old machine holds the name", func(w *world) {
+			w.boxDNS, w.others = "example-factory-1.tail.test.", []tailnet.Peer{holder(false)}
+		}, false},
+		{"the box is off the tailnet and an online machine holds the name", func(w *world) {
+			w.offTailnet, w.others = true, []tailnet.Peer{holder(true)}
+		}, false},
+		{"two machines of the box's name are online and it holds the name", func(w *world) {
+			w.others = []tailnet.Peer{{HostName: "example-factory", DNSName: "example-factory-1.tail.test.", Online: true, TailscaleIPs: []string{"100.64.0.99"}}}
+		}, true},
+		{"the box is off the tailnet and its gone machine holds the name", func(w *world) {
+			w.offTailnet, w.others = true, []tailnet.Peer{holder(false)}
+		}, true},
+	} {
+		w := newWorld(t)
+		w.ownLogins()
+		w.logins[w.live()].host = "example-factory.tail.test"
+		c.setUp(w)
+		if err := w.stop(w.live(), stop.Options{Force: true}); err != nil {
+			t.Fatal(c.name, err)
+		}
+		if swept := slices.ContainsFunc(w.events, func(e string) bool { return strings.HasPrefix(e, "sweep") }); swept != c.swept {
+			t.Errorf("%s: swept %t\n%s", c.name, swept, w.said())
+		}
 	}
 }
 

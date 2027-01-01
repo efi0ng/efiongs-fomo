@@ -208,3 +208,23 @@ func TestFailedProvidersComeFromTheReplyAndAreNoneWithoutTheField(t *testing.T) 
 		t.Errorf("an old pool's answer reads as before: %+v", got)
 	}
 }
+
+// Claim: a login the broker refuses is said as that, and a broker that is out of reach is not.
+func TestARefusedLoginIsToldFromABrokerOutOfReach(t *testing.T) {
+	b := startBroker(t)
+	wrong := func() (broker.Login, error) {
+		l, err := b.login()
+		l.Sign.Password = "another"
+		return l, err
+	}
+	gone := func() (broker.Login, error) {
+		l, err := b.login()
+		l.URL = "nats://127.0.0.1:1"
+		return l, err
+	}
+	for want, login := range map[string]func() (broker.Login, error){LoginRefused: wrong, "the pool's broker could not be reached": gone} {
+		if r := ReadSafely(PoolSource(b.deps(login))); !r.CantTell || r.Why != want {
+			t.Errorf("want %q, got %+v", want, r)
+		}
+	}
+}

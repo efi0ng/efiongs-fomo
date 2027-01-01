@@ -1,6 +1,6 @@
 // Package brokerlogin is how a program signs in to the pool's broker: with a key or with a password. A login is named by
-// its credentials file (agent.json: a user and a password); a key of its own lies beside it (agent.nk: an nkey seed).
-// The key is used where the broker takes it, the password until then. Every sign-in with a login goes through here.
+// its credentials file (agent.json: a user and a password, or a user and the seed of a key in the password's place); a
+// computer's own key lies beside it (agent.nk: an nkey seed). The key is used where the broker takes it, the password until then. Every sign-in with a login goes through here.
 package brokerlogin
 
 import (
@@ -21,10 +21,29 @@ import (
 // Credentials is a credentials file's content. A product box's name is read from its user name.
 type Credentials struct {
 	User     string `json:"user"`
-	Password string `json:"password"`
+	Password string `json:"password,omitempty"`
+	// Seed is the login's key, where the broker was made with keys in place of passwords.
+	Seed string `json:"seed,omitempty"`
 }
 
-// Login is one sign-in: the credentials file's user and password, the key beside it, or both.
+// BadSeed is what a program says of a credentials file whose seed is no key. A program that holds these words reads a
+// key from a credentials file: a start looks for them in the release it installs.
+const BadSeed = "fomo-login-seed: the seed in the credentials file is not a key"
+
+// New is the sign-in with c alone.
+func New(c Credentials) (Login, error) {
+	l := Login{Credentials: c}
+	if c.Seed == "" {
+		return l, nil
+	}
+	var err error
+	if l.key, err = nkeys.FromSeed([]byte(c.Seed)); err != nil {
+		return Login{}, errors.New(BadSeed)
+	}
+	return l, nil
+}
+
+// Login is one sign-in: the credentials file's user and password, the key in it or beside it, or both.
 type Login struct {
 	Credentials
 	key nkeys.KeyPair
@@ -68,6 +87,10 @@ func Load(credentialsFile string) (Login, error) {
 		return Login{}, keyErr
 	case data == nil:
 		return Login{}, err // neither file is there
+	case l.Seed != "":
+		if l, err = New(l.Credentials); err != nil {
+			return Login{}, fmt.Errorf("%s: %w", credentialsFile, err)
+		}
 	case l.Password == "":
 		return Login{}, unusable
 	}

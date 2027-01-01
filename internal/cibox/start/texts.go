@@ -102,6 +102,9 @@ func brokerScript(box *cibox.Box, listed bool) string {
 	for _, p := range box.Central.Products {
 		boxes += " --product-box " + remote.Quote(p.Box)
 	}
+	if box.Central.Droplet.BrokerKeys {
+		boxes += " --keys"
+	}
 	if listed { // the start put the list there just before
 		boxes += " --computers " + remote.Quote(cibox.ComputersCopy)
 	}

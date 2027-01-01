@@ -138,6 +138,15 @@ func WithCredentials(text, file string) (string, error) {
 	return line.ReplaceAllLiteralString(text, "credentials_file = "+strconv.Quote(file)), nil
 }
 
+// WithBrokerURL is a filled pool file with its one url line naming url.
+func WithBrokerURL(text, url string) (string, error) {
+	line := regexp.MustCompile(`(?m)^url = .*$`)
+	if n := len(line.FindAllStringIndex(text, -1)); n != 1 {
+		return "", fmt.Errorf("the pool settings have %d url lines, not one", n)
+	}
+	return line.ReplaceAllLiteralString(text, "url = "+strconv.Quote(url)), nil
+}
+
 // WithPublicKeys is a pool file whose one public_keys line, in [rental], lists keys: the ssh keys the pool puts on its pods.
 func WithPublicKeys(text string, keys []string) (string, error) {
 	line := regexp.MustCompile(`(?m)^public_keys = \[.*\]$`)
