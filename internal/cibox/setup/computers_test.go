@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/nats-io/nats.go"
@@ -260,10 +261,10 @@ func TestTheBoxAsksItsPoolWithALoginThatMayOnTheConfigAStartWrites(t *testing.T)
 		t.Fatal(err)
 	}
 	nc := pooltest.Connect(t, broker, nats.UserInfo(service.User, service.Password))
-	refuse := false
+	var refuse atomic.Bool
 	if _, err := nc.Subscribe(pool.SubjectList, func(m *nats.Msg) {
 		var in pool.ListIn
-		if json.Unmarshal(m.Data, &in) != nil || in.V != pool.ProtocolVersion || refuse { // as the pool does
+		if json.Unmarshal(m.Data, &in) != nil || in.V != pool.ProtocolVersion || refuse.Load() { // as the pool does
 			_ = m.Respond([]byte(`{"error":"refused","pods":[]}`))
 			return
 		}
@@ -294,7 +295,7 @@ func TestTheBoxAsksItsPoolWithALoginThatMayOnTheConfigAStartWrites(t *testing.T)
 	if err == nil || !strings.Contains(err.Error(), "the pod r runs a job") {
 		t.Errorf("the box could not ask its pool: %v", err)
 	}
-	refuse = true
+	refuse.Store(true)
 	err = setup.ApplyComputers(w.box, w.host, sent(t, twoComputers(t), ""), setup.ListPods)
 	if err == nil || !strings.Contains(err.Error(), "cannot tell whether a job runs: the pool") {
 		t.Errorf("a pool that refuses to list: %v", err)

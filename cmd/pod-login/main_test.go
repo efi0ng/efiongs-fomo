@@ -208,9 +208,10 @@ func TestPrepareOpenCodeThenPushFillsTheRow(t *testing.T) {
 	}
 	// An OpenCode that fails or leaves no database is one failed line.
 	e = newEnv(t)
-	e.run = func(context.Context, string, ...string) error { return context.DeadlineExceeded }
+	starts = 0
+	e.run = func(context.Context, string, ...string) error { starts++; return context.DeadlineExceeded }
 	out.Reset()
-	if code := run([]string{"prepare-opencode"}, nil, &out, e); code != 1 || !strings.Contains(out.String(), "could not be made (timed out)") {
+	if code := run([]string{"prepare-opencode"}, nil, &out, e); code != 1 || starts != 3 || !strings.Contains(out.String(), "could not be made (timed out)") {
 		t.Fatalf("code %d, output %q", code, out.String())
 	}
 	e.run = func(context.Context, string, ...string) error { return nil }
