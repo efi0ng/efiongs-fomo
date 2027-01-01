@@ -187,6 +187,9 @@ func TestTheSweepGoesByNameOnlyWhenTheNameIsTheBoxBeingStopped(t *testing.T) {
 		{"the box is off the tailnet and an online machine holds the name", func(w *world) {
 			w.offTailnet, w.others = true, []tailnet.Peer{holder(true)}
 		}, false},
+		{"two machines of the box's name are online and it holds the name", func(w *world) {
+			w.others = []tailnet.Peer{{HostName: "example-factory", DNSName: "example-factory-1.tail.test.", Online: true, TailscaleIPs: []string{"100.64.0.99"}}}
+		}, true},
 		{"the box is off the tailnet and its gone machine holds the name", func(w *world) {
 			w.offTailnet, w.others = true, []tailnet.Peer{holder(false)}
 		}, true},

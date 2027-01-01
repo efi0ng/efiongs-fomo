@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/poolfile"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
 )
 
 // loginsAreTheBoxs is the prefixes to sweep and "" when this computer's saved logins are the box's own, else why not: they name another box's address, or
@@ -33,7 +34,8 @@ func (r *run) loginsAreTheBoxs(login Pool, host, ip string) (poolfile.Prefixes, 
 }
 
 // anotherBoxs is why host, which the saved logins name, is not the box at ip; "" when it is, or nothing says it is not. With
-// no address for the box (it is not on the tailnet), a tailnet name that an online machine holds is that machine's.
+// no one machine found for the box (it is not on the tailnet, or two of its name are online), a tailnet name that an online
+// machine holds is that machine's, unless the machine is named like the box: then it is the box or a leftover of it.
 func (r *run) anotherBoxs(host, ip string) string {
 	if ip != "" {
 		if r.tail.Same(host, ip) {
@@ -45,7 +47,7 @@ func (r *run) anotherBoxs(host, ip string) string {
 		return ""
 	}
 	for _, peer := range r.tail.Peer {
-		if peer.Online && peer.Is(host) {
+		if peer.Online && peer.Is(host) && !tailnet.Shadows(r.o.Name, peer.HostName) {
 			return fmt.Sprintf("this PC's logins are for the box at %s, which is online and is not %s's", host, r.o.Name)
 		}
 	}

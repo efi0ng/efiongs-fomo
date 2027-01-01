@@ -55,7 +55,9 @@ func (r *run) keysRefusal(ctx context.Context) (string, error) {
 			return err.Error(), nil
 		}
 		if !reads {
-			return fmt.Sprintf("the product box %s is up on a release that cannot read a key: let it update itself, or stop it (`ci-box stop --product %s`) and start it after", p.Box, p.Box), nil
+			// A box updates itself from the central Droplet and is asked about its jobs through it, and a start may find that
+			// Droplet gone: only --force ends the box then.
+			return fmt.Sprintf("the product box %[1]s is up on a release that cannot read a key: end it with `ci-box stop --product %[1]s --force` (which ends any job on it), then run this start again, then `ci-box start --product %[1]s`", p.Box), nil
 		}
 	}
 	return "", nil

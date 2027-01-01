@@ -38,7 +38,7 @@ func Refresh(ctx context.Context, d Deps, name string) error {
 	d.Box = d.Box.ProductBoxOf(product)
 	r := &run{d: d, o: Options{Product: product.Box, Name: product.Box}}
 	err = r.refresh(ctx, central)
-	var told *unfinished
+	var told *ownWay
 	switch {
 	case err == nil:
 		return nil
@@ -50,11 +50,11 @@ func Refresh(ctx context.Context, d Deps, name string) error {
 	return fmt.Errorf("the product box %s: %w. Nothing was destroyed: run `ci-box start --product %s` again", product.Box, err, product.Box)
 }
 
-// unfinished is a box that another start would not finish, so its error names its own commands.
-type unfinished struct{ box string }
+// ownWay is why another start would not finish a box, in words that name the commands that will.
+type ownWay struct{ why, box string }
 
-func (e *unfinished) Error() string {
-	return fmt.Sprintf("it was never finished (it has no job service): run `ci-box stop --product %s` and then `ci-box start --product %s`", e.box, e.box)
+func (e *ownWay) Error() string {
+	return fmt.Sprintf("%s: run `ci-box stop --product %[2]s` and then `ci-box start --product %[2]s`", e.why, e.box)
 }
 
 func (r *run) refresh(ctx context.Context, central string) error {
@@ -86,7 +86,7 @@ func (r *run) refresh(ctx context.Context, central string) error {
 		return err
 	}
 	if !finished {
-		return &unfinished{name}
+		return &ownWay{"it was never finished (it has no job service)", name}
 	}
 	answered, reached := false, false
 	_ = r.wait(ctx, "the job service answering", askMinutes, askAgain, func() (bool, error) {
@@ -135,7 +135,7 @@ func (r *run) giveLogins(ctx context.Context, central string) error {
 			return err
 		}
 		if !reads {
-			return fmt.Errorf("its release cannot read the new keys: run `ci-box stop --product %[1]s` and then `ci-box start --product %[1]s`", box.Droplet.Name)
+			return &ownWay{"its release cannot read the new keys", box.Droplet.Name}
 		}
 	}
 	note.Broker = fmt.Sprintf("nats://%s:%d", peer.DNS, box.Pool.BrokerPort)

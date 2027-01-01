@@ -63,7 +63,7 @@ func TestARefusedStartSaysTodaysWordsAndCreatesAndDeletesNothing(t *testing.T) {
 			w.box.Central.Droplet.BrokerKeys = true
 			w.productUp()
 			w.failCommand["grep -q -F"] = remote.Result{Code: 1}
-		}, "the product box example-product is up on a release that cannot read a key"},
+		}, "the product box example-product is up on a release that cannot read a key: end it with `ci-box stop --product example-product --force` (which ends any job on it), then run this start again, then `ci-box start --product example-product`"},
 		"a branch":                   {func(w *world, o *start.Options) { o.Ref = "main" }, "--ref is for a product box; a central Droplet runs the Factory's release."},
 		"a program for the live box": {func(w *world, o *start.Options) { o.ProgramFile = "x" }, "a program file is only for a trial box"},
 	}
@@ -197,6 +197,8 @@ func TestAFailureAtEachStageGivesTodaysWordsAndDestroysTheBox(t *testing.T) {
 		}, "set-up failed on the box (exit 1)"},
 		"broker unreachable": {func(w *world) { w.tcpOpen = false }, "this PC does not reach the broker at " + boxIP + ":4222 over the tailnet: the tailnet policy needs a grant from this PC's user to the box's tag on tcp:4222"},
 		"pool silent":        {func(w *world) { w.listErr = errors.New("no") }, "the broker answers but the pool does not; see `journalctl -u factory-pool` on the box"},
+		"joined under another name": {func(w *world) { w.joinsAs = liveName + "-1" },
+			"the box joined the tailnet as example-factory-1, not example-factory, so no client would find it: an old machine holds the name. Delete example-factory in Tailscale's console (Machines), then start again"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -539,7 +541,14 @@ func TestACheckNamesWhatWouldBeOffAndChangesNothing(t *testing.T) {
 	w.listed()
 	w.write(filepath.Join(w.home, ".ssh", "example-private-deploy"), "private repository's key\n")
 	delete(w.values, "PAGES_READER")
-	off := []string{"the pages will be off: PAGES_KEY_FILE is not set", "reading the pages will be off: PAGES_READER is not set",
+	// Names of the box's secrets list that no part's line covers, and one that a line does.
+	w.box.Secrets.Box = append(w.box.Secrets.Box, "CI_STORE_BUCKET", "POD_OAUTH_ID", "OTHER_SECRET", "CARETAKER_CLIENT_ID")
+	w.box.Secrets.Required = nil
+	delete(w.values, "RUNPOD_API_KEY_FOR_POOL")
+	delete(w.values, "POD_OAUTH_ID")
+	off := []string{"the pool will not start: RUNPOD_API_KEY_FOR_POOL is not set", "the log store's record will be off: CI_STORE_BUCKET is not set",
+		"job tokens for the pods will be off: POD_OAUTH_ID is not set", "OTHER_SECRET is not set: the box goes without it",
+		"the pages will be off: PAGES_KEY_FILE is not set", "reading the pages will be off: PAGES_READER is not set",
 		"the map caretaker will be off: CARETAKER_CLIENT_ID is not set", "the map caretaker will be off: CARETAKER_KEY_FILE is not set"}
 	for name, up := range map[string]bool{"no server": false, "a server up": true} {
 		w.out.Reset()
@@ -560,8 +569,20 @@ func TestACheckNamesWhatWouldBeOffAndChangesNothing(t *testing.T) {
 				t.Errorf("%s: %q was not said:\n%s", name, line, w.said())
 			}
 		}
+		if n := strings.Count(w.said(), "CARETAKER_CLIENT_ID"); n != 1 {
+			t.Errorf("%s: one setting named %d times:\n%s", name, n, w.said())
+		}
 		if len(w.mutations()) != 0 || len(w.commands) != 0 {
 			t.Errorf("%s: a check made %v and ran %v", name, w.mutations(), w.commands)
 		}
+	}
+	// A plain trial is judged by its own lists, and is given none of the live box's parts.
+	w.out.Reset()
+	w.droplets = nil
+	w.values["RUNPOD_API_KEY_FOR_POOL"] = "k"
+	w.box.Secrets.Trial = append(w.box.Secrets.Trial, "TRIAL_EXTRA")
+	if err := w.run(w.deps(), start.Options{Check: true, Name: trialName}); err != nil ||
+		!strings.Contains(w.said(), "TRIAL_EXTRA is not set: the box goes without it\n") || strings.Contains(w.said(), "OTHER_SECRET") || strings.Contains(w.said(), "caretaker") {
+		t.Errorf("a plain trial: %v:\n%s", err, w.said())
 	}
 }

@@ -289,6 +289,10 @@ func (r *run) bringUp(ctx context.Context, region, authKey string, made *created
 	if r.dns == "" {
 		return zero, errors.New("the tailnet gives the box no name: switch MagicDNS on in Tailscale's console")
 	}
+	// A machine that held the name when this one joined leaves it "<name>-1", and every file would keep that.
+	if joined, _, _ := strings.Cut(r.dns, "."); !strings.EqualFold(joined, r.o.Name) {
+		return zero, fmt.Errorf("the box joined the tailnet as %s, not %[2]s, so no client would find it: an old machine holds the name. Delete %[2]s in Tailscale's console (Machines), then start again", joined, r.o.Name)
+	}
 	r.say("on Tailscale as %s (%s)", box.Name, box.IP)
 	if err := r.wait(ctx, "Tailscale SSH to the box", 3, 5*time.Second, func() (bool, error) {
 		res, err := d.SSH.Run(ctx, box.IP, "true", nil, sshLimit)

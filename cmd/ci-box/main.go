@@ -27,7 +27,8 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
 )
 
-const usage = `usage: ci-box start [--region R] [--size S] [--name NAME [--program FILE] [--serve]] [--box FILE]
+const usage = `usage: ci-box start [--region R] [--size S] [--name NAME [--program FILE] [--serve]] [--check] [--box FILE]
+       (--check says what a start would leave off and what would refuse it, and changes nothing)
        ci-box start --product P [--name NAME --central NAME [--program FILE] [--serve]] [--region R] [--size S] [--ref REF] [--box FILE]
        (a live start of the central Droplet then sees to each product box: an up one whose job service does not answer
        gets the new logins, one with no Droplet is off and is not built; one that fails is named and the

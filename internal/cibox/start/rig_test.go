@@ -2,6 +2,7 @@ package start_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -78,6 +79,7 @@ type world struct {
 	pinned                      string // what the pinned pool program holds
 	own                         computers.Computer
 	tailErr                     error
+	joinsAs                     string // the first label of a Droplet machine's tailnet name, where it is not its own
 	appLogin                    string
 	liveLogin                   string // the live folder's pool login names this tailnet address
 	listErr                     error
@@ -357,7 +359,7 @@ func (n *fakeTailnet) Status(context.Context) (tailnet.Status, error) {
 			if other := n.ips[d.Name]; other != "" {
 				ip = other
 			}
-			peers[d.Name] = tailnet.Peer{HostName: d.Name, DNSName: d.Name + ".tail.test.", Online: true, TailscaleIPs: []string{ip}}
+			peers[d.Name] = tailnet.Peer{HostName: d.Name, DNSName: cmp.Or(n.joinsAs, d.Name) + ".tail.test.", Online: true, TailscaleIPs: []string{ip}}
 		}
 	}
 	for i, p := range n.extraPeers {
