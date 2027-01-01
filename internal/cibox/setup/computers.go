@@ -70,14 +70,13 @@ func ApplyComputers(box *cibox.Box, h Host, sent Sent, pods PodLister) error {
 	if err != nil {
 		return errors.Join(err, startDaemon(box, h))
 	}
-	down := startDaemon(box, h)
-	if down == nil {
+	if startDaemon(box, h) == nil {
 		h.Say(fmt.Sprintf("the broker takes the keys of %s; %s restarted", strings.Join(list.Missing(nil), ", "), strings.Join(change.services, ", ")))
 		return nil
 	}
 	// The daemon does not run with the new config: the old one is the one it ran with.
 	if err := change.undo(box, h); err != nil {
-		return fmt.Errorf("the landing daemon did not start with the new list, %w; %w", err, down)
+		return errors.Join(fmt.Errorf("the landing daemon did not start with the new list, and %w", err), startDaemon(box, h))
 	}
 	old := fmt.Sprintf("the landing daemon did not start with the new list: the list was NOT taken, the old files are back and %s run",
 		strings.Join(change.services, ", "))

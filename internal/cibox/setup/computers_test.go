@@ -187,29 +187,62 @@ func TestAListThatFailsAtAnyStepLeavesTheOldConfigAndARunningDaemon(t *testing.T
 	}
 }
 
-// Claim: a service that ends while the broker is not ready yet, and comes back, does not cost the list; one that never
-// stays up does, and the old files are back.
+// Claim: a service that ends while the broker is not ready yet, and comes back, costs neither the list nor the putting
+// back of the old files; one that never stays up has them put back. The landing daemon is started last either way, and
+// also when the old files' services do not settle.
 func TestAListWaitsForAServiceThatComesBackAfterTheBroker(t *testing.T) {
 	list := twoComputers(t)
+	const never = 1 << 20
 	for name, c := range map[string]struct {
-		downFor int // looks at the pool after the broker's restart that find it down
-		taken   bool
-	}{"comes back": {3, true}, "never stays up": {1 << 20, false}} {
+		newDown, oldDown int  // looks at the pool after a broker's restart that find it down, with the new files and the old
+		daemonFails      bool // the landing daemon does not start with the new files
+		want             string
+	}{
+		"comes back":                       {newDown: 3},
+		"never stays up":                   {newDown: never, oldDown: 3, want: "in time; the old files are back"},
+		"the old files do not settle":      {newDown: never, oldDown: never, want: "the old files are back, but"},
+		"nor after a daemon that fails":    {daemonFails: true, oldDown: never, want: "the old files are back, but"},
+		"the daemon fails, the old settle": {daemonFails: true, oldDown: 3, want: "and the landing daemon runs"},
+	} {
 		w, _, _ := running(t)
 		before := w.host.Snapshot(brokerConf, poolFile, cibox.ComputersCopy)
-		answer, looks := w.host.Answer, 0
+		start := "start " + w.box.Services.Daemon + ".service"
+		answer, restarted, looks, daemon := w.host.Answer, false, 0, ""
 		w.host.Answer = func(argv []string) (int, string, bool) {
-			if strings.Join(argv[1:], " ") == "is-active --quiet "+w.box.Services.Pool+".service" && strings.Contains(w.host.Text(brokerConf), list[0].Agent) {
-				if looks++; looks <= c.downFor {
+			isNew := strings.Contains(w.host.Text(brokerConf), list[0].Agent)
+			down := c.oldDown
+			if isNew {
+				down = c.newDown
+			}
+			switch strings.Join(argv[1:], " ") {
+			case "restart " + w.box.Services.Broker + ".service":
+				restarted, looks = true, 0
+			case "start " + w.box.Services.Pool + ".service":
+				if down > 0 {
+					return 1, "", true // it ends at once: systemd starts it again later
+				}
+			case "is-active --quiet " + w.box.Services.Pool + ".service":
+				if looks++; restarted && looks <= down {
 					return 3, "", true
+				}
+			case start:
+				if daemon = "old"; isNew {
+					daemon = "new"
+					if c.daemonFails {
+						return 1, "", true
+					}
 				}
 			}
 			return answer(argv)
 		}
 		err := setup.ApplyComputers(w.box, w.host, sent(t, list, ""), idlePool())
 		same := w.host.Snapshot(brokerConf, poolFile, cibox.ComputersCopy) == before
-		if c.taken != (err == nil) || c.taken == same || !c.taken && !strings.Contains(err.Error(), "does not stay up; the old files are back") {
-			t.Errorf("%s: %v, the old files %v", name, err, same)
+		if c.want == "" {
+			if err != nil || same || daemon != "new" {
+				t.Errorf("%s: %v; the old files: %v; the daemon started with: %q", name, err, same, daemon)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), c.want) || !same || daemon != "old" {
+			t.Errorf("%s: %v; the old files: %v; the daemon started with: %q", name, err, same, daemon)
 		}
 	}
 }
