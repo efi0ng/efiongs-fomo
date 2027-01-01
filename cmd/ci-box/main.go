@@ -40,8 +40,16 @@ const usage = `usage: ci-box start [--region R] [--size S] [--name NAME [--progr
        ci-box settings set KEY=VALUE [--once] [--product P] [--name NAME] [--box FILE]
        ci-box secrets push [--name NAME] [--box FILE]
        ci-box box push [--name NAME] [--box FILE]
-       ci-box computer set-up [--name NAME] [--box FILE]
-       ci-box computer add NAME agent=U... monitor=U... owner=U... driver=U... "ssh=KEY" [--box FILE]
+       ci-box computer set-up [--name NAME] [--checkout PROJECT=PATH]... [--take NAME]... [--box FILE]
+       (makes this computer's keys and fills its settings, secrets, keys, word list and Monitor's file from the
+       ops repository, the box file's folder; what differs is named and kept unless --take names it)
+       ci-box computer add NAME agent=U... monitor=U... owner=U... driver=U... "ssh=KEY" [age=age1...] [--box FILE]
+       ci-box computer remove NAME [--box FILE]
+       ci-box computer set FILE [NAME] [--from FILE] [--box FILE]   (FILE of the ops repository; never a value here)
+       ci-box computer import [--replace NAME]... [--key NAME]... [--box FILE]
+       ci-box computer status [--box FILE]
+       ci-box computer check [DIR]   (nothing below secrets/ is readable; for a commit and GitHub)
+       ci-box computer recovery-key FILE
        ci-box computers ready|release|apply   (the central Droplet: box push runs them)
        ci-box dev-pod-settings [--machine FILE] [--box FILE]
        ci-box memory
@@ -99,7 +107,7 @@ func run(args []string, out, errs io.Writer) int {
 	case "box":
 		err = boxCommand(args[1:], out)
 	case "computer":
-		err = computerCommand(args[1:], out)
+		err = computerCommand(args[1:], out, realComputer)
 	case "computers":
 		words := map[string]int{"ready": 1, "release": 1, "apply": 3} // apply HAD SUM
 		if len(args) < 2 || words[args[1]] != len(args)-1 {

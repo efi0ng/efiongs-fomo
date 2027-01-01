@@ -20,6 +20,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/boxtest"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/enroll"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/fill"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
 	"github.com/efi0ng/efiongs-fomo/internal/computers"
@@ -62,12 +63,12 @@ func TestSetUpShowsOnlyPublicKeysAndItsLineListsTheComputer(t *testing.T) {
 	var out bytes.Buffer
 	s := server{name: box.Droplet.Name}
 	d := enroll.Deps{Box: box, Where: where, Tailnet: s, SSH: s, Out: &out, DevPods: func() (string, error) { return "machine.toml", nil }}
-	if err := enroll.SetUp(context.Background(), d, "laptop"); err != nil {
+	if err := enroll.SetUp(context.Background(), d, fill.Options{Name: "laptop"}); err != nil {
 		t.Fatal(err, out.String())
 	}
 	first := out.String()
 	out.Reset()
-	if err := enroll.SetUp(context.Background(), d, "laptop"); err != nil || out.String() != first {
+	if err := enroll.SetUp(context.Background(), d, fill.Options{Name: "laptop"}); err != nil || out.String() != first {
 		t.Errorf("a second set-up: %v\n%s\nthen\n%s", err, first, out.String())
 	}
 	var private []string
@@ -112,7 +113,7 @@ func TestSetUpShowsOnlyPublicKeysAndItsLineListsTheComputer(t *testing.T) {
 	for i := range words {
 		words[i] = strings.Trim(words[i], `"`)
 	}
-	if err := enroll.Add(d, words); err != nil {
+	if err := enroll.Add(context.Background(), d, words); err != nil {
 		t.Fatal(err, out.String())
 	}
 	list, _, err := computers.Read(filepath.Join(box.Root, computers.FileName))
@@ -121,11 +122,12 @@ func TestSetUpShowsOnlyPublicKeysAndItsLineListsTheComputer(t *testing.T) {
 	}
 	// The same again changes nothing; other keys replace, and an age key stays; a setting of a newer release is never dropped.
 	file := filepath.Join(box.Root, computers.FileName)
-	const age = `age = "age1exampleexampleexample"`
+	// The line carries the computer's age key; a later line without one keeps it.
+	age := `age = "` + strings.TrimPrefix(words[len(words)-1], "age=") + `"`
 	add := func(words []string, say string) string {
 		t.Helper()
 		out.Reset()
-		if err := enroll.Add(d, words); (err != nil) != strings.Contains(say, "nothing was written") || !strings.Contains(out.String(), say) {
+		if err := enroll.Add(context.Background(), d, words); (err != nil) != strings.Contains(say, "nothing was written") || !strings.Contains(out.String(), say) {
 			t.Errorf("add: %v: %s", err, out.String())
 		}
 		text, err := os.ReadFile(file)
@@ -141,9 +143,10 @@ func TestSetUpShowsOnlyPublicKeysAndItsLineListsTheComputer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	add(words, "unchanged")
-	write(age)
-	other := slices.Clone(words)
+	if text := add(words, "unchanged"); !strings.Contains(text, age) {
+		t.Error("the age key is not listed: " + text)
+	}
+	other := slices.Clone(words[:len(words)-1])
 	for i, account := range computers.Accounts {
 		kp, _ := nkeys.CreateUser()
 		public, _ := kp.PublicKey()
@@ -160,14 +163,14 @@ func TestSetUpShowsOnlyPublicKeysAndItsLineListsTheComputer(t *testing.T) {
 	out.Reset()
 	d.Tailnet, d.SSH = s, server{name: s.name, pool: strings.Replace(serverPool, "nats://", "nats://sentinel-token@", 1)}
 	before, _ := os.ReadFile(filepath.Join(folder, "pod-pool.toml"))
-	err = enroll.SetUp(context.Background(), d, "laptop")
+	err = enroll.SetUp(context.Background(), d, fill.Options{Name: "laptop"})
 	after, _ := os.ReadFile(filepath.Join(folder, "pod-pool.toml"))
 	if err == nil || strings.Contains(out.String(), "sentinel-token") || !bytes.Equal(before, after) {
 		t.Errorf("a login in the broker's address: %v: %s", err, out.String())
 	}
 	out.Reset()
 	words[1] = "agent=" + private[0]
-	if err := enroll.Add(d, words); !errors.Is(err, enroll.ErrRefused) || strings.Contains(out.String(), private[0]) {
+	if err := enroll.Add(context.Background(), d, words); !errors.Is(err, enroll.ErrRefused) || strings.Contains(out.String(), private[0]) {
 		t.Errorf("a private key in place of a public one: %v: %s", err, out.String())
 	}
 }
