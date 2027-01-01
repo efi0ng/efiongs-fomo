@@ -140,9 +140,14 @@ jobs:
       - name: Install gitleaks
         run: sh .github/scripts/install-gitleaks.sh
 
+      # The pinned sops (internal/sops), checked against its sha256; without it the tests of the secrets fail.
+      - name: Install sops
+        run: go run ./internal/sops/install
+
       - name: Test
         env:
           FOMO_REQUIRE_GITLEAKS: "1"
+          FOMO_REQUIRE_SOPS: "1"
         run: go test -race ${{ needs.scope.outputs.fresh == 'yes' && '-count=1' || '' }} ./...
 
       - uses: ./.github/actions/go-cache-save
@@ -209,6 +214,9 @@ jobs:
         with:
           name: platform
 
+      - name: Install sops
+        run: go run ./internal/sops/install
+
       # Every package except this system's entries of .github/test-exclusions.txt (each with its catalog key); Go reruns only
       # the ones whose inputs changed. The list goes through a file: a failed `go run` inside $(...) would leave go test with
       # no package, which means "."
@@ -216,6 +224,7 @@ jobs:
         shell: bash
         env:
           FRESH: ${{ needs.scope.outputs.fresh == 'yes' && '-count=1' || '' }}
+          FOMO_REQUIRE_SOPS: "1"
         run: |
           go run ./internal/testplan packages > "$RUNNER_TEMP/packages"
           test -s "$RUNNER_TEMP/packages"
