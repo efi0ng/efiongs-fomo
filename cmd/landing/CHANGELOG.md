@@ -1,5 +1,9 @@
 # landing changelog
 
+## 1.14.1
+
+The review result the tool shares with `review` gained `left_out_note`; nothing else changes.
+
 ## 1.14.0
 
 - Every broker sign-in is with a key. A credentials file that holds only a password is refused, saying to run `ci-box computer set-up` on a computer.
