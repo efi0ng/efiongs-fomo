@@ -56,6 +56,8 @@ type BoxDroplet struct {
 	// Tag is the Droplet's tailnet tag, and PodTag the one the pods it rents join with.
 	Tag    string `toml:"tag"`
 	PodTag string `toml:"pod_tag"`
+	// BrokerKeys makes a key for each service and product box in place of a password, at the next start.
+	BrokerKeys bool `toml:"broker_keys" optional:"true"`
 }
 
 // BoxApp is the central daemon's GitHub App, the landing bot and the review desk's; its two secrets are named, never held.

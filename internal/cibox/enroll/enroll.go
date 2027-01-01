@@ -121,11 +121,19 @@ func (d Deps) serverFiles(ctx context.Context, folder string) error {
 		return fmt.Errorf("%s on %s does not name the broker as nats://host:port and nothing more", file, name)
 	}
 	at := func(file string) string { return filepath.ToSlash(filepath.Join(folder, file)) }
+	// The server's own file may still hold its address, which a new server would not keep: these files hold its name.
+	broker, err := byName(server.Broker.URL, peer.DNS)
+	if err != nil {
+		return err
+	}
 	local, err := poolfile.WithCredentials(cibox.LF(string(text)), at(brokerconf.MonitorCred))
 	if err != nil {
 		return err
 	}
-	store := cibox.StoreClient(d.Box.StoreKeys(), server.Broker.URL, at(brokerconf.DriverCred))
+	if local, err = poolfile.WithBrokerURL(local, broker); err != nil {
+		return err
+	}
+	store := cibox.StoreClient(d.Box.StoreKeys(), broker, at(brokerconf.DriverCred))
 	var written []string
 	for _, f := range []struct{ name, text string }{{cibox.PoolConfigName, local}, {storeFile, store}} {
 		if err := privatefile.Write(filepath.Join(folder, f.name), []byte(f.text)); err != nil {
@@ -133,7 +141,7 @@ func (d Deps) serverFiles(ctx context.Context, folder string) error {
 		}
 		written = append(written, f.name)
 	}
-	d.say("%s written for %s (broker %s)", strings.Join(written, " and "), name, strconv.Quote(server.Broker.URL))
+	d.say("%s written for %s (broker %s)", strings.Join(written, " and "), name, strconv.Quote(broker))
 	found, err := d.DevPods()
 	if err != nil {
 		return fmt.Errorf("the dev-pod machine file was not written: %w%s", err, already(written))
@@ -148,6 +156,18 @@ func already(written []string) string {
 		return "; none of its files was written"
 	}
 	return "; already written: " + strings.Join(written, ", ")
+}
+
+// byName is the broker's address at the server's tailnet name, on the port address gives.
+func byName(address, dns string) (string, error) {
+	if dns == "" {
+		return "", errors.New("the tailnet gives the server no name: switch MagicDNS on in Tailscale's console")
+	}
+	u, err := url.Parse(address)
+	if err != nil {
+		return "", errors.New("the broker's address cannot be read")
+	}
+	return "nats://" + net.JoinHostPort(dns, u.Port()), nil
 }
 
 func plainBroker(address string) bool {

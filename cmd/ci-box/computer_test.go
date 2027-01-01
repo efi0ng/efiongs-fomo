@@ -25,7 +25,7 @@ import (
 type testServer struct{ name string }
 
 func (s testServer) Status(context.Context) (tailnet.Status, error) {
-	return tailnet.Status{Peer: map[string]tailnet.Peer{s.name: {HostName: s.name, Online: true, TailscaleIPs: []string{"100.64.0.7"}}}}, nil
+	return tailnet.Status{Peer: map[string]tailnet.Peer{s.name: {HostName: s.name, DNSName: s.name + ".tail.test.", Online: true, TailscaleIPs: []string{"100.64.0.7"}}}}, nil
 }
 
 func (s testServer) Run(context.Context, string, string, []byte, time.Duration) (remote.Result, error) {

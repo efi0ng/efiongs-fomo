@@ -25,6 +25,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/githubapp"
 	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
 	"github.com/efi0ng/efiongs-fomo/internal/launcher"
+	"github.com/efi0ng/efiongs-fomo/internal/manifest"
 	"github.com/efi0ng/efiongs-fomo/internal/tsauth"
 )
 
@@ -39,9 +40,10 @@ func startCommand(args []string, out io.Writer) error {
 	product := flags.String("product", "", "start the box of this product of the box file (its box or repository)")
 	central := flags.String("central", "", "a trial product box's trial central Droplet")
 	serve := flags.Bool("serve", false, "a box file's trial that serves: given the live box's keys, it lands and reviews as the live one does")
+	check := flags.Bool("check", false, "say what a start would refuse and leave off, and change nothing")
 	file := boxFlag(flags)
 	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
-		return usageError("start takes only --region, --size, --ref, --name, --program, --serve, --product, --central and --box")
+		return usageError("start takes only --region, --size, --ref, --name, --program, --serve, --product, --central, --check and --box")
 	}
 	box, err := openBox(*file, "")
 	if err != nil {
@@ -96,6 +98,13 @@ func startCommand(args []string, out io.Writer) error {
 		},
 		Preflight: func(context.Context) error { return preflight(box.Root) },
 		Launcher:  func() (string, string, error) { return pinnedLauncher(box.Root) },
+		PoolProgram: func() ([]byte, error) {
+			file, err := pinnedPool(box.Root)
+			if err != nil {
+				return nil, err
+			}
+			return os.ReadFile(file)
+		},
 		DevPodSettings: func(context.Context, string) (string, error) {
 			computer, err := devPodComputer(box, out)
 			if err != nil {
@@ -109,7 +118,7 @@ func startCommand(args []string, out io.Writer) error {
 		Now:       time.Now,
 		Out:       out,
 	}
-	err = start.Run(ctx, deps, start.Options{Region: *region, Size: *size, Ref: *ref, Name: *name, ProgramFile: *program, Product: *product, Central: *central, Serve: *serve})
+	err = start.Run(ctx, deps, start.Options{Region: *region, Size: *size, Ref: *ref, Name: *name, ProgramFile: *program, Product: *product, Central: *central, Serve: *serve, Check: *check})
 	if errors.Is(err, start.ErrRefused) {
 		return errReported
 	}
@@ -134,20 +143,32 @@ func preflight(root string) error {
 	if err != nil {
 		return err
 	}
-	cache, err := launcher.CacheRoot(os.Getenv, runtime.GOOS, os.UserHomeDir)
-	if err != nil {
+	if _, err := pooledProgram(pin); err != nil {
 		return err
 	}
-	source := launcher.Default()
-	if _, err := source.Ensure(pin, "pod-pool", cache, setup.PlatformKey); err != nil {
-		return err
-	}
-	archive, err := source.Fetch(setup.DefaultNats.URL)
+	archive, err := launcher.Default().Fetch(setup.DefaultNats.URL)
 	if err != nil {
 		return fmt.Errorf("the nats-server download failed")
 	}
 	_, err = setup.DefaultNats.Program(archive)
 	return err
+}
+
+// pinnedPool is the file of the pin's pool program for the box, fetched into the cache.
+func pinnedPool(root string) (string, error) {
+	pin, err := launcher.LoadPin(filepath.Join(root, filepath.FromSlash(launcher.PinFile)))
+	if err != nil {
+		return "", err
+	}
+	return pooledProgram(pin)
+}
+
+func pooledProgram(pin *manifest.Manifest) (string, error) {
+	cache, err := launcher.CacheRoot(os.Getenv, runtime.GOOS, os.UserHomeDir)
+	if err != nil {
+		return "", err
+	}
+	return launcher.Default().Ensure(pin, "pod-pool", cache, setup.PlatformKey)
 }
 
 // pinnedLauncher is where the pin's `fomo` for the box is published, and its sha256.

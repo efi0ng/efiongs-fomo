@@ -119,7 +119,7 @@ func centralPoolConfig(f *BoxFile) pool.Config {
 	p := f.Pods
 	c := pool.Config{
 		Prefix: "factory-review-", MaxPods: p.MaxPods, LeaseMinutes: 15, IdleMinutes: 5, BackstopMinutes: 15,
-		Broker: pool.Broker{Listen: "@TAILNET_IP@:4222", StoreDir: "/var/lib/nats/js", URL: "nats://@TAILNET_IP@:4222", CredentialsFile: "@CREDENTIALS_FILE@"},
+		Broker: pool.Broker{Listen: "@TAILNET_IP@:4222", StoreDir: "/var/lib/nats/js", URL: "nats://@TAILNET_NAME@:4222", CredentialsFile: "@CREDENTIALS_FILE@"},
 		Rental: &pool.Rental{
 			MaxPricePerHour: p.MaxPricePerHour, CapHours: 12, Image: p.Image, DiskGB: p.DiskGB, MinVCPUs: p.MinVCPUs, MinRAMGB: p.MinRAMGB,
 			MinCUDA: p.MinCUDA, SSHKeyFile: "/etc/pod-pool/ssh_key", PublicKeys: []string{"@AGENT_PUBLIC_KEY@"},

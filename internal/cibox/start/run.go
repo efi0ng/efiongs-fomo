@@ -28,6 +28,7 @@ type run struct {
 	o     Options
 	trial bool
 	ip    string // the box's tailnet address once it is on the tailnet
+	dns   string // and its whole tailnet name
 }
 
 // Run builds the box; a box file's live central Droplet then sees to its product boxes. A refusal is said and returns
@@ -35,6 +36,9 @@ type run struct {
 // only the Droplet this start created for it, on a context of its own; the first error is the one returned.
 func Run(ctx context.Context, d Deps, o Options) error {
 	if o.Product != "" {
+		if o.Check {
+			return (&run{d: d, o: o}).refused("--check is for a central Droplet's start.")
+		}
 		return runProduct(ctx, d, o)
 	}
 	if o.Central != "" {
@@ -53,44 +57,55 @@ func Run(ctx context.Context, d Deps, o Options) error {
 	}
 	ctx, stop := context.WithTimeout(ctx, startLimit)
 	defer stop()
-	why, err := r.servingRefusal(ctx, true)
+	p, why, err := r.refusals(ctx)
 	if err != nil {
 		return err
+	}
+	if o.Check {
+		return r.check(ctx, why)
 	}
 	if why != "" {
 		return r.refused(why)
 	}
-	if o, why = centralOptions(d.Box, o); why != "" {
-		return r.refused(why)
-	}
-	r.o = o
-	p, why, err := r.refuse(ctx)
-	if err != nil {
-		return err
-	}
-	if why != "" {
-		return r.refused(why)
-	}
-	r.sayServing()
 	if err := r.create(ctx, p); err != nil || r.trial {
 		return err
 	}
 	return r.products(ctx)
 }
 
-// create builds the box, unless one of its name exists.
+// refusals is what a central Droplet's start has read, and why it does not go on, "" when nothing here stops it.
+func (r *run) refusals(ctx context.Context) (p plan, why string, err error) {
+	if why, err = r.servingRefusal(ctx, true); why != "" || err != nil {
+		return p, why, err
+	}
+	o, why := centralOptions(r.d.Box, r.o)
+	if why != "" {
+		return p, why, nil
+	}
+	r.o = o
+	if p, why, err = r.refuse(ctx); why != "" || err != nil {
+		return p, why, err
+	}
+	if why = r.listedRefusal(p.computers); why != "" {
+		return p, why, nil
+	}
+	why, err = r.keysRefusal(ctx)
+	return p, why, err
+}
+
+// create builds the box, unless one of its name stands in the way. What it will be without is said first.
 func (r *run) create(ctx context.Context, p plan) error {
 	d, o := r.d, r.o
-	droplets, err := d.Cloud.Droplets(ctx, o.Name)
+	why, err := r.standing(ctx)
 	if err != nil {
 		return err
 	}
-	if len(droplets) > 0 {
-		names := make([]string, len(droplets))
-		for i, x := range droplets {
-			names[i] = x.Name
-		}
-		return r.refused(fmt.Sprintf("A box already exists (%s); run `status`, or `stop` it first.", strings.Join(names, ", ")))
+	if why != "" {
+		return r.refused(why)
+	}
+	if d.Box.Central != nil {
+		r.sayServing()
+		r.sayOff()
 	}
 	if r.trial && d.Box.Central != nil {
 		if err := cibox.MarkServing(d.Folder, o.Serve); err != nil {
@@ -270,7 +285,10 @@ func (r *run) bringUp(ctx context.Context, region, authKey string, made *created
 		return zero, err
 	}
 	box := *peer
-	r.ip = box.IP
+	r.ip, r.dns = box.IP, box.DNS
+	if r.dns == "" {
+		return zero, errors.New("the tailnet gives the box no name: switch MagicDNS on in Tailscale's console")
+	}
 	r.say("on Tailscale as %s (%s)", box.Name, box.IP)
 	if err := r.wait(ctx, "Tailscale SSH to the box", 3, 5*time.Second, func() (bool, error) {
 		res, err := d.SSH.Run(ctx, box.IP, "true", nil, sshLimit)

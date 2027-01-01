@@ -176,6 +176,16 @@ func (l List) SSHKeys() []string {
 	return keys
 }
 
+// Holds is whether one computer of l has every key of c, whatever their names and the ssh keys' comments.
+func (l List) Holds(c Computer) bool {
+	ssh := func(line string) string {
+		return strings.Join(strings.Fields(line)[:min(2, len(strings.Fields(line)))], " ")
+	}
+	return slices.ContainsFunc(l, func(x Computer) bool {
+		return x.Agent == c.Agent && x.Monitor == c.Monitor && x.Owner == c.Owner && x.Driver == c.Driver && ssh(x.SSH) == ssh(c.SSH)
+	})
+}
+
 // Missing are the names in l that other does not have.
 func (l List) Missing(other List) []string {
 	var names []string

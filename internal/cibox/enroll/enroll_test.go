@@ -38,7 +38,7 @@ type server struct {
 }
 
 func (s server) Status(context.Context) (tailnet.Status, error) {
-	return tailnet.Status{Peer: map[string]tailnet.Peer{s.name: {HostName: s.name, Online: true, TailscaleIPs: []string{"100.64.0.7"}}}}, nil
+	return tailnet.Status{Peer: map[string]tailnet.Peer{s.name: {HostName: s.name, DNSName: s.name + ".tail.test.", Online: true, TailscaleIPs: []string{"100.64.0.7"}}}}, nil
 }
 
 func (s server) Run(context.Context, string, string, []byte, time.Duration) (remote.Result, error) {
@@ -100,7 +100,7 @@ func TestSetUpShowsOnlyPublicKeysAndItsLineListsTheComputer(t *testing.T) {
 	at := filepath.ToSlash(folder)
 	for file, want := range map[string]string{"pod-pool.toml": `credentials_file = "` + at + `/monitor.json"`, "cistore.toml": `driver_credentials = "` + at + `/driver.json"`} {
 		text, _ := os.ReadFile(filepath.Join(folder, file))
-		if !strings.Contains(string(text), want) || !strings.Contains(string(text), `"nats://100.64.0.7:4222"`) {
+		if !strings.Contains(string(text), want) || !strings.Contains(string(text), `"nats://example-factory.tail.test:4222"`) { // the server's name, though its own file holds a number
 			t.Errorf("%s:\n%s", file, text)
 		}
 	}

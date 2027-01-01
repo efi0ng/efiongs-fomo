@@ -129,7 +129,16 @@ func (r *run) giveLogins(ctx context.Context, central string) error {
 	if why != "" {
 		return errors.New(why)
 	}
-	note.Broker = fmt.Sprintf("nats://%s:%d", peer.IP, box.Pool.BrokerPort)
+	if holdKeys(logins) {
+		reads, err := r.readsKeys(ctx, box, r.ip)
+		if err != nil {
+			return err
+		}
+		if !reads {
+			return fmt.Errorf("its release cannot read the new keys: run `ci-box stop --product %[1]s` and then `ci-box start --product %[1]s`", box.Droplet.Name)
+		}
+	}
+	note.Broker = fmt.Sprintf("nats://%s:%d", peer.DNS, box.Pool.BrokerPort)
 	box.Product.Broker = note.Broker
 	r.say("%s: its job service does not answer: giving it the logins of %s", box.Droplet.Name, central)
 	if err := r.putLogins(ctx, plan{logins: logins}); err != nil {

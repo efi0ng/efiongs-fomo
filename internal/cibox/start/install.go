@@ -226,12 +226,12 @@ func (r *run) putLiveFiles(ctx context.Context, p plan, settingsThere bool) erro
 		return err
 	}
 	for _, k := range box.CaretakerKeys() {
-		if err := r.putOptionalKey(ctx, k.Setting, k.OnBox, "the map caretaker will not run", false); err != nil {
+		if err := r.putOptionalKey(ctx, k.Setting, k.OnBox, false); err != nil {
 			return err
 		}
 	}
 	if box.Pages != nil {
-		if err := r.putOptionalKey(ctx, box.Pages.KeyFileSecret, box.Pages.Key(), "the pages will not run", true); err != nil {
+		if err := r.putOptionalKey(ctx, box.Pages.KeyFileSecret, box.Pages.Key(), true); err != nil {
 			return err
 		}
 	}
@@ -254,9 +254,9 @@ func (r *run) setUpUnderService(ctx context.Context) error {
 	return nil
 }
 
-// putOptionalKey sends the key file the computer's setting names, only when it names one that exists; without it the part it serves is off. A pages
+// putOptionalKey sends the key file the computer's setting names, only when it names one that exists; without it the part it serves is off (see off). A pages
 // key that cannot be sent never stops the start (a failed start destroys the box).
-func (r *run) putOptionalKey(ctx context.Context, setting, onBox, off string, soft bool) error {
+func (r *run) putOptionalKey(ctx context.Context, setting, onBox string, soft bool) error {
 	if setting == "" {
 		return nil
 	}
@@ -266,8 +266,7 @@ func (r *run) putOptionalKey(ctx context.Context, setting, onBox, off string, so
 	}
 	data, err := os.ReadFile(file)
 	if err != nil {
-		r.say("%s names %s, which is missing: %s", setting, file, off)
-		return nil
+		return nil // the start said so before it created anything
 	}
 	if err := r.put(ctx, onBox, []byte(cibox.LF(string(data))), 0o600); err != nil {
 		if soft {

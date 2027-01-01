@@ -32,7 +32,7 @@ const (
 	productCreds  = "/srv/factory/.config/efiongs-fomo-ci/"
 	provisionIt   = "/usr/bin/systemctl start factory-provision.service"
 	oldBroker     = "nats://100.64.0.1:4222"
-	newBroker     = "nats://" + otherIP + ":4222"
+	newBroker     = "nats://example-factory.tail.test:4222"
 	productBranch = "release-line"
 )
 

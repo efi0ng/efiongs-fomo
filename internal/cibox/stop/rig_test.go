@@ -2,6 +2,7 @@ package stop_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -60,6 +61,9 @@ type world struct {
 	logins        map[string]*login
 	onSleep       func()
 	deleteDropErr error
+	boxDNS        string         // the Droplets' machines' tailnet name, where it is not their own
+	offTailnet    bool           // no Droplet's machine is on the tailnet
+	others        []tailnet.Peer // machines beside the Droplets'
 }
 
 func newWorld(t *testing.T) *world {
@@ -194,7 +198,12 @@ func (n *fakeTailnet) Status(context.Context) (tailnet.Status, error) {
 		if strings.Contains(d.Name, "-trial-") {
 			ip = trialIP
 		}
-		peers[d.Name] = tailnet.Peer{HostName: d.Name, Online: true, TailscaleIPs: []string{ip}}
+		if !n.offTailnet {
+			peers[d.Name] = tailnet.Peer{HostName: d.Name, DNSName: cmp.Or(n.boxDNS, d.Name+".tail.test."), Online: true, TailscaleIPs: []string{ip}}
+		}
+	}
+	for i, p := range n.others {
+		peers[fmt.Sprint("x", i)] = p
 	}
 	return tailnet.Status{Peer: peers}, nil
 }

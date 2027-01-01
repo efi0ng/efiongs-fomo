@@ -131,7 +131,7 @@ func (r *run) refuseProduct(ctx context.Context, box *cibox.Box, central string)
 	if err := box.ReadProduct(source.FactoryToml, source.Settings); err != nil {
 		return p, err.Error(), nil
 	}
-	product.Branch, product.Broker = source.Ref, fmt.Sprintf("nats://%s:%d", peer.IP, box.Pool.BrokerPort)
+	product.Branch, product.Broker = source.Ref, fmt.Sprintf("nats://%s:%d", peer.DNS, box.Pool.BrokerPort)
 	why, err := r.centralServes(ctx, central, peer.IP)
 	if err != nil {
 		return p, "", err
@@ -141,6 +141,11 @@ func (r *run) refuseProduct(ctx context.Context, box *cibox.Box, central string)
 	}
 	if p.logins, why = r.readLogins(ctx, box, central, peer.IP); why != "" {
 		return p, why, nil
+	}
+	if holdKeys(p.logins) {
+		if why = r.pinnedRefusal(); why != "" {
+			return p, why, nil
+		}
 	}
 	r.d.Box = box
 	if r.o.Size == "" {

@@ -54,6 +54,39 @@ func hostPattern(name string) *regexp.Regexp {
 // Shadows is whether a machine named other is also found as name, so the two could not be told apart.
 func Shadows(name, other string) bool { return hostPattern(name).MatchString(other) }
 
+// Is is whether host is this peer: one of its addresses, or its whole tailnet name.
+func (p Peer) Is(host string) bool {
+	return slices.Contains(p.TailscaleIPs, host) || strings.EqualFold(strings.TrimRight(p.DNSName, "."), strings.TrimRight(host, "."))
+}
+
+// Same is whether host, an address or a tailnet name, is the machine at the address ip.
+func (s Status) Same(host, ip string) bool {
+	if host == ip {
+		return true
+	}
+	for _, p := range s.Peer {
+		if p.Is(ip) && p.Is(host) {
+			return true
+		}
+	}
+	return false
+}
+
+// Holder is the peer that holds the machine name name on the tailnet, online or not: a new machine of that name is then
+// given "<name>-1", and its own name reaches the old one.
+func (s Status) Holder(name string) (Peer, bool) {
+	for _, p := range s.Peer {
+		held, _, _ := strings.Cut(p.DNSName, ".")
+		if held == "" {
+			held = p.HostName
+		}
+		if strings.EqualFold(held, name) {
+			return p, true
+		}
+	}
+	return Peer{}, false
+}
+
 // Find is the box in the status: an online peer named like the box that has an address. Another machine's name, and an
 // offline twin of the box, are never it. Two online matches are no one box (the exact name may be the stale twin of the
 // "-1" one): ok is false, and the caller names the peers with Named.

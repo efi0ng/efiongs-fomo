@@ -62,6 +62,8 @@ type Deps struct {
 	AppLogin func(ctx context.Context, clientID, keyFile string) (string, error)
 	// Preflight proves the programs the box will fetch can be had before anything is created.
 	Preflight func(ctx context.Context) error
+	// PoolProgram is the pool program of the release this computer pins, built for the box.
+	PoolProgram func() ([]byte, error)
 	// Launcher is where this computer's pin says the box's `fomo` is, and its sha256: a central Droplet's fresh box fetches it.
 	Launcher func() (url, sha256 string, err error)
 	// RoundTrip is the time to open a connection to host, ok false when it cannot be reached.
@@ -88,4 +90,6 @@ type Options struct {
 	Central string
 	// Serve makes a box file's trial serve: given the live box's keys, it lands and reviews as the live one does.
 	Serve bool
+	// Check says what a central Droplet's start would refuse and leave off, and makes nothing.
+	Check bool
 }

@@ -27,18 +27,35 @@ const SSHKeyFile = "computer_ssh_key"
 func MakeKeys(folder, name string) (Computer, error) {
 	c := Computer{Name: name}
 	for _, account := range Accounts {
-		public, err := brokerKey(brokerlogin.KeyFile(filepath.Join(folder, account+".json")))
+		public, err := brokerKey(brokerlogin.KeyFile(filepath.Join(folder, account+".json")), readOrMake)
 		if err != nil {
 			return Computer{}, err
 		}
 		*c.Key(account) = public
 	}
-	public, err := sshKey(filepath.Join(folder, SSHKeyFile), name)
+	public, err := sshKey(filepath.Join(folder, SSHKeyFile), name, readOrMake)
 	if err != nil {
 		return Computer{}, err
 	}
 	c.SSH = public
 	return c, c.Check()
+}
+
+// Own are the public halves of the keys this computer has in folder, under no name; none is made. A key that is not
+// there is an error.
+func Own(folder string) (Computer, error) {
+	var c Computer
+	read := func(path string, _ func() ([]byte, error)) ([]byte, error) { return os.ReadFile(path) }
+	for _, account := range Accounts {
+		public, err := brokerKey(brokerlogin.KeyFile(filepath.Join(folder, account+".json")), read)
+		if err != nil {
+			return Computer{}, err
+		}
+		*c.Key(account) = public
+	}
+	public, err := sshKey(filepath.Join(folder, SSHKeyFile), "", read)
+	c.SSH = public
+	return c, err
 }
 
 // readOrMake is the file's content, made with create and written for this user alone when the file is not there.
@@ -53,8 +70,11 @@ func readOrMake(path string, create func() ([]byte, error)) ([]byte, error) {
 	return data, privatefile.Write(path, data)
 }
 
-func brokerKey(path string) (string, error) {
-	seed, err := readOrMake(path, func() ([]byte, error) {
+// reader gives a key file: readOrMake, or a read that makes nothing.
+type reader func(path string, create func() ([]byte, error)) ([]byte, error)
+
+func brokerKey(path string, get reader) (string, error) {
+	seed, err := get(path, func() ([]byte, error) {
 		kp, err := nkeys.CreateUser()
 		if err != nil {
 			return nil, err
@@ -71,8 +91,8 @@ func brokerKey(path string) (string, error) {
 	return kp.PublicKey()
 }
 
-func sshKey(path, name string) (string, error) {
-	data, err := readOrMake(path, func() ([]byte, error) {
+func sshKey(path, name string, get reader) (string, error) {
+	data, err := get(path, func() ([]byte, error) {
 		_, private, err := ed25519.GenerateKey(rand.Reader)
 		if err != nil {
 			return nil, err

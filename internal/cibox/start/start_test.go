@@ -17,6 +17,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/start"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
+	"github.com/efi0ng/efiongs-fomo/internal/computers"
 )
 
 // A refused start says today's words, exits as a refusal, and makes no call that creates or deletes.
@@ -37,6 +38,32 @@ func TestARefusedStartSaysTodaysWordsAndCreatesAndDeletesNothing(t *testing.T) {
 		"a box exists": {func(w *world, o *start.Options) {
 			w.droplets = []cloud.Droplet{{ID: 1, Name: liveName}}
 		}, "A box already exists (example-factory); run `status`, or `stop` it first."},
+		"an old machine holds the name": {func(w *world, o *start.Options) {
+			w.extraPeers = []tailnet.Peer{{HostName: "older", DNSName: liveName + ".tail.test.", TailscaleIPs: []string{otherIP}}}
+		}, "a machine on the tailnet still holds the name example-factory, so a new box would be given example-factory-1 and no client would find it: delete example-factory in Tailscale's console (Machines), then start again"},
+		"the name cannot be looked up": {func(w *world, o *start.Options) { w.tailErr = errors.New("tailscale status did not answer") },
+			"cannot tell whether a machine on the tailnet still holds the name example-factory: tailscale status did not answer"},
+		"logins by another box's name": {func(w *world, o *start.Options) {
+			w.liveLogin = "example-factory-1.tail.test"
+			w.extraPeers = []tailnet.Peer{peerAt("example-factory-1", otherIP)}
+		}, "this PC's pool logins are for the box example-factory-1 (example-factory-1.tail.test), which is still on the tailnet"},
+		"a computer not on the list": {func(w *world, o *start.Options) {
+			other, err := computers.MakeKeys(w.t.TempDir(), "other")
+			if err != nil {
+				w.t.Fatal(err)
+			}
+			w.own = other
+			w.listed()
+		}, "computers.toml does not list this computer's keys, so it could not reach the new box: run `ci-box computer set-up` here, then `ci-box computer add` with the line it prints"},
+		"keys an old release cannot read": {func(w *world, o *start.Options) {
+			w.box.Central.Droplet.BrokerKeys, w.pinned = true, "an older pod-pool"
+		},
+			"the box's logins are to be keys (droplet.broker_keys) and the release this computer pins cannot read one"},
+		"keys a product box cannot read": {func(w *world, o *start.Options) {
+			w.box.Central.Droplet.BrokerKeys = true
+			w.productUp()
+			w.failCommand["grep -q -F"] = remote.Result{Code: 1}
+		}, "the product box example-product is up on a release that cannot read a key"},
 		"a branch":                   {func(w *world, o *start.Options) { o.Ref = "main" }, "--ref is for a product box; a central Droplet runs the Factory's release."},
 		"a program for the live box": {func(w *world, o *start.Options) { o.ProgramFile = "x" }, "a program file is only for a trial box"},
 	}
@@ -69,7 +96,7 @@ func TestALiveStartBuildsTheBoxAndSaysItsLines(t *testing.T) {
 		t.Fatal(err, w.said())
 	}
 	wantLines := []string{"round trip to each region (ms): fra1 25, ams3 40, nyc1 90", "creating s-1vcpu-1gb in fra1", "on Tailscale as example-factory (" + boxIP + ")",
-		"pool installed on the box; this PC's logins are in " + w.liveDir, "dev-pod machine file: dev.toml",
+		"pool installed on the box; this PC's files for it are in " + w.liveDir + ", and it signs in with its own keys", "dev-pod machine file: dev.toml",
 		"box ready: ssh root@" + boxIP + "  (Droplet 4001, $0.00893 an hour)", cibox.ProductBoxesLine, "product box example-product", "example-product: its job service answers, so nothing was changed"}
 	pos := 0
 	for _, line := range wantLines {
@@ -106,14 +133,25 @@ func TestALiveStartBuildsTheBoxAndSaysItsLines(t *testing.T) {
 	if got := w.boxModes["/etc/pod-pool/pod-pool.toml"]; got != "640" {
 		t.Errorf("the pool file's mode is %s", got)
 	}
-	wantStore := "[keys]\nendpoint = \"CI_STORE_ENDPOINT\"\nbucket = \"CI_STORE_BUCKET\"\nkey_id = \"CI_STORE_WRITE_KEY_ID\"\nsecret = \"CI_STORE_WRITE_SECRET\"\n\n[broker]\nurl = \"nats://" + boxIP + ":4222\"\ndriver_credentials = \"/etc/pod-pool/driver.json\"\nserve_credentials = \"/etc/pod-pool/serve.json\"\n\n[serve]\n" +
+	wantStore := "[keys]\nendpoint = \"CI_STORE_ENDPOINT\"\nbucket = \"CI_STORE_BUCKET\"\nkey_id = \"CI_STORE_WRITE_KEY_ID\"\nsecret = \"CI_STORE_WRITE_SECRET\"\n\n[broker]\nurl = \"nats://" + liveName + ".tail.test:4222\"\ndriver_credentials = \"/etc/pod-pool/driver.json\"\nserve_credentials = \"/etc/pod-pool/serve.json\"\n\n[serve]\n" +
 		"issuer_seed_file = \"/etc/pod-pool/cistore-issuer.seed\"\ntoken_key_file = \"/etc/pod-pool/cistore-token.key\"\nfolder_prefix = \"ci-logs\"\npod_tag = \"tag:example-pod\"\nclient_id = \"POD_OAUTH_ID\"\nclient_secret = \"POD_OAUTH_SECRET\"\nkinds = [\"runs\", \"scheduled\"]\nreport_kinds = [\"dev\"]\nprogress = true\n"
 	if got := string(w.boxFiles["/etc/pod-pool/cistore.toml"]); got != wantStore {
 		t.Errorf("the log store's config is\n%s\nwant\n%s", got, wantStore)
 	}
-	for _, name := range []string{"agent.json", "monitor.json", "agent_ssh_key", "pod-pool.toml", "driver.json", "cistore.toml", "owner.json"} {
-		if _, err := os.Stat(filepath.Join(w.liveDir, name)); err != nil {
-			t.Errorf("%s is not in this computer's folder", name)
+	// This computer signs in with its own keys: the start brings it no login and no pods' key, only where they are used.
+	for _, name := range []string{"agent.json", "monitor.json", "owner.json", "driver.json", "agent_ssh_key"} {
+		if _, err := os.Stat(filepath.Join(w.liveDir, name)); err == nil {
+			t.Errorf("%s was brought to this computer", name)
+		}
+		if slices.Contains(w.commands, boxIP+" cat /etc/pod-pool/"+name) {
+			t.Errorf("%s was read from the box", name)
+		}
+	}
+	at := filepath.ToSlash(w.liveDir)
+	for name, want := range map[string]string{"pod-pool.toml": `credentials_file = "` + at + `/monitor.json"`, "cistore.toml": `driver_credentials = "` + at + `/driver.json"`} {
+		if text, err := os.ReadFile(filepath.Join(w.liveDir, name)); err != nil || !strings.Contains(string(text), want) ||
+			!strings.Contains(string(text), `"nats://`+liveName+`.tail.test:4222"`) {
+			t.Errorf("this computer's %s: %v\n%s", name, err, text)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(w.liveDir, "pod-pool.exe")); err == nil {
@@ -377,7 +415,7 @@ func TestATrialStartReachesNothingOfTheLiveBoxAndSendsNoLiveKey(t *testing.T) {
 	if got, _ := os.ReadFile(filepath.Join(w.liveDir, "agent.json")); string(got) != "live agent" {
 		t.Errorf("the live login changed: %q", got)
 	}
-	if _, err := os.Stat(filepath.Join(w.trialDir, "agent.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(w.trialDir, "pod-pool.toml")); err != nil {
 		t.Error("the trial has no folder of its own")
 	}
 	if w.devPodCalls != 0 {
@@ -489,5 +527,41 @@ func TestAFailedDaemonStartNamesTheUnitWithItsJournal(t *testing.T) {
 	}
 	if len(w.droplets) != 0 || len(w.fws) != 0 {
 		t.Errorf("left %v and %v", w.droplets, w.fws)
+	}
+}
+
+// Claim: `start --check` names every part a start would leave off and the setting each lacks, then what would refuse a
+// start now, and makes no call that creates, changes or deletes.
+func TestACheckNamesWhatWouldBeOffAndChangesNothing(t *testing.T) {
+	w := newWorld(t)
+	w.box = caretakerBox(t)
+	w.root = w.box.Root
+	w.listed()
+	w.write(filepath.Join(w.home, ".ssh", "example-private-deploy"), "private repository's key\n")
+	delete(w.values, "PAGES_READER")
+	off := []string{"the pages will be off: PAGES_KEY_FILE is not set", "reading the pages will be off: PAGES_READER is not set",
+		"the map caretaker will be off: CARETAKER_CLIENT_ID is not set", "the map caretaker will be off: CARETAKER_KEY_FILE is not set"}
+	for name, up := range map[string]bool{"no server": false, "a server up": true} {
+		w.out.Reset()
+		w.droplets = nil
+		if up {
+			w.droplets = []cloud.Droplet{{ID: 1, Name: liveName}}
+		}
+		err := w.run(w.deps(), start.Options{Check: true})
+		last := "a start would go on; nothing was changed"
+		if up {
+			last = "A box already exists (example-factory); run `status`, or `stop` it first."
+		}
+		if errors.Is(err, start.ErrRefused) != up || (err != nil) != up {
+			t.Errorf("%s: %v", name, err)
+		}
+		for _, line := range append(off, last) {
+			if !strings.Contains(w.said(), line+"\n") {
+				t.Errorf("%s: %q was not said:\n%s", name, line, w.said())
+			}
+		}
+		if len(w.mutations()) != 0 || len(w.commands) != 0 {
+			t.Errorf("%s: a check made %v and ran %v", name, w.mutations(), w.commands)
+		}
 	}
 }

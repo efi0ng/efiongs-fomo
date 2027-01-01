@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/brokerlogin"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/boxtest"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/cloud"
@@ -20,6 +21,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/start"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/status"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
+	"github.com/efi0ng/efiongs-fomo/internal/computers"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 	"github.com/efi0ng/efiongs-fomo/internal/tsauth"
 )
@@ -72,8 +74,10 @@ type world struct {
 	failCommand                 map[string]remote.Result // a command holding the key fails as said
 	failInput                   map[string]remote.Result // as failCommand, for what a command is given to read
 	settingsThere               bool
-	centralServes               bool // the central Droplet a product box asks was started with --serve
-	oldPinnedPool               bool // no driver or owner login
+	centralServes               bool   // the central Droplet a product box asks was started with --serve
+	pinned                      string // what the pinned pool program holds
+	own                         computers.Computer
+	tailErr                     error
 	appLogin                    string
 	liveLogin                   string // the live folder's pool login names this tailnet address
 	listErr                     error
@@ -100,7 +104,24 @@ func newWorld(t *testing.T) *world {
 	w.write(w.deployKey(), deployText)
 	w.write(filepath.Join(w.home, "app.pem"), appKeyText)
 	w.values = map[string]string{"RUNPOD_API_KEY_FOR_POOL": poolSecret, "CI_STORE_WRITE_SECRET": logSecret, "APP_KEY_FILE": filepath.Join(w.home, "app.pem"), "APP_CLIENT_ID": "id-1", "PAGES_READER": "reader@example.test"}
+	own, err := computers.MakeKeys(w.liveDir, "this-one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.own, w.pinned = own, brokerlogin.BadSeed
+	w.listed()
 	return w
+}
+
+// listed writes the list beside the box file: this computer, and others.
+func (w *world) listed(others ...computers.Computer) string {
+	w.t.Helper()
+	text, err := append(computers.List{w.own}, others...).Text()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.write(filepath.Join(w.root, computers.FileName), text)
+	return text
 }
 
 // productUp has the box file's product box up and answering, so a live start gives it its logins and builds nothing more.
@@ -152,9 +173,10 @@ func (w *world) deps() start.Deps {
 		Box: w.box, Values: valuesOf(w.values), Cloud: (*fakeCloud)(w), Tailscale: fakeTailscale{}, Tailnet: (*fakeTailnet)(w), SSH: (*fakeSSH)(w),
 		Pool:       func(folder string) status.Pool { return fakePool{w: w, folder: folder} },
 		LiveFolder: w.liveDir, Folder: w.liveDir, Home: w.home,
-		AppLogin:  func(context.Context, string, string) (string, error) { return w.appLogin, nil },
-		Preflight: func(context.Context) error { return nil },
-		Launcher:  func() (string, string, error) { return "https://example.test/fomo-linux-amd64", launcherSum, nil },
+		AppLogin:    func(context.Context, string, string) (string, error) { return w.appLogin, nil },
+		Preflight:   func(context.Context) error { return nil },
+		PoolProgram: func() ([]byte, error) { return []byte(w.pinned), nil },
+		Launcher:    func() (string, string, error) { return "https://example.test/fomo-linux-amd64", launcherSum, nil },
 		RoundTrip: func(_ context.Context, host string) (time.Duration, bool) {
 			d, ok := w.regionMs[strings.TrimSuffix(host, ".digitaloceanspaces.com")]
 			return d, ok
@@ -324,6 +346,9 @@ func (fakeTailscale) NewKeyWith(context.Context, tsauth.Token, string, string, t
 type fakeTailnet world
 
 func (n *fakeTailnet) Status(context.Context) (tailnet.Status, error) {
+	if n.tailErr != nil {
+		return tailnet.Status{}, n.tailErr
+	}
 	n.polls++
 	peers := map[string]tailnet.Peer{}
 	if n.polls > n.peerAfter {
@@ -419,7 +444,7 @@ func (s *fakeSSH) Run(ctx context.Context, ip, command string, stdin []byte, _ t
 	case strings.HasPrefix(command, "test -e") && strings.HasSuffix(command, "settings.env"):
 		return remote.Result{Code: map[bool]int{true: 0, false: 1}[w.settingsThere]}, nil
 	case strings.HasPrefix(command, "test -e"):
-		return remote.Result{Code: map[bool]int{true: 1, false: 0}[w.oldPinnedPool]}, nil
+		return remote.Result{}, nil
 	case strings.Contains(string(stdin), "ssh-keygen"):
 		return remote.Result{Output: "ssh-ed25519 AAAAagent pool-agent\n"}, nil
 	case strings.Contains(command, "job-runner") && strings.Contains(command, " list "):
@@ -447,5 +472,5 @@ func (w *world) put(ip, path string, data []byte) {
 func (w *world) said() string { return w.out.String() }
 
 func peerAt(name, ip string) tailnet.Peer {
-	return tailnet.Peer{HostName: name, Online: true, TailscaleIPs: []string{ip}}
+	return tailnet.Peer{HostName: name, DNSName: name + ".tail.test.", Online: true, TailscaleIPs: []string{ip}}
 }
