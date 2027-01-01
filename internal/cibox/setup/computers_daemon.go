@@ -20,7 +20,9 @@ const (
 	holdWait   = 2 * time.Minute
 	holdPause  = 5 * time.Second
 	settleWait = 5 * time.Second
-	startTries = 3
+	// settleLooks is how often a restart looks for its services before it says one does not stay up.
+	settleLooks = 8
+	startTries  = 3
 	// holdLimit is after how long the timer releases a hold its push left behind.
 	holdLimit = "30min"
 )

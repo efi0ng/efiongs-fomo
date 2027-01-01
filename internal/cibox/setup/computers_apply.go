@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -151,8 +152,7 @@ func checkBrokerConfig(l layout, h Host, text string, spec Spec) error {
 	return nil
 }
 
-// restart restarts the broker, the first of services, then starts the rest and checks that each still runs a little later:
-// a service that fails as it starts is still "active" at once.
+// restart restarts the broker, the first of services, then starts the rest and waits until all have stayed up.
 func restart(h Host, services []string) error {
 	code, _ := h.Run([]string{systemctl, "restart", services[0] + ".service"})
 	if code != 0 {
@@ -163,11 +163,23 @@ func restart(h Host, services []string) error {
 			return fmt.Errorf("%s did not start", s)
 		}
 	}
-	h.Sleep(settleWait)
-	for _, s := range services {
-		if !active(h, s) {
-			return fmt.Errorf("%s does not stay up", s)
+	return settled(h, services)
+}
+
+// settled waits until every service is up at two looks in a row: one that fails as it starts is "active" for a moment.
+// One started before the broker answers ends, and systemd starts it again 10 seconds later, so one look says too little.
+func settled(h Host, services []string) error {
+	down, up := "", 0
+	for range settleLooks {
+		h.Sleep(settleWait)
+		i := slices.IndexFunc(services, func(s string) bool { return !active(h, s) })
+		if i >= 0 {
+			down, up = services[i], 0
+			continue
+		}
+		if up++; up == 2 {
+			return nil
 		}
 	}
-	return nil
+	return fmt.Errorf("%s does not stay up", down)
 }

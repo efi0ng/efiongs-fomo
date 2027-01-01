@@ -187,6 +187,33 @@ func TestAListThatFailsAtAnyStepLeavesTheOldConfigAndARunningDaemon(t *testing.T
 	}
 }
 
+// Claim: a service that ends while the broker is not ready yet, and comes back, does not cost the list; one that never
+// stays up does, and the old files are back.
+func TestAListWaitsForAServiceThatComesBackAfterTheBroker(t *testing.T) {
+	list := twoComputers(t)
+	for name, c := range map[string]struct {
+		downFor int // looks at the pool after the broker's restart that find it down
+		taken   bool
+	}{"comes back": {3, true}, "never stays up": {1 << 20, false}} {
+		w, _, _ := running(t)
+		before := w.host.Snapshot(brokerConf, poolFile, cibox.ComputersCopy)
+		answer, looks := w.host.Answer, 0
+		w.host.Answer = func(argv []string) (int, string, bool) {
+			if strings.Join(argv[1:], " ") == "is-active --quiet "+w.box.Services.Pool+".service" && strings.Contains(w.host.Text(brokerConf), list[0].Agent) {
+				if looks++; looks <= c.downFor {
+					return 3, "", true
+				}
+			}
+			return answer(argv)
+		}
+		err := setup.ApplyComputers(w.box, w.host, sent(t, list, ""), idlePool())
+		same := w.host.Snapshot(brokerConf, poolFile, cibox.ComputersCopy) == before
+		if c.taken != (err == nil) || c.taken == same || !c.taken && !strings.Contains(err.Error(), "does not stay up; the old files are back") {
+			t.Errorf("%s: %v, the old files %v", name, err, same)
+		}
+	}
+}
+
 // Claim: the box asks its pool with a login that may, on the config a start writes: the agents' may not.
 func TestTheBoxAsksItsPoolWithALoginThatMayOnTheConfigAStartWrites(t *testing.T) {
 	dir := t.TempDir()
