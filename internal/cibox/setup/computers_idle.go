@@ -92,24 +92,15 @@ func idle(box *cibox.Box, h Host, pods PodLister) error {
 	return nil
 }
 
-// idleLogin is the login the pool is asked with: where the logins are keys, the set-up's own; else the monitor's
-// password, which is nowhere on the box but in the broker's config. Only the monitor's account may list the pool's pods.
+// idleLogin is the set-up's own login, which the pool is asked with: only the monitor's account may list its pods.
 func idleLogin(l layout, h Host) (brokerlogin.Login, error) {
-	data, found, err := read(h, l.pool(brokerconf.IdleCred))
+	data, _, err := read(h, l.pool(brokerconf.IdleCred))
 	if err != nil {
 		return brokerlogin.Login{}, err
 	}
 	var c brokerlogin.Credentials
-	if found {
-		if err := json.Unmarshal(data, &c); err != nil {
-			return brokerlogin.Login{}, errors.New("the login is not readable")
-		}
-		return brokerlogin.New(c)
+	if err := json.Unmarshal(data, &c); err != nil {
+		return brokerlogin.Login{}, errors.New("the login is not readable")
 	}
-	conf, _, err := read(h, l.pool(brokerconf.ConfigFile))
-	if err != nil {
-		return brokerlogin.Login{}, err
-	}
-	c, err = brokerconf.Login(string(conf), "monitor")
-	return brokerlogin.Login{Credentials: c}, err
+	return brokerlogin.New(c)
 }

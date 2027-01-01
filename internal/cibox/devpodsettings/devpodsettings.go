@@ -93,8 +93,8 @@ func (c Computer) Text() (string, error) {
 			missing = append(missing, name)
 		}
 	}
-	if _, err := computers.PodKeys(filepath.Join(folder, cibox.AgentKeyName)); err != nil {
-		missing = append(missing, cibox.AgentKeyName)
+	if !isFile(filepath.Join(folder, computers.SSHKeyFile)) {
+		missing = append(missing, computers.SSHKeyFile)
 	}
 	if !isFile(filepath.Join(folder, cibox.PoolConfigName)) {
 		missing = append(missing, cibox.PoolConfigName)
@@ -108,7 +108,7 @@ func (c Computer) Text() (string, error) {
 		return "", err
 	}
 	m := machine{
-		SSHKeyFile: at(CallerKey), PoolSSHKeyFile: at(cibox.AgentKeyName), FeedDir: filepath.ToSlash(folder), KnownHostsFile: at(KnownHosts),
+		SSHKeyFile: at(CallerKey), PoolSSHKeyFile: at(computers.SSHKeyFile), FeedDir: filepath.ToSlash(folder), KnownHostsFile: at(KnownHosts),
 		Pool: pool{URL: url, CredentialsFile: at(brokerconf.AgentCred), MonitorCredentialsFile: at(brokerconf.MonitorCred)},
 	}
 	if driver, store := filepath.Join(folder, brokerconf.DriverCred), filepath.Join(folder, cistoreConfig); brokerlogin.Present(driver) && isFile(store) { // without them the pod is brought up and does not report

@@ -84,7 +84,7 @@ func (q *request) commonFlags(f *flag.FlagSet) {
 	f.StringVar(&q.resultPath, "result", "", "where the result goes; a head whose result exists is not run again")
 	f.StringVar(&q.heartbeatPath, "heartbeat", "", "optional: a JSON file replaced once a minute and at each stage change")
 	f.BoolVar(&q.trial, "trial", false, "mark the record a trial: the rates leave it out")
-	f.StringVar(&q.poolLogin, "pool-login", os.Getenv("POD_POOL_LOGIN"), "the folder with this machine's pool login (pod-pool.toml, agent.json, agent_ssh_key); default $POD_POOL_LOGIN; then the config has no [pool] or ssh_key_file")
+	f.StringVar(&q.poolLogin, "pool-login", os.Getenv("POD_POOL_LOGIN"), "the folder with this machine's pool login (pod-pool.toml, agent.json or agent.nk, agent_ssh_key or computer_ssh_key); default $POD_POOL_LOGIN; then the config has no [pool] or ssh_key_file")
 	f.StringVar(&q.settingsFrom, "settings-from", "", "the checkout whose .env names the secrets files the model key (and deploy key) may come from; default the working repository")
 	f.StringVar(&q.deployKeyFile, "deploy-key-file", "", "a file holding the deploy key of an ssh repo_url, when neither the environment nor the secrets files have it")
 	f.StringVar(&q.factoryFile, "factory-file", "", "optional: the default branch's factory.toml, where the commit author and the counted logins come from when the config leaves them out; default origin/<base_branch>:factory.toml")

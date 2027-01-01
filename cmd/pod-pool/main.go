@@ -160,11 +160,9 @@ func brokerConfig(args []string, out, errs io.Writer) error {
 	var dir *string
 	var boxes []string
 	var listFile *string
-	var keys *bool
 	_, config, err := flagsFor("broker-config", args, errs, func(f *flag.FlagSet) {
 		dir = f.String("out", "", "folder for the config and the logins")
 		listFile = f.String("computers", "", "a computers.toml: the config takes each computer's keys")
-		keys = f.Bool("keys", false, "a key in place of each password, its seed in the same credentials file")
 		f.Func("product-box", "a product box to make logins for, repeatable", func(name string) error { boxes = append(boxes, name); return nil })
 	})
 	if err != nil {
@@ -186,15 +184,13 @@ func brokerConfig(args []string, out, errs io.Writer) error {
 			return fmt.Errorf("%s is not there", *listFile)
 		}
 	}
-	if err := brokerconf.WriteFor(*dir, cfg.Broker, nil, brokerconf.Made{Computers: list, Keys: *keys, Boxes: boxes}); err != nil {
+	if err := brokerconf.WriteFor(*dir, cfg.Broker, nil, brokerconf.Made{Computers: list, Boxes: boxes}); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "wrote %s, the logins %s, %s, %s, %s, %s, %s (job-runner serve) and %s (job-runner start, get, list, stop), %s (needs-you serve), %s (the owner's computers) and %s in %s\n",
 		brokerconf.ConfigFile, brokerconf.PoolCred, brokerconf.AgentCred, brokerconf.MonitorCred, brokerconf.ServeCred, brokerconf.DriverCred,
 		brokerconf.JobsCred, brokerconf.CallerCred, brokerconf.NeedsYouCred, brokerconf.OwnerCred, brokerconf.IssuerSeedFile, *dir)
-	if *keys {
-		fmt.Fprintf(out, "each login is a key, and %s is the set-up's own\n", brokerconf.IdleCred)
-	}
+	fmt.Fprintf(out, "each login is a key, and %s is the set-up's own\n", brokerconf.IdleCred)
 	for _, box := range boxes {
 		fmt.Fprintf(out, "wrote the product box %s's logins in %s\n", box, filepath.Join(*dir, brokerconf.BoxDir, box))
 	}

@@ -414,7 +414,7 @@ func validSHA256(h string) bool {
 	return true
 }
 
-// readLogin is the login of the credentials file the config names: its password, the key beside it, or both.
+// readLogin is the login of the credentials file the config names.
 func (a *app) readLogin(configured string) (brokerlogin.Login, error) {
 	if configured == "" {
 		return brokerlogin.Login{}, usageErr("config: [broker] credentials file is not set")
@@ -422,7 +422,7 @@ func (a *app) readLogin(configured string) (brokerlogin.Login, error) {
 	paths := secretfile.Paths(configured, a.environ, a.home)
 	l, err := brokerlogin.Load(paths[0])
 	if err != nil {
-		return l, usageErr("the broker credentials file %s cannot be used", paths[0])
+		return l, usageErr("the broker credentials file %s cannot be used: %v", paths[0], err)
 	}
 	return l, nil
 }

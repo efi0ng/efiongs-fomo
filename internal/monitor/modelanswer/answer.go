@@ -38,7 +38,7 @@ type Answerer struct {
 	// ReconnectWait is the pause between the connection's tries (a test shortens it).
 	ReconnectWait time.Duration
 	// ReconnectTries is how many tries a lost connection makes before it is closed and Serve reads the broker login again (default 30: a broker
-	// remade with another address or password, as the CI box is, is found without restarting the Monitor).
+	// remade with another address or login, as the CI box is, is found without restarting the Monitor).
 	ReconnectTries int
 }
 

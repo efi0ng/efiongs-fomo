@@ -480,13 +480,13 @@ func TestWrittenIsRelayedOnlyForKeysInTheJobsOwnFolder(t *testing.T) {
 	}
 }
 
-// Claim: serve signs in by its key, and keeps dialling a broker that refused that key: it answers again once the broker
+// Claim: serve keeps dialling a broker that refused that key: it answers again once the broker
 // takes the key, where a connection closed after two refusals would never answer.
-func TestServeWithAKeyDialsAgainAfterTheBrokerRefusedItTwice(t *testing.T) {
+func TestServeDialsAgainAfterTheBrokerRefusedItsKeyTwice(t *testing.T) {
 	old := reconnectWait
 	reconnectWait = 20 * time.Millisecond
 	t.Cleanup(func() { reconnectWait = old })
-	e := newEnvMade(t, nil, brokerconf.Made{Keys: true})
+	e := newEnv(t)
 	if r := e.token("runs", "job-1", 60); !r.OK {
 		t.Fatal(r.Error)
 	}

@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/efi0ng/efiongs-fomo/internal/brokerlogin"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/boxtest"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/cloud"
@@ -75,8 +74,7 @@ type world struct {
 	failCommand                 map[string]remote.Result // a command holding the key fails as said
 	failInput                   map[string]remote.Result // as failCommand, for what a command is given to read
 	settingsThere               bool
-	centralServes               bool   // the central Droplet a product box asks was started with --serve
-	pinned                      string // what the pinned pool program holds
+	centralServes               bool // the central Droplet a product box asks was started with --serve
 	own                         computers.Computer
 	tailErr                     error
 	joinsAs                     string // the first label of a Droplet machine's tailnet name, where it is not its own
@@ -110,7 +108,7 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.own, w.pinned = own, brokerlogin.BadSeed
+	w.own = own
 	w.listed()
 	return w
 }
@@ -175,10 +173,9 @@ func (w *world) deps() start.Deps {
 		Box: w.box, Values: valuesOf(w.values), Cloud: (*fakeCloud)(w), Tailscale: fakeTailscale{}, Tailnet: (*fakeTailnet)(w), SSH: (*fakeSSH)(w),
 		Pool:       func(folder string) status.Pool { return fakePool{w: w, folder: folder} },
 		LiveFolder: w.liveDir, Folder: w.liveDir, Home: w.home,
-		AppLogin:    func(context.Context, string, string) (string, error) { return w.appLogin, nil },
-		Preflight:   func(context.Context) error { return nil },
-		PoolProgram: func() ([]byte, error) { return []byte(w.pinned), nil },
-		Launcher:    func() (string, string, error) { return "https://example.test/fomo-linux-amd64", launcherSum, nil },
+		AppLogin:  func(context.Context, string, string) (string, error) { return w.appLogin, nil },
+		Preflight: func(context.Context) error { return nil },
+		Launcher:  func() (string, string, error) { return "https://example.test/fomo-linux-amd64", launcherSum, nil },
 		RoundTrip: func(_ context.Context, host string) (time.Duration, bool) {
 			d, ok := w.regionMs[strings.TrimSuffix(host, ".digitaloceanspaces.com")]
 			return d, ok

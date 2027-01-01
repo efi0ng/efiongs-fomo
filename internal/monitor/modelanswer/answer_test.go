@@ -14,13 +14,12 @@ import (
 	"time"
 
 	"github.com/nats-io/nats-server/v2/server"
-	"github.com/nats-io/nats.go"
 
-	"github.com/efi0ng/efiongs-fomo/internal/brokerlogin"
 	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/broker"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/chatgpttoken"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/logins"
+	"github.com/efi0ng/efiongs-fomo/internal/pool/pooltest"
 )
 
 // Made-up tokens: a test fails when one of them reaches an answer's other fields or a log line.
@@ -65,10 +64,13 @@ func answerer(s *logins.Service, paid bool, wait time.Duration, book *logbook) *
 	return &Answerer{Token: s.Token, UsePaidKey: func() bool { return paid }, NoTokenWait: wait, Log: book.add, ReconnectWait: 50 * time.Millisecond}
 }
 
+// monitorLogin is the one login the broker of these tests knows.
+var monitorLogin, monitorUser = pooltest.NewLogin("monitor")
+
 func startBroker(t *testing.T, port int) *server.Server {
 	t.Helper()
 	s, err := server.NewServer(&server.Options{Host: "127.0.0.1", Port: port, NoLog: true, NoSigs: true,
-		Users: []*server.User{{Username: "monitor", Password: "pw"}}})
+		Nkeys: []*server.NkeyUser{{Nkey: monitorUser.Nkey}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +83,7 @@ func startBroker(t *testing.T, port int) *server.Server {
 
 func login(b *server.Server) func() (broker.Login, error) {
 	return func() (broker.Login, error) {
-		return broker.Login{URL: b.ClientURL(), Sign: brokerlogin.Login{Credentials: brokerlogin.Credentials{User: "monitor", Password: "pw"}}}, nil
+		return broker.Login{URL: b.ClientURL(), Sign: monitorLogin}, nil
 	}
 }
 
@@ -97,7 +99,7 @@ func serve(t *testing.T, a *Answerer, b *server.Server) {
 // ask is `review`'s request: {"v":1}, the first answer within wait. The raw bytes come back with the decoded answer.
 func ask(t *testing.T, b *server.Server, wait time.Duration) (modellogin.Answer, []byte, error) {
 	t.Helper()
-	nc, err := nats.Connect(b.ClientURL(), nats.UserInfo("monitor", "pw"))
+	nc, err := monitorLogin.Connect(b.ClientURL())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,8 +16,8 @@ import (
 // The files of a pool login folder, in the layout `pod-pool` clients keep on a machine.
 const (
 	LoginConfigFile = "pod-pool.toml" // [broker] url
-	LoginCredsFile  = "agent.json"    // the agent login `pod-pool broker-config` wrote
-	LoginSSHKeyFile = "agent_ssh_key" // this machine's private key; the pool puts its public key on every pod
+	LoginCredsFile  = "agent.json"    // the agent login `pod-pool broker-config` wrote; a computer's agent.nk beside it stands in
+	LoginSSHKeyFile = "agent_ssh_key" // the server's private key, whose public half is on every pod; a computer's computer_ssh_key beside it stands in
 )
 
 // Login is how this machine reaches the pool: the broker, its login and the key that reaches the pods.
@@ -46,11 +46,11 @@ func (c Config) Login(folder string) (Login, error) {
 	if _, err := os.Stat(filepath.Join(folder, LoginConfigFile)); err != nil {
 		return lacks(LoginConfigFile)
 	}
-	// A computer's own keys do as well as the shared files.
+	// A computer's own keys lie beside these names and stand in for the files.
 	if !brokerlogin.Present(l.CredentialsFile) {
 		return lacks(LoginCredsFile)
 	}
-	if _, err := computers.PodKeys(l.SSHKeyFile); err != nil {
+	if _, err := computers.PodKey(l.SSHKeyFile); err != nil {
 		return lacks(LoginSSHKeyFile)
 	}
 	var file struct {

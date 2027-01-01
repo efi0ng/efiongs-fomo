@@ -15,6 +15,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/boxtest"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/project"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/settings"
+	"github.com/efi0ng/efiongs-fomo/internal/pool/pooltest"
 )
 
 const planTOML = "[plan]\nworktrees = \"../trees\"\nbase = \"main\"\n"
@@ -233,7 +234,8 @@ func TestCheckPrintsNoSecretAndWritesNothing(t *testing.T) {
 	good := filepath.Join(home, "good.env")
 	write(t, good, "API_KEY=value-marker-3\n")
 	logins := filepath.Join(home, "broker")
-	write(t, filepath.Join(logins, "monitor.json"), `{"user":"monitor","password":"value-marker-4"}`)
+	login, _ := pooltest.NewLogin("monitor")
+	write(t, filepath.Join(logins, "monitor.json"), fmt.Sprintf(`{"user":"monitor","seed":%q}`, login.Seed))
 	write(t, filepath.Join(logins, "pod-pool.toml"), "[broker]\nurl = \"nats://127.0.0.1:4222\"\n")
 	work := checkout(t, "alpha", false)
 	text := fmt.Sprintf("secrets_files = [%q, %q, %q]\nbroker_login_folder = %q\nlogin_folder = %q\ndroplet = \"sample-ci\"\n[daily_limits]\nspend_usd = 12.5\n",
@@ -243,7 +245,7 @@ func TestCheckPrintsNoSecretAndWritesNothing(t *testing.T) {
 	if code != 1 || !strings.Contains(errs, secrets+", line 2: not KEY=VALUE") {
 		t.Fatalf("code %d; the secrets file's bad line is not named by file and line:\n%s", code, errs)
 	}
-	if strings.Contains(out+errs, "value-marker") {
+	if strings.Contains(out+errs, "value-marker") || strings.Contains(out+errs, login.Seed) {
 		t.Errorf("a secret value is in the output:\n%s\n%s", out, errs)
 	}
 	for _, want := range []string{"droplet: sample-ci", "daily limits: spend $12.50, models not set", "a login and the broker's address are there", "absent.env is not there"} {

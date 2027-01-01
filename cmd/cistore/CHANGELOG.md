@@ -1,5 +1,9 @@
 # cistore changelog
 
+## 0.14.0
+
+- Every broker sign-in is with a key. A credentials file that holds only a password is refused, saying to run `ci-box computer set-up` on a computer.
+
 ## 0.13.0
 
 - `serve` keeps dialling after the broker refused its key twice.

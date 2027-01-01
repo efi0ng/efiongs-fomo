@@ -57,7 +57,7 @@ func TestSetUpShowsOnlyPublicKeysAndItsLineListsTheComputer(t *testing.T) {
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	old := []byte(`{"user":"agent","password":"sentinel"}`)
+	old := []byte(`{"user":"agent","seed":"sentinel"}`)
 	if err := os.WriteFile(filepath.Join(folder, "agent.json"), old, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestSetUpShowsOnlyPublicKeysAndItsLineListsTheComputer(t *testing.T) {
 	private = append(private, strings.Split(string(ssh), "\n")[1])
 	for _, secret := range append(private, "sentinel") {
 		if strings.Contains(first, secret) {
-			t.Fatal("set-up showed a private key or a password")
+			t.Fatal("set-up showed a private key")
 		}
 	}
 	if now, _ := os.ReadFile(filepath.Join(folder, "agent.json")); !bytes.Equal(now, old) {

@@ -70,7 +70,7 @@ Where the keys come from (never printed, never on a command line): the model key
 
 Only the name is on the command line, never a key. `review session` has no such flag.
 
-Pool login: `--pool-login DIR` (default the environment variable `POD_POOL_LOGIN`) is a folder holding `pod-pool.toml` (`[broker] url`), `agent.json` (the agent login `pod-pool broker-config` wrote) and `agent_ssh_key` (this machine's private key). With it the config leaves out `[pool]` and `ssh_key_file` (giving both is an error); without it the config must have them. A missing file is refused, named, before any lease. `record_dir` may be relative or left out (then `tmp/review/_records`): a relative one resolves against the working folder the command is run in.
+Pool login: `--pool-login DIR` (default the environment variable `POD_POOL_LOGIN`) is a folder holding `pod-pool.toml` (`[broker] url`), the agent login (`agent.json`, which `pod-pool broker-config` writes; on a computer its own `agent.nk`) and the ssh key to the pods (`agent_ssh_key`; on a computer its own `computer_ssh_key`). With it the config leaves out `[pool]` and `ssh_key_file` (giving both is an error); without it the config must have them. A missing file is refused, named, before any lease. `record_dir` may be relative or left out (then `tmp/review/_records`): a relative one resolves against the working folder the command is run in.
 
 With `work_user` (optional, a user name that exists on the pod once `setup` has run) every command after `install`
 and `check` runs as that user (`setpriv`, its own groups and home): both passes, `report`, `test`, the triage's git
