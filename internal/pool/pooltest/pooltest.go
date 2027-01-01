@@ -4,17 +4,21 @@ package pooltest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"sort"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/efi0ng/efiongs-fomo/internal/brokerlogin"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nkeys"
 )
 
 // Clock is a clock that moves only when told to.
@@ -250,10 +254,10 @@ func (f *Fake) MarkOf(name string) (time.Time, bool) {
 }
 
 // Server starts an in-process nats-server with JetStream on a free port; with configFile it takes that file's
-// settings (the file picks the folder and the port).
+// settings (the file picks the folder and the port). Without one it takes any login, a key among them.
 func Server(t testing.TB, configFile string) *server.Server {
 	t.Helper()
-	opts := &server.Options{Host: "127.0.0.1", Port: -1, JetStream: true, StoreDir: t.TempDir(), NoLog: true, NoSigs: true}
+	opts := &server.Options{Host: "127.0.0.1", Port: -1, JetStream: true, StoreDir: t.TempDir(), NoLog: true, NoSigs: true, AlwaysEnableNonce: true}
 	if configFile != "" {
 		var err error
 		if opts, err = server.ProcessConfigFile(configFile); err != nil {
@@ -277,6 +281,49 @@ func Server(t testing.TB, configFile string) *server.Server {
 	return s
 }
 
+// Key signs in with the seed in a credentials file that broker-config wrote.
+func Key(t testing.TB, credentialsFile string) nats.Option {
+	t.Helper()
+	var c brokerlogin.Credentials
+	data, err := os.ReadFile(credentialsFile)
+	if err == nil {
+		err = json.Unmarshal(data, &c)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := nkeys.FromSeed([]byte(c.Seed))
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, err := key.PublicKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return nats.Nkey(public, key.Sign)
+}
+
+// NewLogin is a sign-in of user with a new key, and the broker's user for it, for a broker made in a test.
+func NewLogin(user string) (brokerlogin.Login, *server.NkeyUser) {
+	key, err := nkeys.CreateUser()
+	if err != nil {
+		panic(err)
+	}
+	seed, err := key.Seed()
+	if err != nil {
+		panic(err)
+	}
+	login, err := brokerlogin.New(brokerlogin.Credentials{User: user, Seed: string(seed)})
+	if err != nil {
+		panic(err)
+	}
+	public, err := key.PublicKey()
+	if err != nil {
+		panic(err)
+	}
+	return login, &server.NkeyUser{Nkey: public}
+}
+
 // Connect connects to s and closes the connection with the test.
 func Connect(t testing.TB, s *server.Server, opts ...nats.Option) *nats.Conn {
 	t.Helper()
@@ -289,10 +336,10 @@ func Connect(t testing.TB, s *server.Server, opts ...nats.Option) *nats.Conn {
 }
 
 // Refuses stands in for `cistore serve`, whom a broker with the auth callout asks about a sign-in it does not know: it
-// refuses every one at once. With no one there the broker lets such a connection time out. user and password are serve's.
-func Refuses(t testing.TB, s *server.Server, user, password string) {
+// refuses every one at once. With no one there the broker lets such a connection time out. serve is serve's sign-in.
+func Refuses(t testing.TB, s *server.Server, serve nats.Option) {
 	t.Helper()
-	nc := Connect(t, s, nats.UserInfo(user, password), nats.MaxReconnects(0))
+	nc := Connect(t, s, serve, nats.MaxReconnects(0))
 	if _, err := nc.Subscribe("$SYS.REQ.USER.AUTH", func(m *nats.Msg) { _ = m.Respond([]byte("no")) }); err != nil {
 		t.Fatal(err)
 	}

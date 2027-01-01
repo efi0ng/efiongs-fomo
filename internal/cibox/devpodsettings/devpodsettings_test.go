@@ -84,7 +84,7 @@ func newPC(t *testing.T, devPod string) *pc {
 	p.where = cibox.Where{Root: b.Root, Home: home, GOOS: "linux", Environ: []string{"XDG_CONFIG_HOME=" + filepath.Join(home, "cfg")}}
 	p.local = cibox.LocalFolder(p.where)
 	p.folder = b.Credentials(p.where)
-	for name, text := range map[string]string{"agent.json": "x", "monitor.json": "x", "agent_ssh_key": "x", "driver.json": "x",
+	for name, text := range map[string]string{"agent.json": "x", "monitor.json": "x", "computer_ssh_key": "x", "driver.json": "x",
 		"pod-pool.toml": "[broker]\nurl = \"nats://100.64.0.7:4222\"\n", "cistore.toml": "[broker]\nurl = \"nats://100.64.0.7:4222\"\n"} {
 		p.write(filepath.Join(p.folder, name), text)
 	}
@@ -129,7 +129,7 @@ func TestTheDevPodReaderAcceptsTheFileWithAndWithoutTheExtraText(t *testing.T) {
 		t.Fatalf("without the extra text: %v", err)
 	}
 	slash := filepath.ToSlash
-	if got.Pool.URL != "nats://100.64.0.7:4222" || got.Pool.CredentialsFile != slash(filepath.Join(p.folder, "agent.json")) || got.PoolSSHKeyFile != slash(filepath.Join(p.folder, "agent_ssh_key")) ||
+	if got.Pool.URL != "nats://100.64.0.7:4222" || got.Pool.CredentialsFile != slash(filepath.Join(p.folder, "agent.json")) || got.PoolSSHKeyFile != slash(filepath.Join(p.folder, "computer_ssh_key")) ||
 		got.Report == nil || got.Report.DriverCredentialsFile != slash(filepath.Join(p.folder, "driver.json")) || len(got.Targets) != 0 {
 		t.Errorf("read %+v", got)
 	}

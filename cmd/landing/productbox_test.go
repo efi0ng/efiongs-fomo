@@ -63,11 +63,8 @@ func newBoxWorld(t *testing.T) *boxWorld {
 	w.config = filepath.Join(dir, "job-runner.toml")
 	gitfixture.Write(t, dir, "job-runner.toml", fmt.Sprintf("grace_seconds = 1\nlog_dir = %q\nbox = %q\n[broker]\nurl = %q\ncredentials_file = %q\n[kinds.pr-test-%s]\ncommand = [\"true\"]\ndir = %q\ntime_limit_seconds = 10\n",
 		dir, boxName, server.ClientURL(), w.login, boxName, dir))
-	caller, err := brokerconf.LoadCredentials(filepath.Join(broker, brokerconf.CallerCred))
-	if err != nil {
-		t.Fatal(err)
-	}
-	nc := pooltest.Connect(t, server, nats.UserInfo(caller.User, caller.Password))
+	nc := pooltest.Connect(t, server, pooltest.Key(t, filepath.Join(broker, brokerconf.CallerCred)))
+	var err error
 	if w.ends, err = nc.SubscribeSync(jobs.EndSubject(boxName, "*")); err != nil {
 		t.Fatal(err)
 	}

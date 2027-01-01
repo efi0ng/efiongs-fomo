@@ -12,7 +12,7 @@ import (
 // What a running central Droplet does with a new list of computers, for `ci-box box push`, in one process under the push
 // lock: it asks that nothing runs, holds the landing daemon back, gives the broker and the pool the list's keys, restarts
 // them, and starts the daemon again. A list that is not in effect with a running daemon at the end is taken back.
-// Nothing here says or returns a line of the broker's config, which holds every password.
+// Nothing here says or returns a line of the broker's config.
 
 // Sent is a list as a push sent it: its text, its digest there, and the digest of the list the push read on this box.
 type Sent struct {

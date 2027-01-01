@@ -14,7 +14,6 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/jobs"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 	"github.com/efi0ng/efiongs-fomo/internal/pool/pooltest"
-	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
@@ -27,14 +26,7 @@ func TestCommandsTellAnUnknownJobFromNoAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := pooltest.Server(t, filepath.Join(dir, brokerconf.ConfigFile))
-	creds := func(file string) brokerconf.Credentials {
-		c, err := brokerconf.LoadCredentials(filepath.Join(dir, file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return c
-	}
-	service := pooltest.Connect(t, srv, nats.UserInfo(creds(brokerconf.JobsCred).User, creds(brokerconf.JobsCred).Password))
+	service := pooltest.Connect(t, srv, pooltest.Key(t, filepath.Join(dir, brokerconf.JobsCred)))
 	exe, _ := os.Executable()
 	file := filepath.Join(dir, "jobs.toml")
 	text := fmt.Sprintf("grace_seconds = 1\nlog_dir = %q\n[broker]\nurl = %q\ncredentials_file = %q\n[kinds.noop]\ncommand = [%q, \"-test.run=^$\"]\ndir = %q\ntime_limit_seconds = 30\n",

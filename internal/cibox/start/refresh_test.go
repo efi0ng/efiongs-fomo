@@ -16,6 +16,7 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/boxreading"
 	"github.com/efi0ng/efiongs-fomo/internal/brokerconf"
+	"github.com/efi0ng/efiongs-fomo/internal/brokerlogin"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/boxtest"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/cloud"
@@ -272,14 +273,8 @@ func TestAProductBoxThatExistsAndCannotBeRefreshedIsNamedAndNotBuilt(t *testing.
 		"not on tailnet": {func(b *upBox) { b.w.peerAfter = 1000 }, "exists and is not on the tailnet"},
 		"never finished": {func(b *upBox) { b.w.failCommand["factory-jobs.service"] = remote.Result{Code: 1} },
 			"run `ci-box stop --product example-product` and then `ci-box start --product example-product`"},
-		"central down": {func(b *upBox) { b.w.extraPeers = nil }, "the central Droplet example-factory is not on the tailnet"},
-		"no logins":    {func(b *upBox) { b.w.failCommand["product-logins"] = remote.Result{Code: 1} }, "gave no logins for the product box"},
-		"a release that cannot read the new keys": {func(b *upBox) {
-			for _, at := range boxLogins {
-				b.w.put(otherIP, at[1], []byte(`{"user":"u","seed":"s"}`))
-			}
-			b.w.failCommand["grep -q -F"] = remote.Result{Code: 1}
-		}, "run `ci-box stop --product example-product` and then `ci-box start --product example-product`"},
+		"central down":   {func(b *upBox) { b.w.extraPeers = nil }, "the central Droplet example-factory is not on the tailnet"},
+		"no logins":      {func(b *upBox) { b.w.failCommand["product-logins"] = remote.Result{Code: 1} }, "gave no logins for the product box"},
 		"set-up refused": {func(b *upBox) { b.w.failCommand[provisionIt] = remote.Result{Code: 1} }, "the set-up under its service failed"},
 	} {
 		b := upProductBox(t)
@@ -337,14 +332,13 @@ func TestTheRefreshedFilesOpenTheBrokerMadeAnew(t *testing.T) {
 		}
 	}
 	connect := func(name string) (*nats.Conn, error) {
-		var c brokerconf.Credentials
 		file := filepath.Join(t.TempDir(), name)
 		b.w.write(file, string(b.w.files[boxIP][boxLogins[name][0]]))
-		c, err := brokerconf.LoadCredentials(file)
+		login, err := brokerlogin.Load(file)
 		if err != nil {
 			return nil, err
 		}
-		nc, err := nats.Connect(srv.ClientURL(), nats.UserInfo(c.User, c.Password))
+		nc, err := login.Connect(srv.ClientURL())
 		if err == nil {
 			t.Cleanup(nc.Close)
 		}
@@ -386,11 +380,7 @@ func TestTheRefreshedFilesOpenTheBrokerMadeAnew(t *testing.T) {
 		t.Errorf("the agent's login: %v", err)
 	}
 
-	serve, err := brokerconf.LoadCredentials(filepath.Join(anew, brokerconf.ServeCred))
-	if err != nil {
-		t.Fatal(err)
-	}
-	hears := pooltest.Connect(t, srv, nats.UserInfo(serve.User, serve.Password))
+	hears := pooltest.Connect(t, srv, pooltest.Key(t, filepath.Join(anew, brokerconf.ServeCred)))
 	if _, err := hears.Subscribe(boxreading.SubjectProducts, func(m *nats.Msg) { _ = m.Respond([]byte(`{"ok":true}`)) }); err != nil {
 		t.Fatal(err)
 	}

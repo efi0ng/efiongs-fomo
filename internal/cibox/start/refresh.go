@@ -129,15 +129,6 @@ func (r *run) giveLogins(ctx context.Context, central string) error {
 	if why != "" {
 		return errors.New(why)
 	}
-	if holdKeys(logins) {
-		reads, err := r.readsKeys(ctx, box, r.ip)
-		if err != nil {
-			return err
-		}
-		if !reads {
-			return &ownWay{"its release cannot read the new keys", box.Droplet.Name}
-		}
-	}
 	note.Broker = fmt.Sprintf("nats://%s:%d", peer.DNS, box.Pool.BrokerPort)
 	box.Product.Broker = note.Broker
 	r.say("%s: its job service does not answer: giving it the logins of %s", box.Droplet.Name, central)

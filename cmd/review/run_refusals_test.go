@@ -123,7 +123,7 @@ func TestRunRefusesBeforeAnyLeaseAndNeverPrintsTheKey(t *testing.T) {
 		}
 	}
 	t.Run("missing login file", func(t *testing.T) { refused(t, "lacks agent.json") })
-	if err := os.WriteFile(filepath.Join(r.login, "agent.json"), []byte(`{"user":"u","password":"p"}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(r.login, "agent.json"), []byte(`{"user":"u","seed":"s"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Run("unpushed head", func(t *testing.T) { refused(t, "origin has no branch wip/x") })

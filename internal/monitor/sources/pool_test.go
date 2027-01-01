@@ -8,10 +8,10 @@ import (
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
 
-	"github.com/efi0ng/efiongs-fomo/internal/brokerlogin"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/broker"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/project"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
+	"github.com/efi0ng/efiongs-fomo/internal/pool/pooltest"
 )
 
 // broker is an in-process nats-server on a random loopback port with one login, and a pool service answering pods.list with what
@@ -22,10 +22,13 @@ type poolBroker struct {
 	body *[]byte
 }
 
+// monitorLogin is the one login the broker of these tests knows.
+var monitorLogin, monitorUser = pooltest.NewLogin("monitor")
+
 func startBroker(t *testing.T) poolBroker {
 	t.Helper()
 	s, err := server.NewServer(&server.Options{Host: "127.0.0.1", Port: -1, NoLog: true, NoSigs: true,
-		Users: []*server.User{{Username: "monitor", Password: "pw"}}})
+		Nkeys: []*server.NkeyUser{monitorUser}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +37,7 @@ func startBroker(t *testing.T) poolBroker {
 		t.Fatal("the in-process broker did not start")
 	}
 	t.Cleanup(s.Shutdown)
-	nc, err := nats.Connect(s.ClientURL(), nats.UserInfo("monitor", "pw"))
+	nc, err := monitorLogin.Connect(s.ClientURL())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +65,7 @@ func (b poolBroker) deps(login func() (broker.Login, error)) PoolDeps {
 }
 
 func (b poolBroker) login() (broker.Login, error) {
-	return broker.Login{URL: b.url, Sign: brokerlogin.Login{Credentials: brokerlogin.Credentials{User: "monitor", Password: "pw"}}}, nil
+	return broker.Login{URL: b.url, Sign: monitorLogin}, nil
 }
 
 const poolAnswer = `{"protocol":1,"box":"box-a","pods":[
@@ -214,7 +217,7 @@ func TestARefusedLoginIsToldFromABrokerOutOfReach(t *testing.T) {
 	b := startBroker(t)
 	wrong := func() (broker.Login, error) {
 		l, err := b.login()
-		l.Sign.Password = "another"
+		l.Sign, _ = pooltest.NewLogin("monitor")
 		return l, err
 	}
 	gone := func() (broker.Login, error) {

@@ -472,7 +472,7 @@ func TestTwoComputersListTheSameProjectsAndLimits(t *testing.T) {
 	}
 }
 
-// Claim: remove says first to delete the Tailscale device, then that the shared passwords still hold; the computer drops
+// Claim: remove says first to delete the Tailscale device; the computer drops
 // out of the list and of every file's readers, and every key it may hold is named. Set changes its own line alone.
 func TestRemoveTakesTheComputerOutOfEveryFileAndNamesTheKeys(t *testing.T) {
 	r := newRepository(t)
@@ -486,11 +486,11 @@ func TestRemoveTakesTheComputerOutOfEveryFileAndNamesTheKeys(t *testing.T) {
 		t.Fatal(err, first.out.String())
 	}
 	lines := strings.Split(first.out.String(), "\n")
-	if !strings.HasPrefix(lines[2], "acting as the owner") {
-		t.Error("who:", lines[:3])
+	if !strings.HasPrefix(lines[1], "acting as the owner") {
+		t.Error("who:", lines[:2])
 	}
-	if !strings.Contains(lines[0], "Tailscale") || !strings.Contains(lines[1], "shared passwords") {
-		t.Error("the first lines:", lines[:2])
+	if !strings.Contains(lines[0], "Tailscale") {
+		t.Error("the first line:", lines[0])
 	}
 	for _, name := range []string{"shared SHARED_TOKEN", "agent-one ONE_TOKEN", "agent-eva EVA_TOKEN", "keys/one.pem", "keys/pages-key", "keys/efiongs-fomo-ci-deploy"} {
 		if !strings.Contains(first.out.String(), name) {

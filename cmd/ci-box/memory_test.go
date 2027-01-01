@@ -52,6 +52,7 @@ func TestTheLineIsPrintedAndTheUnitEndsWellWhateverTheSendMeets(t *testing.T) {
 		t.Fatal(err)
 	}
 	real := pooltest.Server(t, filepath.Join(broker, brokerconf.ConfigFile))
+	pooltest.Refuses(t, real, pooltest.Key(t, filepath.Join(broker, brokerconf.ServeCred)))
 	open := pooltest.Server(t, "") // takes any login: serve is played by a subscriber
 	mark, missing := filepath.Join(dir, "mark"), filepath.Join(dir, "none")
 	if err := os.WriteFile(mark, nil, 0o600); err != nil {
@@ -74,7 +75,8 @@ func TestTheLineIsPrintedAndTheUnitEndsWellWhateverTheSendMeets(t *testing.T) {
 	}
 	driver := filepath.Join(broker, brokerconf.DriverCred)
 	wrong := filepath.Join(dir, "wrong.json")
-	if err := os.WriteFile(wrong, []byte(`{"user":"driver","password":"wrong-password"}`), 0o600); err != nil {
+	unknown, _ := pooltest.NewLogin("driver")
+	if err := os.WriteFile(wrong, fmt.Appendf(nil, `{"user":"driver","seed":%q}`, unknown.Seed), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	run := func(sender memory.Sender) string {
@@ -103,7 +105,7 @@ func TestTheLineIsPrintedAndTheUnitEndsWellWhateverTheSendMeets(t *testing.T) {
 	said("no settings file", noStore, "names no broker")
 	said("no login", box(open.ClientURL(), missing), "login cannot be read")
 	said("no broker", box("nats://127.0.0.1:1", driver), "cannot be reached")
-	said("a wrong password", box(real.ClientURL(), wrong), "refused the driver login")
+	said("a key the broker does not know", box(real.ClientURL(), wrong), "refused the driver login")
 	said("a login without the right", box(real.ClientURL(), filepath.Join(broker, brokerconf.ServeCred)), "refused the send")
 	said("no serve", box(real.ClientURL(), driver), "nothing takes readings")
 	product := box(open.ClientURL(), driver)

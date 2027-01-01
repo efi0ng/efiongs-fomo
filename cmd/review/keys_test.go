@@ -55,7 +55,7 @@ func TestAGrantedModelKeyLeavesTheConfigNoSecretToName(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "secrets.env"), []byte("TEST_MODEL_KEY="+decoy+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(r.login, "agent.json"), []byte(`{"user":"u","password":"p"}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(r.login, "agent.json"), []byte(`{"user":"u","seed":"s"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var out, errs bytes.Buffer

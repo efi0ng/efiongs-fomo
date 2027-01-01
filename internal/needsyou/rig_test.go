@@ -31,11 +31,7 @@ type rig struct {
 }
 
 func login(t *testing.T, dir, file string) nats.Option {
-	c, err := brokerconf.LoadCredentials(filepath.Join(dir, file))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return nats.UserInfo(c.User, c.Password)
+	return pooltest.Key(t, filepath.Join(dir, file))
 }
 
 func newRig(t *testing.T) *rig {

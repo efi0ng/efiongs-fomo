@@ -55,15 +55,6 @@ func TestARefusedStartSaysTodaysWordsAndCreatesAndDeletesNothing(t *testing.T) {
 			w.own = other
 			w.listed()
 		}, "computers.toml does not list this computer's keys, so it could not reach the new box: run `ci-box computer set-up` here, then `ci-box computer add` with the line it prints"},
-		"keys an old release cannot read": {func(w *world, o *start.Options) {
-			w.box.Central.Droplet.BrokerKeys, w.pinned = true, "an older pod-pool"
-		},
-			"the box's logins are to be keys (droplet.broker_keys) and the release this computer pins cannot read one"},
-		"keys a product box cannot read": {func(w *world, o *start.Options) {
-			w.box.Central.Droplet.BrokerKeys = true
-			w.productUp()
-			w.failCommand["grep -q -F"] = remote.Result{Code: 1}
-		}, "the product box example-product is up on a release that cannot read a key: end it with `ci-box stop --product example-product --force` (which ends any job on it), then run this start again, then `ci-box start --product example-product`"},
 		"a branch":                   {func(w *world, o *start.Options) { o.Ref = "main" }, "--ref is for a product box; a central Droplet runs the Factory's release."},
 		"a program for the live box": {func(w *world, o *start.Options) { o.ProgramFile = "x" }, "a program file is only for a trial box"},
 	}

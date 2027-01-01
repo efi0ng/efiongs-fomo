@@ -44,7 +44,7 @@ func TestDevPodSettingsWritesTheFileOrSaysWhyNot(t *testing.T) {
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for name, text := range map[string]string{"agent.json": "x", "monitor.json": "x", "agent_ssh_key": "x", "pod-pool.toml": "[broker]\nurl = \"nats://100.64.0.7:4222\"\n"} {
+	for name, text := range map[string]string{"agent.json": "x", "monitor.json": "x", "computer_ssh_key": "x", "pod-pool.toml": "[broker]\nurl = \"nats://100.64.0.7:4222\"\n"} {
 		if err := os.WriteFile(filepath.Join(folder, name), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}

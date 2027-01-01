@@ -142,11 +142,6 @@ func (r *run) refuseProduct(ctx context.Context, box *cibox.Box, central string)
 	if p.logins, why = r.readLogins(ctx, box, central, peer.IP); why != "" {
 		return p, why, nil
 	}
-	if holdKeys(p.logins) {
-		if why = r.pinnedRefusal(); why != "" {
-			return p, why, nil
-		}
-	}
 	r.d.Box = box
 	if r.o.Size == "" {
 		r.o.Size = box.Droplet.Size
