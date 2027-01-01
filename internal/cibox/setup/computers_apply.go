@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -88,8 +89,12 @@ func applyList(box *cibox.Box, h Host, list computers.List, text []byte) (change
 	// Those running now are those that must run after: the broker's restart takes the services bound to it down with it.
 	c.services = []string{box.Services.Broker}
 	for _, s := range []string{box.Services.Pool, box.Services.Cistore, box.Services.Jobs, box.Services.NeedsYou} {
-		if active(h, s) {
+		switch code, _ := h.Run([]string{systemctl, "is-active", "--quiet", s + ".service"}); code {
+		case 0:
 			c.services = append(c.services, s)
+		case 3, 4: // not running, or no such service
+		default:
+			return c, fmt.Errorf("cannot tell whether %s runs; nothing was changed", s)
 		}
 	}
 	var failed error
@@ -123,11 +128,10 @@ func (c change) undo(box *cibox.Box, h Host) error {
 			back = append(back, f.path)
 		}
 	}
-	err := restart(h, c.services)
-	if len(back) > 0 {
+	if len(back) > 0 { // a restart would run on files that do not belong together
 		return fmt.Errorf("%s could not be put back: the box needs a look by hand", strings.Join(back, ", "))
 	}
-	if err != nil {
+	if err := restart(h, c.services); err != nil {
 		return fmt.Errorf("the old files are back, but %w", err)
 	}
 	return nil
@@ -151,23 +155,32 @@ func checkBrokerConfig(l layout, h Host, text string, spec Spec) error {
 	return nil
 }
 
-// restart restarts the broker, the first of services, then starts the rest and checks that each still runs a little later:
-// a service that fails as it starts is still "active" at once.
+// restart restarts the broker, the first of services, then starts the rest and waits until all have stayed up.
 func restart(h Host, services []string) error {
 	code, _ := h.Run([]string{systemctl, "restart", services[0] + ".service"})
 	if code != 0 {
 		return fmt.Errorf("%s did not restart", services[0])
 	}
-	for _, s := range services[1:] {
-		if code, _ := h.Run([]string{systemctl, "start", s + ".service"}); code != 0 {
-			return fmt.Errorf("%s did not start", s)
+	for _, s := range services[1:] { // one that fails here may still come back: settled says
+		h.Run([]string{systemctl, "start", s + ".service"})
+	}
+	return settled(h, services)
+}
+
+// settled waits until every service is up at two looks in a row: one that fails as it starts is "active" for a moment.
+// One started before the broker answers ends, and systemd starts it again 10 seconds later, so one look says too little.
+func settled(h Host, services []string) error {
+	down, up := "", 0
+	for range settleLooks {
+		h.Sleep(settleWait)
+		i := slices.IndexFunc(services, func(s string) bool { return !active(h, s) })
+		if i >= 0 {
+			down, up = services[i], 0
+			continue
+		}
+		if up++; up == 2 {
+			return nil
 		}
 	}
-	h.Sleep(settleWait)
-	for _, s := range services {
-		if !active(h, s) {
-			return fmt.Errorf("%s does not stay up", s)
-		}
-	}
-	return nil
+	return fmt.Errorf("%s did not come up and stay up in time", down)
 }
