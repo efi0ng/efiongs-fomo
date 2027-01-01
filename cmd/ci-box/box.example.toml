@@ -11,6 +11,7 @@ name = "example-factory"
 # swap_gb = 2
 tag = "tag:example-factory"
 pod_tag = "tag:example-pod"
+# broker_keys = true        # a key for each service and product box in place of a password, at the next start
 
 # The GitHub App the central daemon lands and reviews with: its secrets are named, never written here.
 [app]
