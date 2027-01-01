@@ -1,5 +1,17 @@
 # job-runner changelog
 
+## 0.5.0
+
+- A broker credentials file may hold a key in place of a password.
+
+## 0.4.6
+
+- Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.
+
+## 0.4.5
+
+- Signs in to the broker with a key where one lies beside the login file.
+
 ## 0.4.4
 
 Built with the pool's new `registry_id` of a repository's `image`. Nothing changes in what this tool does.

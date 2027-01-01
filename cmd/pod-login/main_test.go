@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -186,11 +187,31 @@ func TestPrepareOpenCodeThenPushFillsTheRow(t *testing.T) {
 	if code, out := push(t, e, payloadJSON("pi", token)); code != 0 || out != "opencode: created\n" {
 		t.Fatalf("code %d, output %q", code, out)
 	}
+	// An OpenCode that hangs is started again; one that fails is not.
+	e = newEnv(t)
+	starts := 0
+	e.run = func(context.Context, string, ...string) error {
+		if starts++; starts < 3 {
+			return context.DeadlineExceeded
+		}
+		makeDB(t, e)
+		return nil
+	}
+	out.Reset()
+	if code := run([]string{"prepare-opencode"}, nil, &out, e); code != 0 || starts != 3 {
+		t.Fatalf("code %d after %d starts, output %q", code, starts, out.String())
+	}
+	e, starts = newEnv(t), 0
+	e.run = func(context.Context, string, ...string) error { starts++; return errors.New("no such program") }
+	if code := run([]string{"prepare-opencode"}, nil, &out, e); code != 1 || starts != 1 {
+		t.Fatalf("code %d after %d starts", code, starts)
+	}
 	// An OpenCode that fails or leaves no database is one failed line.
 	e = newEnv(t)
-	e.run = func(context.Context, string, ...string) error { return context.DeadlineExceeded }
+	starts = 0
+	e.run = func(context.Context, string, ...string) error { starts++; return context.DeadlineExceeded }
 	out.Reset()
-	if code := run([]string{"prepare-opencode"}, nil, &out, e); code != 1 || !strings.Contains(out.String(), "could not be made (timed out)") {
+	if code := run([]string{"prepare-opencode"}, nil, &out, e); code != 1 || starts != 3 || !strings.Contains(out.String(), "could not be made (timed out)") {
 		t.Fatalf("code %d, output %q", code, out.String())
 	}
 	e.run = func(context.Context, string, ...string) error { return nil }

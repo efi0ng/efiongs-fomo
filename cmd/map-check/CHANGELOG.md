@@ -1,5 +1,9 @@
 # map-check changelog
 
+## 1.10.2
+
+- Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.
+
 ## 1.10.1
 
 `map-check invariants` finds a file whose path starts with a dot (`.github/workflows/release.yml`, `./src/thing.go`) when a BEHAVIOUR decision names it. Before, it cut the dot and answered "names no path that exists in the repository".

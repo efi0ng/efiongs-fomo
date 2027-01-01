@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/efi0ng/efiongs-fomo/internal/brokerconf"
+	"github.com/efi0ng/efiongs-fomo/internal/brokerlogin"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 	"github.com/nats-io/nats.go"
 )
@@ -17,11 +17,11 @@ func Connect(url, credentialsFile, name string, options ...nats.Option) (*nats.C
 	if url == "" || credentialsFile == "" {
 		return nil, errors.New("the broker's url and credentials file are needed")
 	}
-	login, err := brokerconf.LoadCredentials(credentialsFile)
+	login, err := brokerlogin.Load(credentialsFile)
 	if err != nil {
 		return nil, err
 	}
-	return nats.Connect(url, append([]nats.Option{nats.UserInfo(login.User, login.Password), nats.Name(name)}, options...)...)
+	return login.Connect(url, append([]nats.Option{nats.Name(name)}, options...)...)
 }
 
 // NATS calls the pool over a broker connection.

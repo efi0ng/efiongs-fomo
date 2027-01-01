@@ -1,5 +1,9 @@
 # release changelog
 
+## 0.2.2
+
+- Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.
+
 ## 0.2.1
 
 Starts its programs through the Factory's command starter, so a program started by one with no console window opens none. Nothing else changes.

@@ -8,6 +8,8 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/efi0ng/efiongs-fomo/internal/brokerlogin"
+	"github.com/efi0ng/efiongs-fomo/internal/computers"
 	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
 )
 
@@ -38,10 +40,18 @@ func (c Config) Login(folder string) (Login, error) {
 		return Login{}, errors.New("a login folder is given, so the config must leave out [pool] and ssh_key_file")
 	}
 	l := Login{CredentialsFile: filepath.Join(folder, LoginCredsFile), SSHKeyFile: filepath.Join(folder, LoginSSHKeyFile)}
-	for _, f := range []string{LoginConfigFile, LoginCredsFile, LoginSSHKeyFile} {
-		if _, err := os.Stat(filepath.Join(folder, f)); err != nil {
-			return Login{}, fmt.Errorf("the pool login folder lacks %s (%s)", f, folder)
-		}
+	lacks := func(f string) (Login, error) {
+		return Login{}, fmt.Errorf("the pool login folder lacks %s (%s)", f, folder)
+	}
+	if _, err := os.Stat(filepath.Join(folder, LoginConfigFile)); err != nil {
+		return lacks(LoginConfigFile)
+	}
+	// A computer's own keys do as well as the shared files.
+	if !brokerlogin.Present(l.CredentialsFile) {
+		return lacks(LoginCredsFile)
+	}
+	if _, err := computers.PodKeys(l.SSHKeyFile); err != nil {
+		return lacks(LoginSSHKeyFile)
 	}
 	var file struct {
 		Broker struct {

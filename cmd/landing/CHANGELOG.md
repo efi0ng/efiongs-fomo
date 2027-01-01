@@ -1,5 +1,17 @@
 # landing changelog
 
+## 1.13.0
+
+- A broker credentials file may hold a key in place of a password.
+
+## 1.12.2
+
+- Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.
+
+## 1.12.1
+
+- Signs in to the broker with a key where one lies beside the login file.
+
 ## 1.12.0
 
 Reads a pool file whose `[[repository]]` sets `registry_id`, so a private `image` can be rented for a landing. A release from before this one refuses a box file or a pool file that holds the key: update `ci-box` (on this computer and the box), `monitor`, `pod-pool` and `landing` before it is set. To go back: remove the key, name an image that can be pulled without a login, and send the files again with the newer release before the older one starts.

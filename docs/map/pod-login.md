@@ -8,7 +8,7 @@ paths:
 The receiver on a target (a pod or an account machine) for the ChatGPT login a Monitor pushes. One program, `cmd/pod-login`:
 
 * `pod-login`: reads one JSON object `{"harness","access"}` on standard input and writes OpenCode's `credential` row for `openai` (`opencode.go`), whatever the `harness` value says (empty, `pi` and unknown values included; it stays in the record for a future harness's store writer). It prints one line, `opencode: created|updated|no database yet|<reason>`, never a token. A database that does not exist yet is not a failure: it prints `opencode: no database yet` and exits 0, and the next renewal fills it.
-* `pod-login prepare-opencode`: runs `opencode models --standalone` once so OpenCode makes its database where the session did not need it; a later push then fills the row.
+* `pod-login prepare-opencode`: runs `opencode models --standalone` so OpenCode makes its database where the session did not need it (a start that hangs is stopped after 30 s and made again, three in all); a later push then fills the row.
 * `pod-login has opencode`: prints `present` or `missing` for OpenCode's `openai` login, read from the entry itself, never a value; a store that cannot be read is `missing`, and OpenCode's database is never made or written (`has.go`). `dev-pod target session` asks it before a tab opens.
 * `pod-login --version`.
 

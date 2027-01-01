@@ -153,7 +153,7 @@ credentials_file         = "~/.config/pool/agent.json"     # request and release
 monitor_credentials_file = "~/.config/pool/monitor.json"   # list
 
 [report]                               # optional: without it the pod does not report
-broker                  = "nats://100.64.0.1:4222"         # cistore's broker, as the pod reaches it (its tailnet address) and as this machine does
+broker                  = "nats://box.example.ts.net:4222" # cistore's broker, as the pod reaches it (its tailnet name) and as this machine does
 driver_credentials_file = "~/.config/cistore/driver.json"  # the login that may ask for tokens
 kind                    = "dev-pod"                        # a kind of `cistore serve` that only reports (report_kinds)
 cistore                 = "/usr/local/bin/cistore"         # optional: cistore on the pod (this is the default)

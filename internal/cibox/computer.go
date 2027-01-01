@@ -103,3 +103,20 @@ func (c *Computer) Require(name string) (string, error) {
 	}
 	return "", fmt.Errorf("%s is not set in this computer's secrets", name)
 }
+
+// ConfigDir is the user's settings folder on this computer, as os.UserConfigDir names it for this process; "" when the
+// environment does not say. The Monitor's file and the pointer to the box file are below it.
+func (w Where) ConfigDir() string {
+	env := machinedir.Lookup(w.GOOS, w.Environ)
+	switch {
+	case w.GOOS == "windows":
+		return env("APPDATA")
+	case w.Home == "":
+		return ""
+	case w.GOOS == "darwin":
+		return filepath.Join(w.Home, "Library", "Application Support")
+	case filepath.IsAbs(env("XDG_CONFIG_HOME")):
+		return env("XDG_CONFIG_HOME")
+	}
+	return filepath.Join(w.Home, ".config")
+}

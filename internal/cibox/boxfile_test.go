@@ -168,8 +168,8 @@ func TestTheExampleBoxFileMakesABoxWithTheFactorysValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, settings := range map[string]string{"live": template, "trial": trial} {
-		filled, err := poolfile.Fill(settings, []string{"TAILNET_IP", "CREDENTIALS_FILE", "AGENT_PUBLIC_KEY"},
-			map[string]string{"TAILNET_IP": "100.64.0.1", "CREDENTIALS_FILE": "/etc/pod-pool/pool.json", "AGENT_PUBLIC_KEY": "ssh-ed25519 AAAA agent"})
+		filled, err := poolfile.Fill(settings, []string{"TAILNET_IP", "TAILNET_NAME", "CREDENTIALS_FILE", "AGENT_PUBLIC_KEY"},
+			map[string]string{"TAILNET_IP": "100.64.0.1", "TAILNET_NAME": "box.tail.test", "CREDENTIALS_FILE": "/etc/pod-pool/pool.json", "AGENT_PUBLIC_KEY": "ssh-ed25519 AAAA agent"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -198,7 +198,7 @@ func TestTheRefreshedPoolFileKeepsTheRepositories(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := pool.Config{Broker: pool.Broker{URL: "nats://100.64.0.1:4222"}, Rental: &pool.Rental{PublicKeys: []string{"ssh-ed25519 AAAA agent"}}}
-	refreshed, err := box.RefreshedPool(old)
+	refreshed, err := box.RefreshedPool(old, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

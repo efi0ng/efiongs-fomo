@@ -32,7 +32,7 @@ const (
 	productCreds  = "/srv/factory/.config/efiongs-fomo-ci/"
 	provisionIt   = "/usr/bin/systemctl start factory-provision.service"
 	oldBroker     = "nats://100.64.0.1:4222"
-	newBroker     = "nats://" + otherIP + ":4222"
+	newBroker     = "nats://example-factory.tail.test:4222"
 	productBranch = "release-line"
 )
 
@@ -272,8 +272,14 @@ func TestAProductBoxThatExistsAndCannotBeRefreshedIsNamedAndNotBuilt(t *testing.
 		"not on tailnet": {func(b *upBox) { b.w.peerAfter = 1000 }, "exists and is not on the tailnet"},
 		"never finished": {func(b *upBox) { b.w.failCommand["factory-jobs.service"] = remote.Result{Code: 1} },
 			"run `ci-box stop --product example-product` and then `ci-box start --product example-product`"},
-		"central down":   {func(b *upBox) { b.w.extraPeers = nil }, "the central Droplet example-factory is not on the tailnet"},
-		"no logins":      {func(b *upBox) { b.w.failCommand["product-logins"] = remote.Result{Code: 1} }, "gave no logins for the product box"},
+		"central down": {func(b *upBox) { b.w.extraPeers = nil }, "the central Droplet example-factory is not on the tailnet"},
+		"no logins":    {func(b *upBox) { b.w.failCommand["product-logins"] = remote.Result{Code: 1} }, "gave no logins for the product box"},
+		"a release that cannot read the new keys": {func(b *upBox) {
+			for _, at := range boxLogins {
+				b.w.put(otherIP, at[1], []byte(`{"user":"u","seed":"s"}`))
+			}
+			b.w.failCommand["grep -q -F"] = remote.Result{Code: 1}
+		}, "run `ci-box stop --product example-product` and then `ci-box start --product example-product`"},
 		"set-up refused": {func(b *upBox) { b.w.failCommand[provisionIt] = remote.Result{Code: 1} }, "the set-up under its service failed"},
 	} {
 		b := upProductBox(t)
@@ -281,6 +287,9 @@ func TestAProductBoxThatExistsAndCannotBeRefreshedIsNamedAndNotBuilt(t *testing.
 		err := b.start()
 		if err == nil || errors.Is(err, start.ErrNoBox) || !strings.Contains(err.Error(), "the product box example-product: ") || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v", name, err)
+		}
+		if err != nil && strings.Contains(err.Error(), "run `ci-box start --product example-product` again") && strings.Contains(c.want, "stop --product") {
+			t.Errorf("%s: also told to do what cannot work: %v", name, err)
 		}
 		if len(b.w.mutations()) != 0 || name != "set-up refused" && len(b.writes()) != 0 {
 			t.Errorf("%s: calls %v, written %v", name, b.w.mutations(), b.writes())

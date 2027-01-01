@@ -1,8 +1,6 @@
 package start
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"path"
 	"slices"
@@ -58,19 +56,10 @@ func regionsFor(sizeRegions []string, available map[string]bool) []string {
 
 func probeHost(region string) string { return region + ".digitaloceanspaces.com" }
 
-// quotedLine is `name = "value"`, as the log store's config is laid out.
-func quotedLine(name, value string) string {
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(value)
-	return fmt.Sprintf("%s = %s", name, strings.TrimRight(b.String(), "\n"))
-}
-
 func quotedList(values ...string) string {
 	words := make([]string, len(values))
 	for i, v := range values {
-		words[i] = strings.TrimPrefix(quotedLine("", v), " = ")
+		words[i] = strings.TrimPrefix(cibox.TomlLine("", v), " = ")
 	}
 	return "[" + strings.Join(words, ", ") + "]"
 }
@@ -83,12 +72,12 @@ const (
 // cistoreConfig is the log store's config: the [keys] table, the broker at url and the driver login's path; on the box (serve) also the
 // service's login and its tables. Paths and key names only, no value.
 func cistoreConfig(box *cibox.Box, keys, url, driver string, serve bool) string {
-	text := strings.TrimRight(keys, " \t\r\n") + "\n\n[broker]\n" + quotedLine("url", url) + "\n" + quotedLine("driver_credentials", driver) + "\n"
+	text := cibox.StoreClient(keys, url, driver)
 	if serve {
-		text += quotedLine("serve_credentials", box.Pool.Dir+"/serve.json") + "\n"
-		text += "\n[serve]\n" + quotedLine("issuer_seed_file", box.IssuerSeed()) + "\n" + quotedLine("token_key_file", path.Join(box.Pool.Dir, "cistore-token.key")) + "\n" +
-			quotedLine("folder_prefix", storeFolderPrefix) + "\n" + quotedLine("pod_tag", box.Pool.PodTag) + "\n" +
-			quotedLine("client_id", box.Secrets.PodOAuth[0]) + "\n" + quotedLine("client_secret", box.Secrets.PodOAuth[1]) + "\n"
+		text += cibox.TomlLine("serve_credentials", box.Pool.Dir+"/serve.json") + "\n"
+		text += "\n[serve]\n" + cibox.TomlLine("issuer_seed_file", box.IssuerSeed()) + "\n" + cibox.TomlLine("token_key_file", path.Join(box.Pool.Dir, "cistore-token.key")) + "\n" +
+			cibox.TomlLine("folder_prefix", storeFolderPrefix) + "\n" + cibox.TomlLine("pod_tag", box.Pool.PodTag) + "\n" +
+			cibox.TomlLine("client_id", box.Secrets.PodOAuth[0]) + "\n" + cibox.TomlLine("client_secret", box.Secrets.PodOAuth[1]) + "\n"
 		text += "kinds = " + quotedList("runs", "scheduled") + "\nreport_kinds = " + quotedList("dev") + "\nprogress = true\n"
 	}
 	return text
@@ -108,10 +97,16 @@ cat agent_ssh_key.pub
 // brokerScript makes the broker's config and every login, once: a second run would make new logins and stop every earlier one.
 // A central Droplet's makes each product box's too, and moves them out of the pool's folder, which the daemon's user owns,
 // to root's: a product box's start takes them from there.
-func brokerScript(box *cibox.Box) string {
+func brokerScript(box *cibox.Box, listed bool) string {
 	boxes := ""
 	for _, p := range box.Central.Products {
 		boxes += " --product-box " + remote.Quote(p.Box)
+	}
+	if box.Central.Droplet.BrokerKeys {
+		boxes += " --keys"
+	}
+	if listed { // the start put the list there just before
+		boxes += " --computers " + remote.Quote(cibox.ComputersCopy)
 	}
 	move := fmt.Sprintf("rm -rf %[2]s\nmkdir -p %[3]s\nmv %[1]s %[2]s\n", path.Join(box.Pool.Dir, brokerconf.BoxDir), cibox.ProductLogins, path.Dir(cibox.ProductLogins))
 	return fmt.Sprintf("set -e\ncd %s\n%s broker-config --config %s --out %s%s\n%s", box.Pool.Dir, box.Program("pod-pool"), path.Join(box.Pool.Dir, cibox.PoolConfigName), box.Pool.Dir, boxes, move)

@@ -94,6 +94,14 @@ func (f *BoxFile) caretakerJobs() []BoxCaretaker {
 	return jobs
 }
 
+// Caretakers are the map caretaker jobs a central Droplet runs, none on a product box.
+func (b *Box) Caretakers() []BoxCaretaker {
+	if b.Central == nil {
+		return nil
+	}
+	return b.Central.caretakerJobs()
+}
+
 func caretakerJob(kind string) Job {
 	return Job{Name: kind, Kind: JobMapCaretaker, TimeLimitSeconds: caretakerLimitSeconds}
 }

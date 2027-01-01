@@ -1,5 +1,20 @@
 # monitor changelog
 
+## 0.16.0
+
+- A broker that refuses the login reads "login refused", not "can't tell".
+- A credentials file may hold a key in place of a password.
+
+## 0.15.1
+
+- Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.
+
+## 0.15.0
+
+- Signs in to the broker with this computer's own key where the server takes it, else with the password.
+
+The Mac window opens on macOS 26: it ended at once with "Cannot remove an observer ... contentLayoutRect".
+
 ## 0.14.0
 
 Reads a box file whose `[[pods.repository]]` sets `registry_id`. A release from before this one refuses a box file or a pool file that holds the key: update `ci-box` (on this computer and the box), `monitor`, `pod-pool` and `landing` before it is set. To go back: remove the key, name an image that can be pulled without a login, and send the files again with the newer release before the older one starts.

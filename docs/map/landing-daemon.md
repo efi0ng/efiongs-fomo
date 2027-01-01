@@ -66,7 +66,7 @@ GitHub as the project's App (`internal/githubapp`, statuses and comments with th
 * A suite's known-flaky list is read as the tested commit has it, as of the day the run was judged.
 * A scheduled check's filing is found again by the `Set:` line of its issue text; a check may not be named like a folder the job folder uses.
 * "No good run for N days" is held only while the newest ended record is the refusal for a silent box. A silence that left no record (a stop issue or caretaker pull request open, or over before the next due day) does not hold it (accepted).
-* The daemon never removes `daemon.stop`: a daemon started with it present stops again.
+* The daemon never removes `daemon.stop`: a daemon started with it present stops again. `ci-box box push` with a changed list of computers writes it with the text `box push` to hold the daemon, then removes it and starts the daemon; a timer does that for a push that died. Another stop's file is left ([ci-box](ci-box.md)).
 * `[daemon] soak_marker` is still accepted: a Factory release that refuses it is held back while a project's `factory.toml` sets it.
 * A change to leasing or result reading counts after the daemon's release, a pod script at its own landing.
 * A failed install of a Factory release is transient: said, and tried again at the next scheduled look. An install that fails after it placed the package puts the earlier one back (a put-back that fails keeps the earlier copy as `.fomo.kept` and says so). A release its own `daemon check` refuses leaves `.fomo/` at the newer package until the next install.

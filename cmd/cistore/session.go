@@ -199,7 +199,9 @@ func jobConnectOptions(job, token string, dialer natsDialer, retryFirst bool) []
 	return []nats.Option{nats.Token(token), nats.CustomInboxPrefix("_INBOX_" + job), nats.Name("cistore-job"),
 		nats.SetCustomDialer(dialer), nats.Timeout(connectLimit), nats.MaxReconnects(-1), nats.ReconnectWait(reconnectWait),
 		// A broker restart takes serve, which approves logins, down for some seconds: keep trying, never give up after two refusals.
-		nats.IgnoreAuthErrorAbort(), nats.RetryOnFailedConnect(retryFirst)}
+		nats.IgnoreAuthErrorAbort(), nats.RetryOnFailedConnect(retryFirst),
+		// The broker's address is a tailnet name: the tailnet's own dialer knows it, and a pod's system resolver does not.
+		nats.SkipHostLookup()}
 }
 
 // broker is the session's connection as the job asks on it.

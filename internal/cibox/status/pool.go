@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 )
 
@@ -14,9 +15,9 @@ const reasonChars = 120
 // poolLines are the broker and the pool of the box at ip, each on its own line. Without a pool login here the broker is
 // still probed and the pool says so; one line naming the other box when the logins belong to a different box, so the
 // answer is never the other's.
-func (d Deps) poolLines(ctx context.Context, ip string) []string {
+func (d Deps) poolLines(ctx context.Context, tail tailnet.Status, ip string) []string {
 	host, has := d.Pool.Login()
-	if has && host != "" && host != ip {
+	if has && host != "" && !tail.Same(host, ip) {
 		return []string{fmt.Sprintf("pool: this PC's logins are for the box at %s; ask with --name for that box", host)}
 	}
 	broker := "broker: can't tell (no answer on the tailnet)"

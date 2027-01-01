@@ -1,5 +1,17 @@
 # review changelog
 
+## 1.8.0
+
+- A broker credentials file may hold a key in place of a password.
+
+## 1.7.1
+
+- Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.
+
+## 1.7.0
+
+- Signs in to the broker and the pods with this computer's own keys where it has them, else with the shared login and key.
+
 ## 1.6.4
 
 Built with the pool's new `registry_id` of a repository's `image`. Nothing changes in what this tool does.

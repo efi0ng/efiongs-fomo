@@ -137,7 +137,7 @@ func (d Deps) boxLines(ctx context.Context, name string, live bool, say func(str
 	}
 	say("%s", d.jobsLine(ctx, ip))
 	say("%s", d.swapLine(ctx, ip))
-	for _, line := range d.poolLines(ctx, ip) {
+	for _, line := range d.poolLines(ctx, tail, ip) {
 		say("%s", line)
 	}
 	if live && d.Box.Pages != nil {

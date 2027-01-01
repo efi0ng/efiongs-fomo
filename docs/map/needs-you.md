@@ -15,6 +15,7 @@ One list of what waits on the owner, and the owner's answers carried back to the
 * Answers carry the question's key and revision, so a late one is never taken for another's. A repeat is one delivery; no answer is sent by itself (owner, 2026-12-11); delivery does not re-check the title on the computer, the service's revision does. An answer that cannot be delivered keeps its text, shows "not delivered", and goes after `answer_hours` more. A dismissal whose source is out of reach clears the line at once (the source clears it if it comes back).
 * `[prs]` in a computer's file lists pull requests that wait on the owner's approval, read with `gh`.
 * `internal/needsyou/relay`: on a pod, `sync --bus-stdio` writes each broker request as a line and reads the reply from its input, so the work user never holds the pod's login or a broker connection (see below).
+* A computer's file that sets neither `[broker]`'s `url` nor its `credentials_file` (and no `--credentials`) takes both from the Factory's `ci` folder (`pod-pool.toml`, and `owner.json` or this computer's `owner.nk`; `local/ci.go`). One of the two set by hand gets no default beside it.
 
 ## Runs on
 `serve` on the CI box. `sync`, `watch`, `list` and `answer` on each of the owner's computers (Windows, macOS, Linux) and, as the work user, on a dev pod.
@@ -28,7 +29,7 @@ The pool's broker and the `needsyou` bucket (logins from `pod-pool broker-config
 ## Gotchas
 * The protocol is 2: a binary of another version is refused, so the service, the computers and the pods take a new one together. After installing, restart long-running sessions and the PM: old-format questions come back as lines, and old `Settled: <title>` lines no longer clear.
 * Only the source can tell a delivered answer from a lost one, so the service keeps an answer whose question went until the source confirms it.
-* A remade box loses an answer not yet delivered, cuts off running pods and makes new broker logins (`owner.json` again); a box updated in place has the service and no login, and stays idle until `ci-box start`.
+* A remade box loses an answer not yet delivered, cuts off running pods and makes new broker passwords or keys. The broker keeps its tailnet name, so a computer in `computers.toml` signs in with its own keys and changes nothing (one whose files still hold a number runs `ci-box computer set-up` once); a computer not listed cannot sign in until it is added; a box updated in place has the service and no login, and stays idle until `ci-box start`.
 * On Windows `watch` has a hidden console of its own, never `DETACHED_PROCESS`, and every program it runs (`hc`, `gh`) starts with a no-window flag: with no console, each would open a visible window.
 * A harness must be its terminal's foreground program: a wrapper script hides the session from the reader.
 * Claude Code writes a question box's record only when it closes; until then the line comes from `hc`'s `blocked`.

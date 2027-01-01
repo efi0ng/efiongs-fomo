@@ -27,7 +27,8 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
 )
 
-const usage = `usage: ci-box start [--region R] [--size S] [--name NAME [--program FILE] [--serve]] [--box FILE]
+const usage = `usage: ci-box start [--region R] [--size S] [--name NAME [--program FILE] [--serve]] [--check] [--box FILE]
+       (--check says what a start would leave off and what would refuse it, and changes nothing)
        ci-box start --product P [--name NAME --central NAME [--program FILE] [--serve]] [--region R] [--size S] [--ref REF] [--box FILE]
        (a live start of the central Droplet then sees to each product box: an up one whose job service does not answer
        gets the new logins, one with no Droplet is off and is not built; one that fails is named and the
@@ -40,6 +41,18 @@ const usage = `usage: ci-box start [--region R] [--size S] [--name NAME [--progr
        ci-box settings set KEY=VALUE [--once] [--product P] [--name NAME] [--box FILE]
        ci-box secrets push [--name NAME] [--box FILE]
        ci-box box push [--name NAME] [--box FILE]
+       ci-box computer set-up [--name NAME] [--checkout PROJECT=PATH]... [--take NAME]... [--box FILE]
+       (makes this computer's keys and fills its settings, secrets, keys, word list and Monitor's file from the
+       ops repository, the box file's folder; what differs is named and kept unless --take names it, as printed)
+       ci-box computer add NAME agent=U... monitor=U... owner=U... driver=U... "ssh=KEY" [age=age1...] [--box FILE]
+       ci-box computer remove NAME [--box FILE]
+       ci-box computer set FILE [NAME] [--from FILE] [--box FILE]   (FILE of the ops repository; never a value here)
+       ci-box computer import [--replace NAME]... [--plain NAME]... [--key NAME]... [--box FILE]
+       (NAME as printed; a name new to the readable settings/ is held back until --plain names it)
+       ci-box computer status [--box FILE]
+       ci-box computer check [DIR]   (nothing below secrets/ is readable; for a commit and GitHub)
+       ci-box computer recovery-key FILE
+       ci-box computers ready|release|apply   (the central Droplet: box push runs them)
        ci-box dev-pod-settings [--machine FILE] [--box FILE]
        ci-box memory
        ci-box --version
@@ -95,6 +108,15 @@ func run(args []string, out, errs io.Writer) int {
 		err = secretsCommand(args[1:], out)
 	case "box":
 		err = boxCommand(args[1:], out)
+	case "computer":
+		err = computerCommand(args[1:], out, realComputer)
+	case "computers":
+		words := map[string]int{"ready": 1, "release": 1, "apply": 3} // apply HAD SUM
+		if len(args) < 2 || words[args[1]] != len(args)-1 {
+			err = usageError("computers takes ready, release or apply HAD SUM")
+			break
+		}
+		err = computersServerCommand(args[1:], os.Stdin, out, realSetUp())
 	case "dev-pod-settings":
 		err = devPodSettingsCommand(args[1:], out)
 	case "memory":

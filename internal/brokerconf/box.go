@@ -41,13 +41,16 @@ func (b *BoxLogins) each() []*Credentials {
 	return []*Credentials{&b.Jobs, &b.Caller, &b.Agent, &b.Driver}
 }
 
+// boxUsers begin the user names of a box's logins, in the order of BoxFiles.
+var boxUsers = []string{"jobs", "jobcaller", "agent", "driver"}
+
 // newBoxLogins makes a product box's logins, their passwords from r.
 func newBoxLogins(box string, r io.Reader) (BoxLogins, error) {
 	b := BoxLogins{Box: box}
 	if !jobs.ValidBox(box) {
 		return b, fmt.Errorf("product box %q is not a host name (lower-case letters, digits and -)", box)
 	}
-	for i, user := range []string{"jobs", "jobcaller", "agent", "driver"} {
+	for i, user := range boxUsers {
 		c := b.each()[i]
 		c.User = user + "-" + box
 		var err error
@@ -60,18 +63,12 @@ func newBoxLogins(box string, r io.Reader) (BoxLogins, error) {
 
 func (b BoxLogins) account() string { return "BOX_" + b.Box }
 
-// users are the box's logins, which the auth callout is never asked about.
-func (b BoxLogins) users() []string {
-	return []string{b.Jobs.User, b.Caller.User, b.Agent.User, b.Driver.User}
-}
-
-func (b BoxLogins) user(c Credentials, publish, subscribe []string, more string) string {
-	return fmt.Sprintf("{user: %q, password: %q, permissions: {publish: {allow: %s}, subscribe: {allow: %s}%s}}",
-		c.User, c.Password, list(publish), list(append([]string{"_INBOX.>"}, subscribe...)), more)
+func boxUser(l Logins, c Credentials, publish, subscribe []string, more string) string {
+	return l.entry(c, fmt.Sprintf(", permissions: {publish: {allow: %s}, subscribe: {allow: %s}%s}", list(publish), list(append([]string{"_INBOX.>"}, subscribe...)), more))
 }
 
 // accountText is the box's account. agentImports are what every agent login imports.
-func (b BoxLogins) accountText(agentImports []string) string {
+func (b BoxLogins) accountText(l Logins, agentImports []string) string {
 	services := jobs.ServicesOn(b.Box)
 	var exports []string
 	for _, s := range services {
@@ -87,10 +84,10 @@ func (b BoxLogins) accountText(agentImports []string) string {
 	}
 	imports = append(imports, fmt.Sprintf("{stream: {account: %q, subject: %q}}", JobsAccount, subjectWritten))
 	users := []string{
-		b.user(b.Jobs, append(bucketPublish(jobs.BucketOf(b.Box)), jobs.EventSubjects(b.Box)...), services, ", allow_responses: true"),
-		b.user(b.Caller, []string{jobs.SubjectOn(b.Box, jobs.SubjectList)}, nil, ""),
-		b.user(b.Agent, append(append([]string{}, agentServices...), modellogin.Subject), nil, ""),
-		b.user(b.Driver, []string{jobtoken.Subject, subjectLookup, reading}, []string{subjectWritten}, ""),
+		boxUser(l, b.Jobs, append(bucketPublish(jobs.BucketOf(b.Box)), jobs.EventSubjects(b.Box)...), services, ", allow_responses: true"),
+		boxUser(l, b.Caller, []string{jobs.SubjectOn(b.Box, jobs.SubjectList)}, nil, ""),
+		boxUser(l, b.Agent, append(append([]string{}, agentServices...), modellogin.Subject), nil, ""),
+		boxUser(l, b.Driver, []string{jobtoken.Subject, subjectLookup, reading}, []string{subjectWritten}, ""),
 	}
 	return fmt.Sprintf("  %q {\n    jetstream: enabled\n    users = [%s]\n    exports = [%s]\n    imports = [%s]\n  }\n",
 		b.account(), strings.Join(users, ", "), strings.Join(exports, ", "), strings.Join(imports, ", "))

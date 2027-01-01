@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -21,8 +22,10 @@ import (
 
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nkeys"
 
 	"github.com/efi0ng/efiongs-fomo/internal/brokerconf"
+	"github.com/efi0ng/efiongs-fomo/internal/brokerlogin"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 	"github.com/efi0ng/efiongs-fomo/internal/pool/pooltest"
 )
@@ -128,9 +131,14 @@ func newEnv(t *testing.T, boxes ...string) *env { return newEnvOn(t, nil, boxes.
 
 // newEnvOn is newEnv on a broker config that edit, when given, has changed.
 func newEnvOn(t *testing.T, edit func(string) string, boxes ...string) *env {
+	return newEnvMade(t, edit, brokerconf.Made{Boxes: boxes})
+}
+
+// newEnvMade is newEnvOn on the logins made as m says.
+func newEnvMade(t *testing.T, edit func(string) string, m brokerconf.Made) *env {
 	dir := t.TempDir()
 	broker := filepath.Join(dir, "broker")
-	if err := brokerconf.Write(broker, pool.Broker{Listen: "127.0.0.1:-1", StoreDir: filepath.Join(dir, "js")}, nil, boxes...); err != nil {
+	if err := brokerconf.WriteFor(broker, pool.Broker{Listen: "127.0.0.1:-1", StoreDir: filepath.Join(dir, "js")}, nil, m); err != nil {
 		t.Fatal(err)
 	}
 	if edit != nil {
@@ -173,12 +181,23 @@ client_secret = "TS_SECRET"
 
 	e.startServe()
 	t.Cleanup(func() { e.stop() })
-	creds, err := brokerconf.LoadCredentials(filepath.Join(broker, brokerconf.DriverCred))
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.driver = pooltest.Connect(t, e.srv, nats.UserInfo(creds.User, creds.Password))
+	e.driver = e.signIn(brokerconf.DriverCred)
 	return e
+}
+
+// signIn connects to the broker with the login of a credentials file broker-config wrote.
+func (e *env) signIn(file string) *nats.Conn {
+	e.t.Helper()
+	login, err := brokerlogin.Load(filepath.Join(e.broker, file))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	nc, err := login.Connect(e.srv.ClientURL())
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.t.Cleanup(nc.Close)
+	return nc
 }
 
 // startServe runs `cistore serve` on the env's config; e.stop ends it.
@@ -459,4 +478,51 @@ func TestWrittenIsRelayedOnlyForKeysInTheJobsOwnFolder(t *testing.T) {
 	if msg, err := events.NextMsg(300 * time.Millisecond); err == nil {
 		t.Errorf("an event that should be refused was relayed: %s %s", msg.Subject, msg.Data)
 	}
+}
+
+// Claim: serve signs in by its key, and keeps dialling a broker that refused that key: it answers again once the broker
+// takes the key, where a connection closed after two refusals would never answer.
+func TestServeWithAKeyDialsAgainAfterTheBrokerRefusedItTwice(t *testing.T) {
+	old := reconnectWait
+	reconnectWait = 20 * time.Millisecond
+	t.Cleanup(func() { reconnectWait = old })
+	e := newEnvMade(t, nil, brokerconf.Made{Keys: true})
+	if r := e.token("runs", "job-1", 60); !r.OK {
+		t.Fatal(r.Error)
+	}
+	data, err := os.ReadFile(filepath.Join(e.broker, brokerconf.ConfigFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := e.srv.Addr().(*net.TCPAddr).Port
+	config := strings.Replace(string(data), "port: -1", fmt.Sprintf("port: %d", port), 1)
+	another, err := nkeys.CreateUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, _ := another.PublicKey()
+	serves := regexp.MustCompile(`# login serve (U[A-Z2-7]{55})`).FindStringSubmatch(config)[1]
+	// Without the callout a key the broker does not list is refused outright.
+	refusing := strings.ReplaceAll(config[:strings.Index(config, "authorization {")], `"`+serves+`"`, `"`+public+`"`)
+	restart := func(text string) {
+		e.srv.Shutdown()
+		e.srv.WaitForShutdown()
+		file := filepath.Join(t.TempDir(), brokerconf.ConfigFile)
+		write(t, file, text)
+		e.srv = pooltest.Server(t, file)
+	}
+	restart(refusing)
+	time.Sleep(time.Second) // many attempts at the shortened wait
+	restart(config)
+	driver := e.signIn(brokerconf.DriverCred)
+	asked, _ := json.Marshal(tokenRequest{Kind: "runs", Job: "job-2", TTLS: 60})
+	for deadline := time.Now().Add(10 * time.Second); ; {
+		if _, err := driver.Request(subjectTokenRequest, asked, time.Second); err == nil {
+			break
+		} else if time.Now().After(deadline) {
+			t.Fatalf("serve does not answer after its key was taken again: %v", err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	e.stop() // before this test's last broker is shut down
 }

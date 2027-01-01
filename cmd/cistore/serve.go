@@ -21,6 +21,7 @@ import (
 	"github.com/nats-io/nkeys"
 
 	"github.com/efi0ng/efiongs-fomo/internal/boxreading"
+	"github.com/efi0ng/efiongs-fomo/internal/brokerlogin"
 	"github.com/efi0ng/efiongs-fomo/internal/jobtoken"
 	"github.com/efi0ng/efiongs-fomo/internal/s3"
 	"github.com/efi0ng/efiongs-fomo/internal/secretfile"
@@ -413,20 +414,14 @@ func validSHA256(h string) bool {
 	return true
 }
 
-// login is a broker credentials file as pod-pool broker-config writes it.
-type login struct {
-	User     string `json:"user"`
-	Password string `json:"password"`
-}
-
-func (a *app) readLogin(configured string) (login, error) {
-	var l login
+// readLogin is the login of the credentials file the config names: its password, the key beside it, or both.
+func (a *app) readLogin(configured string) (brokerlogin.Login, error) {
 	if configured == "" {
-		return l, usageErr("config: [broker] credentials file is not set")
+		return brokerlogin.Login{}, usageErr("config: [broker] credentials file is not set")
 	}
 	paths := secretfile.Paths(configured, a.environ, a.home)
-	data, err := os.ReadFile(paths[0])
-	if err != nil || json.Unmarshal(data, &l) != nil || l.User == "" || l.Password == "" {
+	l, err := brokerlogin.Load(paths[0])
+	if err != nil {
 		return l, usageErr("the broker credentials file %s cannot be used", paths[0])
 	}
 	return l, nil
@@ -493,7 +488,9 @@ func (a *app) serveUntil(ctx context.Context, args []string) error {
 		}
 		return v[0], v[1], nil
 	}}
-	nc, err := nats.Connect(cfg.Broker.URL, nats.UserInfo(creds.User, creds.Password), nats.Name("cistore-serve"), nats.MaxReconnects(-1), nats.Timeout(10*time.Second))
+	nc, err := creds.Connect(cfg.Broker.URL, nats.Name("cistore-serve"), nats.MaxReconnects(-1), nats.ReconnectWait(reconnectWait), nats.Timeout(10*time.Second),
+		// A key the broker refused twice would close the connection for good: nothing would then answer a pod's token.
+		nats.IgnoreAuthErrorAbort())
 	if err != nil {
 		return fmt.Errorf("the broker refused the connection")
 	}

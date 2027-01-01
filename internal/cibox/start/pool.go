@@ -5,34 +5,32 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/brokerconf"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/poolfile"
-	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
-	"github.com/efi0ng/efiongs-fomo/internal/privatefile"
 )
 
 const (
-	scriptLimit  = 5 * time.Minute
-	brokerWait   = 1
-	poolWait     = 2
-	agentPrivate = cibox.AgentKeyName
+	scriptLimit = 5 * time.Minute
+	brokerWait  = 1
+	poolWait    = 2
 )
 
-var markNames = []string{"TAILNET_IP", "CREDENTIALS_FILE", "AGENT_PUBLIC_KEY"}
+var markNames = []string{"TAILNET_IP", "TAILNET_NAME", "CREDENTIALS_FILE", "AGENT_PUBLIC_KEY"}
 
-// fill is the pool settings with the box's address, the credentials file's path and the agent's public key given.
+// brokerURL is what every client of the box's broker is given: its tailnet name, which outlives a new address.
+func (r *run) brokerURL(port int) string { return fmt.Sprintf("nats://%s:%d", r.dns, port) }
+
+// fill is the pool settings with the box's address and name, the credentials file's path and the agent's public key given.
 func (r *run) fill(text, credentials, agentPublic string) (string, error) {
-	return poolfile.Fill(text, markNames, map[string]string{"TAILNET_IP": r.ip, "CREDENTIALS_FILE": credentials, "AGENT_PUBLIC_KEY": agentPublic})
+	return poolfile.Fill(text, markNames, map[string]string{"TAILNET_IP": r.ip, "TAILNET_NAME": r.dns, "CREDENTIALS_FILE": credentials, "AGENT_PUBLIC_KEY": agentPublic})
 }
 
 // installPool puts the pool's keys, settings and broker on the box (its programs, folders and services are the set-up's), starts the services, and
-// brings the agent's and monitor's logins and the agent's ssh key down to this computer's credentials folder for the box. The broker's logins are made
-// once: a second run would stop every earlier one.
+// writes this computer's files for the box. The broker's logins are made once: a second run would stop every earlier one.
 func (r *run) installPool(ctx context.Context, p plan) error {
 	box := r.d.Box
 	res, err := r.run(ctx, "make the pool's keys", "bash -s", []byte(keysScript(box.Pool.Dir)), scriptLimit)
@@ -48,6 +46,18 @@ func (r *run) installPool(ctx context.Context, p plan) error {
 	if err != nil {
 		return err
 	}
+	if len(p.computers) > 0 { // before the broker's config is made and the set-up reads the pool file: both take their keys
+		if boxConfig, err = poolfile.WithPublicKeys(boxConfig, cibox.PoolKeys([]string{agentPublic}, nil, p.computers)); err != nil {
+			return err
+		}
+		text, err := p.computers.Text()
+		if err != nil {
+			return err
+		}
+		if err := r.put(ctx, cibox.ComputersCopy, []byte(text), 0o600); err != nil {
+			return err
+		}
+	}
 	if err := r.put(ctx, path.Join(box.Pool.Dir, cibox.PoolConfigName), []byte(boxConfig), 0o640); err != nil {
 		return err
 	}
@@ -58,11 +68,11 @@ func (r *run) installPool(ctx context.Context, p plan) error {
 	if err := r.put(ctx, box.PoolEnvFile(), []byte(env), 0o600); err != nil {
 		return err
 	}
-	url := fmt.Sprintf("nats://%s:%d", r.ip, box.Pool.BrokerPort)
+	url := r.brokerURL(box.Pool.BrokerPort)
 	if err := r.put(ctx, path.Join(box.Pool.Dir, "cistore.toml"), []byte(cistoreConfig(box, p.keys, url, path.Join(box.Pool.Dir, brokerconf.DriverCred), true)), 0o644); err != nil {
 		return err
 	}
-	if _, err := r.run(ctx, "make the broker's config and logins", "bash -s", []byte(brokerScript(box)), scriptLimit); err != nil {
+	if _, err := r.run(ctx, "make the broker's config and logins", "bash -s", []byte(brokerScript(box, len(p.computers) > 0)), scriptLimit); err != nil {
 		return err
 	}
 	if _, err := r.run(ctx, "place the job caller's login", "bash -s", []byte(placeCaller(box)), scriptLimit); err != nil {
@@ -75,13 +85,10 @@ func (r *run) installPool(ctx context.Context, p plan) error {
 		r.showUnits(ctx, poolUnits(box))
 		return err
 	}
-	if err := r.keepLogins(ctx, p, agentPublic); err != nil {
+	if err := r.keepFiles(ctx, p, agentPublic); err != nil {
 		return err
 	}
-	if _, err := r.run(ctx, "remove the logins from the pool's folder", fmt.Sprintf("cd %s && rm -f agent.json monitor.json owner.json agent_ssh_key agent_ssh_key.pub", remote.Quote(box.Pool.Dir)), nil, sshLimit); err != nil {
-		return err
-	}
-	r.say("pool installed on the box; this PC's logins are in %s", r.d.Folder)
+	r.say("pool installed on the box; this PC's files for it are in %s, and it signs in with its own keys", r.d.Folder)
 	if !r.trial && r.d.DevPodSettings != nil {
 		if found, err := r.d.DevPodSettings(ctx, r.d.Folder); err != nil {
 			r.say("dev-pod machine file not written: %v", err)
@@ -90,70 +97,6 @@ func (r *run) installPool(ctx context.Context, p plan) error {
 		}
 	}
 	return nil
-}
-
-// keepLogins brings down what the box made for this computer, into the box's credentials folder (readable by this user only), and gives the daemon user
-// its own pool login. The pod-pool program is not copied: the sweep that ends the pool needs none.
-func (r *run) keepLogins(ctx context.Context, p plan, agentPublic string) error {
-	box, folder := r.d.Box, r.d.Folder
-	for _, f := range []struct{ name, onBox string }{
-		{brokerconf.AgentCred, "agent.json"}, {brokerconf.MonitorCred, "monitor.json"}, {agentPrivate, agentPrivate},
-	} {
-		data, err := remote.Get(ctx, r.d.SSH, r.ip, path.Join(box.Pool.Dir, f.onBox))
-		if err != nil {
-			return err
-		}
-		if err := privatefile.Write(filepath.Join(folder, f.name), data); err != nil {
-			return err
-		}
-	}
-	local, err := r.fill(p.pool, filepath.ToSlash(filepath.Join(folder, brokerconf.MonitorCred)), agentPublic)
-	if err != nil {
-		return err
-	}
-	if err := privatefile.Write(filepath.Join(folder, cibox.PoolConfigName), []byte(local)); err != nil {
-		return err
-	}
-	onBox, err := r.fill(p.pool, box.CredsDir()+"/"+brokerconf.AgentCred, agentPublic) // the daemon user's own copy: the pool is at the box's own address
-	if err != nil {
-		return err
-	}
-	if err := r.put(ctx, path.Join(box.CredsDir(), cibox.PoolConfigName), []byte(onBox), 0o600); err != nil {
-		return err
-	}
-	if _, err := r.run(ctx, "give the daemon user its pool login", keepLogin(box), nil, sshLimit); err != nil {
-		return err
-	}
-	if err := r.keepOptional(ctx, brokerconf.DriverCred, "no driver login on the box (the pinned pod-pool is older than cistore); cistore tokens are not available from this PC", func(data []byte) error {
-		if err := privatefile.Write(filepath.Join(folder, brokerconf.DriverCred), data); err != nil {
-			return err
-		}
-		text := cistoreConfig(box, p.keys, fmt.Sprintf("nats://%s:%d", r.ip, box.Pool.BrokerPort), filepath.ToSlash(filepath.Join(folder, brokerconf.DriverCred)), false)
-		return privatefile.Write(filepath.Join(folder, "cistore.toml"), []byte(text))
-	}); err != nil {
-		return err
-	}
-	return r.keepOptional(ctx, brokerconf.OwnerCred, "no owner login on the box (the pinned pod-pool is older than needs-you); the list is not available from this PC", func(data []byte) error {
-		return privatefile.Write(filepath.Join(folder, brokerconf.OwnerCred), data)
-	})
-}
-
-// keepOptional brings a login down only when broker-config made one: an older pinned pod-pool makes none, and the start goes on.
-func (r *run) keepOptional(ctx context.Context, name, missing string, keep func([]byte) error) error {
-	file := path.Join(r.d.Box.Pool.Dir, name)
-	res, err := r.d.SSH.Run(ctx, r.ip, "test -e "+remote.Quote(file), nil, sshLimit)
-	if err != nil {
-		return fmt.Errorf("could not look for %s on the box: %w", file, err)
-	}
-	if res.Code != 0 {
-		r.say("%s", missing)
-		return nil
-	}
-	data, err := remote.Get(ctx, r.d.SSH, r.ip, file)
-	if err != nil {
-		return err
-	}
-	return keep(data)
 }
 
 // reached is whether this computer reaches the broker and the pool then answers its listing, in the words of today's.

@@ -6,6 +6,7 @@ package poolfile
 import (
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -125,4 +126,36 @@ func PrefixesOf(text string) (Prefixes, error) {
 		return Prefixes{}, fmt.Errorf("the pool settings cannot be read")
 	}
 	return Prefixes{Pod: c.Prefix, Dev: c.Dev.NamePrefix, Landing: c.Landing.NamePrefix, Reserve: c.Landing.Reserve}, nil
+}
+
+// WithCredentials is a filled pool file with its one credentials_file line naming file: a computer's copy of the
+// central Droplet's file.
+func WithCredentials(text, file string) (string, error) {
+	line := regexp.MustCompile(`(?m)^credentials_file = .*$`)
+	if n := len(line.FindAllStringIndex(text, -1)); n != 1 {
+		return "", fmt.Errorf("the pool settings have %d credentials_file lines, not one", n)
+	}
+	return line.ReplaceAllLiteralString(text, "credentials_file = "+strconv.Quote(file)), nil
+}
+
+// WithBrokerURL is a filled pool file with its one url line naming url.
+func WithBrokerURL(text, url string) (string, error) {
+	line := regexp.MustCompile(`(?m)^url = .*$`)
+	if n := len(line.FindAllStringIndex(text, -1)); n != 1 {
+		return "", fmt.Errorf("the pool settings have %d url lines, not one", n)
+	}
+	return line.ReplaceAllLiteralString(text, "url = "+strconv.Quote(url)), nil
+}
+
+// WithPublicKeys is a pool file whose one public_keys line, in [rental], lists keys: the ssh keys the pool puts on its pods.
+func WithPublicKeys(text string, keys []string) (string, error) {
+	line := regexp.MustCompile(`(?m)^public_keys = \[.*\]$`)
+	if n := len(line.FindAllStringIndex(text, -1)); n != 1 {
+		return "", fmt.Errorf("the pool settings have %d public_keys lines, not one", n)
+	}
+	quoted := make([]string, len(keys))
+	for i, k := range keys {
+		quoted[i] = strconv.Quote(k)
+	}
+	return line.ReplaceAllLiteralString(text, "public_keys = ["+strings.Join(quoted, ", ")+"]"), nil
 }
