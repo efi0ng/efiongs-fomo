@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/efi0ng/efiongs-fomo/internal/computers"
 	"github.com/efi0ng/efiongs-fomo/internal/review/config"
 )
 
@@ -29,7 +30,8 @@ func TestAnHttpsConfigNeedsNoDeployKeyPoolOrSSHKeyButAnSSHOneNeedsTheKey(t *test
 }
 
 // Claim 2 and 5: the pool login comes from the folder's files; the config may then hold neither [pool] nor
-// ssh_key_file; a missing file is named; a relative record_dir becomes the caller's folder's.
+// ssh_key_file; a missing file is named; a computer's own ssh key wins over the named file and is enough alone; a
+// relative record_dir becomes the caller's folder's.
 func TestThePoolLoginComesFromTheFolderOrTheConfigNeverBothAndAMissingFileIsNamed(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, text string) {
@@ -50,6 +52,22 @@ func TestThePoolLoginComesFromTheFolderOrTheConfigNeverBothAndAMissingFileIsName
 	if want := (config.Login{URL: "nats://broker:4222", CredentialsFile: filepath.Join(dir, "agent.json"), SSHKeyFile: filepath.Join(dir, "agent_ssh_key")}); err != nil || got != want {
 		t.Fatalf("login %+v, %v", got, err)
 	}
+	podKey := func(want string) {
+		t.Helper()
+		if key, err := computers.PodKey(got.SSHKeyFile); err != nil || string(key) != want {
+			t.Errorf("the pod key is %q (%v), want %q", key, err, want)
+		}
+	}
+	podKey("key") // the server and a product box have the named file alone
+	write(computers.SSHKeyFile, "own")
+	podKey("own")
+	if err := os.Remove(filepath.Join(dir, "agent_ssh_key")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Login(dir); err != nil {
+		t.Errorf("a computer with its own key alone: %v", err)
+	}
+	podKey("own")
 	if _, err := sessionConfig().Login(dir); err == nil || !strings.Contains(err.Error(), "leave out") {
 		t.Errorf("a folder and the config's own login: %v", err)
 	}

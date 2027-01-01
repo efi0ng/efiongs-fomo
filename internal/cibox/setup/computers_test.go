@@ -62,6 +62,11 @@ func running(t *testing.T) (w *world, secrets []string, stop string) {
 		t.Fatal(err)
 	}
 	w.host.Files["/etc/pod-pool/"+brokerconf.IdleCred] = &settest.File{Data: own, Mode: 0o600}
+	var idle brokerlogin.Credentials // the one seed the set-up reads
+	if err := json.Unmarshal(own, &idle); err != nil || idle.Seed == "" {
+		t.Fatal("the idle login has no seed", err)
+	}
+	secrets = append(secrets, idle.Seed)
 	w.host.Files[poolFile].Owner, w.host.Files[poolFile].Group, w.host.Files[poolFile].Mode = "factory", "factory", 0o640
 	unit := "/etc/systemd/system/" + w.box.Services.Daemon + ".service"
 	stop = w.box.Folders.Daemon + "/daemon.stop"
