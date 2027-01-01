@@ -1,5 +1,10 @@
 # ci-box changelog
 
+## 1.16.1
+
+- `ci-box box push` with a changed list of computers no longer takes the list back on a healthy server. It waits about 40 seconds at most for the services that end while the broker starts and come back by themselves.
+- A push that could not put the old services right still starts the landing daemon, restarts nothing when an old file could not be put back, and changes nothing when it cannot tell which services run.
+
 ## 1.16.0
 
 - `ci-box computer set-up` makes a computer's own keys for the broker and for ssh to pods, prints the line that lists it, and writes its `pod-pool.toml`, `cistore.toml` and dev-pod machine file for the running server. `ci-box computer add` puts it in `computers.toml` beside the box file.
