@@ -1,5 +1,9 @@
 # monitor changelog
 
+## 0.17.0
+
+- Every broker sign-in is with a key. A credentials file that holds only a password is refused, saying to run `ci-box computer set-up` on a computer.
+
 ## 0.16.0
 
 - A broker that refuses the login reads "login refused", not "can't tell".

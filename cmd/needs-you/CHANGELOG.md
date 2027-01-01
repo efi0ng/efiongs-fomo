@@ -1,5 +1,9 @@
 # needs-you changelog
 
+## 0.8.0
+
+- Every broker sign-in is with a key. A credentials file that holds only a password is refused, saying to run `ci-box computer set-up` on a computer.
+
 ## 0.7.0
 
 - A broker credentials file may hold a key in place of a password.
