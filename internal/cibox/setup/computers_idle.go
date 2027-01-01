@@ -2,6 +2,7 @@ package setup
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
@@ -19,11 +20,11 @@ import (
 )
 
 // PodLister asks the pool at url for its pods, signed in with login.
-type PodLister func(url string, login brokerlogin.Credentials) (pool.ListReply, error)
+type PodLister func(url string, login brokerlogin.Login) (pool.ListReply, error)
 
 // ListPods is PodLister over the broker.
-func ListPods(url string, login brokerlogin.Credentials) (pool.ListReply, error) {
-	nc, err := brokerlogin.Login{Credentials: login}.Connect(url)
+func ListPods(url string, login brokerlogin.Login) (pool.ListReply, error) {
+	nc, err := login.Connect(url)
 	if err != nil {
 		return pool.ListReply{}, errors.New("the broker did not let the pool be asked")
 	}
@@ -66,15 +67,10 @@ func idle(box *cibox.Box, h Host, pods PodLister) error {
 			return busy("a landing is under way on " + p.Box)
 		}
 	}
-	// Only the monitor's account may list the pool's pods, and its login is nowhere on the box but in the broker's config.
 	l := layout{box}
-	conf, _, err := read(h, l.pool(brokerconf.ConfigFile))
+	login, err := idleLogin(l, h)
 	if err != nil {
-		return cannot("the broker's config")
-	}
-	login, err := brokerconf.Login(string(conf), "monitor")
-	if err != nil {
-		return cannot("the broker's config")
+		return cannot("the broker's login for this")
 	}
 	settings, _, err := read(h, l.poolConfig())
 	if err != nil {
@@ -94,4 +90,26 @@ func idle(box *cibox.Box, h Host, pods PodLister) error {
 		}
 	}
 	return nil
+}
+
+// idleLogin is the login the pool is asked with: where the logins are keys, the set-up's own; else the monitor's
+// password, which is nowhere on the box but in the broker's config. Only the monitor's account may list the pool's pods.
+func idleLogin(l layout, h Host) (brokerlogin.Login, error) {
+	data, found, err := read(h, l.pool(brokerconf.IdleCred))
+	if err != nil {
+		return brokerlogin.Login{}, err
+	}
+	var c brokerlogin.Credentials
+	if found {
+		if err := json.Unmarshal(data, &c); err != nil {
+			return brokerlogin.Login{}, errors.New("the login is not readable")
+		}
+		return brokerlogin.New(c)
+	}
+	conf, _, err := read(h, l.pool(brokerconf.ConfigFile))
+	if err != nil {
+		return brokerlogin.Login{}, err
+	}
+	c, err = brokerconf.Login(string(conf), "monitor")
+	return brokerlogin.Login{Credentials: c}, err
 }

@@ -488,7 +488,9 @@ func (a *app) serveUntil(ctx context.Context, args []string) error {
 		}
 		return v[0], v[1], nil
 	}}
-	nc, err := creds.Connect(cfg.Broker.URL, nats.Name("cistore-serve"), nats.MaxReconnects(-1), nats.Timeout(10*time.Second))
+	nc, err := creds.Connect(cfg.Broker.URL, nats.Name("cistore-serve"), nats.MaxReconnects(-1), nats.ReconnectWait(reconnectWait), nats.Timeout(10*time.Second),
+		// A key the broker refused twice would close the connection for good: nothing would then answer a pod's token.
+		nats.IgnoreAuthErrorAbort())
 	if err != nil {
 		return fmt.Errorf("the broker refused the connection")
 	}

@@ -7,16 +7,20 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/nats-io/nats.go"
 )
 
 // plainNet is the "tailnet" of a test: a plain dialer on 127.0.0.1.
@@ -302,4 +306,22 @@ func TestWaitCatchesAnEarlyWriteALiveEventAndAWriteAcrossAReconnect(t *testing.T
 	forged := "ci-logs/runs/j1/forged.json" // written with the bucket key: no job announced it
 	forgedSHA := seed(forged, "forged")
 	expect(waitFor(e.config, forged), "stored "+forgedSHA)
+}
+
+// dialled records what a job's connection asks the tailnet to dial.
+type dialled struct{ addresses *[]string }
+
+func (d dialled) Dial(_ context.Context, _, address string) (net.Conn, error) {
+	*d.addresses = append(*d.addresses, address)
+	return nil, errors.New("no")
+}
+func (dialled) Close() error { return nil }
+
+// Claim: a pod hands the broker's name to the tailnet's dialer as it is, and never asks its own resolver for it.
+func TestAPodDialsTheBrokerByItsNameThroughTheTailnet(t *testing.T) {
+	var addresses []string
+	_, err := nats.Connect("nats://localhost:4222", jobConnectOptions("job", "token", natsDialer{context.Background(), dialled{&addresses}}, false)...)
+	if err == nil || len(addresses) == 0 || slices.ContainsFunc(addresses, func(a string) bool { return a != "localhost:4222" }) {
+		t.Errorf("dialled %q (%v)", addresses, err)
+	}
 }
