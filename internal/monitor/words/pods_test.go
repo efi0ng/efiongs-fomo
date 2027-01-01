@@ -47,6 +47,9 @@ func bodyOf(b sources.PodBody) *sources.PodBody { return &b }
 func yes(v bool) *bool { return &v }
 
 func TestOnePodIsOneRowAndOneCostWhoeverListsItAndWithoutABrokerItSaysCantTell(t *testing.T) {
+	if got := CantTell(sources.LoginRefused); got != "login refused" {
+		t.Errorf("a refused login: %q", got)
+	}
 	ci := machine("landing", sources.Running, 240)
 	ci.Name, ci.ID = "sample-ci-landing-1", "ci"
 	usd := 6.1

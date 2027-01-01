@@ -35,6 +35,9 @@ type Unavailable struct{ Why string }
 
 func (u *Unavailable) Error() string { return u.Why }
 
+// LoginRefused is the reason of a source whose login was refused, which a line says as it is: asking again will not help.
+const LoginRefused = "login refused"
+
 func unavailable(format string, args ...any) error { return &Unavailable{fmt.Sprintf(format, args...)} }
 
 // Source answers one question about one thing.
