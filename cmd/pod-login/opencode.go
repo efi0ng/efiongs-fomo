@@ -31,7 +31,10 @@ const (
 	placeholderClient  = "placeholder-not-a-client-id"
 	expiryDays         = 10 * 365
 	busyWait           = 15 * time.Second
-	prepareTimeout     = 180 * time.Second
+	// OpenCode sometimes hangs at its start and works a moment later: each try has its own limit. All of them fit in the
+	// three minutes dev-pod gives the command.
+	prepareTimeout = 30 * time.Second
+	prepareTries   = 3
 )
 
 var scopes = []string{"chatgpt.tokens.use.direct", "email", "offline_access", "openid", "profile", "resource.invoke"}
@@ -164,17 +167,34 @@ func writeRow(ctx context.Context, conn *sql.Conn, value string, now int64) (exi
 	return existed, err
 }
 
-// prepareOpenCode starts OpenCode once so it makes its database; `--standalone` leaves no background service behind.
+// prepareOpenCode starts OpenCode once so it makes its database, and again when a start hangs; `--standalone` leaves no
+// background service behind.
 func prepareOpenCode(e env) error {
-	ctx, cancel := context.WithTimeout(context.Background(), prepareTimeout)
-	defer cancel()
-	if err := e.run(ctx, "opencode", "models", "--standalone"); err != nil {
+	var err error
+	for range prepareTries {
+		if err = startOpenCode(e); !errors.Is(err, context.DeadlineExceeded) {
+			break
+		}
+	}
+	if err != nil {
 		return fmt.Errorf("OpenCode's database could not be made (%w)", exitReason(err))
 	}
 	if _, err := os.Stat(e.opencodeDB()); err != nil {
 		return errors.New("OpenCode's database could not be made (it ran and left no database)")
 	}
 	return nil
+}
+
+// startOpenCode is one start, stopped at prepareTimeout: one that was is context.DeadlineExceeded, whatever the stopped
+// process says of itself.
+func startOpenCode(e env) error {
+	ctx, cancel := context.WithTimeout(context.Background(), prepareTimeout)
+	defer cancel()
+	err := e.run(ctx, "opencode", "models", "--standalone")
+	if err != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
 }
 
 // exitReason is the process's exit status or the start error, never its output.

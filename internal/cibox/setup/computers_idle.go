@@ -30,7 +30,11 @@ func ListPods(url string, login brokerlogin.Credentials) (pool.ListReply, error)
 	defer nc.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	return client.NATS{Conn: nc}.List(ctx, pool.ListIn{})
+	reply, err := client.NATS{Conn: nc}.List(ctx, pool.ListIn{V: pool.ProtocolVersion})
+	if err == nil && reply.Error != "" { // a refusal names no pods: read as a list, it would say that nothing runs
+		err = errors.New("the pool refused to list its pods")
+	}
+	return reply, err
 }
 
 // idle is nil when this box knows of no job with a log folder: a test, a review or a landing, its own, a computer's or
