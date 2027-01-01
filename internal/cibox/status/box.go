@@ -100,8 +100,14 @@ func (d Deps) jobsLine(ctx context.Context, ip string) string {
 }
 
 // JobsCommand is what asks the job service on the box (`list` or `stop`), as the daemon's user with the caller's login.
+// JobsArgs is the command, run on the box, that asks its job service as the daemon's user.
+func JobsArgs(b *cibox.Box, verb string) []string {
+	return []string{"runuser", "-u", b.Users.Daemon, "--", b.Program("job-runner"), verb, "--config", b.JobConfig(), "--credentials", b.JobCaller(), "--json", "--timeout", "10"}
+}
+
+// JobsCommand is JobsArgs as one line for ssh.
 func JobsCommand(b *cibox.Box, verb string) string {
-	argv := []string{"runuser", "-u", b.Users.Daemon, "--", b.Program("job-runner"), verb, "--config", b.JobConfig(), "--credentials", b.JobCaller(), "--json", "--timeout", "10"}
+	argv := JobsArgs(b, verb)
 	quoted := make([]string, len(argv))
 	for i, a := range argv {
 		quoted[i] = remote.Quote(a)

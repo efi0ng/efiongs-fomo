@@ -23,7 +23,7 @@ func (r natsRequester) Close() { r.nc.Close() }
 
 // DialNATS opens one connection to the broker with the login, giving up quickly; the Monitor asks anew every minute.
 func DialNATS(l broker.Login) (Requester, error) {
-	nc, err := nats.Connect(l.URL, nats.UserInfo(l.User, l.Password), nats.Timeout(poolConnectWait), nats.MaxReconnects(0), nats.Name("monitor"))
+	nc, err := l.Sign.Connect(l.URL, nats.Timeout(poolConnectWait), nats.MaxReconnects(0), nats.Name("monitor"))
 	if err != nil {
 		return nil, err
 	}

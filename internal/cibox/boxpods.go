@@ -9,6 +9,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/efi0ng/efiongs-fomo/internal/computers"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
 )
 
@@ -148,13 +149,13 @@ func poolText(c pool.Config) (string, error) {
 }
 
 // RefreshedPool is a central Droplet's pool file as its box file now has it, keeping what the box's own file says of the
-// box itself: the broker's place and the agent's public key.
-func (b *Box) RefreshedPool(old pool.Config) (string, error) {
+// box itself: the broker's place and the agent's public key, with the keys of the computers of list after it.
+func (b *Box) RefreshedPool(old pool.Config, list computers.List) (string, error) {
 	c := centralPoolConfig(b.Central)
 	c.Broker = old.Broker
 	if old.Rental == nil || len(old.Rental.PublicKeys) == 0 || old.Broker.URL == "" {
 		return "", fmt.Errorf("the box's pool file has no broker address or agent key to keep")
 	}
-	c.Rental.PublicKeys = old.Rental.PublicKeys
+	c.Rental.PublicKeys = PoolKeys(old.Rental.PublicKeys, list, list)
 	return poolText(c)
 }

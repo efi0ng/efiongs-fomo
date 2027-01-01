@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go"
+
+	"github.com/efi0ng/efiongs-fomo/internal/brokerlogin"
 )
 
 // Subject is where serve answers token requests.
@@ -42,10 +44,10 @@ type answer struct {
 
 // Ask connects to url with the driver login and asks for the token. The errors are fixed lines: none holds the login, the
 // token or the broker's own words beyond serve's refusal.
-func Ask(ctx context.Context, url, user, password string, req Request) (File, error) {
+func Ask(ctx context.Context, url string, login brokerlogin.Login, req Request) (File, error) {
 	ctx, cancel := context.WithTimeout(ctx, Limit)
 	defer cancel()
-	nc, err := nats.Connect(url, nats.UserInfo(user, password), nats.Name("cistore-token"), nats.Timeout(Limit))
+	nc, err := login.Connect(url, nats.Name("cistore-token"), nats.Timeout(Limit))
 	if err != nil {
 		return File{}, errors.New("token: the broker refused or did not answer the connection")
 	}

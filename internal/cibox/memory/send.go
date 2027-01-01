@@ -13,7 +13,7 @@ import (
 	"github.com/nats-io/nats.go"
 
 	"github.com/efi0ng/efiongs-fomo/internal/boxreading"
-	"github.com/efi0ng/efiongs-fomo/internal/brokerconf"
+	"github.com/efi0ng/efiongs-fomo/internal/brokerlogin"
 	"github.com/efi0ng/efiongs-fomo/internal/jobs"
 )
 
@@ -53,7 +53,7 @@ func (s Sender) Send(line string) error {
 	if _, err := toml.DecodeFile(s.Store, &store); err != nil || store.Broker.URL == "" || store.Broker.DriverCredentials == "" {
 		return errors.New("the log store's settings file names no broker and driver login")
 	}
-	login, err := brokerconf.LoadCredentials(store.Broker.DriverCredentials)
+	login, err := brokerlogin.Load(store.Broker.DriverCredentials)
 	if err != nil {
 		return errors.New("the driver login cannot be read")
 	}
@@ -70,7 +70,7 @@ func (s Sender) Send(line string) error {
 		limit = sendLimit
 	}
 	// The client's own report of a refused publish would be a second line; LastError below has it.
-	nc, err := nats.Connect(store.Broker.URL, nats.UserInfo(login.User, login.Password), nats.Name("ci-box-memory"), nats.Timeout(limit), nats.NoReconnect(),
+	nc, err := login.Connect(store.Broker.URL, nats.Name("ci-box-memory"), nats.Timeout(limit), nats.NoReconnect(),
 		nats.ErrorHandler(func(*nats.Conn, *nats.Subscription, error) {}))
 	if errors.Is(err, nats.ErrAuthorization) {
 		return errors.New("the broker refused the driver login")

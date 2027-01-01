@@ -17,6 +17,7 @@ import (
 
 	"github.com/nats-io/nats.go"
 
+	"github.com/efi0ng/efiongs-fomo/internal/machinedir"
 	"github.com/efi0ng/efiongs-fomo/internal/needsyou"
 	"github.com/efi0ng/efiongs-fomo/internal/needsyou/local"
 	"github.com/efi0ng/efiongs-fomo/internal/needsyou/relay"
@@ -112,10 +113,14 @@ func openComputer(flags *flag.FlagSet, args []string) (*computer, error) {
 	if err != nil {
 		return nil, err
 	}
-	if *credentials == "" {
-		*credentials = cfg.Broker.CredentialsFile
+	login := *credentials
+	if login == "" { // a login somebody gave goes to the address they set, not the Factory's
+		if ci, err := machinedir.Current().CI(); err == nil {
+			cfg.FromCI(ci)
+		}
+		login = cfg.Broker.CredentialsFile
 	}
-	return &computer{cfg: cfg, store: local.Store{Dir: cfg.StateDir}, bus: &lazyBus{cfg: cfg, cred: *credentials}, path: *config, creds: *credentials}, nil
+	return &computer{cfg: cfg, store: local.Store{Dir: cfg.StateDir}, bus: &lazyBus{cfg: cfg, cred: login}, path: *config, creds: *credentials}, nil
 }
 
 func splitOnly(only string) []string {

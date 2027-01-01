@@ -165,7 +165,7 @@ func TestTheFileIsRefusedForALoginOrExtraTextThatDoesNotFit(t *testing.T) {
 		change func(*pc)
 		want   string
 	}{
-		"no login":    {func(p *pc) { os.Remove(filepath.Join(p.folder, "agent.json")) }, "no pod pool login in " + "%FOLDER%" + " (agent.json): start the box first (ci-box start)"},
+		"no login":    {func(p *pc) { os.Remove(filepath.Join(p.folder, "agent.json")) }, "no pod pool login in " + "%FOLDER%" + " (agent.json): run ci-box computer set-up first"},
 		"no broker":   {func(p *pc) { p.write(filepath.Join(p.folder, "pod-pool.toml"), "x = 1\n") }, "pod-pool.toml does not name the broker ([broker] url)"},
 		"a key":       {func(p *pc) { p.write(filepath.Join(p.local, "example/account.toml"), "feed_dir = \"/x\"\n") }, "gives the key feed_dir: it holds tables only"},
 		"not TOML":    {func(p *pc) { p.write(filepath.Join(p.local, "example/account.toml"), "[[targets\n") }, "account.toml is not TOML"},

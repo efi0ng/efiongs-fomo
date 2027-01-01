@@ -48,6 +48,18 @@ func (r *run) installPool(ctx context.Context, p plan) error {
 	if err != nil {
 		return err
 	}
+	if len(p.computers) > 0 { // before the broker's config is made and the set-up reads the pool file: both take their keys
+		if boxConfig, err = poolfile.WithPublicKeys(boxConfig, cibox.PoolKeys([]string{agentPublic}, nil, p.computers)); err != nil {
+			return err
+		}
+		text, err := p.computers.Text()
+		if err != nil {
+			return err
+		}
+		if err := r.put(ctx, cibox.ComputersCopy, []byte(text), 0o600); err != nil {
+			return err
+		}
+	}
 	if err := r.put(ctx, path.Join(box.Pool.Dir, cibox.PoolConfigName), []byte(boxConfig), 0o640); err != nil {
 		return err
 	}
@@ -62,7 +74,7 @@ func (r *run) installPool(ctx context.Context, p plan) error {
 	if err := r.put(ctx, path.Join(box.Pool.Dir, "cistore.toml"), []byte(cistoreConfig(box, p.keys, url, path.Join(box.Pool.Dir, brokerconf.DriverCred), true)), 0o644); err != nil {
 		return err
 	}
-	if _, err := r.run(ctx, "make the broker's config and logins", "bash -s", []byte(brokerScript(box)), scriptLimit); err != nil {
+	if _, err := r.run(ctx, "make the broker's config and logins", "bash -s", []byte(brokerScript(box, len(p.computers) > 0)), scriptLimit); err != nil {
 		return err
 	}
 	if _, err := r.run(ctx, "place the job caller's login", "bash -s", []byte(placeCaller(box)), scriptLimit); err != nil {

@@ -16,6 +16,7 @@ import (
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
 
+	"github.com/efi0ng/efiongs-fomo/internal/brokerlogin"
 	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/broker"
 	"github.com/efi0ng/efiongs-fomo/internal/monitor/chatgpttoken"
@@ -80,7 +81,7 @@ func startBroker(t *testing.T, port int) *server.Server {
 
 func login(b *server.Server) func() (broker.Login, error) {
 	return func() (broker.Login, error) {
-		return broker.Login{URL: b.ClientURL(), User: "monitor", Password: "pw"}, nil
+		return broker.Login{URL: b.ClientURL(), Sign: brokerlogin.Login{Credentials: brokerlogin.Credentials{User: "monitor", Password: "pw"}}}, nil
 	}
 }
 

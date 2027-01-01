@@ -18,6 +18,9 @@
 //
 // The CI account has three service logins, each reaching only its own bucket: pool, jobs and needsyou. Each product box
 // named to the config has an account of its own (box.go).
+//
+// Each computer of the list (computers.toml) signs in to AGENT, MONITOR, OWNER and the driver's place with keys of its
+// own: a user beside the account's login, with the same rights. The config holds their public halves only (keys.go).
 package brokerconf
 
 import (
@@ -36,6 +39,8 @@ import (
 	"github.com/nats-io/nkeys"
 
 	"github.com/efi0ng/efiongs-fomo/internal/boxreading"
+	"github.com/efi0ng/efiongs-fomo/internal/brokerlogin"
+	"github.com/efi0ng/efiongs-fomo/internal/computers"
 	"github.com/efi0ng/efiongs-fomo/internal/jobs"
 	"github.com/efi0ng/efiongs-fomo/internal/modellogin"
 	"github.com/efi0ng/efiongs-fomo/internal/needsyou"
@@ -68,12 +73,10 @@ const JobCallerAccount = "JOBCALLER"
 const OwnerAccount = "OWNER"
 
 // Credentials is one login.
-type Credentials struct {
-	User     string `json:"user"`
-	Password string `json:"password"`
-}
+type Credentials = brokerlogin.Credentials
 
-// LoadCredentials reads a credentials file.
+// LoadCredentials reads a credentials file as broker-config writes it. A program that signs in reads it with
+// brokerlogin.Load, which also takes a key.
 func LoadCredentials(path string) (Credentials, error) {
 	var c Credentials
 	data, err := os.ReadFile(path)
@@ -91,6 +94,20 @@ type Logins struct {
 	Pool, Agent, Monitor, Serve, Driver, Jobs, Caller, NeedsYou, Owner Credentials
 	IssuerSeed                                                         string
 	Boxes                                                              []BoxLogins // one for each product box
+	Computers                                                          computers.List
+	// issuer is the public half of the issuer key of a config being rewritten, whose seed is not to hand.
+	issuer string
+}
+
+type named struct {
+	login *Credentials
+	user  string
+}
+
+// named are l's own static logins with their user names, in the order their passwords are drawn.
+func (l *Logins) named() []named {
+	return []named{{&l.Pool, "pool"}, {&l.Agent, "agent"}, {&l.Monitor, "monitor"}, {&l.Serve, "serve"}, {&l.Driver, "driver"},
+		{&l.Jobs, "jobs"}, {&l.Caller, "jobcaller"}, {&l.NeedsYou, "needsyou"}, {&l.Owner, "owner"}}
 }
 
 func password(r io.Reader) (string, error) {
@@ -106,15 +123,13 @@ func NewLogins(r io.Reader, boxes ...string) (Logins, error) {
 		r = rand.Reader
 	}
 	var l Logins
-	for _, c := range []*Credentials{&l.Pool, &l.Agent, &l.Monitor, &l.Serve, &l.Driver, &l.Jobs, &l.Caller, &l.NeedsYou, &l.Owner} {
+	for _, s := range l.named() {
 		var err error
-		if c.Password, err = password(r); err != nil {
+		s.login.User = s.user
+		if s.login.Password, err = password(r); err != nil {
 			return l, err
 		}
 	}
-	l.Pool.User, l.Agent.User, l.Monitor.User, l.Serve.User, l.Driver.User = "pool", "agent", "monitor", "serve", "driver"
-	l.Jobs.User, l.Caller.User = "jobs", "jobcaller"
-	l.NeedsYou.User, l.Owner.User = "needsyou", "owner"
 	raw := make([]byte, 32)
 	if _, err := io.ReadFull(r, raw); err != nil {
 		return l, err
@@ -226,23 +241,24 @@ func Text(b pool.Broker, l Logins) (string, error) {
 	fmt.Fprintf(&out, "accounts {\n  CI {\n    jetstream: enabled\n    users = [%s, %s, %s]\n    exports = [%s]\n  }\n",
 		ciUser(l.Pool, pool.Bucket, pool.Services), ciUser(l.Jobs, jobs.Bucket, jobs.Services),
 		ciUser(l.NeedsYou, needsyou.Bucket, needsyou.Services), strings.Join(exports, ", "))
-	fmt.Fprintf(&out, "  %s {\n    users = [{user: %q, password: %q}]\n    imports = [%s]\n  }\n", OwnerAccount, l.Owner.User, l.Owner.Password, strings.Join(ownerImports, ", "))
+	fmt.Fprintf(&out, "  %s {\n    users = [%s]\n    imports = [%s]\n  }\n", OwnerAccount, l.users(l.Owner, "owner", ""), strings.Join(ownerImports, ", "))
 	agentImports = append(agentImports, fmt.Sprintf("{service: {account: \"MONITOR\", subject: %q}}", modellogin.Subject))
 	for _, b := range l.Boxes {
 		callerImports = append(callerImports, b.callerImports()...)
 	}
 	// an agent asks for the model login and never answers it: only the monitor serves it
-	fmt.Fprintf(&out, "  AGENT {\n    users = [{user: %q, password: %q, permissions: {subscribe: {deny: [%q]}}}]\n    imports = [%s]\n  }\n", l.Agent.User, l.Agent.Password, modellogin.Subject, strings.Join(agentImports, ", "))
+	denied := fmt.Sprintf("{subscribe: {deny: [%q]}}", modellogin.Subject)
+	fmt.Fprintf(&out, "  AGENT {\n    users = [%s]\n    imports = [%s]\n  }\n", l.users(l.Agent, "agent", denied), strings.Join(agentImports, ", "))
 	monitorImports = append(monitorImports, fmt.Sprintf("{service: {account: %q, subject: %q}}", JobsAccount, subjectReports))
 	monitorExports := fmt.Sprintf("{service: %q, accounts: %s}", modellogin.Subject, list(agents))
-	fmt.Fprintf(&out, "  MONITOR {\n    users = [{user: %q, password: %q}]\n    exports = [%s]\n    imports = [%s]\n  }\n", l.Monitor.User, l.Monitor.Password, monitorExports, strings.Join(monitorImports, ", "))
+	fmt.Fprintf(&out, "  MONITOR {\n    users = [%s]\n    exports = [%s]\n    imports = [%s]\n  }\n", l.users(l.Monitor, "monitor", ""), monitorExports, strings.Join(monitorImports, ", "))
 	fmt.Fprintf(&out, "  %s {\n    users = [{user: %q, password: %q}]\n    imports = [%s]\n  }\n", JobCallerAccount, l.Caller.User, l.Caller.Password, strings.Join(callerImports, ", "))
 	serve := fmt.Sprintf("{user: %q, password: %q, permissions: {publish: {allow: %s}, subscribe: {allow: %s}, allow_responses: true}}",
 		l.Serve.User, l.Serve.Password, list([]string{subjectWritten}),
 		list([]string{subjectCallout, subjectToken, subjectLookup, subjectReports, subjectReport, subjectProgress, "cistore.job.*.link", "cistore.job.*.written",
 			boxreading.SubjectCentral, boxreading.SubjectProducts}))
-	driver := fmt.Sprintf("{user: %q, password: %q, permissions: {publish: {allow: %s}, subscribe: {allow: %s}}}",
-		l.Driver.User, l.Driver.Password, list([]string{subjectToken, subjectLookup, boxreading.SubjectCentral}), list([]string{subjectWritten, "_INBOX.>"}))
+	driver := l.users(l.Driver, "driver", fmt.Sprintf("{publish: {allow: %s}, subscribe: {allow: %s}}",
+		list([]string{subjectToken, subjectLookup, boxreading.SubjectCentral}), list([]string{subjectWritten, "_INBOX.>"})))
 	jobExports := []string{fmt.Sprintf("{service: %q, accounts: [\"MONITOR\"]}", subjectReports)}
 	if len(boxes) > 0 { // a product box's driver login is in its box's account
 		jobExports = append(jobExports, fmt.Sprintf("{service: %q, accounts: %s}", subjectToken, list(boxes)),
@@ -256,14 +272,22 @@ func Text(b pool.Broker, l Logins) (string, error) {
 		out.WriteString(b.accountText(agentImports))
 	}
 	out.WriteString("}\n")
-	issuer, err := nkeys.FromSeed([]byte(l.IssuerSeed))
-	if err != nil {
-		return "", fmt.Errorf("the issuer seed: %w", err)
+	public := l.issuer
+	if public == "" {
+		issuer, err := nkeys.FromSeed([]byte(l.IssuerSeed))
+		if err != nil {
+			return "", fmt.Errorf("the issuer seed: %w", err)
+		}
+		public, _ = issuer.PublicKey()
 	}
-	public, _ := issuer.PublicKey()
 	static := []string{l.Pool.User, l.Agent.User, l.Monitor.User, l.Serve.User, l.Driver.User, l.Jobs.User, l.Caller.User, l.NeedsYou.User, l.Owner.User}
 	for _, b := range l.Boxes {
 		static = append(static, b.users()...)
+	}
+	for _, c := range l.Computers {
+		for _, account := range computers.Accounts {
+			static = append(static, *c.Key(account))
+		}
 	}
 	fmt.Fprintf(&out, "authorization {\n  auth_callout {\n    issuer: %q\n    account: %q\n    auth_users: %s\n  }\n}\n", public, JobsAccount, list(static))
 	return out.String(), nil
@@ -272,10 +296,16 @@ func Text(b pool.Broker, l Logins) (string, error) {
 // Write makes new logins and an issuer key and writes the config, each login's credentials file and the seed (readable by their owner only) into dir,
 // with each product box's logins in BoxDir/<box>.
 func Write(dir string, b pool.Broker, r io.Reader, boxes ...string) error {
+	return WriteFor(dir, b, r, nil, boxes...)
+}
+
+// WriteFor is Write with the keys of each computer of list in the config.
+func WriteFor(dir string, b pool.Broker, r io.Reader, list computers.List, boxes ...string) error {
 	logins, err := NewLogins(r, boxes...)
 	if err != nil {
 		return err
 	}
+	logins.Computers = list
 	text, err := Text(b, logins)
 	if err != nil {
 		return err

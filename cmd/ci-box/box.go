@@ -31,6 +31,7 @@ func boxCommand(args []string, out io.Writer) error {
 		return err
 	}
 	deps.Serving = serving(box, *name)
+	deps.Upstream = upstream(box.Root)
 	ctx, stop := interrupt.Context()
 	defer stop()
 	return filesResult(files.PushBox(ctx, deps, *name))

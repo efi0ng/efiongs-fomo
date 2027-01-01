@@ -34,7 +34,7 @@ func (a *app) token(args []string) error {
 	if err != nil {
 		return err
 	}
-	f, err := jobtoken.Ask(context.Background(), cfg.Broker.URL, creds.User, creds.Password, jobtoken.Request{Kind: *kind, Job: *job, TTLS: int64(ttl.Seconds())})
+	f, err := jobtoken.Ask(context.Background(), cfg.Broker.URL, creds, jobtoken.Request{Kind: *kind, Job: *job, TTLS: int64(ttl.Seconds())})
 	if err != nil {
 		return err
 	}

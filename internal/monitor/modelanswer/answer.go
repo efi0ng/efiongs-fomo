@@ -135,7 +135,7 @@ func (a *Answerer) hold(b broker.Login, stop <-chan struct{}) (*nats.Conn, <-cha
 		tries = reconnectTries
 	}
 	closed := make(chan struct{})
-	nc, err := nats.Connect(b.URL, nats.UserInfo(b.User, b.Password), nats.Name("factory-monitor-models"),
+	nc, err := b.Sign.Connect(b.URL, nats.Name("factory-monitor-models"),
 		nats.RetryOnFailedConnect(true), nats.MaxReconnects(tries), nats.ReconnectWait(wait),
 		nats.ClosedHandler(func(_ *nats.Conn) { close(closed) }),
 		nats.ErrorHandler(func(_ *nats.Conn, _ *nats.Subscription, err error) { a.log("the broker said: " + err.Error()) }),

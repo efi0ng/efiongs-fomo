@@ -198,7 +198,7 @@ func TestTheRefreshedPoolFileKeepsTheRepositories(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := pool.Config{Broker: pool.Broker{URL: "nats://100.64.0.1:4222"}, Rental: &pool.Rental{PublicKeys: []string{"ssh-ed25519 AAAA agent"}}}
-	refreshed, err := box.RefreshedPool(old)
+	refreshed, err := box.RefreshedPool(old, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

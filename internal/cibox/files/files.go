@@ -55,6 +55,8 @@ type Deps struct {
 	Serving bool
 	// AppLogin is the login the GitHub App in the computer's secrets signs in as.
 	AppLogin func(ctx context.Context, clientID, keyFile string) (string, error)
+	// Upstream asks GitHub what the default branch of the box file's repository has now.
+	Upstream func(ctx context.Context) (Upstream, error)
 	Out      io.Writer
 }
 
