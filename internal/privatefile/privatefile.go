@@ -45,40 +45,11 @@ func WriteUnchanged(path string, data []byte, since Snapshot) error {
 }
 
 func write(path string, data []byte, since *Snapshot, atStage func(stage string)) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("make the folder of %s: %w", path, errors.Unwrap(err))
-	}
-	stage, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".")
+	name, err := stage(path, data, atStage)
 	if err != nil {
-		return fmt.Errorf("stage %s: %w", path, errors.Unwrap(err))
+		return err
 	}
-	name := stage.Name()
-	committed := false
-	defer func() {
-		if !committed {
-			stage.Close()
-			os.Remove(name)
-		}
-	}()
-	// The rights come before the content: the staged file is never readable by another user.
-	if err := os.Chmod(name, 0o600); err != nil {
-		return fmt.Errorf("stage %s: %w", path, errors.Unwrap(err))
-	}
-	if err := restrict(name); err != nil {
-		return fmt.Errorf("stage %s: %w", path, err)
-	}
-	if _, err := stage.Write(data); err != nil {
-		return fmt.Errorf("write %s: %w", path, errors.Unwrap(err))
-	}
-	if err := stage.Sync(); err != nil {
-		return fmt.Errorf("write %s: %w", path, errors.Unwrap(err))
-	}
-	if err := stage.Close(); err != nil {
-		return fmt.Errorf("write %s: %w", path, errors.Unwrap(err))
-	}
-	if atStage != nil {
-		atStage(name)
-	}
+	defer os.Remove(name) // gone already when it was renamed into place
 	if since != nil {
 		now, err := Take(path)
 		if err != nil {
@@ -91,6 +62,43 @@ func write(path string, data []byte, since *Snapshot, atStage func(stage string)
 	if err := os.Rename(name, path); err != nil {
 		return fmt.Errorf("replace %s: %w", path, errors.Unwrap(err))
 	}
-	committed = true
 	return nil
+}
+
+// stage writes data to a new file beside path, with the final rights before any content, and gives its name.
+func stage(path string, data []byte, atStage func(stage string)) (name string, err error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return "", fmt.Errorf("make the folder of %s: %w", path, errors.Unwrap(err))
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".")
+	if err != nil {
+		return "", fmt.Errorf("stage %s: %w", path, errors.Unwrap(err))
+	}
+	name = f.Name()
+	defer func() {
+		if err != nil {
+			f.Close()
+			os.Remove(name)
+		}
+	}()
+	// The rights come before the content: the staged file is never readable by another user.
+	if err := os.Chmod(name, 0o600); err != nil {
+		return "", fmt.Errorf("stage %s: %w", path, errors.Unwrap(err))
+	}
+	if err := restrict(name); err != nil {
+		return "", fmt.Errorf("stage %s: %w", path, err)
+	}
+	if _, err := f.Write(data); err != nil {
+		return "", fmt.Errorf("write %s: %w", path, errors.Unwrap(err))
+	}
+	if err := f.Sync(); err != nil {
+		return "", fmt.Errorf("write %s: %w", path, errors.Unwrap(err))
+	}
+	if err := f.Close(); err != nil {
+		return "", fmt.Errorf("write %s: %w", path, errors.Unwrap(err))
+	}
+	if atStage != nil {
+		atStage(name)
+	}
+	return name, nil
 }

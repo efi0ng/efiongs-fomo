@@ -1,5 +1,6 @@
-// Package enroll is `ci-box computer`: it makes this computer's keys and its files of the running server, and puts a
-// computer's public keys in the list beside the box file, which `ci-box box push` sends to the server.
+// Package enroll is `ci-box computer set-up` and `add`: set-up makes this computer's keys and its files (from the ops
+// repository, package fill, and of the running server), and add puts a computer's public keys in the list beside the box
+// file, which `ci-box box push` sends to the server.
 package enroll
 
 import (
@@ -16,10 +17,13 @@ import (
 	"strconv"
 	"strings"
 
+	"filippo.io/age"
 	"github.com/BurntSushi/toml"
 
 	"github.com/efi0ng/efiongs-fomo/internal/brokerconf"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/files"
+	"github.com/efi0ng/efiongs-fomo/internal/cibox/fill"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/poolfile"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/tailnet"
@@ -43,6 +47,14 @@ type Deps struct {
 	// DevPods writes the dev-pod machine file from the folder's files and gives its path.
 	DevPods func() (string, error)
 	Out     io.Writer
+	// BoxFile, Dir, Upstream and Fetch are fill.Deps' own.
+	BoxFile, Dir string
+	Upstream     func(context.Context) (files.Upstream, error)
+	Fetch        func(url string) ([]byte, error)
+}
+
+func (d Deps) fill() fill.Deps {
+	return fill.Deps{Box: d.Box, BoxFile: d.BoxFile, Where: d.Where, Dir: d.Dir, Out: d.Out, Upstream: d.Upstream, Fetch: d.Fetch}
 }
 
 func (d Deps) say(format string, a ...any) { fmt.Fprintf(d.Out, format+"\n", a...) }
@@ -55,12 +67,18 @@ func DefaultName(host string) string {
 	return strings.Trim(notInName.ReplaceAllString(host, "-"), "-")
 }
 
-// SetUp makes this computer's keys, once, prints the command that lists it, and writes its files of the running server.
-// The keys are never remade and no login file is touched.
-func SetUp(ctx context.Context, d Deps, name string) error {
+// SetUp makes this computer's keys, once, prints the command that lists it, fills its files from the ops repository and
+// writes its files of the running server. The keys are never remade and no login file is touched.
+func SetUp(ctx context.Context, d Deps, o fill.Options) error {
+	if err := d.fill().SayIdentity(); err != nil {
+		return err
+	}
 	folder := d.Box.Credentials(d.Where)
-	c, err := computers.MakeKeys(folder, name)
+	c, err := computers.MakeKeys(folder, o.Name)
 	if err != nil {
+		return err
+	}
+	if c.Age, err = d.fill().AgeKey(); err != nil {
 		return err
 	}
 	d.say("this computer's keys are in %s; they never leave it. Its public lines, for the list:", folder)
@@ -68,7 +86,11 @@ func SetUp(ctx context.Context, d Deps, name string) error {
 	for _, account := range computers.Accounts {
 		words = append(words, account+"="+*c.Key(account))
 	}
-	d.say("%s \"ssh=%s\"", strings.Join(words, " "), c.SSH)
+	d.say("%s \"ssh=%s\" age=%s", strings.Join(words, " "), c.SSH, c.Age)
+	if err := fill.SetUp(ctx, d.fill(), o); err != nil {
+		d.say("%v", err)
+		return ErrRefused
+	}
 	if err := d.serverFiles(ctx, folder); err != nil {
 		d.say("%v; run `ci-box computer set-up` again", err)
 		return ErrRefused
@@ -137,65 +159,102 @@ func plainBroker(address string) bool {
 	return err == nil && host != "" && port != ""
 }
 
-// Add puts the computer of words (a name, then agent=, monitor=, owner=, driver= and ssh=) in the list beside the box
-// file, in the place of one of the same name.
-func Add(d Deps, words []string) error {
+// Add puts the computer of words (a name, then agent=, monitor=, owner=, driver=, ssh= and age=) in the list beside
+// the box file, in the place of one of the same name, and encrypts the repository's secrets for the list's computers.
+// Giving a computer access is no identity's to do: with one it is refused.
+func Add(ctx context.Context, d Deps, words []string) error {
+	refuse := func(err error) error {
+		d.say("%v; nothing was written", err)
+		return ErrRefused
+	}
+	if err := d.fill().SayIdentity(); err != nil {
+		return refuse(err)
+	}
+	if name, from, err := d.fill().Identity(); err != nil {
+		return refuse(err)
+	} else if name != "" {
+		return refuse(fmt.Errorf("the owner adds a computer, by hand, with no identity: this one is %s (from %s)", name, from))
+	}
 	c, err := parse(words)
 	if err == nil {
 		err = c.Check()
 	}
+	if err == nil && c.Age != "" {
+		if _, bad := age.ParseHybridRecipient(c.Age); bad != nil {
+			err = fmt.Errorf("%s: age is not a public age key (it starts with age1)", c.Name)
+		}
+	}
 	if err != nil {
-		d.say("%v; nothing was written", err)
-		return ErrRefused
+		return refuse(err)
 	}
 	file := filepath.Join(d.Box.Root, computers.FileName)
 	before, err := computers.ReadForRewrite(file)
 	if err != nil {
-		d.say("%v; nothing was written", err)
-		return ErrRefused
+		return refuse(err)
 	}
 	list, replaced, err := before.With(c)
 	if err != nil {
-		d.say("%v; nothing was written", err)
+		return refuse(err)
+	}
+	write, err := fill.Reseal(ctx, d.fill(), list, "")
+	if err != nil {
+		d.say("%v", err)
 		return ErrRefused
 	}
-	if replaced && slices.Equal(before, list) {
+	sealed := len(write)
+	changed := !replaced || !slices.Equal(before, list)
+	if changed {
+		text, err := list.Text()
+		if err != nil {
+			return err
+		}
+		write = append(write, privatefile.File{Path: file, Data: []byte(text)})
+	}
+	if len(write) == 0 {
 		d.say("%s is in %s with these keys already: unchanged", c.Name, file)
 		return nil
 	}
-	text, err := list.Text()
-	if err != nil {
-		return err
-	}
-	if err := privatefile.Write(file, []byte(text)); err != nil {
-		return fmt.Errorf("%s could not be written", file)
+	if err := privatefile.WriteAll(write); err != nil {
+		return fmt.Errorf("%s could not be written: %w", file, err)
 	}
 	done := "added to " + file
-	if replaced {
+	switch {
+	case !changed:
+		done = "is in " + file + " already"
+	case replaced:
 		done = "was listed with other keys in " + file + ": they are REPLACED, and the old ones stop working at the next push"
 	}
 	d.say("%s %s (computers listed: %d); commit it to the default branch, push it to GitHub, then `ci-box box push`", c.Name, done, len(list))
+	if sealed > 0 {
+		d.say("%d encrypted files are now for the listed computers: commit them with the list", sealed)
+	}
 	return nil
 }
 
 // parse reads the words of `computer add`. No error holds a given value: it may be a private key pasted by mistake.
 func parse(words []string) (computers.Computer, error) {
 	var c computers.Computer
-	bad := errors.New("computer add takes NAME agent=U... monitor=U... owner=U... driver=U... \"ssh=ssh-ed25519 ...\"")
-	if len(words) != 2+len(computers.Accounts) {
+	bad := errors.New("computer add takes NAME agent=U... monitor=U... owner=U... driver=U... \"ssh=ssh-ed25519 ...\" [age=age1...]")
+	if n := len(words) - 2 - len(computers.Accounts); n != 0 && n != 1 {
 		return c, bad
 	}
 	c.Name = words[0]
 	for _, word := range words[1:] {
 		key, value, ok := strings.Cut(word, "=")
 		field := c.Key(key)
-		if key == "ssh" {
+		switch key {
+		case "ssh":
 			field = &c.SSH
+		case "age":
+			field = &c.Age
 		}
 		if !ok || field == nil || *field != "" {
 			return computers.Computer{}, bad
 		}
 		*field = value
+	}
+	if c.SSH == "" {
+		return computers.Computer{}, bad
 	}
 	return c, nil
 }
