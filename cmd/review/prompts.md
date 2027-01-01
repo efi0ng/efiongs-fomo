@@ -13,12 +13,19 @@ The plan: {{plan}}
 Its steps, each with its evidence plan: {{steps}}
 What was run and found while building it: {{progress_log_path}}
 
+When there is a finding to weigh, first read
+https://raw.githubusercontent.com/efi0ng/efiongs-fomo-agents/main/skills/efiongs-fomo-quality/references/findings.md and
+the project's quality profile and principles. If you cannot read the guide, say so in the first `left_out` line and report
+every finding without ratings. Otherwise each correctness `title` and push-back `point` starts with a line
+`Impact: <level>; likelihood: <level> - <why>`, and a finding that does not pass goes in `left_out`, in the guide's line
+form.
+
 Do three jobs in one pass.
 1. Evidence: for each claim of each step's evidence plan, say whether the branch's own tests or runs show it (each with a "how": what shows it, or what is missing).
 2. Correctness: find wrong conditions, missed cases, races, error paths that lose data, leaks. For each, write a catching
-   test in the catch folder that fails because of the defect; a finding you cannot show with a test is still reported,
-   without a test.
-3. Push-back: name choices that look wrong, each with the evidence. Start each point with a summary: a label of a few words that names the claim and stands alone, without softening it. Keep every text short and as data (the shape appended below says how).
+   test in the catch folder that fails because of the defect. A correctness finding needs that failing test, or, where a
+   test cannot show it, a command and its output in `evidence`.
+3. Push-back: name choices that look wrong, each with the evidence. A point starts with its `Impact:` line, then a summary: a label of a few words that names the claim and stands alone, without softening it. Keep every text short and as data (the shape appended below says how).
 
 Do not edit anything outside the catch folder and the findings file.
 ```

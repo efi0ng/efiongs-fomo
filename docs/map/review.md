@@ -22,6 +22,7 @@ A code review of a branch on a leased pod, with the project's own commands for t
 * `needed`: `yes N` or `no N`: whether the branch adds at least `--min-lines` lines of code outside `--exclude` (`internal/review/needed`); with `--count-deleted`, deleted lines count too, so a branch that only deletes code needs a review. The recipe's test for "a branch that changes any code" is `--min-lines 1 --count-deleted` with the prose paths excluded.
 * `rate`: summarises a folder of records: findings by kind, confirmed code bugs, the wrong-test rate (`internal/review/rate`).
 * The pull request comment is the headline, at most four conditional bullets and the marker (owner, 2026-12-06): counts and cost go on the terminal, findings and tests in the record.
+* `findings.json`'s optional `left_out` lists what the reviewer did not report. It stays in the run's record, in no count, headline or pull request comment.
 * Parts of the run: `findings` (the harness's `findings.json`; a correctness finding is confirmed only when its test failed and was judged a code bug), `triage`, `testrun` with `pytest` and `gotest` (output readers for the two test formats), `harness` (the model's usage and spend, the plan's limit and a failure's reason read from its JSON event stream by the reader the key picks; steps priced by `internal/prices`; an OpenCode pass's database read by `model-use pass` on the pod, [model-use](model-use.md)), `scrub` (removes secrets' text from everything kept), `publish` (pushes a record to a branch with git), `result` (the result JSON and record layout), `config`.
 
 ## Runs on
@@ -49,6 +50,8 @@ The pool's broker (requests, renews and releases a lease), the pod over SSH ([po
 * The second pass can read the model key file; an encoded copy of it would pass the scrub.
 * A push to the branch while `run` clones makes it refuse (head moved): push only once the run is past its cloning and setting-up line.
 * A `findings_note` or `record_note` in a result means no findings were written, not a clean review.
+* The Factory's review prompt has the reviewer fetch the findings guide from `efiongs-fomo-agents`' `main` at run time: an edit there changes the next review with no change here. A reviewer that cannot read it (moved, renamed, unreachable) says so in the first `left_out` line and rates nothing.
+* Reviewers rate the same fault's likelihood differently from run to run: one review's silence does not show a fault is absent.
 * A stop (inactivity, pod cap, spend cap, refused renewal, interrupt, SIGTERM, SIGHUP) releases the lease within a minute (two with `[[secret_files]]` to delete) whether or not the stuck command returns; SIGPIPE is ignored.
 * With `[[tests]]`, `harness`, `commands.second_prompt` or `limits.second_seconds`, an older `review` refuses the key as unknown, so a project moves its pin before adding it.
 * In a login folder, this computer's `agent.nk` stands in for `agent.json` and its `computer_ssh_key` for `agent_ssh_key` ([pod-pool](pod-pool.md)).

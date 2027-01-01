@@ -88,6 +88,7 @@ type Result struct {
 	Counts         Counts                 `json:"counts"`
 	RecordNote     string                 `json:"record_note,omitempty"`
 	FindingsNote   string                 `json:"findings_note,omitempty"`
+	LeftOutNote    string                 `json:"left_out_note,omitempty"` // the findings were read; only left_out was not
 	Confirmed      []findings.Confirmed   `json:"confirmed"`
 	Unconfirmed    []findings.Unconfirmed `json:"unconfirmed"`
 	Tests          Tests                  `json:"tests"`
@@ -180,6 +181,7 @@ func Of(f Facts) Result {
 		return r
 	}
 	r.Ran = true
+	r.LeftOutNote = file.LeftOutNote()
 	if failed > 0 {
 		r.FailureOutput = testrun.FailureOutput(reports, pytest.FailureOutputLimit)
 	}

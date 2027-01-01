@@ -242,7 +242,7 @@ The result's `model_route` and the lease's `ran.route` name the route. A subscri
 
 JSON at `--result`, scrubbed of both keys: `plan`, `branch`, `head`, `run_id`, `model`, `trial`, `ran`, `not_run`,
 `harness` (`opencode`), `model_route` (`subscription` or `paid`; a subscription run's `cost.model_usd` is an estimate, not money), `record` (the folder on the records branch), `record_note` (set when the record came back empty or without the tool's own
-files, so zeros are not read as findings), `findings_note`, `published`, `publish_note`, `release_error` (the lease could
+files, so zeros are not read as findings), `findings_note`, `left_out_note` (the findings were read, but `left_out` is not a list of strings), `published`, `publish_note`, `release_error` (the lease could
 not be released; the pod's cost is then its own time at its price, without the idle bound), `harness_version` (the first line `commands.report` prints: the harness's version, or why another one than the wanted one ran);
 `counts` (`evidence_shown`, `evidence_gaps`, `correctness`, `confirmed`, `unconfirmed`, `push_back`); `confirmed` and
 `unconfirmed` (each finding, with the triage's evidence or why it is not confirmed); `tests` (`written`, `passed`,
@@ -265,10 +265,11 @@ go test ./store -run TestSaveOne: fails"}],
 A lock covers the whole request.
 Cost if left: slow requests queue behind it.
 Change: lock only the write.",
-                "evidence": "server.go:41 Lock before parse"}]}
+                "evidence": "server.go:41 Lock before parse"}],
+ "left_out": ["Finding: a log line is misspelt | impact Low: no priority names it | likelihood High: every run prints it | proof: none | done: left"]}
 ```
 
-Every claim has a `how`: for a shown claim what shows it (test id or command and its result, or path and line; one line, no reasoning), for one not shown what is missing. `findings.json` is the audit record, stored with the run's record; a report for people shows the counts and the claims not shown, not the `how` of a shown one. A file without `how` still parses and counts alike. `title` is one claim; a `point` is four lines: a summary (a label of a few words that names the claim, stands alone and does not soften it), the claim, `Cost if left:` and `Change:`. A report for people may show only a point's summary line and the answer to it; an agent reads the whole point. `evidence` is references with their result (path and line, command and
+Every claim has a `how`: for a shown claim what shows it (test id or command and its result, or path and line; one line, no reasoning), for one not shown what is missing. `findings.json` is the audit record, stored with the run's record; a report for people shows the counts and the claims not shown, not the `how` of a shown one. A file without `how` still parses and counts alike. `left_out` is optional: one string for each finding the reviewer did not report, as the prompt asks. It stays in the record's `findings.json` and is in no count, headline or pull request comment; a value of another shape loses no other finding and sets the result's `left_out_note`. `title` is one claim; a `point` is four lines: a summary (a label of a few words that names the claim, stands alone and does not soften it), the claim, `Cost if left:` and `Change:`. A report for people may show only a point's summary line and the answer to it; an agent reads the whole point. `evidence` is references with their result (path and line, command and
 result), never a retelling of how the reviewer worked. A parser may rely on the keys and on a line a prompt asks to
 lead `title` or `point`; the keys do not change.
 
