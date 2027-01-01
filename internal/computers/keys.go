@@ -113,31 +113,21 @@ func sshKey(path, name string, get reader) (string, error) {
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey()))) + " " + name, nil
 }
 
-// PodKeys are the private keys this computer offers a pod, its own first: the one beside sharedKeyFile, then that file,
-// the key every computer shares. One of the two is enough.
-func PodKeys(sharedKeyFile string) ([][]byte, error) {
-	var keys [][]byte
-	for _, file := range []string{filepath.Join(filepath.Dir(sharedKeyFile), SSHKeyFile), sharedKeyFile} {
-		data, err := os.ReadFile(file)
-		switch {
-		case err == nil:
-			keys = append(keys, data)
-		case !errors.Is(err, fs.ErrNotExist):
-			return nil, err
-		}
+// PodKey is the private key this machine offers a pod: a computer's own, which lies beside keyFile. The server's daemon user
+// and its product boxes have no key of their own: theirs is keyFile itself.
+func PodKey(keyFile string) ([]byte, error) {
+	key, err := os.ReadFile(filepath.Join(filepath.Dir(keyFile), SSHKeyFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return os.ReadFile(keyFile)
 	}
-	if len(keys) == 0 {
-		_, err := os.ReadFile(sharedKeyFile)
-		return nil, err
-	}
-	return keys, nil
+	return key, err
 }
 
-// PodClient is the ssh client of this computer to the pool's pods, from PodKeys.
-func PodClient(sharedKeyFile string) (*podssh.Client, error) {
-	keys, err := PodKeys(sharedKeyFile)
+// PodClient is the ssh client of this machine to the pool's pods, with PodKey.
+func PodClient(keyFile string) (*podssh.Client, error) {
+	key, err := PodKey(keyFile)
 	if err != nil {
 		return nil, fmt.Errorf("the pool's SSH key cannot be read: %w", err)
 	}
-	return podssh.NewClient(keys[0], keys[1:]...)
+	return podssh.NewClient(key)
 }
