@@ -1,5 +1,10 @@
 # cistore changelog
 
+## 0.13.0
+
+- `serve` keeps dialling after the broker refused its key twice.
+- A job finds the broker by its tailnet name.
+
 ## 0.12.1
 
 - Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.

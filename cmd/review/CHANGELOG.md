@@ -1,5 +1,9 @@
 # review changelog
 
+## 1.8.0
+
+- A broker credentials file may hold a key in place of a password.
+
 ## 1.7.1
 
 - Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.

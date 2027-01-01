@@ -1,5 +1,9 @@
 # landing changelog
 
+## 1.13.0
+
+- A broker credentials file may hold a key in place of a password.
+
 ## 1.12.2
 
 - Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.

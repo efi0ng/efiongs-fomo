@@ -1,5 +1,9 @@
 # pod-pool changelog
 
+## 0.22.0
+
+- `broker-config --keys` writes a key in place of each password, its seed in the same credentials file. Every client reads either.
+
 ## 0.21.1
 
 - Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.

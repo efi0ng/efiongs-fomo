@@ -1,5 +1,9 @@
 # map-caretaker changelog
 
+## 0.6.0
+
+- A broker credentials file may hold a key in place of a password.
+
 ## 0.5.8
 
 - Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.

@@ -1,5 +1,9 @@
 # job-runner changelog
 
+## 0.5.0
+
+- A broker credentials file may hold a key in place of a password.
+
 ## 0.4.6
 
 - Built with the module's new requirements (age and terminal input, for `ci-box computer`); nothing in what it does changes.
