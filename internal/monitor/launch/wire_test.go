@@ -12,6 +12,10 @@ import (
 // Claim 1: a project's identity in monitor.toml reaches the button resolver and the update's project list, and a project with none has none.
 func TestAProjectsIdentityInTheSettingsReachesTheButtonsAndTheUpdate(t *testing.T) {
 	dir := t.TempDir()
+	// wire reads the box file this computer's machine file names: a home and config folders of the test's own hold none.
+	for _, name := range []string{"HOME", "USERPROFILE", "XDG_CONFIG_HOME", "AppData", "LOCALAPPDATA"} {
+		t.Setenv(name, dir)
+	}
 	text := ""
 	for _, name := range []string{"alpha", "beta"} {
 		checkout := filepath.Join(dir, name)
