@@ -1,5 +1,9 @@
 # ci-box changelog
 
+## 1.16.2
+
+- `ci-box box push` with a changed list of computers sees a review's pod again, and is refused while one runs. It asked the pool in a form the pool refuses, and read the refusal as no pods.
+
 ## 1.16.1
 
 - `ci-box box push` with a changed list of computers no longer takes the list back on a healthy server. It waits about 40 seconds at most for the services that end while the broker starts and come back by themselves.

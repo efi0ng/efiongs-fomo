@@ -1,5 +1,9 @@
 # pod-login changelog
 
+## 0.3.1
+
+- `pod-login prepare-opencode` starts OpenCode again when a start hangs, 30 seconds a try and three in all, in place of one wait of 3 minutes.
+
 ## 0.3.0
 
 `pod-login` writes only OpenCode's login store, whatever `harness` the payload names (the value is ignored); PI's `auth.json` is no longer written. `pod-login has pi` is a usage error; `has opencode` answers as before. A machine whose OpenCode database does not exist yet prints `opencode: no database yet` and exits 0; any other store failure exits 1. A payload with an unknown or empty `harness` is no longer refused.
