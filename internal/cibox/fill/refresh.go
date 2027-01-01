@@ -203,8 +203,9 @@ func (s *session) planEnv(p *plan, f opsrepo.EnvFile, text string) error {
 			if !held {
 				p.unfilled = append(p.unfilled, f.Local+" "+name)
 			}
-			// The same file's content at a path of this computer's own is no difference.
-			if local != "" && (filepath.Clean(local) == want || held && s.holds(local, data)) {
+			// The same file's content at a path of this computer's own is no difference, and a key this fill does not bring
+			// cannot be compared with this computer's.
+			if local != "" && (!held || filepath.Clean(local) == want || s.holds(local, data)) {
 				continue
 			}
 		}

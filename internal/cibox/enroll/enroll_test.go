@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"filippo.io/age"
 	"github.com/nats-io/nkeys"
 
 	"github.com/efi0ng/efiongs-fomo/internal/brokerlogin"
@@ -123,7 +124,7 @@ func TestSetUpShowsOnlyPublicKeysAndItsLineListsTheComputer(t *testing.T) {
 	// The same again changes nothing; other keys replace, and an age key stays; a setting of a newer release is never dropped.
 	file := filepath.Join(box.Root, computers.FileName)
 	// The line carries the computer's age key; a later line without one keeps it.
-	age := `age = "` + strings.TrimPrefix(words[len(words)-1], "age=") + `"`
+	listedAge := `age = "` + strings.TrimPrefix(words[len(words)-1], "age=") + `"`
 	add := func(words []string, say string) string {
 		t.Helper()
 		out.Reset()
@@ -143,7 +144,7 @@ func TestSetUpShowsOnlyPublicKeysAndItsLineListsTheComputer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if text := add(words, "unchanged"); !strings.Contains(text, age) {
+	if text := add(words, "unchanged"); !strings.Contains(text, listedAge) {
 		t.Error("the age key is not listed: " + text)
 	}
 	other := slices.Clone(words[:len(words)-1])
@@ -152,8 +153,27 @@ func TestSetUpShowsOnlyPublicKeysAndItsLineListsTheComputer(t *testing.T) {
 		public, _ := kp.PublicKey()
 		other[i+1] = account + "=" + public
 	}
-	if text := add(other, "REPLACED"); !strings.Contains(text, age) {
+	if text := add(other, "REPLACED"); !strings.Contains(text, listedAge) {
 		t.Error("adding dropped the age key: " + text)
+	}
+	// An age key added to a listed computer replaces nothing, and is not said to.
+	made, err := computers.MakeKeys(t.TempDir(), "desk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	desk := []string{made.Name}
+	for _, account := range computers.Accounts {
+		desk = append(desk, account+"="+*made.Key(account))
+	}
+	desk = append(desk, "ssh="+made.SSH)
+	add(desk, "desk added to ")
+	identity, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	add(append(slices.Clone(desk), "age="+identity.Recipient().String()), "with these keys and no age key, which is added: no key is replaced")
+	if strings.Contains(out.String(), "REPLACED") {
+		t.Error("only an age key was added: " + out.String())
 	}
 	write(`newer = "setting"`)
 	if text := add(words, "nothing was written"); !strings.Contains(text, `newer = "setting"`) {

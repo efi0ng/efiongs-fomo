@@ -242,13 +242,31 @@ func Add(ctx context.Context, d Deps, words []string) error {
 	case !changed:
 		done = "is in " + file + " already"
 	case replaced:
-		done = "was listed with other keys in " + file + ": they are REPLACED, and the old ones stop working at the next push"
+		done = replacement(before, list, c.Name, file)
 	}
 	d.say("%s %s (computers listed: %d); commit it to the default branch, push it to GitHub, then `ci-box box push`", c.Name, done, len(list))
 	if sealed > 0 {
 		d.say("%d encrypted files are now for the listed computers: commit them with the list", sealed)
 	}
 	return nil
+}
+
+// replacement says what changed for the computer of name, which the list held already: only other broker or ssh keys
+// stop anything from working.
+func replacement(before, after computers.List, name, file string) string {
+	named := func(l computers.List) computers.Computer {
+		return l[slices.IndexFunc(l, func(x computers.Computer) bool { return x.Name == name })]
+	}
+	was, is := named(before), named(after)
+	switch {
+	case !computers.List{was}.Holds(is):
+		return "was listed with other keys in " + file + ": they are REPLACED, and the old ones stop working at the next push"
+	case was.Age == "":
+		return "was listed in " + file + " with these keys and no age key, which is added: no key is replaced"
+	case was.Age != is.Age:
+		return "was listed in " + file + " with these keys and another age key, which is replaced: its other keys stay"
+	}
+	return "was listed in " + file + " with these keys: only its ssh key's comment changed"
 }
 
 // parse reads the words of `computer add`. No error holds a given value: it may be a private key pasted by mistake.
