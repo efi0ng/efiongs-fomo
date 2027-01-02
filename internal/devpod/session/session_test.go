@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -353,5 +355,31 @@ func TestAKnownHostsPathWithASpaceReachesSSHWhole(t *testing.T) {
 		if !strings.Contains(line, want) {
 			t.Errorf("with hc %v: %s does not hold %s", hc, line, want)
 		}
+	}
+}
+
+// The line a person pastes on Windows holds no escaped quote (PowerShell has no such escape), and PowerShell hands ssh the
+// known-hosts path in one argument, in quotes ssh reads. Herdr's own line keeps the double quotes.
+func TestTheWindowsAttachLinePastesIntoPowerShell(t *testing.T) {
+	up := pod1
+	up.KnownHosts = `C:\Users\Jane Doe\known_hosts`
+	task, _ := session.ForPlan("my-plan")
+	s, said := starter(t, &fakePod{factory: "[dev_pod]\nconfig = \"ci/dev-pod.toml\"\n"}, &fakeLocal{}, task, config.Session{})
+	s.Windows = true
+	if err := s.Start(context.Background(), up); err != nil {
+		t.Fatal(err)
+	}
+	_, line, _ := strings.Cut(strings.Join(*said, ""), "attach with: ")
+	want := `UserKnownHostsFile='C:/Users/Jane Doe/known_hosts'`
+	if !strings.Contains(line, ` "`+want+`" `) || strings.Contains(line, `\"`) {
+		t.Errorf("the attach line: %s", line)
+	}
+	pwsh, err := exec.LookPath("pwsh")
+	if err != nil {
+		t.Skip("no PowerShell 7: its reading of the line is not tried")
+	}
+	out, err := exec.Command(pwsh, "-NoProfile", "-NonInteractive", "-Command", "function ssh { $args | ForEach-Object { \"$_\" } }; "+line).CombinedOutput()
+	if err != nil || !slices.Contains(strings.Split(strings.ReplaceAll(string(out), "\r", ""), "\n"), want) {
+		t.Errorf("PowerShell reads the line as %s (%v)", out, err)
 	}
 }

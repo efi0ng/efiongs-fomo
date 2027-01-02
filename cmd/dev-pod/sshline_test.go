@@ -23,7 +23,6 @@ func TestThePrintedLineLogsInFromAFolderWithASpaceAndRefusesAnotherHostKey(t *te
 	}
 	private, public := sshtest.NewKey(t)
 	server := sshtest.Start(t, public)
-	server.Reply = func(string) (string, uint32, bool) { return "hello", 0, true }
 	dir := filepath.Join(t.TempDir(), "Application Support")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -41,7 +40,7 @@ func TestThePrintedLineLogsInFromAFolderWithASpaceAndRefusesAnotherHostKey(t *te
 		out, err := exec.Command("sh", "-c", line+" true").CombinedOutput()
 		return string(out), err
 	}
-	if out, err := login(server.HostKey); err != nil || !strings.Contains(out, "hello") {
+	if out, err := login(server.HostKey); err != nil || len(server.Commands()) != 1 {
 		t.Errorf("the pinned host key: %v: %s", err, out)
 	}
 	_, other := sshtest.NewKey(t)

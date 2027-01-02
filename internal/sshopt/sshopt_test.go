@@ -15,21 +15,24 @@ func TestSSHReadsTheWholePathBack(t *testing.T) {
 	if err != nil {
 		t.Skip("ssh is not installed here")
 	}
-	for _, path := range []string{"/plain/known_hosts", "C:/plain/known_hosts", "/Application  Support/known_hosts", "/it's  here/known_hosts", "/a #b/known_hosts"} {
-		out, err := exec.Command(ssh, "-G", "-F", "none", "-o", sshopt.KnownHosts(path), "host.invalid").CombinedOutput()
-		if err != nil {
-			t.Fatalf("%s: %v: %s", path, err, out)
-		}
-		if !strings.Contains(strings.ReplaceAll(string(out), "\r", ""), "\nuserknownhostsfile "+path+"\n") {
-			t.Errorf("ssh did not read %q back from %q", path, sshopt.KnownHosts(path))
+	for _, path := range []string{"/plain/known_hosts", "C:/plain/known_hosts", "/Application  Support/known_hosts", "/it's  here/known_hosts", "/a  #b/known_hosts", "C:/Project#1/known_hosts"} {
+		for _, option := range []string{sshopt.KnownHosts(path), sshopt.ForWindowsPaste(sshopt.KnownHosts(path))} {
+			out, err := exec.Command(ssh, "-G", "-F", "none", "-o", option, "host.invalid").CombinedOutput()
+			if err != nil {
+				t.Fatalf("%s: %v: %s", option, err, out)
+			}
+			if !strings.Contains(strings.ReplaceAll(string(out), "\r", ""), "\nuserknownhostsfile "+path+"\n") {
+				t.Errorf("ssh did not read %q back from %q", path, option)
+			}
 		}
 	}
 }
 
-// A path with no space stays bare, so a printed line holds no inner quotes, which PowerShell does not read.
+// A path with no space stays bare.
 func TestOnlyAPathThatNeedsQuotesGetsThem(t *testing.T) {
 	for path, want := range map[string]string{
 		"C:/Users/me/known_hosts":     `UserKnownHostsFile=C:/Users/me/known_hosts`,
+		"C:/Project#1/known_hosts":    `UserKnownHostsFile=C:/Project#1/known_hosts`,
 		"/Application Support/known":  `UserKnownHostsFile="/Application Support/known"`,
 		`/say "x"/known`:              `UserKnownHostsFile="/say \"x\"/known"`,
 		`/back\slash and space/known`: `UserKnownHostsFile="/back\\slash and space/known"`,

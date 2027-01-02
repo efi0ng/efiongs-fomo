@@ -138,7 +138,7 @@ func (s Starter) tmux(ctx context.Context, work devpod.Pod, ssh []string, clone,
 		return "", fmt.Errorf("the tmux session did not start or did not stay up (%v)", err)
 	}
 	attach := append(append([]string{}, ssh...), "-t", "tmux", "attach", "-t", s.Task.Name())
-	return "session in tmux on the pod; attach with: " + CommandLine(s.Windows, attach), nil
+	return "session in tmux on the pod; attach with: " + PasteLine(s.Windows, attach), nil
 }
 
 // Wanted is whether `up` starts a session: the project's file has a [session] table, and --no-session was not given.
