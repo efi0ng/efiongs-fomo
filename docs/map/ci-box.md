@@ -59,7 +59,7 @@ DigitalOcean's API, Tailscale's control API and the tailnet, the box over ssh, t
 ## Gotchas
 * A box file path with a symlink followed by `..` can give the wrong box folder (accepted).
 * A `ci-box` typed in a product's checkout runs that checkout's release of `ci-box`; only the programs it fetches, its settings and its result come from the box's folder.
-* The box file and the pool file refuse unknown keys: every reader (the Droplet, a computer's `ci-box`, the Monitor, `sweep`) needs a release that knows a key before the box file holds it.
+* The box file and the pool file refuse unknown keys: every reader (the Droplet, a computer's `ci-box`, the Monitor, `sweep`) needs a release that knows a key before the box file holds it. A retired key leaves the box file (`box push`) before a release without it reaches the server.
 * `dev-pod-settings` checks every box file target on each computer, used there or not: a secret file naming `app_key` or `denylist`, where that computer has no such name, means no machine file is written.
 * The set-up compares a program with the pinned sha-256 and never runs one it has not checked, so nats-server's replacement is decided by the sha-256 of the installed file (`DefaultNats.MemberSHA256`, of the archive's program), not by `nats-server --version`.
 * The set-up does not move the deploy key (a start puts a fresh box's at the path the set-up keeps), does not place the Factory's package (before the set-up, `provision` does on a central Droplet, and the start or the self-update on a product box), and does not run `broker-config` (it makes new keys each run; a start does it once, and writes the log store's config before it; a computer's keys reach a running box by `box push`): a login or grant added later reaches a box only when it is remade, until then a dev pod says it will not report and the Monitor reads `can't tell`.
@@ -92,6 +92,8 @@ DigitalOcean's API, Tailscale's control API and the tailnet, the box over ssh, t
 
 * A job started outside the landing daemon between a push's last check and the broker's restart is not held back and can lose its log.
 * A timer ends a push's hold on the landing daemon after 30 minutes. A reboot drops the timer: then `ci-box computers release` on the box ends the hold.
+* `status`'s `broker: answers` is a connection to the port with no sign-in: a computer the broker refuses reads that, then `pool: can't tell (no answer)`.
+* After `remove` and `box push` a computer still has root over ssh until its Tailscale device is deleted, and provider keys it copied work until replaced.
 * nats-server refuses to reload a config with `auth_callout` while it runs, so a changed list needs a broker restart, which empties the log store's list of jobs ([cistore](cistore.md)).
 
 ## Avoid
@@ -114,6 +116,8 @@ DigitalOcean's API, Tailscale's control API and the tailnet, the box over ssh, t
 * The pages' read key in the box's secrets file or on a plain trial box: it goes to its own place on the box, and the pages answer one login only.
 
 ## Removed
+The box file's `[droplet] broker_keys`, and a start copying broker logins and the pods' key to the computer: each computer makes its own keys (`computer set-up`).
+
 The box's folder as the checkout the command ran in (the nearest `factory.toml`), and `status` reading `efiongs-fomo-pages.toml` for the links host: both come from the box file's folder and the computer's values.
 
 `start` choosing the project's newest tooling release when given no `--ref` (`NewestRelease`): it takes the target's tip. The Monitor's "install the older tooling release" step for a failed update: a failed move of the copy is put back by the daemon.

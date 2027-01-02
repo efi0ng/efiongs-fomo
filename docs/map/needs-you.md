@@ -24,7 +24,7 @@ One list of what waits on the owner, and the owner's answers carried back to the
 The owner's computers; the dev pod's guard ([dev-pod](dev-pod.md)), which runs `cistore needs-you -- needs-you sync --bus-stdio ...` as root.
 
 ## Touches
-The pool's broker and the `needsyou` bucket (logins from `pod-pool broker-config`, see [pod-pool](pod-pool.md): `needsyou.json` is the service's, `owner.json` the one the owner's computers share), `hc` and the harnesses' own session records, `gh`, and a `state_dir` for locks and what was typed (default `state/needs-you/<source>` in the Factory's machine folder, [factory folders](factory-folders.md)). On a pod, [cistore](cistore.md)'s session. On an owner's computer every agent runs as the owner's user, so nothing can prove who answered; agents are trusted (owner, 2026-12-11).
+The pool's broker and the `needsyou` bucket (logins from `pod-pool broker-config`, see [pod-pool](pod-pool.md): `needsyou.json` is the service's; the owner's login is each computer's own `owner.nk`), `hc` and the harnesses' own session records, `gh`, and a `state_dir` for locks and what was typed (default `state/needs-you/<source>` in the Factory's machine folder, [factory folders](factory-folders.md)). On a pod, [cistore](cistore.md)'s session. On an owner's computer every agent runs as the owner's user, so nothing can prove who answered; agents are trusted (owner, 2026-12-11).
 
 ## Gotchas
 * The protocol is 2: a binary of another version is refused, so the service, the computers and the pods take a new one together. After installing, restart long-running sessions and the PM: old-format questions come back as lines, and old `Settled: <title>` lines no longer clear.
