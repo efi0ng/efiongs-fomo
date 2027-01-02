@@ -545,3 +545,30 @@ func TestAFailedSetUpRestoresAChangedServiceFileWithItsOwnerAndMode(t *testing.T
 		t.Errorf("the unit is %+v, want its old bytes, owner and mode", got)
 	}
 }
+
+// Root's password is locked, and DigitalOcean's "must be changed" mark (a last change on day 0) cleared, each only where it is so.
+func TestRootsPasswordIsLockedAndItsMustChangeMarkCleared(t *testing.T) {
+	for status, want := range map[string]string{
+		"root P 1970-01-01 0 99999 7 -1": "passwd -l root,chage -d -1 root",
+		"root L 1970-01-01 0 99999 7 -1": "chage -d -1 root",
+		"root P 2026-12-20 0 99999 7 -1": "passwd -l root",
+		"root L never 0 99999 7 -1":      "",
+	} {
+		w := centralUp(t)
+		w.host.Answer = func(argv []string) (int, string, bool) {
+			return 0, status + "\n", strings.Join(argv, " ") == "passwd -S root"
+		}
+		if err := w.run(setup.Options{}); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, c := range w.host.Commands() {
+			if strings.HasPrefix(c, "passwd -l") || strings.HasPrefix(c, "chage") {
+				got = append(got, c)
+			}
+		}
+		if strings.Join(got, ",") != want {
+			t.Errorf("%s: ran %v, want %s", status, got, want)
+		}
+	}
+}

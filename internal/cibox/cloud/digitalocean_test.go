@@ -2,12 +2,15 @@ package cloud_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/cloud"
 )
@@ -82,5 +85,38 @@ func TestTheDigitalOceanCallsAskForTheRightThingsAndNoErrorHoldsTheKeyOrTheReply
 		if strings.Contains(err.Error(), leak) {
 			t.Errorf("the error %q holds %q", err, leak)
 		}
+	}
+}
+
+// The ssh key is registered once, its public half only, and found by its name after that.
+func TestTheSSHKeyIsRegisteredOnceWithItsPublicHalfOnly(t *testing.T) {
+	var posted []map[string]string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			mine := ""
+			if len(posted) > 0 {
+				mine = `,{"id":9,"name":"` + cloud.KeyName + `"}`
+			}
+			io.WriteString(w, `{"ssh_keys":[{"id":3,"name":"a person's"}`+mine+`]}`)
+			return
+		}
+		var body map[string]string
+		json.NewDecoder(r.Body).Decode(&body)
+		posted = append(posted, body)
+		w.WriteHeader(http.StatusCreated)
+		io.WriteString(w, `{"ssh_key":{"id":9}}`)
+	}))
+	defer server.Close()
+	do := &cloud.DigitalOcean{Key: "k", Base: server.URL}
+	for range 2 {
+		if id, err := do.EnsureKey(t.Context()); err != nil || id != 9 {
+			t.Errorf("key %d, %v", id, err)
+		}
+	}
+	if len(posted) != 1 || len(posted[0]) != 2 || posted[0]["name"] != cloud.KeyName {
+		t.Fatalf("posted %v", posted)
+	}
+	if key, _, _, rest, err := ssh.ParseAuthorizedKey([]byte(posted[0]["public_key"])); err != nil || key.Type() != "ssh-ed25519" || len(rest) != 0 {
+		t.Errorf("public key %q: %v", posted[0]["public_key"], err)
 	}
 }
