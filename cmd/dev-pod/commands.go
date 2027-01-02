@@ -20,6 +20,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/interrupt"
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
 	"github.com/efi0ng/efiongs-fomo/internal/pool"
+	"github.com/efi0ng/efiongs-fomo/internal/sshopt"
 )
 
 // upOut is what `up` prints with --json: the pod and how to log in to it.
@@ -296,7 +297,7 @@ func settingsFlags(f *flag.FlagSet) *config.Source {
 func sshLine(key string, up devpod.Up) string {
 	check := "StrictHostKeyChecking=accept-new"
 	if up.KnownHosts != "" {
-		check = "StrictHostKeyChecking=yes -o UserKnownHostsFile=" + podssh.Quote(filepath.ToSlash(up.KnownHosts))
+		check = "StrictHostKeyChecking=yes -o " + podssh.Quote(sshopt.KnownHosts(filepath.ToSlash(up.KnownHosts)))
 	}
 	return fmt.Sprintf("ssh -i %s -o %s -p %d %s@%s", podssh.Quote(key), check, up.Port, up.User, up.Address)
 }

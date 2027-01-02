@@ -13,6 +13,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/pins"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/session"
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
+	"github.com/efi0ng/efiongs-fomo/internal/sshopt"
 )
 
 // SessionRequest is a session to start on a target.
@@ -210,7 +211,7 @@ func (q SessionRequest) launcherLine(launcher, prompt, cwd, token string, report
 // file it was pinned in.
 func (q SessionRequest) sshArgv(line string) []string {
 	return []string{"ssh", "-tt", "-i", config.Path(q.Config.TargetKey(q.Target)), "-p", strconv.Itoa(q.Target.Port), "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
-		"-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=" + strings.ReplaceAll(config.Path(q.Config.KnownHostsFile), `\`, "/"),
+		"-o", "StrictHostKeyChecking=yes", "-o", sshopt.KnownHosts(strings.ReplaceAll(config.Path(q.Config.KnownHostsFile), `\`, "/")),
 		q.Target.User + "@" + q.Target.Address, line}
 }
 

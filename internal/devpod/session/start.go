@@ -14,6 +14,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/devpod"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/config"
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
+	"github.com/efi0ng/efiongs-fomo/internal/sshopt"
 )
 
 // Starter starts the session on a pod `up` has set up. Its Start is devpod.Deps.Start.
@@ -123,7 +124,7 @@ func (s Starter) placeLauncher(ctx context.Context, acc devpod.Access, clone str
 func (s Starter) ssh(up devpod.Up) []string {
 	check := []string{"-o", "StrictHostKeyChecking=accept-new"}
 	if up.KnownHosts != "" {
-		check = []string{"-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=" + strings.ReplaceAll(up.KnownHosts, `\`, "/")}
+		check = []string{"-o", "StrictHostKeyChecking=yes", "-o", sshopt.KnownHosts(strings.ReplaceAll(up.KnownHosts, `\`, "/"))}
 	}
 	argv := []string{"ssh", "-i", s.KeyFile, "-p", fmt.Sprint(up.Port), "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes"}
 	return append(append(argv, check...), up.User+"@"+up.Address)

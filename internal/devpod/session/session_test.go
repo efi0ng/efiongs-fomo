@@ -332,3 +332,26 @@ func TestAYoungRecordIsNotForgottenButAnOldOneIs(t *testing.T) {
 		t.Errorf("removed %v, records %v", removed, recs.records)
 	}
 }
+
+// A Mac keeps the known-hosts file under "Application Support", and ssh splits a bare value at the space: the line given to
+// Herdr and the attach line both hold quotes for ssh inside the shell's own.
+func TestAKnownHostsPathWithASpaceReachesSSHWhole(t *testing.T) {
+	up := pod1
+	up.KnownHosts = "/home/me/Application Support/known_hosts"
+	want := `-o StrictHostKeyChecking=yes -o 'UserKnownHostsFile="/home/me/Application Support/known_hosts"' agent@203.0.113.5`
+	task, _ := session.ForPlan("my-plan")
+	for _, hc := range []bool{false, true} {
+		local := &fakeLocal{has: map[string]bool{"hc": hc}}
+		s, said := starter(t, &fakePod{factory: "[dev_pod]\nconfig = \"ci/dev-pod.toml\"\n"}, local, task, config.Session{})
+		if err := s.Start(context.Background(), up); err != nil {
+			t.Fatal(err)
+		}
+		line := strings.Join(*said, "")
+		if hc {
+			line = strings.Join(local.ran("hc", "machine", "add"), " ")
+		}
+		if !strings.Contains(line, want) {
+			t.Errorf("with hc %v: %s does not hold %s", hc, line, want)
+		}
+	}
+}

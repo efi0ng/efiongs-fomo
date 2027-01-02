@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/start"
@@ -38,5 +39,13 @@ func TestAProductsDefaultBranchIsReadFromItsRepository(t *testing.T) {
 	}
 	if source.Ref != "trunk" || source.FactoryToml != "f = 1\n" || source.Settings != "s = 1\n" {
 		t.Errorf("read %+v", source)
+	}
+}
+
+// git runs the line through a shell, which takes its own quotes away: ssh must still find quotes round a path with a space.
+func TestTheProductReadsKnownHostsPathKeepsItsQuotesThroughTheShell(t *testing.T) {
+	want := `-o StrictHostKeyChecking=yes -o 'UserKnownHostsFile="/a b/known_hosts"'`
+	if got := productSSH("/keys/k", "/a b/known_hosts"); !strings.HasSuffix(got, want) {
+		t.Errorf("%s does not end with %s", got, want)
 	}
 }

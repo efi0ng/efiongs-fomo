@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/efi0ng/efiongs-fomo/internal/sshopt"
 )
 
 const (
@@ -140,7 +142,7 @@ func (r Record) SSHArgs(command string) []string {
 		known = filepath.Join(filepath.Dir(r.KeyFile), knownHostsName)
 	}
 	return []string{"-i", r.KeyFile, "-p", strconv.Itoa(r.Port), "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=yes",
-		"-o", "UserKnownHostsFile=" + filepath.ToSlash(known), r.User + "@" + r.Address, command}
+		"-o", sshopt.KnownHosts(filepath.ToSlash(known)), r.User + "@" + r.Address, command}
 }
 
 // ReadRecord is the record named name in the credentials folder dir; an error when it is not there or not one this reader understands.

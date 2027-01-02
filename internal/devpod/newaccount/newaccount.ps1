@@ -196,7 +196,8 @@ Write-Host '6. Checks'
 $port = Get-SshPort
 if ($DryRun) { Write-Host '  would: log in by ssh as the account' }
 else {
-    $ssh = @('-i', $KeyFile, '-p', $port, '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'LogLevel=ERROR', '-o', "UserKnownHostsFile=$($KnownHosts -replace '\\', '/')", "$UserName@localhost")
+    # ssh splits this option's value at spaces: the path is in double quotes inside it (a user name can hold a space).
+    $ssh = @('-i', $KeyFile, '-p', $port, '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'LogLevel=ERROR', '-o', "UserKnownHostsFile=`"$($KnownHosts -replace '\\', '/')`"", "$UserName@localhost")
     try { $who = & ssh.exe @ssh 'whoami' 2>&1 }
     finally { Remove-Item -LiteralPath $KnownHosts -Force -ErrorAction SilentlyContinue }
     if ($LASTEXITCODE -eq 0 -and "$who".Trim().EndsWith("\$UserName")) { Write-Host "  ok: ssh login answers as $("$who".Trim())" }

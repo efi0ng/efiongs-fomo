@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -135,6 +136,14 @@ func TestTheRecordTheFactorysDevPodWritesIsTheRecordTheFeederReads(t *testing.T)
 	f.Round()
 	if len(f.calls) != 1 || f.calls[0].argv[len(f.calls[0].argv)-1] != madeUpReceiver {
 		t.Errorf("the feeder pushed %v", f.calls)
+	}
+}
+
+// A Mac keeps the known-hosts file under "Application Support": ssh would split the bare path at the space.
+func TestAKnownHostsPathWithASpaceIsOneFileToSSH(t *testing.T) {
+	args := Record{Address: "192.0.2.1", Port: 22, User: "agent", KeyFile: "/k", KnownHosts: "/Application Support/known"}.SSHArgs("true")
+	if !slices.Contains(args, `UserKnownHostsFile="/Application Support/known"`) || !slices.Contains(args, "StrictHostKeyChecking=yes") {
+		t.Errorf("the ssh arguments: %q", args)
 	}
 }
 
