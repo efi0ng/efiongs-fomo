@@ -1,5 +1,9 @@
 # dev-pod changelog
 
+## 2.9.2
+
+A finished dev pod is no longer kept by the git repositories its project's Python tests made: the look at unpushed work, which the idle guard, `drop` and `list` share, skips pytest's own temp folders (`pytest-of-<user>`) as it skips `node_modules`. A repository anywhere else under the work user's home, a temp folder included, still holds the pod. A pod already running keeps its old guard; `drop` and `list` skip the folders on it too.
+
 ## 2.9.1
 
 - `dev-pod up` and `dev-pod target session` start their session, and the ssh line `up` prints works as pasted, when the path of the known-hosts file has a space (on a Mac it is under `Application Support`). Before, ssh refused with "Host key verification failed".
