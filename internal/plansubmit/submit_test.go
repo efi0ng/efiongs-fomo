@@ -89,6 +89,22 @@ func (s *stubGitHub) json(key string, status int, v any) {
 	}
 }
 
+// openDraft has the stub hold an open draft, which the first GraphQL call (mark ready) takes out of draft.
+func (s *stubGitHub) openDraft(extra map[string]any) {
+	list := func(draft bool) {
+		found := pr(extra)
+		found["draft"] = draft
+		s.json("GET /repos/o/r/pulls", 200, []any{found})
+	}
+	list(true)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.routes["POST /graphql"] = func(w http.ResponseWriter, _ map[string]any) {
+		list(false)
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{}})
+	}
+}
+
 func pr(extra map[string]any) map[string]any {
 	p := map[string]any{"number": 9, "node_id": "PR_9", "html_url": "https://example.invalid/pull/9", "body": "", "draft": false}
 	for k, v := range extra {
@@ -111,12 +127,20 @@ func (s *stubGitHub) body(i int) string {
 	return text
 }
 
-// fakeApp pushes to the fixture's bare origin as plain git and sends the PR calls to the stub.
+// fakeApp pushes to the fixture's bare origin as plain git and sends the PR calls to the stub, which logs the push too.
 type fakeApp struct {
 	client *githubapp.Client
+	gh     *stubGitHub
+}
+
+func (f fakeApp) Ready(ctx context.Context, branch string) (bool, error) {
+	return MarkDraftReady(ctx, f.client, branch)
 }
 
 func (f fakeApp) Push(_ context.Context, checkout, branch string) (string, error) {
+	f.gh.mu.Lock()
+	f.gh.log, f.gh.bodies = append(f.gh.log, "push"), append(f.gh.bodies, nil)
+	f.gh.mu.Unlock()
 	out, err := exec.Command("git", "-C", checkout, "push", "origin", branch).CombinedOutput()
 	return string(out), err
 }
@@ -168,7 +192,7 @@ func (p *project) submit(t *testing.T, draft bool) int {
 		Main: p.Main, Plan: slug, Target: "main", ReviewFile: p.review, Draft: draft, Config: p.cfg,
 		Connect: func(context.Context) (GitHub, string, error) {
 			c := &githubapp.Client{ClientID: "Iv1.fake", KeyFile: keyPath, Repo: "o/r", Permissions: githubapp.ForSubmit(draft), BaseURL: p.gh.url}
-			return fakeApp{c}, "owner-x", nil
+			return fakeApp{c, p.gh}, "owner-x", nil
 		},
 		Stdout: &p.out, Stderr: &p.errs,
 	})
@@ -251,24 +275,24 @@ func TestADraftBodyHasTheMarkerAndTheFinalBodyDoesNot(t *testing.T) {
 		t.Fatalf("draft: code %d, stderr %q", code, p.errs.String())
 	}
 	wantDraft := "Closes P-7\n\nOpened by `plan submit`.\n\n## Review\nAll fine.\n\nChanges the checks' own config: `tools/ci/x.toml`\n\n<!-- draft -->\n"
-	if got := p.gh.body(1); got != wantDraft {
+	if got := p.gh.body(2); got != wantDraft {
 		t.Errorf("draft body %q", got)
 	}
-	if got := p.gh.requests(); strings.Join(got, ",") != "GET /repos/o/r/pulls,POST /repos/o/r/pulls" {
+	if got := p.gh.requests(); strings.Join(got, ",") != "push,GET /repos/o/r/pulls,POST /repos/o/r/pulls" {
 		t.Errorf("a draft asked for more: %v", got)
 	}
 
-	// The draft is open: the final submit rewrites its body, takes it out of draft, asks for review and turns on auto-merge.
+	// The draft is open: the final submit takes it out of draft before it pushes, rewrites its body, asks for review and turns on auto-merge.
 	p = newProject(t)
-	p.gh.json("GET /repos/o/r/pulls", 200, []any{pr(map[string]any{"draft": true, "body": wantDraft})})
+	p.gh.openDraft(map[string]any{"body": wantDraft})
 	if code := p.submit(t, false); code != 0 {
 		t.Fatalf("final: code %d, stderr %q", code, p.errs.String())
 	}
-	want := []string{"GET /repos/o/r/pulls", "PATCH /repos/o/r/pulls/9", "POST /graphql", "POST /repos/o/r/pulls/9/requested_reviewers", "POST /graphql"}
+	want := []string{"GET /repos/o/r/pulls", "POST /graphql", "push", "GET /repos/o/r/pulls", "PATCH /repos/o/r/pulls/9", "POST /repos/o/r/pulls/9/requested_reviewers", "POST /graphql"}
 	if got := p.gh.requests(); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("requests %v", got)
 	}
-	if got, want := p.gh.body(1), "Closes P-7\n\nOpened by `plan submit`.\n\nReview: not made\n"; got != want {
+	if got, want := p.gh.body(4), "Closes P-7\n\nOpened by `plan submit`.\n\nReview: not made\n"; got != want {
 		t.Errorf("final body %q", got)
 	}
 }
@@ -278,12 +302,49 @@ func TestAFailedBodyEditExits3AfterThePushAndTheReviewAndHoldsAutoMerge(t *testi
 	p.gh.json("GET /repos/o/r/pulls", 200, []any{pr(map[string]any{"body": "old\n<!-- draft -->\n"})})
 	p.gh.json("PATCH /repos/o/r/pulls/9", 500, map[string]any{"message": "boom"})
 	code := p.submit(t, false)
-	want := "GET /repos/o/r/pulls,PATCH /repos/o/r/pulls/9,POST /repos/o/r/pulls/9/requested_reviewers"
+	want := "GET /repos/o/r/pulls,push,GET /repos/o/r/pulls,PATCH /repos/o/r/pulls/9,POST /repos/o/r/pulls/9/requested_reviewers"
 	if code != 3 || !p.pushed(t) || strings.Join(p.gh.requests(), ",") != want {
 		t.Errorf("code %d, pushed %v, requests %v", code, p.pushed(t), p.gh.requests())
 	}
 	if !strings.HasPrefix(p.errs.String(), "PR description not updated: ") || !strings.Contains(p.out.String(), "keeps the draft marker") {
 		t.Errorf("stderr %q, stdout %q", p.errs.String(), p.out.String())
+	}
+}
+
+func TestAFailedPushAfterReadyAsksNothingMoreAndASecondSubmitFinishes(t *testing.T) {
+	p := newProject(t)
+	p.gh.openDraft(nil)
+	gitfixture.Git(t, p.tree, "remote", "set-url", "--push", "origin", filepath.Join(p.Root, "nowhere"))
+	if code := p.submit(t, false); code != 1 || !strings.Contains(p.errs.String(), "no longer a draft") || !strings.Contains(p.errs.String(), "run submit again") {
+		t.Errorf("code %d, stderr %q", code, p.errs.String())
+	}
+	// No review asked and no auto-merge: nothing merges the old commit by itself, approved or not.
+	failed := "GET /repos/o/r/pulls,POST /graphql,push"
+	if got := strings.Join(p.gh.requests(), ","); got != failed {
+		t.Fatalf("requests %v", got)
+	}
+	gitfixture.Git(t, p.tree, "remote", "set-url", "--push", "origin", p.Origin)
+	if code := p.submit(t, false); code != 0 || !p.pushed(t) {
+		t.Fatalf("second submit: code %d, stderr %q", code, p.errs.String())
+	}
+	want := failed + ",GET /repos/o/r/pulls,push,GET /repos/o/r/pulls,PATCH /repos/o/r/pulls/9,POST /repos/o/r/pulls/9/requested_reviewers,POST /graphql"
+	if got := strings.Join(p.gh.requests(), ","); got != want {
+		t.Errorf("requests %v", got)
+	}
+}
+
+func TestADraftThatCannotBeMadeReadyIsNotPushed(t *testing.T) {
+	p := newProject(t)
+	p.gh.openDraft(nil)
+	p.gh.json("POST /graphql", 200, map[string]any{"errors": []any{map[string]any{"message": "boom"}}})
+	if code := p.submit(t, false); code != 1 || p.pushed(t) {
+		t.Errorf("ready refused: code %d, pushed %v", code, p.pushed(t))
+	}
+
+	p = newProject(t)
+	p.gh.openDraft(map[string]any{"auto_merge": map[string]any{"merge_method": "merge"}})
+	if code := p.submit(t, false); code != 1 || p.pushed(t) || strings.Join(p.gh.requests(), ",") != "GET /repos/o/r/pulls" {
+		t.Errorf("auto-merge on: code %d, pushed %v, requests %v", code, p.pushed(t), p.gh.requests())
 	}
 }
 
