@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/efi0ng/efiongs-fomo/internal/devpod"
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
+	"github.com/efi0ng/efiongs-fomo/internal/sshopt"
 )
 
 const (
@@ -65,6 +67,17 @@ func CommandLine(windows bool, argv []string) string {
 		}
 	}
 	return strings.Join(quoted, " ")
+}
+
+// PasteLine is argv as a line for a person to paste into a terminal: on Windows, one that cmd and PowerShell read alike.
+func PasteLine(windows bool, argv []string) string {
+	if windows {
+		argv = slices.Clone(argv)
+		for i := range argv {
+			argv[i] = sshopt.ForWindowsPaste(argv[i])
+		}
+	}
+	return CommandLine(windows, argv)
 }
 
 // herdr puts the pod in Herdr as a machine and the session in a space and tab named for the task, in Herdr's window where
@@ -166,7 +179,7 @@ func ForgetGone(ctx context.Context, d devpod.Deps, l Local, own string) []strin
 // Herdr's window; where `herdr-app` is not installed it says the line that starts the session by hand.
 func OpenTab(ctx context.Context, l Local, name string, argv []string, windows bool) (string, error) {
 	if !l.Has("herdr-app") {
-		return "herdr-app is not installed; run in a terminal: " + CommandLine(windows, argv), nil
+		return "herdr-app is not installed; run in a terminal: " + PasteLine(windows, argv), nil
 	}
 	space, _ := json.Marshal(map[string]any{"name": name, "tab": name, "argv": argv, "focus": false})
 	code, out, err := l.Run(ctx, []string{"herdr-app", "do", "space.new", string(space)}, 2*time.Minute)

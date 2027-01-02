@@ -14,6 +14,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/cibox"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/remote"
 	"github.com/efi0ng/efiongs-fomo/internal/cibox/start"
+	"github.com/efi0ng/efiongs-fomo/internal/sshopt"
 )
 
 // productReadLimit is all a read of a product's repository may take.
@@ -39,6 +40,12 @@ func productBoxAtTarget(ctx context.Context, central *cibox.Box, p cibox.Product
 	}
 }
 
+// productSSH is the ssh line git runs through a shell to read a product: its deploy key only, the host key held to the file known.
+func productSSH(keyFile, known string) string {
+	return "ssh -i " + remote.Quote(filepath.ToSlash(keyFile)) + " -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o " +
+		remote.Quote(sshopt.KnownHosts(filepath.ToSlash(known)))
+}
+
 // readProduct fetches the tip of a product's branch or tag with its deploy key into a bare repository of its own, and
 // takes the files from git's objects: nothing of the product is checked out here, so none of its symlinks reaches a file
 // of this computer's, and nothing of it runs.
@@ -55,7 +62,7 @@ func readProduct(ctx context.Context, q start.ProductQuery) (start.ProductSource
 	if err := os.WriteFile(known, []byte(q.HostKey+"\n"), 0o600); err != nil {
 		return none, err
 	}
-	ssh := "ssh -i " + remote.Quote(filepath.ToSlash(q.KeyFile)) + " -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=" + remote.Quote(filepath.ToSlash(known))
+	ssh := productSSH(q.KeyFile, known)
 	git := func(args ...string) ([]byte, error) {
 		cmd := starter.Context(ctx, "git", append([]string{"-C", dir}, args...)...)
 		cmd.Env = append(os.Environ(), "GIT_SSH_COMMAND="+ssh, "GIT_TERMINAL_PROMPT=0")

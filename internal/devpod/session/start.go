@@ -14,6 +14,7 @@ import (
 	"github.com/efi0ng/efiongs-fomo/internal/devpod"
 	"github.com/efi0ng/efiongs-fomo/internal/devpod/config"
 	"github.com/efi0ng/efiongs-fomo/internal/podssh"
+	"github.com/efi0ng/efiongs-fomo/internal/sshopt"
 )
 
 // Starter starts the session on a pod `up` has set up. Its Start is devpod.Deps.Start.
@@ -123,7 +124,7 @@ func (s Starter) placeLauncher(ctx context.Context, acc devpod.Access, clone str
 func (s Starter) ssh(up devpod.Up) []string {
 	check := []string{"-o", "StrictHostKeyChecking=accept-new"}
 	if up.KnownHosts != "" {
-		check = []string{"-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=" + strings.ReplaceAll(up.KnownHosts, `\`, "/")}
+		check = []string{"-o", "StrictHostKeyChecking=yes", "-o", sshopt.KnownHosts(strings.ReplaceAll(up.KnownHosts, `\`, "/"))}
 	}
 	argv := []string{"ssh", "-i", s.KeyFile, "-p", fmt.Sprint(up.Port), "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes"}
 	return append(append(argv, check...), up.User+"@"+up.Address)
@@ -137,7 +138,7 @@ func (s Starter) tmux(ctx context.Context, work devpod.Pod, ssh []string, clone,
 		return "", fmt.Errorf("the tmux session did not start or did not stay up (%v)", err)
 	}
 	attach := append(append([]string{}, ssh...), "-t", "tmux", "attach", "-t", s.Task.Name())
-	return "session in tmux on the pod; attach with: " + CommandLine(s.Windows, attach), nil
+	return "session in tmux on the pod; attach with: " + PasteLine(s.Windows, attach), nil
 }
 
 // Wanted is whether `up` starts a session: the project's file has a [session] table, and --no-session was not given.
