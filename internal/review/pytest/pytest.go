@@ -39,13 +39,14 @@ func Counts(out string) (passed, failed int) {
 	return
 }
 
-// Failed is the ids the short test summary names as failed or errored, in order, each once. Lines above the summary
-// (captured logs can start "ERROR ") are never read as failures; output with no summary is read whole.
+// Failed is the ids the last short test summary names as failed or errored, in order, each once: a failed test that runs
+// pytest inside itself prints that run's summary above the real one. Lines above the summary (captured logs can start
+// "ERROR ") are never read as failures; output with no summary is read whole.
 func Failed(out string) []string {
 	lines := strings.Split(out, "\n")
 	start := -1
-	for i, l := range lines {
-		if strings.HasPrefix(l, "=") && strings.Contains(l, "short test summary info") {
+	for i := len(lines) - 1; i >= 0; i-- {
+		if strings.HasPrefix(lines[i], "=") && strings.Contains(lines[i], "short test summary info") {
 			start = i
 			break
 		}
@@ -76,7 +77,8 @@ func Failed(out string) []string {
 	return ids
 }
 
-// FailureOutput is the FAILURES section (cut to limit bytes), or the output's tail when pytest failed without one.
+// FailureOutput is the FAILURES section up to the last summary (cut to limit bytes), or the output's tail when pytest failed
+// without one.
 func FailureOutput(out string, limit int) string {
 	start := strings.Index(out, " FAILURES ")
 	section := out
@@ -86,7 +88,7 @@ func FailureOutput(out string, limit int) string {
 		}
 	} else {
 		section = out[start:]
-		if end := strings.Index(section, " short test summary info "); end > 0 {
+		if end := strings.LastIndex(section, " short test summary info "); end > 0 {
 			section = section[:end]
 		}
 	}
