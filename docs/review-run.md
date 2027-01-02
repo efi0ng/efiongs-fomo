@@ -6,7 +6,7 @@ How a session reviews a finished branch before it is submitted: one OpenCode ses
 
 ## When
 
-At Shipping, once the steps are done, the checks pass and the head is pushed with a draft pull request open (the run's cost is posted there).
+At Shipping, once the steps are done, the checks pass and the head is pushed with a draft pull request open (the run's cost is posted there). A quick fix gets the same review as a plan, one for each pull request.
 
 * A branch that changes any code gets the pod review, whatever its size, deletions included. A prose-only branch gets the local challenger instead (`efiongs-fomo-plan-challenger`, branch mode). The test is one command; it prints `yes N` (review) or `no N` (challenger):
 
@@ -54,6 +54,7 @@ You review one branch of this repository. You are not its author. Read the diff 
 
 The plan: <the plan's description>
 Its steps, each with its evidence plan: <each step's text and evidence plan>
+If there are no steps and the plan's text holds no evidence plan, this is a quick fix: its claims are the plan's own "Done when" and the short plan that starts the progress log. Check those in job 1.
 What was run and found while building it: <the progress log's path>
 
 When there is a finding to weigh, first read https://raw.githubusercontent.com/efi0ng/efiongs-fomo-agents/main/skills/efiongs-fomo-quality/references/findings.md, docs/map/quality-profile.md and docs/map/principles.md. If you cannot read the guide, say so in the first `left_out` line and report every finding without ratings. Otherwise each correctness `title` and push-back `point` starts with a line `Impact: <level>; likelihood: <level> - <why>`, and a finding that does not pass goes in `left_out`, in the guide's line form.
