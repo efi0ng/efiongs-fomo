@@ -262,8 +262,9 @@ func (r *run) writeUnits(units []unitFile, changed []bool) error {
 	return nil
 }
 
-// lockRoot locks root's password, when it is not locked, and clears DigitalOcean's mark that it must be changed (a last
-// change on day 0): with the mark, PAM refuses root's sessions and cron jobs, locked or not.
+// lockRoot locks root's password, when it is not locked, and makes it never expire: PAM refuses root's sessions and cron
+// jobs with an expired password, locked or not. DigitalOcean marks it as to be changed (a last change on day 0) and gives it
+// a limit of 14600 days; both go, since PAM counts a password with no last change from 1970, which is past that limit.
 func (r *run) lockRoot() error {
 	_, out := r.h.Run([]string{"passwd", "-S", "root"})
 	state := strings.Fields(out)
@@ -272,8 +273,8 @@ func (r *run) lockRoot() error {
 			return err
 		}
 	}
-	if len(state) > 2 && strings.Contains(state[2], "1970") {
-		return sh(r.h, "chage", "-d", "-1", "root")
+	if len(state) > 4 && (strings.Contains(state[2], "1970") || state[4] != "-1") {
+		return sh(r.h, "chage", "-d", "-1", "-M", "-1", "root")
 	}
 	return nil
 }

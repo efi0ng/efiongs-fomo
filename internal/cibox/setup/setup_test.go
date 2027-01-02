@@ -546,13 +546,15 @@ func TestAFailedSetUpRestoresAChangedServiceFileWithItsOwnerAndMode(t *testing.T
 	}
 }
 
-// Root's password is locked, and DigitalOcean's "must be changed" mark (a last change on day 0) cleared, each only where it is so.
-func TestRootsPasswordIsLockedAndItsMustChangeMarkCleared(t *testing.T) {
+// Root's password is locked, and what makes PAM call it expired is cleared, each only where it is so: DigitalOcean's
+// "must be changed" mark (a last change on day 0) and its limit of 14600 days, which a password with no last change is past.
+func TestRootsPasswordIsLockedAndNeverExpires(t *testing.T) {
 	for status, want := range map[string]string{
-		"root P 1970-01-01 0 99999 7 -1": "passwd -l root,chage -d -1 root",
-		"root L 1970-01-01 0 99999 7 -1": "chage -d -1 root",
-		"root P 2026-12-20 0 99999 7 -1": "passwd -l root",
-		"root L never 0 99999 7 -1":      "",
+		"root P 1970-01-01 0 14600 14 -1": "passwd -l root,chage -d -1 -M -1 root",
+		"root L 1970-01-01 0 -1 14 -1":    "chage -d -1 -M -1 root",
+		"root L never 0 14600 14 -1":      "chage -d -1 -M -1 root",
+		"root P 2026-12-20 0 -1 7 -1":     "passwd -l root",
+		"root L never 0 -1 14 -1":         "",
 	} {
 		w := centralUp(t)
 		w.host.Answer = func(argv []string) (int, string, bool) {
