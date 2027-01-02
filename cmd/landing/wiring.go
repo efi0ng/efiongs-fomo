@@ -102,7 +102,13 @@ func (w *projectWiring) apply(facts queue.Facts, settings landing.Settings) (not
 	if loop.Box != nil {
 		loop.Box.Passes = nil // passes are noted only where a release line needs one
 		if release.NeedsFullPass(facts.Releases) {
-			loop.Box.Passes = passLog(w.e, w.host, facts.Target, settings, func(line string) { loop.Say(line) })
+			log := passLog(w.e, w.host, facts.Target, settings, func(line string) { loop.Say(line) })
+			log.Bot, log.Statuses = facts.Markers.LandingBot, func(ctx context.Context, sha string) ([]githubapp.Status, error) {
+				ctx, cancel := context.WithTimeout(ctx, daemon.CallLimit)
+				defer cancel()
+				return w.gh.Statuses(ctx, sha)
+			}
+			loop.Box.Passes = log
 		}
 	}
 	if w.sched != nil {

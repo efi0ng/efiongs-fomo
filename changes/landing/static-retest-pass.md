@@ -1,0 +1,2 @@
+MINOR
+- A full pass now holds through a retest of the static checks alone (`[landing] prose_only`), so a release with `full_pass = true` asked for after such a landing needs no new full run. It holds only when the pull request is unchanged since the earlier test, the landing bot's newest result on it leads to a full pass, and the target was merged in cleanly with only prose changed since. Retests that ran before this release are not counted.
