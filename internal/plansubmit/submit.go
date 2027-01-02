@@ -151,7 +151,7 @@ func (o Options) run(ctx context.Context, fetched *bool) error {
 		return err
 	}
 	readied := false
-	if !o.Draft {
+	if !o.Draft && !onOrigin(tree, branch) {
 		// Before the push: GitHub names the push's check run by the draft state it sees, and a push to a draft followed by
 		// ready starts two runs on one commit, of which a later `check (draft)` blocks the merge for good.
 		if readied, err = gh.Ready(ctx, branch); err != nil {
@@ -180,6 +180,17 @@ func (o Options) run(ctx context.Context, fetched *bool) error {
 		return stopped{ExitBodyNotSet}
 	}
 	return nil
+}
+
+// onOrigin says whether origin's branch is already at the tree's commit; false when it cannot tell.
+func onOrigin(tree, branch string) bool {
+	head, err := git(tree, "rev-parse", "HEAD")
+	if err != nil {
+		return false
+	}
+	ref := "refs/heads/" + branch
+	out, err := git(tree, "ls-remote", "origin", ref)
+	return err == nil && strings.Contains(out, head+"\t"+ref)
 }
 
 // prText builds the PR text. The branch is pushed by now, so a failure to read its changes never stops the PR: it is

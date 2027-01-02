@@ -311,6 +311,19 @@ func TestAFailedBodyEditExits3AfterThePushAndTheReviewAndHoldsAutoMerge(t *testi
 	}
 }
 
+func TestAFinalSubmitWithNothingNewWritesTheBodyBeforeReady(t *testing.T) {
+	p := newProject(t)
+	gitfixture.Git(t, p.tree, "push", "origin", "wip/"+slug)
+	p.gh.openDraft(nil)
+	if code := p.submit(t, false); code != 0 {
+		t.Fatalf("code %d, stderr %q", code, p.errs.String())
+	}
+	want := "push,GET /repos/o/r/pulls,PATCH /repos/o/r/pulls/9,POST /graphql,POST /repos/o/r/pulls/9/requested_reviewers,POST /graphql"
+	if got := strings.Join(p.gh.requests(), ","); got != want {
+		t.Errorf("requests %v", got)
+	}
+}
+
 func TestAFailedPushAfterReadyAsksNothingMoreAndASecondSubmitFinishes(t *testing.T) {
 	p := newProject(t)
 	p.gh.openDraft(nil)
