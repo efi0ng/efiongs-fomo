@@ -1,5 +1,9 @@
 # map-caretaker changelog
 
+## 0.7.3
+
+The shared reader of pytest output takes the failed tests from the last short test summary, not the first. Nothing else changes in this tool.
+
 ## 0.7.2
 
 - No change to what this tool does: a package it shares with `landing` now also notes a full pass after a retest of the static checks alone.
