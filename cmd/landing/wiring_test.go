@@ -6,6 +6,7 @@ import (
 
 	"github.com/efi0ng/efiongs-fomo/internal/gitfixture"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/daemon"
+	"github.com/efi0ng/efiongs-fomo/internal/landing/passes"
 	"github.com/efi0ng/efiongs-fomo/internal/landing/schedule"
 )
 
@@ -119,6 +120,9 @@ func TestTheLoopWiringFollowsTheMovedCopyAndKeepsTheOldOnAFailedBuild(t *testing
 	}
 	if noted, served := passing(); !noted || !served {
 		t.Fatalf("a line needs a full pass: passes %v, full runs %v", noted, served)
+	}
+	if log, ok := w.loop.Box.Passes.(passes.Log); !ok || log.Statuses == nil || log.Bot == "" || log.Bot != w.facts.Markers.LandingBot {
+		t.Fatalf("a static-only retest's earlier result cannot be read: %+v", log)
 	}
 	built := w.sched.Tasks["watch"]
 
