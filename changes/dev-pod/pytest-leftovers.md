@@ -1,0 +1,2 @@
+PATCH
+A finished dev pod is no longer kept by the git repositories its project's Python tests made: the look at unpushed work, which the idle guard, `drop` and `list` share, skips pytest's own temp folders (`pytest-of-<user>`) as it skips `node_modules`. A repository anywhere else under the work user's home, a temp folder included, still holds the pod. A pod already running keeps its old guard; `drop` and `list` skip the folders on it too.

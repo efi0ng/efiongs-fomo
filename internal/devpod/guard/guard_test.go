@@ -216,20 +216,21 @@ func TestTheLookSumsUpAWorktreesUncommittedFilesInOneLine(t *testing.T) {
 }
 
 // Claim 1 (work lost): a repository the session cloned that the project does not list is looked at too, wherever it is
-// under the home; hidden folders directly under the home and node_modules are not searched.
-func TestTheLookFindsUnlistedRepositoriesUnderTheHomeButNotInHiddenFoldersOrNodeModules(t *testing.T) {
+// under the home, a temp folder included; hidden folders directly under the home, node_modules and pytest's own temp
+// folder (pytest-of-<user>) are not searched.
+func TestTheLookFindsUnlistedRepositoriesUnderTheHomeButNotInHiddenFoldersNodeModulesOrPytestsFolder(t *testing.T) {
 	listed := clone(t)
 	home := filepath.ToSlash(t.TempDir())
 	t.Setenv("HOME", home)
-	for _, skipped := range []string{".cache/tool", "project/node_modules/dep"} {
+	for _, skipped := range []string{".cache/tool", "project/node_modules/dep", "work/tmp/pytest-of-agent/pytest-0/test_a0"} {
 		os.MkdirAll(filepath.Join(home, filepath.FromSlash(skipped)), 0o700)
 		repo := cloneIn(t, filepath.Join(home, filepath.FromSlash(skipped)), "r")
 		commit(t, repo, "lost")
 	}
 	if rc, out := look(t, listed); rc != 0 {
-		t.Fatalf("repositories in a hidden folder and in node_modules were looked at: exit %d: %s", rc, out)
+		t.Fatalf("repositories in a hidden folder, in node_modules or in pytest's folder were looked at: exit %d: %s", rc, out)
 	}
-	second := cloneIn(t, home, "second")
+	second := cloneIn(t, filepath.Join(home, "work", "tmp"), "second") // beside pytest's folder
 	commit(t, second, "lost")
 	if rc, out := look(t, listed); rc != 1 || !strings.Contains(out, "/second: branch main has 1 commit(s)") {
 		t.Fatalf("an unlisted repository under the home: exit %d: %s", rc, out)

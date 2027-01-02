@@ -80,10 +80,11 @@ look_worktree() {
 }
 
 # Every repository the caller names, then every other one under the home of whoever runs this (a session may clone more):
-# not inside a hidden folder directly under the home (caches, harness state) or a node_modules.
+# not inside a hidden folder directly under the home (caches, harness state), a node_modules, or a pytest-of-<user>, where
+# pytest keeps (and itself clears) the repositories a project's tests make.
 for repo in "$@"; do look_repo "$repo"; done
 if [ -n "$HOME" ] && [ -d "$HOME" ]; then
-  for git_dir in $(find "$HOME" \( -path "$HOME/.*" -o -name node_modules \) -prune -o -type d -name .git -print -prune 2>/dev/null); do
+  for git_dir in $(find "$HOME" \( -path "$HOME/.*" -o -name node_modules -o -name "pytest-of-*" \) -prune -o -type d -name .git -print -prune 2>/dev/null); do
     found_repo=${git_dir%/.git}
     listed=0
     for repo in "$@"; do [ "${repo%/}" = "$found_repo" ] && listed=1; done
