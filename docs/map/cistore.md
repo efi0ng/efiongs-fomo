@@ -46,6 +46,7 @@ The bucket (S3 API), the broker ([pod-pool](pod-pool.md) `broker-config` writes 
 * Any other job's last usage is stored once, with a write-once put, at `<records parent>/usage/<yyyy-mm>/<job>.json` (job from the subject, month from `serve`'s UTC clock). That happens when any report of the job carries top-level `"final":true` (the report envelope's optional `final`) or when its reports are dropped. A failed put is retried on the next pass. With no records folder nothing is stored and it is logged once.
 * The sender contract: an account session sends its state report, then its usage, with `"final":true` on the last usage report. It never uses kind `dev`.
 * `progress` entries are never replaced: the relay and the tool both put only if the key is absent, and a key matches `progresslog.KeyPattern` (`progress/<slug>/entries/<name>.md`) or the relay refuses it for good.
+* `get` of an object that is not there exits 1 and says `not found`, with the bucket key as with a token file. The landing (`Cistore.Get`, `JobStore.Get`) reads those words as "no such object" and anything else, a missing bucket among them, as a failed read.
 * Exit codes: 0 done (including `exists`), 1 the operation failed, 2 usage, config or a missing key; `progress` and `report` exit 3 for a refusal that will not change (a file that is not an entry or a report, or `serve` said no).
 
 ## Avoid

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/md5"
 	"crypto/sha256"
@@ -42,6 +43,7 @@ type fakeS3 struct {
 	onHead   func() // called, under the lock, before each HEAD is answered
 	deny     bool   // answer every request 403 with a body that repeats the credentials
 	failPut  bool   // answer every PUT 500
+	missing  string // the error code of a 404; NoSuchKey when empty
 }
 
 type fakeObject struct {
@@ -106,6 +108,7 @@ func (f *fakeS3) serve(w http.ResponseWriter, r *http.Request) {
 		obj, ok := f.objects[key]
 		if !ok {
 			w.WriteHeader(404)
+			fmt.Fprint(w, "<Error><Code>"+cmp.Or(f.missing, "NoSuchKey")+"</Code></Error>")
 			return
 		}
 		if obj.meta != "" {

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -241,6 +242,10 @@ type download func(ctx context.Context, w io.Writer) (got, stored string, err er
 func bucketDownload(cl *s3.Client, key string) download {
 	return func(ctx context.Context, w io.Writer) (string, string, error) {
 		got, err := cl.Get(ctx, key, w)
+		var e *s3.Error
+		if errors.As(err, &e) && e.Status == http.StatusNotFound && e.Code != "NoSuchBucket" {
+			err = fmt.Errorf("get %s: not found", key) // the landing reads these words as "no such object"
+		}
 		return got.SHA256, got.Stored, err
 	}
 }
