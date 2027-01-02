@@ -93,7 +93,7 @@ DigitalOcean's API, Tailscale's control API and the tailnet, the box over ssh, t
 * A job started outside the landing daemon between a push's last check and the broker's restart is not held back and can lose its log.
 * A timer ends a push's hold on the landing daemon after 30 minutes. A reboot drops the timer: then `ci-box computers release` on the box ends the hold.
 * `status`'s `broker: answers` is a connection to the port with no sign-in: a computer the broker refuses reads that, then `pool: can't tell (no answer)`.
-* `remove` and `box push` shut a computer out of the broker only: until its Tailscale device is deleted it keeps root over ssh, and provider keys it copied work until replaced.
+* After `remove` and `box push` a computer still has root over ssh until its Tailscale device is deleted, and provider keys it copied work until replaced.
 * nats-server refuses to reload a config with `auth_callout` while it runs, so a changed list needs a broker restart, which empties the log store's list of jobs ([cistore](cistore.md)).
 
 ## Avoid
