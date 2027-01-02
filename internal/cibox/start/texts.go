@@ -31,9 +31,14 @@ func firewallRequest(name string) map[string]any {
 		}}
 }
 
-func dropletRequest(name, region, size, image, userData string) map[string]any {
-	return map[string]any{"name": name, "region": region, "size": size, "image": image, "user_data": userData, "tags": []string{name},
+// dropletRequest names the account's ssh key, so that no root password is made and emailed; key 0 is none.
+func dropletRequest(name, region, size, image, userData string, key int64) map[string]any {
+	body := map[string]any{"name": name, "region": region, "size": size, "image": image, "user_data": userData, "tags": []string{name},
 		"monitoring": false, "ipv6": false, "backups": false}
+	if key != 0 {
+		body["ssh_keys"] = []int64{key}
+	}
+	return body
 }
 
 // userData is the boot script: install Tailscale and join the tailnet with Tailscale SSH on. The key is single-use, ephemeral and expires in

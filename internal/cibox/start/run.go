@@ -247,6 +247,11 @@ func (r *run) pickRegion(ctx context.Context, size cloud.Size) (string, error) {
 func (r *run) bringUp(ctx context.Context, region, authKey string, made *created, peer **tailnet.Box, p plan) (cloud.Droplet, error) {
 	d, name := r.d, r.o.Name
 	var zero cloud.Droplet
+	key, err := d.Cloud.EnsureKey(ctx)
+	if err != nil { // an email is no reason to have no server
+		r.say("DigitalOcean will email a root password for this Droplet, which the set-up locks: its ssh key could not be registered (%v)", err)
+		key = 0
+	}
 	if err := d.Cloud.EnsureTag(ctx, name); err != nil {
 		return zero, err
 	}
@@ -255,7 +260,7 @@ func (r *run) bringUp(ctx context.Context, region, authKey string, made *created
 		return zero, err
 	}
 	made.firewall = wall.ID
-	droplet, err := d.Cloud.CreateDroplet(ctx, dropletRequest(name, region, r.o.Size, d.Box.Droplet.Image, userData(authKey, name)))
+	droplet, err := d.Cloud.CreateDroplet(ctx, dropletRequest(name, region, r.o.Size, d.Box.Droplet.Image, userData(authKey, name), key))
 	if err != nil {
 		made.unsure = mayExist(err)
 		return zero, err
