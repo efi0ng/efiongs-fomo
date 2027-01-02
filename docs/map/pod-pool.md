@@ -78,7 +78,7 @@ The providers' REST APIs (keys read from the variable each provider names in `ke
 * A cross-account JetStream watch: only the CI account has JetStream, and a watch needs broad delivery grants.
 
 ## Removed
-None known.
+Password logins to the broker: every login is a key.
 
 ## Quality
 * Only the MONITOR account serves `models.login`, and only AGENT imports it (FOMO-116).
