@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -365,6 +366,7 @@ func TestASessionLineNamesEachProductAndCarriesNoPromptTextOrSecret(t *testing.T
 				q.ProgressToken = `C:\tokens\progress.json`
 			}
 			q.Local, q.Say = tab, func(s string) { said = append(said, s) }
+			q.Config.KnownHostsFile = filepath.Join(w.dir, "Application Support", "known_hosts")
 			if err := target.Start(context.Background(), q); err != nil {
 				t.Fatal(err)
 			}
@@ -374,6 +376,9 @@ func TestASessionLineNamesEachProductAndCarriesNoPromptTextOrSecret(t *testing.T
 			var space struct{ Argv []string }
 			json.Unmarshal([]byte(tab.argv[0][3]), &space)
 			line := space.Argv[len(space.Argv)-1]
+			if known := `UserKnownHostsFile="` + filepath.ToSlash(q.Config.KnownHostsFile) + `"`; !slices.Contains(space.Argv, known) {
+				t.Errorf("the ssh arguments %q do not hold %s", space.Argv, known)
+			}
 			ac, bc := w.tgt.Products["alpha"], w.tgt.Products["beta"]
 			wantLine := `'` + w.remote().Join("fomo-session") + `' claude --prompt-file '` + w.remote().Join("prompts", "abc-12.txt") + `' --product 'beta:.=` + bc + `' --product 'alpha:.=` + ac +
 				`' --cwd '` + ac + `' --progress-token '/tokens/progress.json'`

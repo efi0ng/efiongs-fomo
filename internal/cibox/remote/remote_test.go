@@ -86,6 +86,9 @@ func TestTheSshProgramGetsTheCommandAsOneArgumentAndTheContentOnItsInput(t *test
 	if got := strings.Join(s.Args("100.1.2.3", "cat /x"), " "); !strings.Contains(got, "UserKnownHostsFile=known") || !strings.Contains(got, "BatchMode=yes") {
 		t.Errorf("arguments %q", got)
 	}
+	if got := (remote.SSH{KnownHosts: "a b/known"}).Args("100.1.2.3", "true"); got[3] != `UserKnownHostsFile="a b/known"` {
+		t.Errorf("a path with a space: %q", got)
+	}
 	if _, err := (remote.SSH{Program: "/no/such/ssh"}).Run(context.Background(), "100.1.2.3", "true", nil, time.Second); err == nil || strings.Contains(err.Error(), "/no/such") {
 		t.Errorf("a program that cannot run is %v", err)
 	}

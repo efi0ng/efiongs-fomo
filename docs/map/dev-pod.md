@@ -3,6 +3,7 @@ paths:
   - cmd/dev-pod
   - internal/toolrelease
   - internal/devpod
+  - internal/sshopt
   - internal/interrupt
   - dev-pod.toml
 ---
@@ -59,6 +60,7 @@ The pool's broker (a lease for one pod) and, with `[model_login]`, the Monitor's
 * The sh launcher runs `session_after` once on INT, HUP or TERM, with no kill timeout; a Windows console window closed by hand gives its launcher no chance to run `session_after`.
 * A Windows target has no guard and no lease: nothing ends it or looks for unpushed work. Its session gets only the target's own secret files; the paid-key route is refused for a target.
 * A server with several host keys (a Windows OpenSSH service) shows the one the client prefers, so `podssh` asks for the pinned key's algorithm; a port-22 target is pinned by its bare name.
+* The system's `ssh` splits the value of `UserKnownHostsFile` at spaces, and a Mac's settings folder has one ("Application Support"): write the option with `internal/sshopt`, which puts double quotes inside the value where the path needs them (single ones in a line a person pastes on Windows, since PowerShell has no `\"`). The shell's quotes alone never reach `ssh`. The Monitor's feeder and `ci-box` use it too.
 * Background commands do not wake OpenCode [off-repo]. After a failed landing a fresh pod's `fomo plan new` carries on from the pushed branch if it has work the base lacks, and the session prompt tells the agent to read the PR (owner, 2026-12-10).
 * On the hook route the pod clones the default branch, so a change to the project's set-up hook reaches such a pod only once landed.
 * Claude's token is made by `claude setup-token`; an ordinary login's token was refused with 401 [off-repo].

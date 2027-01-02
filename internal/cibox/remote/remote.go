@@ -21,6 +21,7 @@ import (
 
 	starter "github.com/efi0ng/efiongs-fomo/command"
 	"github.com/efi0ng/efiongs-fomo/internal/privatefile"
+	"github.com/efi0ng/efiongs-fomo/internal/sshopt"
 )
 
 // ChangedExit is the exit status of an atomic write that found the file no longer what it was made from.
@@ -59,7 +60,7 @@ func (s SSH) Args(ip, command string) []string {
 	if known == "" {
 		known = KnownHostsPath()
 	}
-	return []string{"-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=" + known, "-o", "LogLevel=ERROR",
+	return []string{"-o", "StrictHostKeyChecking=no", "-o", sshopt.KnownHosts(filepath.ToSlash(known)), "-o", "LogLevel=ERROR",
 		"-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "root@" + ip, command}
 }
 
