@@ -1,5 +1,9 @@
 # ci-box changelog
 
+## 1.19.2
+
+- No change to what this tool does: a package it shares with `landing` now also notes a full pass after a retest of the static checks alone.
+
 ## 1.19.1
 
 - A new server no longer makes DigitalOcean email a root password: `start` registers one ssh key with the account, named `fomo-no-private-half`, and names it for each Droplet. Nothing signs in with it, and its private half is never written. Leave the key in the account; a start makes it again when it is gone.
