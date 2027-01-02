@@ -122,7 +122,7 @@ func (h *Host) Run(argv []string) (int, string) {
 			return 1, ""
 		}
 	case "passwd -S":
-		return 0, "root L 2026-12-20 0 99999 7 -1\n"
+		return 0, "root L 2026-12-20 0 -1 7 -1\n"
 	}
 	return 0, ""
 }
