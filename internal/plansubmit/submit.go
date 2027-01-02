@@ -26,10 +26,27 @@ const (
 	ExitBodyNotSet = 3
 )
 
-// GitHub is what a submit asks of GitHub: the push and the PR.
+// GitHub is what a submit asks of GitHub: the draft's end, the push and the PR.
 type GitHub interface {
+	Ready(ctx context.Context, branch string) (bool, error)
 	Push(ctx context.Context, checkout, branch string) (string, error)
 	Submit(ctx context.Context, in githubapp.SubmitInput) (githubapp.SubmitResult, error)
+}
+
+// MarkDraftReady takes the branch's open PR out of draft and says whether it did; with no open draft it does nothing. It
+// refuses a draft with auto-merge on: were the push after it to fail, the old commit could merge by itself.
+func MarkDraftReady(ctx context.Context, c *githubapp.Client, branch string) (bool, error) {
+	pr, err := c.OpenPRFor(ctx, branch)
+	if err != nil || pr == nil || !pr.Draft {
+		return false, err
+	}
+	if pr.AutoMerge != nil {
+		return false, fmt.Errorf("PR #%d is a draft with auto-merge on: turn auto-merge off, then submit again", pr.Number)
+	}
+	if err := c.MarkReady(ctx, pr.NodeID); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // Options is one submit. Connect is called once the commands have passed, so a missing App setting refuses a submit
@@ -133,8 +150,20 @@ func (o Options) run(ctx context.Context, fetched *bool) error {
 	if err != nil {
 		return err
 	}
+	readied := false
+	if !o.Draft && !onOrigin(tree, branch) {
+		// Before the push: GitHub names the push's check run by the draft state it sees, and a push to a draft followed by
+		// ready starts two runs on one commit, of which a later `check (draft)` blocks the merge for good.
+		if readied, err = gh.Ready(ctx, branch); err != nil {
+			return err
+		}
+	}
 	if out, err := gh.Push(ctx, tree, branch); err != nil {
-		return fmt.Errorf("push failed: %v", strings.TrimPrefix(err.Error(), "git push: "))
+		reason := strings.TrimPrefix(err.Error(), "git push: ")
+		if readied {
+			return fmt.Errorf("push failed: %v\nThe PR is no longer a draft and is still on its old commit, with auto-merge off: run submit again to finish it", reason)
+		}
+		return fmt.Errorf("push failed: %v", reason)
 	} else if out != "" {
 		fmt.Fprintln(o.Stdout, out)
 	}
@@ -151,6 +180,17 @@ func (o Options) run(ctx context.Context, fetched *bool) error {
 		return stopped{ExitBodyNotSet}
 	}
 	return nil
+}
+
+// onOrigin says whether origin's branch is already at the tree's commit; false when it cannot tell.
+func onOrigin(tree, branch string) bool {
+	head, err := git(tree, "rev-parse", "HEAD")
+	if err != nil {
+		return false
+	}
+	ref := "refs/heads/" + branch
+	out, err := git(tree, "ls-remote", "origin", ref)
+	return err == nil && strings.Contains(out, head+"\t"+ref)
 }
 
 // prText builds the PR text. The branch is pushed by now, so a failure to read its changes never stops the PR: it is

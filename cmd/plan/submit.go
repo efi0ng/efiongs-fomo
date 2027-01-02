@@ -79,6 +79,10 @@ func (a app) Push(ctx context.Context, checkout, branch string) (string, error) 
 	return a.push.Push(ctx, checkout, branch)
 }
 
+func (a app) Ready(ctx context.Context, branch string) (bool, error) {
+	return plansubmit.MarkDraftReady(ctx, a.prs, branch)
+}
+
 func (a app) Submit(ctx context.Context, in githubapp.SubmitInput) (githubapp.SubmitResult, error) {
 	return a.prs.Submit(ctx, in)
 }
