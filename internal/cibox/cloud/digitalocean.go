@@ -5,6 +5,7 @@ package cloud
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 )
 
 // DefaultBase is DigitalOcean's API address.
@@ -140,6 +143,45 @@ func (d *DigitalOcean) CreateDroplet(ctx context.Context, body any) (Droplet, er
 		err = errors.New("DigitalOcean's answer to the create call has no Droplet id")
 	}
 	return out.Droplet, err
+}
+
+// KeyName is the account's name for the ssh key EnsureKey registers.
+const KeyName = "fomo-no-private-half"
+
+// EnsureKey is the id of the account's ssh key that every new Droplet names: a Droplet made with no key gets a root password, which
+// DigitalOcean emails. Nothing signs in with it (Tailscale SSH does), so its private half is dropped here, unwritten.
+func (d *DigitalOcean) EnsureKey(ctx context.Context) (int64, error) {
+	type key struct {
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
+	}
+	var have struct {
+		Keys []key `json:"ssh_keys"`
+	}
+	if err := d.do(ctx, http.MethodGet, "/account/keys?per_page=200", nil, &have); err != nil {
+		return 0, err
+	}
+	for _, k := range have.Keys {
+		if k.Name == KeyName {
+			return k.ID, nil
+		}
+	}
+	public, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		return 0, err
+	}
+	line, err := ssh.NewPublicKey(public)
+	if err != nil {
+		return 0, err
+	}
+	var made struct {
+		Key key `json:"ssh_key"`
+	}
+	err = d.do(ctx, http.MethodPost, "/account/keys", map[string]string{"name": KeyName, "public_key": strings.TrimSpace(string(ssh.MarshalAuthorizedKey(line)))}, &made)
+	if err == nil && made.Key.ID == 0 {
+		err = errors.New("DigitalOcean's answer to the new ssh key has no id")
+	}
+	return made.Key.ID, err
 }
 
 // DeleteDroplet deletes one Droplet by id.

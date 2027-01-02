@@ -23,6 +23,7 @@ var ErrRefused = errors.New("refused")
 type Cloud interface {
 	Droplets(ctx context.Context, tag string) ([]cloud.Droplet, error)
 	Droplet(ctx context.Context, id int64) (cloud.Droplet, error)
+	EnsureKey(ctx context.Context) (int64, error)
 	CreateDroplet(ctx context.Context, body any) (cloud.Droplet, error)
 	DeleteDroplet(ctx context.Context, id int64) error
 	EnsureTag(ctx context.Context, name string) error

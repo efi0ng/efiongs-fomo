@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -575,5 +576,20 @@ func TestACheckNamesWhatWouldBeOffAndChangesNothing(t *testing.T) {
 	if err := w.run(w.deps(), start.Options{Check: true, Name: trialName}); err != nil ||
 		!strings.Contains(w.said(), "TRIAL_EXTRA is not set: the box goes without it\n") || strings.Contains(w.said(), "OTHER_SECRET") || strings.Contains(w.said(), "caretaker") {
 		t.Errorf("a plain trial: %v:\n%s", err, w.said())
+	}
+}
+
+// Each new Droplet names the account's ssh key, so that no root password is emailed; a key that cannot be had is said and stops nothing.
+func TestANewDropletNamesTheSSHKeyAndAStartGoesOnWithoutOne(t *testing.T) {
+	w := newWorld(t)
+	d, o := w.trial()
+	if err := w.run(d, o); err != nil || fmt.Sprint(w.sshKeys) != "[77]" {
+		t.Errorf("ssh_keys %v, %v", w.sshKeys, err)
+	}
+	w = newWorld(t)
+	w.keyErr = &cloud.Error{Op: "POST /account/keys", Status: 403}
+	d, o = w.trial()
+	if err := w.run(d, o); err != nil || w.sshKeys != nil || !strings.Contains(w.said(), "will email a root password") || !strings.Contains(w.said(), "status 403") {
+		t.Errorf("with no key: ssh_keys %v, %v\n%s", w.sshKeys, err, w.said())
 	}
 }
