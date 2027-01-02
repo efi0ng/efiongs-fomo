@@ -1,5 +1,9 @@
 # monitor changelog
 
+## 0.17.3
+
+- Tokens reach a pod when the path of the known-hosts file has a space, as on a Mac.
+
 ## 0.17.2
 
 - No change to what this tool does: a package it shares with `landing` now also notes a full pass after a retest of the static checks alone.

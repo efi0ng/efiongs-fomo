@@ -1,5 +1,9 @@
 # ci-box changelog
 
+## 1.19.4
+
+- A product is read from its repository when the path of the temporary folder has a space.
+
 ## 1.19.3
 
 - The set-up also removes the age limit DigitalOcean gives root's password. With only the "must be changed" mark cleared, as in the last release, root's sessions and cron jobs still failed. A server that already runs is mended at its next update.

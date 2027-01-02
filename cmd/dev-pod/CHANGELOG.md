@@ -1,5 +1,9 @@
 # dev-pod changelog
 
+## 2.9.1
+
+- `dev-pod up` and `dev-pod target session` start their session, and the ssh line `up` prints works as pasted, when the path of the known-hosts file has a space (on a Mac it is under `Application Support`). Before, ssh refused with "Host key verification failed".
+
 ## 2.9.0
 
 - Every broker sign-in is with a key. A credentials file that holds only a password is refused, saying to run `ci-box computer set-up` on a computer.
