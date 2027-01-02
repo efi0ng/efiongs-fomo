@@ -1,5 +1,13 @@
 # monitor changelog
 
+## 0.17.2
+
+- No change to what this tool does: a package it shares with `landing` now also notes a full pass after a retest of the static checks alone.
+
+## 0.17.1
+
+- No change to what the Monitor does: the package it shares with `ci-box` for DigitalOcean's calls has a new one.
+
 ## 0.17.0
 
 - Every broker sign-in is with a key. A credentials file that holds only a password is refused, saying to run `ci-box computer set-up` on a computer.

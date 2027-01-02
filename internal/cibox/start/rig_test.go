@@ -61,6 +61,8 @@ type world struct {
 	fws      []cloud.Firewall
 	// failures
 	createErr, deleteDropletErr error
+	keyErr                      error
+	sshKeys                     any  // the newest create call's
 	createAlsoMakes             bool // the create call fails after the Droplet was made
 	neverActive                 bool
 	peerAfter                   int // tailnet polls before the box is on it (0: at once)
@@ -250,9 +252,15 @@ func (c *fakeCloud) Droplet(_ context.Context, id int64) (cloud.Droplet, error) 
 	return cloud.Droplet{}, errors.New("no such droplet")
 }
 
+func (c *fakeCloud) EnsureKey(context.Context) (int64, error) {
+	c.w().record("EnsureKey", "")
+	return 77, c.keyErr
+}
+
 func (c *fakeCloud) CreateDroplet(_ context.Context, body any) (cloud.Droplet, error) {
 	m := body.(map[string]any)
 	c.w().record("CreateDroplet", m["name"].(string))
+	c.sshKeys = m["ssh_keys"]
 	if c.createErr != nil && !c.createAlsoMakes {
 		return cloud.Droplet{}, c.createErr
 	}

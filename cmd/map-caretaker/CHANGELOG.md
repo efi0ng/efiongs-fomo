@@ -1,5 +1,9 @@
 # map-caretaker changelog
 
+## 0.7.2
+
+- No change to what this tool does: a package it shares with `landing` now also notes a full pass after a retest of the static checks alone.
+
 ## 0.7.1
 
 The review result the tool shares with `review` gained `left_out_note`; nothing else changes.
