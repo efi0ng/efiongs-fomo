@@ -1,5 +1,10 @@
 # ci-box changelog
 
+## 1.19.1
+
+- A new server no longer makes DigitalOcean email a root password: `start` registers one ssh key with the account, named `fomo-no-private-half`, and names it for each Droplet. Nothing signs in with it, and its private half is never written. Leave the key in the account; a start makes it again when it is gone.
+- The set-up clears the "must be changed" mark on root's password, which made root's sessions and cron jobs fail. A server that already runs is mended at its next update.
+
 ## 1.19.0
 
 - The box file setting `[droplet] broker_keys` is gone, and the broker is always made with keys. A box file with `broker_keys` has to drop the line before this release: the file is read strictly and refuses it.
